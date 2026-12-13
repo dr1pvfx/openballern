@@ -28,7 +28,33 @@ final class Game: ObservableObject {
     let devices = BikeDevices()
     let online = Multiplayer()
     let roamControls = RoamControls()
-    @Published var world: RideWorld = .azure
+    @Published var world: RideWorld = .azure {
+        didSet {
+            if world != oldValue { setGraphics(.game) }
+        }
+    }
+    // Streaming a map is a separate, route-specific choice from fetching
+    // weather and streets. Neither choice is stored in the rider library.
+    @Published private(set) var graphicsMode: GraphicsMode = .game
+    @Published private(set) var mapAngle: RealMapAngle = .follow
+    weak var realMap: RealMapView?
+    var showsRealMap: Bool {
+        graphicsMode == .real && !desktopActive && panel == nil && result == nil && ride.location != nil
+    }
+
+    func setGraphics(_ mode: GraphicsMode) {
+        guard graphicsMode != mode else { return }
+        if mode == .real {
+            guard ride.world.track != nil, result == nil else { return }
+            horn.stop()
+            ride.traffic.clear()
+            scene?.traffic = nil
+        }
+        graphicsMode = mode
+        mapAngle = .follow
+    }
+
+    private var trafficVisible: Bool { !desktopActive && !preview && graphicsMode == .game }
     let scenery = RealScenery()
     let conditions = LocalWeather()
     @Published var expandedMap = false
@@ -150,7 +176,7 @@ final class Game: ObservableObject {
     }
 
     func reportCar(_ id: Int) {
-        guard active, !desktopActive, !preview, !spinningUp, trafficEnabled,
+        guard active, trafficVisible, !spinningUp, trafficEnabled,
               ride.traffic.report(id) else { return }
         objectWillChange.send()
     }
@@ -271,7 +297,7 @@ final class Game: ObservableObject {
             guard canSteer else { return }
             sampleSteering()
         }
-        ride.advance(seconds: seconds, sample: SensorSample(), trafficVisible: !desktopActive && !preview)
+        ride.advance(seconds: seconds, sample: SensorSample(), trafficVisible: trafficVisible)
     }
 
     func startClock() {
@@ -449,6 +475,12 @@ final class Game: ObservableObject {
     }
 
     func nextCamera() {
+        if graphicsMode == .real {
+            let angles = RealMapAngle.allCases
+            mapAngle = angles[((angles.firstIndex(of: mapAngle) ?? 0) + 1) % angles.count]
+            flash("Real · " + mapAngle.rawValue)
+            return
+        }
         // Mode 3 is the Garage turntable.
         let modes = [0, 1, 2, 4]
         let next = ((modes.firstIndex(of: camera) ?? 0) + 1) % modes.count
@@ -589,6 +621,7 @@ final class Game: ObservableObject {
             startFreeERG = false
         }
         if library.active != rider.id {
+            setGraphics(.game)
             rampProtocol = .standard
             resetSteering()
             roamControls.clickSteering = false
@@ -652,6 +685,7 @@ final class Game: ObservableObject {
     }
 
     func shutdown() {
+        setGraphics(.game)
         stopEarth()
         horn.stop()
         bikeAudio.stop()
@@ -746,7 +780,7 @@ final class Game: ObservableObject {
             let pace = together && online.banded ? online.pace : 0
             let honks = ride.traffic.honks
             ride.advance(seconds: dt, sample: sample, groupPace: pace, drafting: drafting,
-                         trafficVisible: !desktopActive && !preview)
+                         trafficVisible: trafficVisible)
             if ride.traffic.honks != honks && !hornMuted && !previewOnly && !ride.finished { horn.play() }
             if ride.finished {
                 if preview { previewRide() } else { finish() }
@@ -785,12 +819,16 @@ final class Game: ObservableObject {
             bikeAudio.update(ride:ride, cadence:pedalClock.rpm, speaking:coach.isSpeaking, desktop:desktopActive)
         }
         guard !desktopActive else { return }
+        if showsRealMap, let realMap {
+            realMap.follow(ride: ride, angle: mapAngle, now: now)
+            if realMap.ready { return }
+        }
         scene?.world = ride.world
         scene?.roam = ride.roam?.pose
         scene?.scenery = scenery.snapshot
         scene?.weather = ride.weather
         scene?.green = green
-        scene?.traffic = !preview && result == nil && trafficEnabled ? ride.traffic.pass : nil
+        scene?.traffic = trafficVisible && result == nil && trafficEnabled ? ride.traffic.pass : nil
         scene?.pack = pack.update(ride.roam == nil && online.enabled && !preview && result == nil ? online.riders : [],
                                   distance: ride.routeDistance, world: ride.world, now: now)
         scene?.cameraMode = camera

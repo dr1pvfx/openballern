@@ -40,6 +40,7 @@ struct RealLifePane: View {
     @State private var targeted = false
     @State private var roaming = false
     @State private var gpxLive = false
+    @State private var graphics = GraphicsMode.game
 
     var body: some View {
         VStack(spacing:10) {
@@ -58,7 +59,7 @@ struct RealLifePane: View {
                 }
             }
             if roaming {
-                RoamLaunch(game: game, route: selected)
+                RoamLaunch(game: game, route: selected, graphics: $graphics)
             } else {
                 routes
             }
@@ -79,6 +80,7 @@ struct RealLifePane: View {
             roaming = game.world.track?.isRoaming == true
             // Roaming consent does not grant permission to upload GPX elevation samples.
             gpxLive = !roaming && game.liveEarth
+            graphics = game.graphicsMode
             selected = roaming ? nil : game.world.track
             let saved = game.previewOnly ? [] : await Task.detached { RealTrack.saved() }.value
             guard !Task.isCancelled else { return }
@@ -133,7 +135,10 @@ struct RealLifePane: View {
                         }
                     }
                 }
-                Toggle("Live scenery & weather",isOn:$gpxLive)
+                GraphicsPicker(mode: graphics) { graphics = $0 }.disabled(busy)
+                Text("Real streams this area from Apple Maps. 3D buildings are available in select cities.")
+                    .font(.system(size: 11.5)).foregroundStyle(Paint.dim).fixedSize(horizontal: false, vertical: true)
+                Toggle(graphics == .real ? "Live streets & weather" : "Live scenery & weather",isOn:$gpxLive)
                     .toggleStyle(.switch).font(.system(size:14,weight:.bold)).disabled(busy)
                 Text("Online sends nearby tile IDs and approximate weather coordinates. Missing heights use route samples at Open-Meteo on import.")
                     .font(.system(size:11.5)).foregroundStyle(Paint.dim).fixedSize(horizontal:false,vertical:true)
@@ -158,7 +163,10 @@ struct RealLifePane: View {
                         Spacer()
                         Button("Use route") {
                             game.chooseWorld(.real(t))
-                            if game.world.track == t { game.liveEarth = gpxLive }
+                            if game.world.track == t {
+                                game.liveEarth = gpxLive
+                                game.setGraphics(graphics)
+                            }
                         }.buttonStyle(Press(accent:true,small:true)).disabled(busy)
                     }
                 }
@@ -166,7 +174,7 @@ struct RealLifePane: View {
                 VStack(spacing:12) {
                     EarthMap(markers:[])
                     Text("Bring your own route").font(.system(size:18,weight:.bold))
-                    Text("Ride a saved track in 3D. Live mode adds terrain, buildings, wind and weather. Offline mode follows the GPX alone.")
+                    Text("Choose Game to ride with your bike and rider, or Real for a 3D aerial view. Try Hamburg to see the city in 3D.")
                         .foregroundStyle(Paint.dim).multilineTextAlignment(.center).fixedSize(horizontal:false,vertical:true)
                 }.padding(16).tile(targeted)
             }
@@ -271,7 +279,7 @@ struct EarthSettings: View {
                         Text("Auto-steer to the GPX finish").foregroundStyle(Paint.dim).font(.system(size:12))
                     }
                 }
-                Toggle("Live scenery & weather",isOn:$game.liveEarth).toggleStyle(.switch)
+                Toggle(game.graphicsMode == .real ? "Live streets & weather" : "Live scenery & weather",isOn:$game.liveEarth).toggleStyle(.switch)
                     .help("Fetch nearby map and terrain tiles and request weather using approximate virtual coordinates.")
             }
             if online.enabled && !online.room.isEmpty {
