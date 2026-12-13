@@ -121,9 +121,11 @@ struct OnlinePane: View {
 struct OnlineSignIn: View {
     @ObservedObject var online: Multiplayer
     let membersOnly: Bool
+    let participateOnJoin: Bool
     @State private var mode: OnlineAccess
 
-    init(online: Multiplayer, membersOnly: Bool = false) {
+    init(online: Multiplayer, membersOnly: Bool = false, participateOnJoin: Bool = true) {
+        self.participateOnJoin = participateOnJoin
         self.online = online
         self.membersOnly = membersOnly
         _mode = State(initialValue: membersOnly ? .login : .guest)
@@ -169,7 +171,9 @@ struct OnlineSignIn: View {
                 Text(message).font(.system(size: 13, weight: .semibold)).foregroundStyle(Paint.orange)
                     .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
             } else {
-                Text("Share your rider name, power, cadence, progress and bike. Multiplayer excludes heart rate and FTP.")
+                Text(participateOnJoin
+                     ? "Share your rider name, power, cadence, progress and bike. Multiplayer excludes heart rate and FTP."
+                     : "Signing in here keeps multiplayer off. You choose which rides to share.")
                     .font(.system(size: 12, weight: .medium)).foregroundStyle(Paint.dim)
                     .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
             }
@@ -187,8 +191,8 @@ struct OnlineSignIn: View {
     private var title: String {
         switch mode {
         case .guest: return "Join as guest"
-        case .login: return "Sign in and join"
-        case .register: return "Create account and join"
+        case .login: return participateOnJoin ? "Sign in and join" : "Sign in"
+        case .register: return participateOnJoin ? "Create account and join" : "Create account"
         }
     }
 
@@ -196,7 +200,7 @@ struct OnlineSignIn: View {
         guard !online.connecting else { return }
         let secret = password
         password = ""
-        Task { await online.join(mode, username: username, password: secret, name: name) }
+        Task { await online.join(mode, username: username, password: secret, name: name, participateOnJoin: participateOnJoin) }
     }
 }
 

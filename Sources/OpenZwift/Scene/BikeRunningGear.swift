@@ -85,18 +85,20 @@ enum BikeRunningGear {
         let shoulder: UInt32 = customWall.map { BikeMesh.mix($0,ivory,0.12) } ?? (tan ? 0xe9b774 : 0x333943)
         let brakes = kit.designValue("brakes")
         let discBrakes = brakes?.hasPrefix("Disc") ?? model.discBrakes
-        let track: UInt32 = discBrakes ? graphite : (alloy ? 0xd8dcd7 : 0x707988)
+        let track: UInt32 = discBrakes ? carbon : (alloy ? nickel : 0x707988)
         let finish = kit.designRGB("rimColor") ?? design?.tint
         let rim: UInt32 = finish ?? (alloy ? 0x97a4ad : 0x2a3241)
         let inner = finish.map { BikeMesh.mix($0,rubber,0.24) } ?? (alloy ? steel : carbon)
+        let lip = alloy ? nickel : BikeMesh.mix(rim,ivory,0.21)
         let scallop = design?.scallop ?? 0
         let profile: [(x: Float, y: Float, color: UInt32)] = [
             (0, r, rubber),
             (0.51*h, r - 0.12*h, 0x1d2430),
             (0.89*h, r - 0.53*h, shoulder),
             (h, r - 1.06*h, wall),
-            (w, bead, track),
-            (w, bead - depth * 0.16, rim),
+            (w*0.94, bead, lip),
+            (w, bead - 0.002, track),
+            (w, bead - depth * 0.15, rim),
             (w, bead - depth * 0.79, inner),
             (w*0.68, seat + depth * 0.04, alloy ? steel : rubber),
             (0, seat, 0)
@@ -110,18 +112,23 @@ enum BikeRunningGear {
                 for j in 1..<profile.count {
                     let p = profile[j-1], q = profile[j]
                     let normal = axis * (p.y - q.y) + (a + b) * (0.5 * (q.x - p.x))
-                    let fa: Float = j >= 8 ? 1 : 0
-                    let fb: Float = j >= 7 ? 1 : 0
+                    let fa: Float = j >= profile.count-1 ? 1 : 0
+                    let fb: Float = j >= profile.count-2 ? 1 : 0
                     m.quad(axis*p.x + a*(p.y+fa*da), axis*p.x + b*(p.y+fa*db),
                            axis*q.x + b*(q.y+fb*db), axis*q.x + a*(q.y+fb*da), p.color, normal)
                 }
                 if (tyre?.knobby ?? (h >= 0.019)) && i % 2 == (side < 0 ? 0 : 1) {
-                    // Short staggered shoulders for gravel and all-terrain tyres.
+                    // Chamfered, staggered shoulder blocks. The raised crest
+                    // stays within the rolling radius of the centre tread.
                     let tip = normalize(a + b)
                     let outside = axis * (0.86 * h)
                     let inside = axis * (0.43 * h)
-                    m.quad(inside + a*r, inside + tip*r, outside + b*(r-0.39*h),
-                           outside + tip*(r-0.39*h), 0x0e1520, axis + tip)
+                    let p = inside + a*r, q = inside + tip*r
+                    let u = outside + tip*(r-0.39*h), v = outside + b*(r-0.39*h)
+                    m.quad(p,q,v,u,0x292f39,axis + tip)
+                    let drop = tip*(0.14*h)
+                    m.quad(p,u,u-drop,p-drop,0x0e1520,a-b)
+                    m.quad(u,v,v-drop,u-drop,0x131923,axis)
                 }
             }
         }
@@ -360,11 +367,40 @@ enum BikeRunningGear {
         }
     }
 
+    /// Two faces of a stamped braking track, with swept cooling slots cut
+    /// all the way through. Both the spokes and the road show through them.
+    static func brakeTrack(_ m: inout WorldMesh, hub: V3, radius r: Float) {
+        let step = tau/24
+        let lip = east*0.001
+        for i in 0..<24 {
+            let t = step*Float(i)
+            let a = radial(t), b = radial(t+step)
+            let p = a*(r-0.014), q = b*(r-0.014), u = a*r, v = b*r
+            let s = radial(t+step*0.10)*(r-0.011)
+            let e = radial(t+step*0.49)*(r-0.011)
+            let f = radial(t+step*0.87)*(r-0.0035)
+            let g = radial(t+step*0.41)*(r-0.0035)
+            for side in sides {
+                let center = hub + lip*side
+                let axis = east*side
+                m.quad(center+p,center+q,center+e,center+s,steel,axis)
+                m.quad(center+q,center+v,center+f,center+e,nickel,axis)
+                m.quad(center+v,center+u,center+g,center+f,nickel,axis)
+                m.quad(center+u,center+p,center+s,center+g,nickel,axis)
+            }
+            let l = hub-lip, h = hub+lip
+            m.quad(l+u,l+v,h+v,h+u,steel,a+b)
+            m.quad(l+p,h+p,h+q,l+q,graphite,-a-b)
+            m.quad(l+s,h+s,h+g,l+g,graphite,b-a)
+            m.quad(l+e,h+e,h+f,l+f,graphite,a-b)
+        }
+    }
+
     private static func rotor(_ m: inout WorldMesh, fit: BikeFit, rear: Bool,
                               radius r: Float,caliper: UInt32) {
         let x: Float = rear ? -0.049 : -0.043
         let hub = east*x
-        ring(&m, at: hub, inner: r-0.013, outer: r, half: 0.001, color: nickel, n: 48)
+        brakeTrack(&m,hub:hub,radius:r)
         ring(&m, at: hub, inner: 0.011, outer: 0.022, half: 0.002, color: graphite, n: 12)
         for i in 0..<6 {
             let a = radial(Float(i) * tau / 6), b = radial((Float(i)+0.4) * tau / 6)
@@ -372,16 +408,6 @@ enum BikeRunningGear {
             m.solid(pin, hub + b*(r-0.010), graphite,
                     [V3(0,0.0017,0.006), V3(0.65,0.0015,0.003), V3(1,0.001,0.009)], n: 4)
             m.tube(pin, pin-east*0.003, 0.0028, nickel, n: 6, caps: true)
-            // Segment breaks in the braking surface.
-            for j in 0..<4 {
-                let t = Float(i*4+j)*tau/24
-                let d = radial(t), e = radial(t+0.086)
-                for side in sides {
-                    let c = hub + east*(side*0.00135)
-                    m.quad(c + d*(r-0.009), c + e*(r-0.006), c + e*(r-0.003),
-                           c + d*(r-0.006), carbon, east*side)
-                }
-            }
         }
 
         // Caliper and mount follow the fork/chainstay while the rotor spins.
@@ -453,48 +479,18 @@ enum BikeRunningGear {
                  half: 0.001, color: graphite, n: 40)
         } else if model != .kubikes {
             let inner = radius - (wide ? 0.027 : (silver ? 0.013 : 0.019))
-            let cut = group?.arms == 8
             let faceColor = group?.spider ?? (silver ? nickel : graphite)
-            ring(&m, at: hub, inner: inner, outer: radius+0.003, half: 0.002,
-                 color: faceColor, n: teeth*2, tooth: 0.006)
-            // Separate the tooth bevel and recessed pockets from the broad
-            // face. Keeping these on joint 8 makes them track crank motion.
-            let face = hub+east*0.0024
-            let shade = BikeMesh.mix(faceColor,rubber,cut ? 0.70 : 0.45)
-            for i in 0..<48 {
-                let a = radial(Float(i)*tau/48), b = radial(Float(i+1)*tau/48)
-                let bevel = radius-0.003
-                m.quad(face+a*bevel,face+b*bevel,face+b*(bevel-0.002),face+a*(bevel-0.002),
-                       silver ? graphite : steel,east)
-                let sector = i % (cut ? 6 : 12)
-                if sector > 0 && !silver {
-                    let lo = inner+(sector == 1 ? 0.006 : 0.003)
-                    let hi = radius-(sector == 1 ? 0.009 : 0.007)
-                    m.quad(face+a*lo,face+b*(inner+0.003),face+b*hi,face+a*hi,shade,east)
-                }
-            }
-            if !model.singleSpeed && !(group?.single ?? (model.tyre >= 0.035)) {
-                ring(&m, at: hub-east*0.007, inner: radius*0.59, outer: radius*0.72,
-                     half: 0.002, color: steel, n: 40)
-            }
             let arms = group?.arms ?? (silver || model.singleSpeed ? 5 : 4)
-            for i in 0..<arms {
-                let bias: Float = arms == 4 ? (i.isMultiple(of:2) ? 0.16 : -0.16) : 0
-                let a = (Float(i) + 0.5) * tau / Float(arms) + bias
-                let d = radial(a), end = hub + d*(inner+0.005)
-                let root = hub + radial(a-(wide ? 0.57 : 0.24))*0.013
-                let spoke: Float = wide && !cut ? 0.017 : (cut ? 0.0065 : 0.009)
-                m.solid(root, end, spider, [
-                    V3(0,0.007,0.018), V3(0.53,0.006,spoke), V3(1,0.004,spoke+0.003)
-                ], n: 6)
-                let tangent = cross(east,d)
-                let rail = tangent*spoke
-                let tip = end + east*0.0043
-                let base = root + east*0.0073
-                m.quad(base,base+rail*0.65,tip+rail*0.73,tip+rail*0.43,BikeMesh.mix(spider,ivory,0.25),east)
-                m.tube(end, end + east*0.006, 0.0051, silver || cut ? graphite : nickel, n: 8, caps: true)
-                m.tube(end+east*0.006,end+east*0.0065,0.0027,rubber,n:6,caps:true)
+            BikeTransmission.chainring(&m,center:hub,pitch:radius,teeth:teeth,inner:inner,
+                                       color:faceColor,arms:arms)
+            if !model.singleSpeed && !(group?.single ?? (model.tyre >= 0.035)) {
+                let small = teeth == 42 ? 28 : 34
+                let pitch = Float(small)*0.0127/tau
+                BikeTransmission.chainring(&m,center:hub-east*0.007,pitch:pitch,teeth:small,
+                                           inner:pitch-0.010,color:steel,innerRing:true)
             }
+            BikeTransmission.spider(&m,group:group,center:hub,inner:inner,color:spider,
+                                    arms:arms,wide:wide,silver:silver)
         }
         m.tube(-east*0.066, east*0.066, 0.023, arm, n: 16, caps: true)
         for side in sides {
@@ -504,7 +500,8 @@ enum BikeRunningGear {
             let q = spindle + axis*0.070
             let breadth: Float = wide ? 0.024 : 0.018
             m.solid(p, q, arm, [
-                V3(0,0.009,0.023),V3(0.21,0.010,breadth),V3(0.9,0.008,0.013),V3(1,0.007,0.013)
+                V3(0,0.009,0.023), V3(0.19,0.010,breadth), V3(0.48,0.0095,breadth*0.83),
+                V3(0.82,0.008,0.012), V3(0.95,0.007,0.014), V3(1,0.007,0.013)
             ], n: 8)
             m.tube(p, p + axis*0.011, 0.013, silver ? steel : graphite, n: 12, caps: true)
             m.tube(p, p + axis*0.012, 0.007, rubber, n: 6, caps: true)
@@ -694,7 +691,7 @@ enum BikeRunningGear {
         let tint = paint.map { outer ? $0 : BikeMesh.mix($0,carbon,0.24) } ?? (outer ? nickel : steel)
         for side in sides {
             let edge = x*side
-            if side > 0 {
+            if outer {
                 let center = (a+b)*0.5 + edge
                 let waist = y*0.68
                 m.quad(a+edge-y,center-waist,center+waist,a+edge+y,tint,edge)
@@ -703,10 +700,17 @@ enum BikeRunningGear {
                 m.quad(a+edge-y, b+edge-y, b+edge+y, a+edge+y, tint, edge)
             }
             let top = y*side
-            m.quad(a+top-x, b+top-x, b+top+x, a+top+x, paint ?? steel, top)
+            if outer {
+                let mid = (a+b)*0.5+top*0.68
+                m.quad(a+top-x,mid-x,mid+x,a+top+x,paint ?? steel,top)
+                m.quad(mid-x,b+top-x,b+top+x,mid+x,paint ?? steel,top)
+            } else {
+                m.quad(a+top-x,b+top-x,b+top+x,a+top+x,paint ?? graphite,top)
+            }
         }
-        let pin = a + east*0.0037 + (b-a)*0.14
-        let u = (b-a)*0.095, v = y*0.35
-        m.quad(pin-u-v, pin+u-v, pin+u+v, pin-u+v, carbon, east)
+        let pin = a + east*0.0037
+        let u = (b-a)*0.125, v = y*0.42
+        m.quad(pin-u,pin-u*0.5-v,pin+u*0.5-v,pin+u,carbon,east)
+        m.quad(pin-u,pin+u,pin+u*0.5+v,pin-u*0.5+v,carbon,east)
     }
 }
