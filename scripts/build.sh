@@ -22,6 +22,10 @@ ditto --norsrc --noextattr "$products/LiveKit_LiveKit.bundle" "$app/Contents/Res
 cp -X Resources/Info.plist "$app/Contents/"
 cp -X Resources/Land.json Resources/Hamburg.gpx "$app/Contents/Resources/"
 cp -X Resources/Worlds/*.jpg "$app/Contents/Resources/Worlds/"
+mkdir -p "$app/Contents/Resources/RSVE/Tracks" "$app/Contents/Resources/RSVE/Maps"
+cp -X Resources/RSVE/Tracks/*.gpx Resources/RSVE/Tracks/README.md "$app/Contents/Resources/RSVE/Tracks/"
+cp -X Resources/RSVE/Maps/*.map Resources/RSVE/Maps/*.jpg "$app/Contents/Resources/RSVE/Maps/"
+cp -X scripts/map-tiles.py MapStudio.md "$app/Contents/Resources/"
 executable="$app/Contents/MacOS/openballern"
 cp -X "$bin" "$executable"
 # Remove linker debug-map paths, including absolute object-file paths added

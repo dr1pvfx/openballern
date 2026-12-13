@@ -62,7 +62,8 @@ extension RealSceneryMesh {
     }
 
     static func extrude(_ shape: RealMapFeature, near distance: Double, rider: SceneryPoint,
-                        on land: RealSceneryTerrain, detail: inout Int, into mesh: inout WorldMesh) -> Bool {
+                        on land: RealSceneryTerrain, detail: inout Int, into mesh: inout WorldMesh,
+                        photos: [RealTileID:MapTile] = [:]) -> Bool {
         let size = shape.hi-shape.lo
         let count = shape.paths.reduce(0) { $0+$1.count }
         guard min(size.x,size.y)>0.55, count >= 3, count <= 720 else { return false }
@@ -88,8 +89,10 @@ extension RealSceneryMesh {
 
         let style = Architecture(shape,elevation:height,map:land.track.map)
         let top = Float(base+height), floor = Float(base+max(lower,0))
+        let roofStart = mesh.vertices.count
         let eave = lower > 0 ? top : hipped(shape,height:height,top:top,color:style.roof,into:&mesh)
         if top == eave { roof(shape.paths,y:top,tint:style.roof,into:&mesh) }
+        drape(photos,track:land.track,from:roofStart,onto:&mesh)
         for ring in shape.paths {
             for i in ring.indices {
                 let a = ring[i], b = ring[(i+1)%ring.count]

@@ -136,6 +136,13 @@ final class Multiplayer: ObservableObject {
         return ConnectedUpload(server: server, session: session, identity: identity)
     }
 
+    var mapServer: OnlineServer { server ?? .defaultMaps }
+
+    var mapSubmission: MapSubmission? {
+        guard let server, let identity, !identity.guest else { return nil }
+        return MapSubmission(server: server, session: session, identity: identity)
+    }
+
     func join(_ mode: OnlineAccess, username: String = "", password: String = "", name: String = "",
               participateOnJoin: Bool = true) async {
         guard identity == nil, !connecting else { return }

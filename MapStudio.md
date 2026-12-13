@@ -6,9 +6,9 @@ Open **Ride setup → Real Life → GPX route**. Select a route under **Premade 
 | --- | --- |
 | Auto | Available local or approved maps. Game look takes priority when the same source offers both styles. |
 | Game look | Low-poly buildings, roads, water and vegetation on surveyed terrain. |
-| Realistic | Georeferenced aerial or satellite imagery draped over terrain. The rider, buildings, streets and trees are 3D models. |
+| Realistic | Georeferenced aerial or satellite imagery draped over terrain and rooftops. The rider, buildings, streets and trees are 3D models. |
 
-Choose **3D** beside the route name and move the preview slider to inspect local scenery anywhere along the course. The preview stays offline. Select **Route** for the full course map.
+Choose **3D** beside the route name and move the preview slider to inspect local scenery anywhere along the course. Switch between **Aerial** and **Road** to check the landscape and street view. Both previews stay offline. Select **Route** for the full course map.
 
 **Real** still streams Apple Maps. AI map looks use the game's Metal renderer. Neither changing the look nor sharing a map changes your course, gradient, finish or trainer settings. The ride follows the original GPX even where scenery and route data disagree.
 

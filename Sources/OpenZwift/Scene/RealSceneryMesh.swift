@@ -6,7 +6,8 @@ import simd
 enum RealSceneryMesh {
     static func build(track: RealTrack, distance: Double, features: [RealMapFeature],
                       tiles: [RealTileID:RealHeightTile], mapped: Bool, partial: Bool,
-                      revision: Int, roam: RoamPose? = nil, coverage: Set<RealTileID>? = nil) -> RealScenerySnapshot? {
+                      revision: Int, roam: RoamPose? = nil, coverage: Set<RealTileID>? = nil,
+                      enhancements: [RealTileID:MapTile] = [:]) -> RealScenerySnapshot? {
         let rider, center: SceneryPoint
         if track.isRoaming {
             guard mapped else { return nil }
@@ -30,7 +31,9 @@ enum RealSceneryMesh {
             }
         }
         guard !Task.isCancelled else { return nil }
-        let terrain = RealSceneryTerrain(track:track,distance:distance,at:center,tiles:tiles,areas:local)
+        let photos = enhancements.filter { $0.value.style == .realistic }
+        let combined = terrainTiles(tiles,adding:enhancements)
+        let terrain = RealSceneryTerrain(track:track,distance:distance,at:center,tiles:combined,areas:local)
         var surface = track.isRoaming ? RoamSurface(land:terrain,coverage:coverage) : nil
         if track.isRoaming {
             for shape in local where shape.layer == "water" && shape.kind == 3 { surface?.addObstacle(shape) }
@@ -38,6 +41,8 @@ enum RealSceneryMesh {
         var mesh = WorldMesh()
         mesh.vertices.reserveCapacity(510_000)
         terrain.draw(&mesh)
+        drape(photos,track:track,from:0,onto:&mesh)
+        guard !Task.isCancelled else { return nil }
 
         // Prioritise nearby streets above footpaths, then fill in paths while
         // there is room. Trim detail in dense cities, never the rider's GPX.
@@ -86,7 +91,7 @@ enum RealSceneryMesh {
             guard !Task.isCancelled else { return nil }
             if mesh.vertices.count >= (track.isRoaming ? shadowStart+230_000 : 505_000) { break }
             guard let exterior = building.paths.first, seen.insert(exterior).inserted else { continue }
-            if extrude(building,near:sqrt(d),rider:rider,on:terrain,detail:&detail,into:&mesh) {
+            if extrude(building,near:sqrt(d),rider:rider,on:terrain,detail:&detail,into:&mesh,photos:photos) {
                 count += 1
                 occupied.addObstacle(building)
             }
@@ -95,7 +100,13 @@ enum RealSceneryMesh {
         street.occupied = occupied
         street.furniture(local,distance:distance,into:&mesh)
         street.vegetation(local,into:&mesh)
-        let label = mapped ? (tiles.isEmpty ? "Map only" : "Map + terrain") : "Terrain only"
+        let label: String
+        if enhancements.isEmpty {
+            label = mapped ? (tiles.isEmpty ? "Map only" : "Map + terrain") : "Terrain only"
+        } else {
+            let style = photos.isEmpty ? "Game look" : photos.count == enhancements.count ? "Realistic" : "Mixed"
+            label = "AI · " + style
+        }
         return RealScenerySnapshot(trackID:track.id,revision:revision,context:mesh,shadowStart:shadowStart,
                                    mapRoads:roads,areaLabel:place,description:label+(partial ? " · partial" : ""),
                                    partial:partial,buildingCount:count,roamSurface:track.isRoaming ? occupied : nil)

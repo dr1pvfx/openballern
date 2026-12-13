@@ -15,6 +15,7 @@ struct MapOverview: View {
 
     @State private var source = RealScenerySource()
     @State private var fraction = 0.0
+    @State private var aerial = true
     @State private var revision = 0
     @State private var snapshot: RealScenerySnapshot?
     @State private var renderedDistance = 0.0
@@ -25,8 +26,16 @@ struct MapOverview: View {
             ZStack {
                 Paint.ink
                 if let snapshot {
-                    MapInspection(track: track, snapshot: snapshot, distance: renderedDistance)
+                    MapInspection(track: track, snapshot: snapshot, distance: renderedDistance, aerial: aerial)
                         .allowsHitTesting(false)
+                        .overlay(alignment: .topTrailing) {
+                            Picker("Camera", selection: $aerial) {
+                                Text("Aerial").tag(true)
+                                Text("Road").tag(false)
+                            }.labelsHidden().pickerStyle(.segmented).frame(width: 128)
+                                .padding(4).background(Paint.ink.opacity(0.85), in: RoundedRectangle(cornerRadius: 9))
+                                .padding(8)
+                        }
                         .overlay(alignment: .bottomLeading) {
                             if snapshot.mapCredits.contains(where: { $0.contains(MapLibrary.satelliteCredit) }) {
                                 Text(MapLibrary.satelliteCredit).font(.system(size: 10)).foregroundStyle(.white)
@@ -67,6 +76,7 @@ private struct MapInspection: NSViewRepresentable {
     let track: RealTrack
     let snapshot: RealScenerySnapshot
     let distance: Double
+    let aerial: Bool
 
     func makeNSView(context: Context) -> RideSceneView {
         let view = RideSceneView(frame: .zero)
@@ -75,6 +85,7 @@ private struct MapInspection: NSViewRepresentable {
     }
 
     func updateNSView(_ view: RideSceneView, context: Context) {
+        view.aerialPreview = aerial
         guard view.scenery?.revision != snapshot.revision else { return }
         view.world = .real(track)
         view.scenery = snapshot

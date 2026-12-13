@@ -255,9 +255,11 @@ final class MapStudioTests: XCTestCase {
     func testOnlyExplicitMemberSubmissionUsesAuthenticatedServer() async throws {
         let online = Multiplayer(session: session())
         XCTAssertNil(online.mapSubmission)
+        XCTAssertEqual(online.mapServer.url, OnlineServer.defaultMaps.url)
         online.address = server.url.absoluteString
         await online.join(.login, username: "test", password: "example1", participateOnJoin: false)
         online.address = "https://other.invalid"
+        XCTAssertEqual(online.mapServer.url, server.url)
         let target = try XCTUnwrap(online.mapSubmission)
         XCTAssertEqual(target.server.url, server.url)
         try await target.send(MapTile.decode(mapData()))
@@ -303,11 +305,16 @@ final class MapStudioTests: XCTestCase {
                                           online: false, style: style)
             let snapshot = try XCTUnwrap(scene)
             XCTAssertTrue(snapshot.description.contains(style.title))
+            view.aerialPreview = false
             view.scenery = snapshot
             view.update(distance: 1250, speed: 9, cadence: 80, grade: track.grade(at: 1250))
             let image = try XCTUnwrap(view.snapshot().tiffRepresentation)
             pictures.append(image)
             try savePreview(image, name: style.rawValue)
+            view.aerialPreview = true
+            let aerial = try XCTUnwrap(view.snapshot().tiffRepresentation)
+            XCTAssertNotEqual(image, aerial)
+            try savePreview(aerial, name: style.rawValue + "-aerial")
         }
         XCTAssertNotEqual(pictures.first, pictures.last)
     }

@@ -96,10 +96,3 @@ struct MapSubmission {
         }
     }
 }
-
-extension Multiplayer {
-    var mapSubmission: MapSubmission? {
-        guard let account = connectedUpload else { return nil }
-        return MapSubmission(server: account.server, session: account.session, identity: account.identity)
-    }
-}
