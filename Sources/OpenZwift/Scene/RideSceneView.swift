@@ -164,8 +164,21 @@ final class RideSceneView: MTKView, MTKViewDelegate {
         }
     }
 
-    init(frame: NSRect) {
-        let gpu = MTLCreateSystemDefaultDevice()
+    var mapYaw: Float? {
+        get { frameState.mapYaw }
+        set {
+            guard newValue != frameState.mapYaw else { return }
+            frameState.mapYaw = newValue
+            needsDisplay = true
+        }
+    }
+
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        mapYaw == nil ? super.hitTest(point) : nil
+    }
+
+    init(frame: NSRect, mapSource: RideSceneView? = nil) {
+        let gpu = mapSource?.device ?? MTLCreateSystemDefaultDevice()
         super.init(frame: frame, device: gpu)
         isPaused = true
         enableSetNeedsDisplay = true
@@ -174,6 +187,19 @@ final class RideSceneView: MTKView, MTKViewDelegate {
         depthStencilPixelFormat = .depth32Float
         clearDepth = 0
         sampleCount = gpu.supportsTextureSampleCount(4) ? 4 : 1
+        if let source = mapSource {
+            // SwiftUI layers this view between MapKit and the HUD. Both
+            // views use the same GPU resources, including the equipped kit.
+            frameState.mapYaw = 0
+            renderer = source.renderer
+            equipped = source.kit
+            frameState.model = equipped.model
+            frameState.body = source.riderBody
+            layer?.isOpaque = false
+            clearColor = MTLClearColorMake(0, 0, 0, 0)
+            delegate = self
+            return
+        }
         do {
             renderer = try RideRenderer(gpu: gpu, samples: sampleCount)
             delegate = self
@@ -261,6 +287,7 @@ enum RiderMotion {
 }
 
 private struct RideCamera {
+    var mapYaw: Float?
     var scenery: RealScenerySnapshot?
     var roam: RoamPose?
     var weather: RideWeather?
@@ -339,21 +366,28 @@ private struct RideCamera {
         let steering = isRoaming ? roam : nil
         let r = steering?.roadPoint ?? world.sample(meters)
         let fwd = r.forward
-        let rider = isRoaming ? r.p : r.point(1.48)
+        let rider = mapYaw == nil ? (isRoaming ? r.p : r.point(1.48)) : .zero
         let terrainUp = normalize(cross(r.right, fwd))
         let bend: Float
         if isRoaming { bend = Float(steering?.curvature ?? 0) }
         else { bend = dot(world.sample(meters+5).forward,r.right) / 5 }
         let load = bend * speed * speed / 9.81
         let lean = isRoaming ? min(0.43,max(-0.43,atan(load))) : min(0.23,max(-0.23,load))
-        let bike = pose(rider, x:r.right, y:terrainUp, z:-fwd) * spin(-lean,south)
+        let basis = mapYaw.map { spin(-$0, up) } ?? pose(rider, x:r.right, y:terrainUp, z:-fwd)
+        let bike = basis * spin(-lean,south)
         let wide = mode == 1, cockpit = mode == 2, profile = mode == 4
         let back: Float = cockpit ? -0.61 : (wide ? 7.6 : 5.32)
         let height: Float = cockpit ? 1.56 : (wide ? 3.24 : 2.13)
         let side: Float = wide ? -2.35 : (cockpit ? 0 : -0.72)
         // Stay just inside the road edge, away from guardrails and trees.
         var eye: V3, look: V3
-        if profile {
+        if mapYaw != nil {
+            // MapKit's camera points down from the vertical. Use the same
+            // eye and 30° vertical field of view, in rider-local metres.
+            let tilt = RealMapCamera.Frame.pitchRadians
+            eye = V3(0, RealMapCamera.Frame.height, RealMapCamera.Frame.setback)
+            look = V3(0, -cos(tilt), -sin(tilt))
+        } else if profile {
             let offset = r.right * Float(2.15) - fwd * Float(0.28)
             eye = rider + offset + terrainUp * Float(1.03)
             let target = rider + terrainUp * Float(0.94) + fwd * Float(0.12)
@@ -385,7 +419,8 @@ private struct RideCamera {
         let right = normalize(cross(look,up))
         let above = cross(right,look)
         let view = pose(eye,x:right,y:above,z:-look).inverse
-        let tangent: Float = profile ? 0.64 : (cockpit ? 0.6 : (wide ? 0.511 : 0.452))
+        let gameTangent: Float = profile ? 0.64 : (cockpit ? 0.6 : (wide ? 0.511 : 0.452))
+        let tangent = mapYaw == nil ? gameTangent : tan(Float.pi / 12)
         // Reversed infinite projection for stable details at the road surface.
         let projection = simd_float4x4(.init(1/(tangent*aspect),0,0,0), .init(0,1/tangent,0,0),
                                         .init(0,0,0,-1), .init(0,0,0.03,0))
@@ -401,7 +436,7 @@ private struct RideCamera {
         let bikeView = pose(rider+up*0.68, x:lightX, y:lightY, z:sun).inverse
         let frame = SceneFrame(projection: projection * view, light: lightProjection * lightView,
                                bikeLight: bikeLight * bikeView, bike: bike.inverse,
-                               eye: .init(eye,1), sun: .init(sun,time),
+                               eye: .init(eye,mapYaw == nil ? 1 : -1), sun: .init(sun,time),
                                across: .init(right*(tangent*aspect),0), above: .init(above*tangent,RiderMotion.blink(at: time)),
                                forward: .init(look,0))
         // The GPX horizon is 55 m below the route. An anchor has no minimum
@@ -561,7 +596,8 @@ private final class RideRenderer {
 
     func draw(_ state: RideCamera, _ pass: MTLRenderPassDescriptor, _ size: CGSize) -> MTLCommandBuffer? {
         guard size.width > 0, size.height > 0, let cmd = queue.makeCommandBuffer() else { return nil }
-        if state.mode != 3 && (world != state.world || world.track !== state.world.track) {
+        let drawWorld = state.mode != 3 && state.mapYaw == nil
+        if drawWorld && (world != state.world || world.track !== state.world.track) {
             world = state.world
             activeBlock = nil
             terrain.removeAll()
@@ -570,7 +606,7 @@ private final class RideRenderer {
             if let next = Batch(gpu,Coast.horizon(world:world)) { backdrop = next }
         }
         let snapshot = state.scenery?.trackID == world.track?.id ? state.scenery : nil
-        if state.mode != 3 && revision != snapshot?.revision {
+        if drawWorld && revision != snapshot?.revision {
             if (revision == nil) != (snapshot == nil) {
                 activeBlock = nil
                 terrain.removeAll()
@@ -580,7 +616,7 @@ private final class RideRenderer {
         }
         let block = Int(floor(state.meters / Float(Coast.block)))
         let range = (block-1)...(block+5)
-        if state.mode != 3 && !state.isRoaming && activeBlock != block {
+        if drawWorld && !state.isRoaming && activeBlock != block {
             activeBlock = block
             terrain = terrain.filter { range.contains($0.key) }
             for i in range where terrain[i] == nil {
@@ -597,7 +633,7 @@ private final class RideRenderer {
         var (frame,joints) = state.transforms(Float(size.width / size.height))
         if state.mode == 3 && state.focus != .full { frame.horizon.w = 1 }
         if state.mode != 3 {
-            frame.lighting(world,weather:state.weather)
+            if drawWorld { frame.lighting(world,weather:state.weather) }
             if state.green { frame.jersey.x = RiderPack.jersey | 0x01000000 }
         }
         func bind(_ encoder: MTLRenderCommandEncoder) {
@@ -607,7 +643,7 @@ private final class RideRenderer {
             }
         }
         var carBones = [simd_float4x4]()
-        if state.mode != 3, !state.isRoaming, let pass = state.traffic {
+        if drawWorld, !state.isRoaming, let pass = state.traffic {
             if carMesh?.car != pass.car {
                 carMesh = Batch(gpu,pass.car.mesh()).map { (pass.car,$0) }
             }
@@ -624,21 +660,23 @@ private final class RideRenderer {
         shadowPass.depthAttachment.loadAction = .clear
         shadowPass.depthAttachment.clearDepth = 0
         shadowPass.depthAttachment.storeAction = .store
-        guard let map = cmd.makeRenderCommandEncoder(descriptor:shadowPass) else { return nil }
-        map.setRenderPipelineState(shadows)
-        map.setDepthStencilState(depth)
-        bind(map)
-        if state.mode != 3 { contextBatch?.draw(map,shadow:true) }
-        for i in (block-1)...(block+1) { terrain[i]?.draw(map,shadow:true) }
-        if !carBones.isEmpty, let pass = state.traffic, pass.gap < 60 {
-            // Articulated meshes normally use the rider's close-up light.
-            // Project the whole car into the wider roadside shadow map.
-            var carFrame = frame
-            carFrame.bikeLight = frame.light
-            map.setVertexBytes(&carFrame,length:MemoryLayout<SceneFrame>.stride,index:1)
-            drawCar(map)
+        if drawWorld {
+            guard let map = cmd.makeRenderCommandEncoder(descriptor:shadowPass) else { return nil }
+            map.setRenderPipelineState(shadows)
+            map.setDepthStencilState(depth)
+            bind(map)
+            contextBatch?.draw(map,shadow:true)
+            for i in (block-1)...(block+1) { terrain[i]?.draw(map,shadow:true) }
+            if !carBones.isEmpty, let pass = state.traffic, pass.gap < 60 {
+                // Articulated meshes normally use the rider's close-up light.
+                // Project the whole car into the wider roadside shadow map.
+                var carFrame = frame
+                carFrame.bikeLight = frame.light
+                map.setVertexBytes(&carFrame,length:MemoryLayout<SceneFrame>.stride,index:1)
+                drawCar(map)
+            }
+            map.endEncoding()
         }
-        map.endEncoding()
 
         shadowPass.depthAttachment.texture = bikeAtlas
         guard let detail = cmd.makeRenderCommandEncoder(descriptor:shadowPass) else { return nil }
@@ -658,7 +696,7 @@ private final class RideRenderer {
         draw.setRenderPipelineState(opaque)
         draw.setDepthStencilState(depth)
         if state.mode != 2 { cyclist.draw(draw) }
-        if state.mode != 3 {
+        if drawWorld {
             for i in range { terrain[i]?.draw(draw) }
             contextBatch?.draw(draw)
             backdrop.draw(draw)
@@ -695,7 +733,7 @@ private final class RideRenderer {
             }
             if !state.pack.isEmpty { bind(draw) }
         }
-        if let ghost = state.ghostJoints() {
+        if drawWorld, let ghost = state.ghostJoints() {
             ghost.withUnsafeBytes { bytes in
                 draw.setVertexBytes(bytes.baseAddress!,length:bytes.count,index:2)
             }

@@ -112,7 +112,7 @@ struct SetupPanel: View {
     }
 
     private var mapInfo: some View {
-        Label("Apple Maps  ·  3D coverage varies  ·  C for camera", systemImage: "globe.europe.africa")
+        Label("Apple Maps  ·  Chase view  ·  3D coverage varies", systemImage: "globe.europe.africa")
             .font(.system(size: 12, weight: .medium)).foregroundStyle(Paint.mint)
             .lineLimit(1).minimumScaleFactor(0.85)
     }

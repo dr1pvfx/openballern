@@ -11,21 +11,23 @@ var bikePattern = regexp.MustCompile(`^[a-zA-Z0-9]{1,24}$`)
 var trackWorld = regexp.MustCompile(`^gpx-[0-9a-f]{1,32}$`)
 
 type message struct {
-	Type      string   `json:"type"`
-	ID        string   `json:"id"`
-	Distance  float64  `json:"distance"`
-	Speed     float64  `json:"speed"`
-	SoloSpeed float64  `json:"soloSpeed,omitempty"`
-	Watts     int      `json:"watts"`
-	RPM       int      `json:"rpm"`
-	Ascent    float64  `json:"ascent"`
-	Bike      string   `json:"bike"`
-	Color     int      `json:"color"`
-	Paused    bool     `json:"paused"`
-	Design    *string  `json:"design,omitempty"`
-	Friends   *bool    `json:"friends,omitempty"`
-	Latitude  *float64 `json:"latitude,omitempty"`
-	Longitude *float64 `json:"longitude,omitempty"`
+	Type       string   `json:"type"`
+	ID         string   `json:"id"`
+	Distance   float64  `json:"distance"`
+	Speed      float64  `json:"speed"`
+	SoloSpeed  float64  `json:"soloSpeed,omitempty"`
+	Watts      int      `json:"watts"`
+	RPM        int      `json:"rpm"`
+	Ascent     float64  `json:"ascent"`
+	Bike       string   `json:"bike"`
+	Color      int      `json:"color"`
+	Paused     bool     `json:"paused"`
+	Design     *string  `json:"design,omitempty"`
+	Friends    *bool    `json:"friends,omitempty"`
+	Voice      bool     `json:"voice,omitempty"`
+	VoiceToken bool     `json:"voiceToken,omitempty"`
+	Latitude   *float64 `json:"latitude,omitempty"`
+	Longitude  *float64 `json:"longitude,omitempty"`
 }
 
 func (m message) valid() bool {
