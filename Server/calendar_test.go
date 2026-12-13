@@ -4,21 +4,11 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"io"
-	"net/http"
 	"strings"
 	"testing"
 	"time"
 	"unicode/utf8"
 )
-
-func calendarFixture(t *testing.T) *fixture {
-	return local(t, func(a *app) {
-		original := a.ServeMux
-		a.ServeMux = http.NewServeMux()
-		a.calendar()
-		a.Handle("/", original)
-	})
-}
 
 func (f *fixture) subscription(t *testing.T, who ticket, action string, active bool) string {
 	t.Helper()
@@ -72,7 +62,7 @@ func (f *fixture) feed(t *testing.T, path string, events int) string {
 }
 
 func TestCalendarCredentials(t *testing.T) {
-	f := calendarFixture(t)
+	f := local(t)
 	a, b := f.member(t, "Alice"), f.member(t, "Bert")
 	var guest ticket
 	f.api(t, "/v1/guest", struct{}{}, "", 200, &guest)
@@ -100,7 +90,7 @@ func TestCalendarCredentials(t *testing.T) {
 }
 
 func TestCalendarScheduledRides(t *testing.T) {
-	f := calendarFixture(t)
+	f := local(t)
 	host, guest := f.member(t, "Alice"), f.member(t, "Bert")
 	f.pair(t, host, guest)
 	mine := f.subscription(t, host, "rotate", true)
