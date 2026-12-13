@@ -52,13 +52,15 @@ func newApp(db *store) *app {
 	ctx, cancel := context.WithCancel(context.Background())
 	a := &app{
 		ServeMux: http.NewServeMux(), db: db, hub: newHub(db), cancel: cancel, done: make(chan struct{}),
-		links: newConnections(), workers: make(chan struct{}, 4), guests: make(map[[32]byte]session), rates: make(map[string]bucket),
+		links:   newConnections(),
+		workers: make(chan struct{}, 4), guests: make(map[[32]byte]session), rates: make(map[string]bucket),
 		maxRiders: defaultRiders, maxPerIP: defaultPerIP, sockets: make(map[string]int),
 		requests: make(chan struct{}, 128), downloads: make(chan struct{}, 24),
 	}
 	a.statusPage()
 	a.website()
 	a.connectionRoutes()
+	a.calendar()
 	a.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) {
 		if a.hub.storeError.Load() {
 			fail(w, 503, "Storage unavailable")

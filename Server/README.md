@@ -51,6 +51,8 @@ For local downloads place `openballern-macOS-arm64.zip` at the site root. Publis
 
 Serve `Website/` with `-site` and open `/connections` on the same origin. Sign in with an openballern account. Each authorization opens a provider tab. Approve access, then return to the first tab. Use **Refresh** if necessary. Connect and disconnect are independent for each provider. Signing out ends the browser session and leaves the connections available to the same account on the Mac. Guests cannot manage links or upload.
 
+In the Mac development build, choose **Share → Connected apps** from History or the ride summary. Use the same server and account as on the website. **Manage connections** opens its website without passing any credentials in the link. After linking, choose **Refresh** on the Mac and select **Upload** beside one destination. Use **Check status** for a pending job. **Share → Strava on this Mac** still supports the personal Strava setup. These options work independently, so check the provider before sending the same ride another way.
+
 Providers are disabled by default. Manual import links and the group calendar work without provider credentials. For hosted uploads, set these environment variables on the server only.
 
 - `OPENBALLERN_ORIGIN` is the canonical HTTPS origin without a path. Plain HTTP is accepted only for localhost, 127.0.0.1 and ::1 development. Keep the port if nonstandard. The proxy must preserve the host.

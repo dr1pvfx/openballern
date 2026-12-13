@@ -200,3 +200,28 @@ func TestProviderErrorHandling(t *testing.T) {
 		}
 	}
 }
+
+func TestOnlyTerminalProviderErrorsClearPendingReceipt(t *testing.T) {
+	var posts, polls atomic.Int32
+	f := withConnections(t, func(r *http.Request) (int, string) {
+		if r.Method == "POST" {
+			posts.Add(1)
+			return 202, `{"task":{"id":12,"status":"pending"}}`
+		}
+		if polls.Add(1) == 1 {
+			return 429, ""
+		}
+		return 404, ""
+	})
+	m := f.member(t, "rider")
+	addLink(t, f, m, "ridewithgps")
+	for i, want := range []int32{1, 1, 2} {
+		postFIT(t, f, m, "ridewithgps", "123", sampleFIT(), 200)
+		if posts.Load() != want {
+			t.Fatalf("unexpected provider POST at step %d", i)
+		}
+		if i < 2 {
+			f.api(t, "/v1/connections/ridewithgps/uploads/12", nil, m.Token, []int{429, 404}[i], nil)
+		}
+	}
+}

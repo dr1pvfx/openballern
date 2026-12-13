@@ -223,8 +223,14 @@ func (a *app) checkRide(w http.ResponseWriter, r *http.Request, s session, p pro
 	req.Header.Set("Authorization", "Bearer "+token)
 	out, err = a.links.uploadResponse(req, p, id)
 	if err != nil {
-		if errors.Is(err, processingFailed) {
-			a.db.Exec("DELETE FROM upload_receipts WHERE account=? AND provider=? AND upload=?", s.ID, p.id, id)
+		// A terminal rejection or missing task cannot resume. Keep pending
+		// receipts on timeouts, rate limits and authorization failures.
+		var failure problem
+		if errors.As(err, &failure) && (failure.status == 404 || failure.status == 422) {
+			if _, dbErr := a.db.Exec("DELETE FROM upload_receipts WHERE account=? AND provider=? AND upload=?", s.ID, p.id, id); dbErr != nil {
+				unavailable(w)
+				return
+			}
 		}
 		socialReply(w, nil, err)
 		return
@@ -306,6 +312,7 @@ func (c *connections) submit(ctx context.Context, p provider, token string, fit 
 // provider's task URL or expose arbitrary response text to the rider.
 func (c *connections) uploadResponse(req *http.Request, p provider, want string) (uploadResult, error) {
 	out := uploadResult{Status: "processing"}
+	matches := func(id string) bool { return uploadNumber.MatchString(id) && (want == "" || id == want) }
 	if p.id == "strava" {
 		var v struct {
 			ID       int64  `json:"id"`
@@ -322,6 +329,9 @@ func (c *connections) uploadResponse(req *http.Request, p provider, want string)
 				return uploadResult{}, badProvider
 			}
 			out.Upload = v.IDString
+		}
+		if !matches(out.Upload) {
+			return uploadResult{}, badProvider
 		}
 		if v.Error != "" {
 			if !strings.Contains(strings.ToLower(v.Error), "duplicate of activity") {
@@ -351,6 +361,9 @@ func (c *connections) uploadResponse(req *http.Request, p provider, want string)
 		}
 		task := v.Task
 		out.Upload = strconv.FormatInt(task.ID, 10)
+		if !matches(out.Upload) {
+			return uploadResult{}, badProvider
+		}
 		switch task.Status {
 		case "pending":
 		case "completed":
@@ -365,9 +378,6 @@ func (c *connections) uploadResponse(req *http.Request, p provider, want string)
 		default:
 			return uploadResult{}, badProvider
 		}
-	}
-	if !uploadNumber.MatchString(out.Upload) || (want != "" && out.Upload != want) {
-		return uploadResult{}, badProvider
 	}
 	return out, nil
 }
