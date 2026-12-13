@@ -20,6 +20,12 @@ func TestCompanionBrowser(t *testing.T) {
 			t.Cleanup(func() { site.Close() })
 			f := local(t, func(a *app) { a.site = site })
 			cmd := exec.CommandContext(t.Context(), "node", "../scripts/"+suite+"-smoke.cjs", f.URL)
+			if suite == "auth" {
+				owner := f.member(t, "organizer")
+				club := f.clubChange(t, owner, clubChange{Action: "create", Name: "Morning Ride"}, 200)
+				invite := f.clubChange(t, owner, clubChange{Action: "share", ID: club.ID}, 200)
+				cmd.Env = append(os.Environ(), "TEST_COMPANION_INVITE="+invite.Token)
+			}
 			cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
 			if err := cmd.Run(); err != nil {
 				t.Fatal(err)
