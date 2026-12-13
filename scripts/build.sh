@@ -1,8 +1,11 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
+if [[ -z ${OPENBALLERN_HEAVY_TICKET:-} ]]; then
+    exec ./scripts/heavy -- ./scripts/build.sh "$@"
+fi
 app="$PWD/dist/openballern.app"
-swift build -c release -j 4 --product openballern \
+swift build -c release -j "$OPENBALLERN_JOBS" --product openballern \
     -Xswiftc -file-prefix-map -Xswiftc "$PWD=." \
     -Xswiftc -debug-prefix-map -Xswiftc "$PWD=."
 bin="$(swift build -c release --show-bin-path)/openballern"

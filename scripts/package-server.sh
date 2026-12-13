@@ -2,6 +2,9 @@
 # Cross-compile the Linux service. Optionally bundle an existing signed app.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+if [[ -z ${OPENBALLERN_HEAVY_TICKET:-} ]]; then
+    exec ./scripts/heavy -- ./scripts/package-server.sh "$@"
+fi
 arch=${GOARCH:-amd64}
 case "$arch" in amd64|arm64) ;; *) echo 'Set GOARCH=amd64 or arm64' >&2; exit 2 ;; esac
 out="$PWD/dist/openballern-linux-$arch.tar.gz"

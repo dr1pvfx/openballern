@@ -1,0 +1,197 @@
+#!/usr/bin/env python3
+"""Verify the current managed worktree, then integrate its GitHub PR into dev."""
+import argparse
+import fcntl
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+import time
+
+BASE = "origin/dev"
+FIELDS = ("number,url,state,isDraft,isCrossRepository,baseRefName,headRefName,"
+          "headRefOid,mergeable,mergeStateStatus,reviewDecision,statusCheckRollup")
+
+
+def run(*cmd, cwd=None):
+    subprocess.run(cmd, check=True, cwd=cwd)
+
+
+def output(*cmd):
+    return subprocess.check_output(cmd, text=True).strip()
+
+
+def git(*args):
+    return output("git", *args)
+
+
+def fetch():
+    run("git", "fetch", "--no-tags", "--no-write-fetch-head", "origin",
+        "refs/heads/dev:refs/remotes/origin/dev")
+    return git("rev-parse", BASE)
+
+
+def require_clean():
+    if git("status", "--porcelain", "--untracked-files=all"):
+        sys.exit("Commit only your intended changes and leave the task tree clean before landing.")
+
+
+def repository():
+    def parse(url):
+        match = re.fullmatch(r"(?:https://github\.com/|git@github\.com:|ssh://git@github\.com/)"
+                             r"([\w.-]+/[\w.-]+?)(?:\.git)?", url)
+        if not match:
+            sys.exit("Expected a GitHub origin with a single repository URL.")
+        return match[1]
+
+    repo = parse(git("remote", "get-url", "origin"))
+    if repo != parse(git("remote", "get-url", "--push", "--all", "origin")):
+        sys.exit("Fetch and push destinations differ.")
+    return repo
+
+
+def verify(base, extra):
+    run("scripts/worktree", "check")
+    run("git", "diff", "--check", base, "HEAD")
+    paths = subprocess.check_output(
+        ["git", "diff", "--name-only", "--no-renames", "-z", base, "HEAD"]
+    ).decode(errors="surrogateescape").split("\0")[:-1]
+    if not paths:
+        sys.exit("No changes to land on dev.")
+    checks = ["Path ownership and git diff --check"]
+    for path in paths:
+        if path.endswith(".sh") and Path(path).is_file():
+            run("bash", "-n", "--", path)
+            if "Shell syntax" not in checks:
+                checks.append("Shell syntax")
+        if path.endswith((".js", ".cjs", ".mjs")) and Path(path).is_file():
+            run("node", "--check", "./" + path)
+            if "JavaScript syntax" not in checks:
+                checks.append("JavaScript syntax")
+    if any(p.startswith("scripts/") or p == "AGENTS.md" for p in paths):
+        run(sys.executable, "-B", "-m", "unittest", "discover", "-s", "scripts/tests")
+        checks.append("Workflow tests")
+    if any(p.startswith(("Sources/", "Tests/", "Resources/")) or
+           p in ("Package.swift", "Package.resolved") for p in paths):
+        run("scripts/heavy", "--", "swift", "test")
+        checks.append("swift test")
+    if any(p.startswith(("Server/", "Website/", "deploy/")) for p in paths):
+        run("../scripts/heavy", "--", "go", "test", "./...", cwd="Server")
+        checks.append("go test ./... in Server")
+    if extra:
+        run("scripts/heavy", "--", *extra)
+        checks.append("Task-specific check")
+    require_clean()
+    return checks
+
+
+def validate(pr, branch, head=None):
+    if (pr["state"] != "OPEN" or pr["isCrossRepository"] or pr["baseRefName"] != "dev"
+            or pr["headRefName"] != branch or (head and pr["headRefOid"] != head)):
+        sys.exit("Unexpected PR target, source or commit. Refusing to modify this PR.")
+
+
+def pull_request(gh, branch, head, title, summary, checks):
+    existing = json.loads(gh("list", "--state", "open", "--head", branch, "--json", FIELDS))
+    if len(existing) > 1:
+        sys.exit("Multiple open PRs for this branch. Resolve the ambiguity before retrying.")
+    if existing:
+        validate(existing[0], branch)
+    run("git", "push", "--no-follow-tags", "origin", head + ":refs/heads/" + branch)
+    if existing:
+        url = existing[0]["url"]
+    else:
+        body = summary + "\n\n### Local checks\n\n- " + "\n- ".join(checks)
+        url = gh("create", "--draft", "--base", "dev", "--head", branch,
+                 "--title", title, "--body", body)
+    pr = json.loads(gh("view", url, "--json", FIELDS))
+    print(pr["url"], flush=True)
+    validate(pr, branch, head)
+    number = str(pr["number"])
+    if pr["isDraft"]:
+        gh("ready", number)
+
+    deadline = time.monotonic() + 1200
+    while True:
+        pr = json.loads(gh("view", number, "--json", FIELDS))
+        validate(pr, branch, head)
+        if pr["isDraft"] or pr["reviewDecision"] in ("CHANGES_REQUESTED", "REVIEW_REQUIRED"):
+            sys.exit("PR needs attention or review. Resolve before retrying.")
+        if pr["mergeable"] == "CONFLICTING":
+            sys.exit("PR conflicts with dev. Sync, resolve and retry.")
+        pending = False
+        for check in pr["statusCheckRollup"]:
+            state = check.get("conclusion") or check.get("state") or "PENDING"
+            if state in ("PENDING", "EXPECTED"):
+                pending = True
+            elif state not in ("SUCCESS", "NEUTRAL", "SKIPPED"):
+                sys.exit("A GitHub check failed or was cancelled. Fix it and retry.")
+        if not pending and pr["mergeable"] == "MERGEABLE" and pr["mergeStateStatus"] == "CLEAN":
+            return number
+        if pr["mergeStateStatus"] == "BEHIND":
+            return None
+        if time.monotonic() >= deadline:
+            sys.exit("PR still pending or blocked after 20 minutes. Inspect GitHub before retrying.")
+        time.sleep(5)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--title", help="PR title (defaults to the most recent task commit)")
+    parser.add_argument("--summary", help="public PR summary (defaults to the title)")
+    parser.add_argument("extra", nargs=argparse.REMAINDER, help="optional -- COMMAND [ARG...] for extra validation")
+    args = parser.parse_args()
+    extra = args.extra[1:] if args.extra[:1] == ["--"] else args.extra
+    if os.getenv("OPENBALLERN_HEAVY_TICKET"):
+        sys.exit("Run scripts/land outside the heavy queue. It queues individual checks itself.")
+    os.chdir(git("rev-parse", "--show-toplevel"))
+    branch = git("branch", "--show-current")
+    if not branch.startswith("codex/") or not Path(".git").is_file():
+        sys.exit("Land only a managed codex/ branch in its own linked worktree.")
+    repo = repository()
+
+    def gh(*args):
+        return output("gh", "pr", "--repo", repo, *args)
+
+    common = Path(git("rev-parse", "--git-common-dir"))
+    print("Waiting for the dev integration lock…", flush=True)
+    with (common / "openballern-land.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        require_clean()
+        for _ in range(3):
+            base = fetch()
+            run("scripts/worktree", "check")
+            if subprocess.run(["git", "merge-base", "--is-ancestor", base, "HEAD"]).returncode:
+                run("git", "merge", "--no-edit", base)
+            head = git("rev-parse", "HEAD")
+            title = args.title or git("log", "--no-merges", "-1", "--format=%s", base + "..HEAD")
+            checks = verify(base, extra)
+            if git("rev-parse", "HEAD") != head or git("branch", "--show-current") != branch:
+                sys.exit("Branch changed during verification. Retry from a clean task tree.")
+            number = pull_request(gh, branch, head, title, args.summary or title, checks)
+            if fetch() != base:
+                print("dev advanced. Revalidating the combined changes.", flush=True)
+                continue
+            if number is None:
+                sys.exit("GitHub reports a stale branch. Check the PR and retry.")
+            gh("merge", number, "--merge", "--match-head-commit", head)
+            for _ in range(6):
+                if subprocess.run(["git", "merge-base", "--is-ancestor", head, fetch()]).returncode == 0:
+                    print(f"Verified {head[:12]} on origin/dev.")
+                    return
+                time.sleep(2)
+            sys.exit("Merge requested but not yet verified on origin/dev. Check GitHub before cleanup.")
+        sys.exit("dev kept moving. Run scripts/land again.")
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except subprocess.CalledProcessError as error:
+        sys.exit(error.returncode)
+    except (OSError, ValueError) as error:
+        sys.exit(str(error))
+    except KeyboardInterrupt:
+        sys.exit(130)
