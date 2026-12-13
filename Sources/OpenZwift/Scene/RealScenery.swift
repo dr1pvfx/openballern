@@ -107,7 +107,7 @@ struct RealScenerySnapshot: Sendable {
     let shadowStart: Int
     let mapRoads: [[SIMD2<Double>]]
     let areaLabel: String?
-    var description: String
+    let description: String
     let partial: Bool
     let buildingCount: Int
     private(set) var roamSurface: RoamSurface? = nil
@@ -369,19 +369,22 @@ actor RealScenerySource {
         if track.isRoaming {
             guard let center = maps.first, coverage.contains(center) else { return nil }
         }
+        let source: RealSceneryMesh.MapSource
+        if bundled > 0 && bundled == enhancements.count {
+            source = .premade
+        } else if downloaded && enhancements.isEmpty && !online {
+            source = .downloaded
+        } else {
+            source = .custom
+        }
         var scene = RealSceneryMesh.build(track:track,distance:distance,features:features,tiles:tiles,
                                           mapped:hasMap,partial:partial,revision:revision,roam:roam,
-                                          coverage:coverage,enhancements:enhancements)
+                                          coverage:coverage,enhancements:enhancements,mapSource:source)
         var credits = Set(enhancements.values.map(\.credit))
         if downloaded {
             credits.insert("OpenFreeMap · © OpenMapTiles · © OpenStreetMap contributors (ODbL) · Mapzen terrain on AWS")
         } else if surveyed && bundled == 0 {
             credits.insert("© OpenStreetMap contributors (ODbL) · https://osm.org/copyright")
-        }
-        if bundled > 0, bundled == enhancements.count, let label = scene?.description {
-            scene?.description = label.replacingOccurrences(of: "AI · ", with: "Premade · ")
-        } else if downloaded && enhancements.isEmpty && !online {
-            scene?.description = "Offline · Game look" + (partial ? " · partial" : "")
         }
         scene?.mapCredits = credits.sorted()
         return scene
