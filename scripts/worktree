@@ -1,0 +1,172 @@
+#!/usr/bin/env python3
+"""Coordinate short-lived codex/* branches across linked Git worktrees."""
+
+import argparse
+import fcntl
+import json
+import os
+from pathlib import Path, PurePosixPath
+import re
+import subprocess
+import sys
+import unicodedata
+
+
+DEV = "refs/remotes/origin/dev"
+RECORD = "openballern-claims.json"
+
+
+def git(*args, cwd=None):
+    data = subprocess.check_output(["git", *args], cwd=cwd)
+    return os.fsdecode(data).rstrip("\n")
+
+
+def fetch_dev():
+    git("fetch", "--no-tags", "--no-write-fetch-head", "origin", "refs/heads/dev:" + DEV)
+
+
+def slug(value):
+    if not re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", value):
+        raise ValueError(f"Expected a lowercase task slug, got {value!r}")
+    return value
+
+
+def key(path):
+    return PurePosixPath(unicodedata.normalize("NFC", path.casefold()))
+
+
+def claim_path(value):
+    path = PurePosixPath(value)
+    if (path.is_absolute() or not path.parts or ".." in path.parts
+            or ".git" in key(value).parts or re.search(r"[\\*?\[\]\x00-\x1f]", value)):
+        raise ValueError(f"Expected a literal repository-relative file or directory, got {value!r}")
+    return str(path)
+
+
+def location(common, task):
+    return Path.home() / ".codex" / "worktrees" / slug(task) / common.parent.name
+
+
+def record_for(tree, common, task):
+    if tree != location(common, task) or tree.resolve() != tree:
+        raise ValueError(f"Expected checkout at {location(common, task)}")
+    if git("branch", "--show-current", cwd=tree) != "codex/" + task:
+        raise ValueError(f"Expected codex/{task} in {tree}")
+    admin = Path(git("rev-parse", "--absolute-git-dir", cwd=tree))
+    if admin.parent != common / "worktrees":
+        raise ValueError("Expected a linked worktree of this repository")
+    return admin / RECORD
+
+
+def reserve(common, task, paths, records, current=None):
+    # The record lives inside the linked worktree's Git metadata. Git removes
+    # it with the registration, even for a manual worktree remove.
+    for record, owner in records.items():
+        if record == current:
+            if owner["task"] != task:
+                raise ValueError("Worktree owner changed")
+            continue
+        if task == owner["task"]:
+            raise ValueError(f"{task} already reserved. Check scripts/worktree status.")
+        for path in paths:
+            for held in owner["paths"]:
+                if key(path).is_relative_to(key(held)) or key(held).is_relative_to(key(path)):
+                    raise ValueError(f"{path} overlaps {held} held by codex/{owner['task']}")
+    tree = location(common, task)
+    if current is None:
+        if tree.exists() or tree.resolve() != tree:
+            raise ValueError(f"Expected an unused worktree path at {tree}")
+        fetch_dev()
+        git("worktree", "add", "--no-track", "--no-checkout", "-b", "codex/" + task, tree, DEV)
+    # A linked tree can inherit the caller's sparse checkout settings.
+    if any(key(path).parts[0] == "preview" for path in paths):
+        git("sparse-checkout", "disable", cwd=tree)
+    elif current is None:
+        git("sparse-checkout", "set", "--no-cone", "/*", "!/Preview/", cwd=tree)
+    if current is None:
+        git("checkout", cwd=tree)
+        current = record_for(tree, common, task)
+    paths = sorted(set(paths + records.get(current, {}).get("paths", [])))
+    temp = current.with_suffix(".tmp")
+    temp.write_text(json.dumps({"task": task, "paths": paths}))
+    temp.replace(current)
+    print(tree)
+
+
+def check(record):
+    # Describe renames as delete + add so the old path needs a claim too.
+    paths = [key(path) for path in record["paths"]]
+    diff = git("diff", "--no-relative", "--no-renames", "--name-only", "-z", DEV + "...HEAD", "--")
+    missing = [path for path in diff.split("\0") if path and
+               not any(key(path).is_relative_to(parent) for parent in paths)]
+    if missing:
+        raise ValueError("Unclaimed changes: " + ", ".join(missing))
+
+
+def finish(tree, task):
+    if Path.cwd().is_relative_to(tree):
+        raise ValueError("Run finish from a different checkout")
+    fetch_dev()
+    git("merge-base", "--is-ancestor", "HEAD", DEV, cwd=tree)
+    if git("status", "--porcelain", "--untracked-files=normal", cwd=tree):
+        raise ValueError(f"Uncommitted files in {tree}")
+    # Git removes ignored files too. Protect local state such as .env and DBs.
+    ignored = git("ls-files", "-oi", "--directory", "--exclude-standard", "-z", cwd=tree)
+    for path in ignored.split("\0"):
+        if path and path not in {".build/", ".swiftpm/", "dist/", ".playwright-mcp/", ".DS_Store"}:
+            raise ValueError(f"Preserve ignored file before cleanup: {path}")
+    git("worktree", "remove", tree)
+    print(f"Released {tree}. Local branch codex/{task} retained.")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, epilog=(
+        "Use literal paths relative to the repository root. Start skips Preview/ "
+        "until claimed. Use claim in a linked codex/<slug> checkout to register "
+        "an existing tree or recover an interrupted start."))
+    commands = parser.add_subparsers(dest="action", required=True)
+    start = commands.add_parser("start", help="create a linked task checkout from origin/dev")
+    start.add_argument("slug", type=slug)
+    start.add_argument("paths", nargs="+", type=claim_path)
+    claim = commands.add_parser("claim", help="reserve additional files or directories")
+    claim.add_argument("paths", nargs="+", type=claim_path)
+    commands.add_parser("check", help="check the committed diff against local origin/dev")
+    commands.add_parser("status", help="show current path reservations")
+    end = commands.add_parser("finish", help="remove a clean merged checkout from another tree")
+    end.add_argument("slug", type=slug)
+    args = parser.parse_args()
+    common = Path(git("rev-parse", "--path-format=absolute", "--git-common-dir"))
+    with (common / "openballern-claims.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        records = {p: json.loads(p.read_text()) for p in common.glob("worktrees/*/" + RECORD)}
+        if args.action == "status":
+            for entry in records.values():
+                tree = location(common, entry["task"])
+                state = "" if tree.is_dir() else " (missing, inspect git worktree list)"
+                print(f"{entry['task']}  {tree}{state}  {', '.join(entry['paths'])}")
+            return
+        if args.action == "start":
+            reserve(common, args.slug, args.paths, records)
+            return
+        if args.action == "finish":
+            task = args.slug
+            tree = location(common, task)
+        else:
+            task = slug(git("branch", "--show-current").removeprefix("codex/"))
+            tree = Path(git("rev-parse", "--show-toplevel"))
+        current = record_for(tree, common, task)
+        if args.action == "claim":
+            reserve(common, task, args.paths, records, current)
+        elif records.get(current, {}).get("task") != task:
+            raise ValueError(f"No reservation for codex/{task}")
+        elif args.action == "check":
+            check(records[current])
+        else:
+            finish(tree, task)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (OSError, ValueError, subprocess.CalledProcessError) as error:
+        sys.exit(f"worktree: {error}")
