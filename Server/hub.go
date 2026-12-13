@@ -33,6 +33,7 @@ type peer struct {
 	schedule                    string
 	cancel                      context.CancelFunc
 	frames                      chan []byte
+	mapFrames                   chan []byte
 	notices                     chan []byte
 	joined, lastCheer, nextSave time.Time
 	public                      []byte
@@ -311,7 +312,7 @@ func (h *hub) run(ctx context.Context) {
 					delete(h.resume, id)
 				}
 			}
-			markers := h.locationFrames(now)
+			markers := h.publishLocations(now)
 			for key, r := range h.rooms {
 				for _, p := range r.peers {
 					last := p.at
@@ -411,9 +412,10 @@ func (r *room) publish(now time.Time, lap float64, markers ...mapMarker) {
 		b = strconv.AppendFloat(b, pace, 'f', 2, 64)
 		b = append(b, `,"last":`...)
 		b = strconv.AppendFloat(b, p.last, 'f', -1, 64)
+		b = append(b, `,"liveMap":true`...)
 		if p.key.privateTrack() {
 			b = append(b, `,"mapAvailable":true`...)
-			if p.sharing(now) {
+			if !p.previous.LiveMap && p.sharing(now) {
 				b = appendLocations(b, markers, p.ID)
 			}
 		}

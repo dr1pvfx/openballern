@@ -140,9 +140,7 @@ final class RealRideTests: XCTestCase {
         XCTAssertFalse(game.liveEarth)
         game.chooseWorld(.real(t))
         XCTAssertEqual(game.world.track,t)
-        game.online.shareLocation = true
         game.chooseWorld(.real(try t.reversed()))
-        XCTAssertFalse(game.online.shareLocation)
         game.liveEarth = true
         game.saveRider(Rider(name:"Friend"))
         XCTAssertFalse(game.liveEarth)

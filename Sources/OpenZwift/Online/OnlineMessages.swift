@@ -38,6 +38,16 @@ struct RealLocation: Decodable, Identifiable, Equatable {
     }
 }
 
+struct CourseLocation: Decodable, Identifiable, Equatable {
+    let id, name: String
+    let distance: Double
+}
+
+struct LiveMapSnapshot: Decodable {
+    let locations: [RealLocation]?
+    let course: [CourseLocation]?
+}
+
 struct OnlineRider: Decodable, Identifiable {
     let id, name: String
     let distance, speed: Double
@@ -89,6 +99,7 @@ struct OnlineState: Decodable {
     let last: Double
     var designs: Bool?
     var mapAvailable: Bool?
+    var liveMap: Bool?
     var voiceAvailable: Bool?
     var locations: [RealLocation]?
 
@@ -109,6 +120,7 @@ struct OnlineTick: Encodable {
     let paused: Bool
     var design: String?
     var latitude, longitude: Double?
+    var liveMap: Bool?
     var friends: Bool?
     var voice, voiceToken: Bool?
 
@@ -150,7 +162,7 @@ struct VoiceTicket: Decodable {
 }
 
 enum OnlineEvent {
-    case state(OnlineState), cheer(String, id: String?), voice(VoiceTicket?)
+    case state(OnlineState), map(LiveMapSnapshot), cheer(String, id: String?), voice(VoiceTicket?)
     static func decode(_ data: Data) throws -> OnlineEvent {
         struct Header: Decodable {
             let type: String
@@ -167,6 +179,8 @@ enum OnlineEvent {
             let state = try decoder.decode(OnlineState.self, from: data)
             guard state.valid else { throw OnlineError.badResponse }
             return .state(state)
+        case "map":
+            return .map(try decoder.decode(LiveMapSnapshot.self, from: data))
         case "cheer":
             guard let name = header.name, (1...30).contains(name.count) else { throw OnlineError.badResponse }
             return .cheer(name, id: header.id)

@@ -81,11 +81,13 @@ struct TrackMapView: View {
             context.stroke(pin,with:.color(.white),lineWidth:1.5)
         }
         if showFinish, let last = points.last { dot(project(last),.black,4.5) }
-        for friend in others {
-            let point = project(track.project(latitude:friend.latitude,longitude:friend.longitude))
+        let visible = CGRect(origin: .zero, size: size).insetBy(dx: -8, dy: -8)
+        for rider in others {
+            let point = project(track.project(latitude:rider.latitude,longitude:rider.longitude))
+            guard visible.contains(point) else { continue }
             dot(point,Color.purple,5)
             if size.width > 330 {
-                context.draw(Text(String(friend.name.prefix(15))).font(.system(size:12,weight:.bold)).foregroundColor(.white),at:CGPoint(x:point.x,y:point.y-14))
+                context.draw(Text(String(rider.name.prefix(15))).font(.system(size:12,weight:.bold)).foregroundColor(.white),at:CGPoint(x:point.x,y:point.y-14))
             }
         }
         let current = project(here)
@@ -119,9 +121,9 @@ struct EarthMap: View {
 
     var body: some View {
         Canvas { context,size in
-            let w = min(size.width,size.height*2.35)
+            let w = max(1, min(size.width-24,(size.height-24)*2))
             func point(_ lon:Double, _ lat:Double) -> CGPoint {
-                CGPoint(x:size.width*0.5+w*lon/360,y:size.height*0.5-w*(lat-10)/360)
+                CGPoint(x:size.width*0.5+w*lon/360,y:size.height*0.5-w*lat/360)
             }
             var grid = Path()
             for lon in stride(from:-180.0,through:180,by:30.0) {
@@ -161,7 +163,15 @@ struct RideAtlas: View {
     @ObservedObject var scenery: RealScenery
     let track: RealTrack
     @State private var selected = "me"
-    @State private var tab = 0
+    @State private var tab: Int
+
+    init(game: Game, online: Multiplayer, scenery: RealScenery, track: RealTrack) {
+        self.game = game
+        self.online = online
+        self.scenery = scenery
+        self.track = track
+        _tab = State(initialValue: online.riding ? 2 : 0)
+    }
 
     var body: some View {
         let p = game.ride.location ?? track.coordinate(at:game.ride.routeDistance)
@@ -187,28 +197,28 @@ struct RideAtlas: View {
                                  streets:scenery.snapshot?.mapRoads ?? [],others:online.locations,roam:game.ride.roam)
                 }
                 VStack(alignment:.leading,spacing:9) {
-                    Text(online.shareLocation ? "ROOM  ·  "+online.roomLabel : "PRIVATE VIEW").captionStyle(Paint.mint)
+                    Text(online.riding ? "ROOM  ·  "+online.roomLabel : "OFFLINE").captionStyle(Paint.mint)
                     ScrollView {
-                        ForEach(rows) { user in
-                            Button { selected = user.id; tab = 2 } label: {
-                                VStack(alignment:.leading,spacing:4) {
-                                    HStack {
-                                        Circle().fill(user.id == "me" ? Paint.orange : Paint.mint).frame(width:8,height:8)
-                                        Text(user.name).fontWeight(.bold).lineLimit(1)
-                                        Spacer()
-                                    }
-                                    Text(String(format:"%.4f°, %.4f°",user.latitude,user.longitude)).digits(12).foregroundStyle(Paint.dim)
-                                    Text(user.trackID == track.id ? track.name : "Another ride").font(.caption).lineLimit(1)
-                                }.padding(9).tile(user.id == selected)
-                            }.buttonStyle(.plain)
+                        LazyVStack(spacing: 5) {
+                            ForEach(rows) { user in
+                                Button { selected = user.id; tab = 2 } label: {
+                                    VStack(alignment:.leading,spacing:4) {
+                                        HStack {
+                                            Circle().fill(user.id == "me" ? Paint.orange : Paint.mint).frame(width:8,height:8)
+                                            Text(user.name).fontWeight(.bold).lineLimit(1)
+                                            Spacer()
+                                        }
+                                        Text(String(format:"%.4f°, %.4f°",user.latitude,user.longitude)).digits(12).foregroundStyle(Paint.dim)
+                                        Text(user.trackID == track.id ? track.name : "Another ride").font(.caption).lineLimit(1)
+                                    }.padding(9).tile(user.id == selected)
+                                }.buttonStyle(.plain)
+                            }
                         }
                     }
-                    if online.enabled && !online.room.isEmpty {
-                        Toggle("Share my position",isOn:$online.shareLocation).toggleStyle(.switch).font(.system(size:12,weight:.semibold))
-                        Text(online.shareLocation ? "Visible to riders sharing in this room." : "Share to see friends in this room.")
-                            .foregroundStyle(Paint.dim).font(.caption)
-                    } else {
-                        Text("Use the same private room and enable sharing to see friends.").foregroundStyle(Paint.dim).font(.caption)
+                    if online.reconnecting {
+                        Text("Reconnecting…").foregroundStyle(Paint.dim).font(.caption)
+                    } else if let state = online.state, state.liveMap != true && state.mapAvailable != true {
+                        Text("Live map unavailable on this server.").foregroundStyle(Paint.dim).font(.caption)
                     }
                 }.frame(width:193)
             }
