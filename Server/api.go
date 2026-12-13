@@ -81,6 +81,7 @@ func newApp(db *store) *app {
 	a.HandleFunc("POST /v1/forgot", a.requestCode)
 	a.HandleFunc("POST /v1/reset", a.reset)
 	a.HandleFunc("POST /v1/guest", a.guest)
+	a.HandleFunc("POST /v1/hardware-support", a.auth(a.hardwareSupport))
 	a.HandleFunc("POST /v1/shifting-calibrations", a.submitShiftingCalibration)
 	a.HandleFunc("GET /v1/me", a.auth(a.profile))
 	a.HandleFunc("GET /v1/session", a.authenticate(a.profile, true))

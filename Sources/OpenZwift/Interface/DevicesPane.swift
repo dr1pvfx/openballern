@@ -3,7 +3,19 @@ import SwiftUI
 struct DevicesPane: View {
     @ObservedObject var game: Game
     @ObservedObject var devices: BikeDevices
-    @State private var calibration: ShiftingCalibration?
+    private enum DeviceSheet: Identifiable {
+        case hardwareSupport
+        case calibration(ShiftingCalibration)
+
+        var id: String {
+            switch self {
+            case .hardwareSupport: "hardwareSupport"
+            case .calibration: "calibration"
+            }
+        }
+    }
+
+    @State private var sheet: DeviceSheet?
     var body: some View {
         VStack(spacing: 12) {
             HStack {
@@ -60,18 +72,28 @@ struct DevicesPane: View {
                 Text("Pairing reads sensors only. Close other trainer apps before riding or testing.")
                     .foregroundStyle(Paint.dim).font(.system(size: 13))
                 Spacer()
+                Button("Hardware Support") {
+                    devices.stopScan()
+                    sheet = .hardwareSupport
+                }.buttonStyle(Press(small: true))
+                    .disabled(!game.preview)
+                    .help("Finish your ride before running hardware diagnostics.")
                 Button("Fine-tune shifting") {
                     if let id = devices.trainerID {
-                        calibration = ShiftingCalibration(devices: devices, device: id, ftp: game.library.rider.ftp)
+                        sheet = .calibration(ShiftingCalibration(devices: devices, device: id, ftp: game.library.rider.ftp))
                     }
                 }.buttonStyle(Press(small: true))
                     .disabled(devices.trainerID == nil || !game.preview)
                     .help("Pair a trainer and finish any active ride to calibrate virtual shifting.")
             }
         }.font(.system(size: 14))
-            .sheet(item: $calibration) { session in
-                ShiftingCalibrationPane(session: session, devices: devices)
-                    .preferredColorScheme(.dark)
+            .sheet(item: $sheet) { sheet in
+                switch sheet {
+                case .hardwareSupport:
+                    HardwareSupportPane(online: game.online, devices: devices)
+                case .calibration(let session):
+                    ShiftingCalibrationPane(session: session, devices: devices).preferredColorScheme(.dark)
+                }
             }
     }
 
