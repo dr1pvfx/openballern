@@ -142,12 +142,29 @@ final class PhotogrammetryMetalTests: XCTestCase {
         let restored = try render(view,[rear],fallback:true)
         XCTAssertTrue(behind == restored)
         view.aerialPreview = true
-        let aerial = try render(view,[rear])
+        // A wall 55 m behind the bike is visible from the high preview,
+        // but would sit behind the normal low-poly aerial camera.
+        let wide = try wall(55,half:120) { _,_ in pink }
+        let aerial = try render(view,[wide])
         XCTAssertTrue(matches(aerial[192*size+192],pink))
         view.aerialPreview = false
         let rejected = try render(view,Array(repeating:rear,count:33),fallback:true)
         let ordinary = try render(view,[],fallback:true)
         XCTAssertTrue(rejected == ordinary)
         XCTAssertGreaterThan(ordinary[192*size+192].y,150)
+    }
+
+    @MainActor func testDistantPhotoEdgesBlendWithTheHorizon() async throws {
+        let view = try scene()
+        view.cameraMode = 2
+        var shades = [Int]()
+        for z: Float in [-100,-300,-500] {
+            let panel = try wall(z,half:200) { _,_ in .zero }
+            let pixels = try render(view,[panel])
+            shades.append(Int(pixels[142*size+192].y))
+        }
+        XCTAssertEqual(shades[0],0)
+        XCTAssertGreaterThan(shades[1],40)
+        XCTAssertGreaterThan(shades[2],shades[1]+40)
     }
 }
