@@ -434,8 +434,8 @@ extension RiderMesh {
                 face.jaw(u,high+(low-high)*0.68,6.2),face.jaw(u,low,7),
                 corner-up*0.002,
                 V3(turnUnder.x,tip+(long ? 0.034 : 0.006),turnUnder.z-shade),
-                V3(x*0.034,tip+shade,-0.030-z*0.040),
-                V3(back.x*0.81,tip+(long ? 0.032 : 0.008),narrow ? -0.060 : -0.013-z*0.017),
+                V3(x*(0.034+0.009*turn),tip+shade,-0.030-z*0.040),
+                V3(back.x*(0.81+0.12*turn),tip+(long ? 0.032 : 0.008),narrow ? -0.060 : -0.013-z*0.017),
                 V3(back.x,back.y,narrow ? -0.067 : -0.004-z*0.022)
             ]
         }
@@ -451,9 +451,11 @@ extension RiderMesh {
         }
         for side in [-1,1] {
             let profile = strand(side*13)
-            let anchor = profile[8]
-            for j in 1..<8 {
-                m.face(anchor,profile[j-1],profile[j],shadows,east*Float(side))
+            // Fan around the bend, so the cap clears the corner of the
+            // jaw even where the helmet strap runs below the ear.
+            let anchor = (profile[4]+profile[7])*0.5 + east*Float(side)*0.004
+            for j in profile.indices {
+                m.face(anchor,profile[j],profile[(j+1)%profile.count],shadows,east*Float(side))
             }
         }
     }
