@@ -167,4 +167,23 @@ final class PhotogrammetryMetalTests: XCTestCase {
         XCTAssertGreaterThan(shades[1],40)
         XCTAssertGreaterThan(shades[2],shades[1]+40)
     }
+
+    @MainActor func testPhotographedStreetShowsThroughOnlyInAerialPreview() async throws {
+        let view = try scene()
+        let corners: [V3] = [[-250,-1,-250], [250,-1,-250], [250,-1,250], [-250,-1,250]]
+        let pavement = try XCTUnwrap(PhotogrammetrySurface(
+            vertices:corners.map { PhotogrammetryVertex($0,.zero) },indices:[0,1,2,0,2,3],
+            width:1,height:1,rgba:Data([255,0,255,255])))
+        view.cameraMode = 2
+        let riding = try render(view,[pavement])
+        view.aerialPreview = true
+        let aerial = try render(view,[pavement])
+        view.aerialPreview = false
+        let resumed = try render(view,[pavement])
+        // Look down the lane. The magenta scan lies below the GPX road.
+        XCTAssertGreaterThan(riding[280*size+192].y,50)
+        XCTAssertLessThan(aerial[192*size+192].y,30)
+        XCTAssertGreaterThan(aerial[192*size+192].x,225)
+        XCTAssertTrue(riding == resumed)
+    }
 }
