@@ -21,6 +21,10 @@ enum BikePreviews {
         NSApplication.shared.setActivationPolicy(.prohibited)
         let dir = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        if CommandLine.arguments.contains("--studio-motion") {
+            try studioMotion(in: dir)
+            return
+        }
         let view = RideSceneView(frame: NSRect(x: 0, y: 0, width: 960, height: 560))
         view.cameraMode = 3
         view.garageAzimuth = 1.48
@@ -78,4 +82,36 @@ enum BikePreviews {
             }
         }
     }
+
+    private static func studioMotion(in dir: URL) throws {
+        let view = RideSceneView(frame: NSRect(x: 0, y: 0, width: 960, height: 640))
+        let kit = try DesignCatalog.applying((DesignCatalog.presets["Aurora"] ?? [:]).merging([
+            "frameName":"openballern", "topTubeName":"A. KIM", "tape":"Chevron",
+            "hubs":"Crownline 72", "computer":"Navirun Tour"
+        ]) { _, last in last }, to:.standard)
+        view.cameraMode = 3
+        let shots: [(focus: StudioFocus, angle: Double, bikeOnly: Bool)] = [
+            (.head, 2.64, false), (.jersey, 0.42, false), (.full, 1.94, false),
+            (.bars, 2.04, true), (.drive, 1.33, true), (.hub, 0.62, true)
+        ]
+        let frameRate = 24, framesPerShot = 72
+        for (index, shot) in shots.enumerated() {
+            view.configure(kit:kit,body:.standard,bikeOnly:shot.bikeOnly)
+            view.studioFocus = shot.focus
+            for frame in 0..<framesPerShot {
+                try autoreleasepool {
+                    let elapsed = Float(frame) / Float(frameRate)
+                    let number = index*framesPerShot + frame
+                    view.garageAzimuth = shot.angle + Double(elapsed-1.5)*0.14
+                    view.setStudioPhase(Float(number)*2*Float.pi*1.5/Float(frameRate),time:elapsed)
+                    let image = view.snapshot()
+                    if shot.focus == .drive && frame == framesPerShot / 2 {
+                        try save(image, dir.appendingPathComponent("Rider-Studio.png"))
+                    }
+                    try save(image, dir.appendingPathComponent(String(format:"%04d.jpg",number)),jpeg:true)
+                }
+            }
+        }
+    }
+
 }

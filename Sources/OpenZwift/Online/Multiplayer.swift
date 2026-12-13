@@ -136,6 +136,11 @@ final class Multiplayer: ObservableObject {
         return ConnectedUpload(server: server, session: session, identity: identity)
     }
 
+    var hardwareSupportUpload: HardwareSupportUpload? {
+        guard let destination = server ?? OnlineServer(address) else { return nil }
+        return HardwareSupportUpload(server: destination, session: session, token: identity?.token)
+    }
+
     var mapServer: OnlineServer { server ?? .defaultMaps }
 
     var mapSubmission: MapSubmission? {

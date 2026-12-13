@@ -293,7 +293,7 @@ struct Garage: View {
                 VStack(alignment:.leading,spacing:10) {
                     Text("Design with Codex").font(.headline)
                     Text(editor.available ? "Leave this Garage open. Ask Codex to read the design, change parts and preview them. It can also equip the result." : "The local designer connection is unavailable. Reopen the Garage to retry.")
-                    Text("Try “Give me a violet kit with my initials, Zipp wheels and a matching frame. Show me before saving.”")
+                    Text("Try “Give me a violet kit with my initials, Kivaro wheels and a matching frame. Show me before saving.”")
                         .foregroundStyle(Paint.dim)
                 }.padding(18).frame(width:305)
             }

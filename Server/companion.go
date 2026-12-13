@@ -109,7 +109,15 @@ func (a *app) library(w http.ResponseWriter, r *http.Request, s session) {
 			v.Profile = record
 			v.Versions[kind] = revision
 		case "garage":
-			v.Garage = record
+			var kit map[string]string
+			if err = json.Unmarshal(record, &kit); err != nil {
+				unavailable(w)
+				return
+			}
+			for key, value := range kit {
+				kit[key] = canonicalGarageOption(key, value)
+			}
+			v.Garage, _ = json.Marshal(kit)
 			v.Versions[kind] = revision
 		case "workouts":
 			v.Workouts = append(v.Workouts, record)
