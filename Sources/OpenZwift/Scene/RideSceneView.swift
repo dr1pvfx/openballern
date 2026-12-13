@@ -352,8 +352,13 @@ private struct RideCamera {
             // Look along the route from above the roofs. Keep the horizon
             // level on steep climbs and leave the live ride camera untouched.
             let heading = normalize(cross(up, r.right))
-            eye = rider + up * 54 - heading * 30 - r.right * 12
-            look = normalize(rider + heading * 12 - eye)
+            let scan = scenery?.trackID == world.track?.id && scenery?.context.photogrammetry.isEmpty == false
+            if scan {
+                eye = rider + up * 132 - heading * 82 + r.right * 25
+            } else {
+                eye = rider + up * 54 - heading * 30 - r.right * 12
+            }
+            look = normalize(rider + heading * (scan ? 24 : 12) - eye)
         } else if profile {
             let offset = r.right * Float(2.15) - fwd * Float(0.28)
             eye = rider + offset + terrainUp * Float(1.03)
