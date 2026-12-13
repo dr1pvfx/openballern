@@ -169,7 +169,7 @@ final class RoadPhysicsTests: XCTestCase {
         XCTAssertLessThan(speed(Rider(speedSettings:SpeedSettings(position:.upright))),stock)
         XCTAssertGreaterThan(speed(Rider(speedSettings:SpeedSettings(position:.aero))),stock)
         XCTAssertLessThan(speed(Rider(bodyProfile:BodyProfile(height:193))),stock)
-        XCTAssertEqual(speed(Rider(bodyProfile:BodyProfile(source:.entered,percent:30))),stock)
+        XCTAssertNotEqual(speed(Rider(bodyProfile:BodyProfile(source:.entered,percent:30))),stock)
     }
 
     func testWeakPowerOnSteepGradeConvergesWithoutRocking() {

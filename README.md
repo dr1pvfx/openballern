@@ -30,9 +30,11 @@ Open **Ride setup → Speed model** to compare steady speeds at four gradients. 
 
 * **Trainer / hub** is the default for KICKR CORE. It uses reported watts at the driven wheel. Choose **Pedals / crank** if your power feed is upstream of the chain. That option and simulated demo power allow 2.5% drivetrain loss on geared builds and 2% on straight single-speed builds. This setting describes the existing power feed and does not pair a second device. [Wahoo explains the importance of meter location](https://support.wahoofitness.com/hc/en-us/articles/20511148811154-Power-accuracy-KICKR-MOVE-CORE-tsg).
 * **Loaded bike** includes bottles, luggage and fitted wheels. A measured weight overrides the catalogue estimate. Wheels also contribute rotational inertia during acceleration and coasting.
-* **CdA** is the combined rider and bike drag area. Auto uses the fitted bars to pick a posture. The estimate scales with height and weight. A measured CdA already includes posture and overrides that estimate. Body-fat percentage, avatar build, jersey and paint do not change speed.
+* **CdA** is the combined rider and bike drag area. Auto uses the fitted bars to pick a posture. Open **Garage → Rider → Body** to preview CdA for your build and riding position. A measured CdA overrides the entire estimate. Clear the CdA field in **Speed model** to return to automatic drag. Paint, logos and jersey colours have no effect.
 * **Crr** is the dry rolling coefficient for the selected tyres and terrain. Paved is the default. Choose hardpack or loose for an unpaved route. GPX files do not reliably describe the surface. A measured coefficient overrides both tyre and surface presets for rolling resistance. Rain and snow still add losses.
 * Clearing a numeric field restores its automatic estimate. These local overrides apply to all bikes and routes on this rider profile until cleared. No calibration fields are added to shared designs or multiplayer updates.
+
+**How rider shape affects drag.** The game estimates the area facing the wind from shoulder span, torso width and depth, hips, arms and legs. It compares your silhouette to the regular build at your height, weight and riding position. The ratio adjusts the rider’s share of the height and weight estimate. The bike contributes a fixed 0.04 m². This is a game estimate. [Cycling research on frontal area](https://pubmed.ncbi.nlm.nih.gov/22856240/) explains why posture matters.
 
 Speed follows the [road cycling power balance](https://collections.lib.utah.edu/dl_files/b4/8e/b48ef26086091662c561e673d7bd990d77868437.pdf) with signed relative wind and a midpoint integration of kinetic energy. Grade is rise over horizontal distance. Gravity uses the sine of the road angle, and tyre force uses its cosine. GPX gravity uses height change along the 3D track, which avoids false steep pitches at switchbacks. Calm rides use standard air density adjusted for altitude. Live GPX weather uses local pressure and temperature directly. On GPX routes the game estimates [corner braking](https://www.jsc-journal.com/index.php/JSC/article/view/1185) from curvature ahead and surface grip. Brake work reduces virtual speed without changing power, trainer commands or workout goals.
 
@@ -40,12 +42,12 @@ Speed follows the [road cycling power balance](https://collections.lib.utah.edu/
 
 ## Real Life · Game and Real graphics
 
-Press **I** in the moving demo and choose **Try Hamburg → Graphics → Real → Use route → Start demo**. About 400 m into the ride, press **C** for a wider view of the waterfront buildings. The graphics switch is also available in **Free roam**, in **Ride setup** after selecting a mapped ride, and under the minimap during a ride. Switching preserves progress, steering and trainer targets.
+Press **I** in the moving demo and choose **Try Hamburg → Graphics → Real → Use route → Start demo**. The graphics switch is also available in **Free roam**, in **Ride setup** after selecting a mapped ride, and under the minimap during a ride. Switching preserves progress, steering and trainer targets.
 
 * **Game** is the default. Metal draws your bike and rider, the road and nearby riders. The eight fictional worlds use this mode exclusively. On a GPX route you can ride offline or enable **Live scenery & weather** for mapped terrain, streets and buildings.
-* **Real** streams a 3D aerial view through [Apple MapKit](https://developer.apple.com/maps/). The orange arrow follows your virtual position. Mint shows the route ahead and white shows your recent trail. Press **C** to cycle through Follow, Panorama, Close and North up. The camera moves through a continuous 3D map. City detail and terrain depend on [Apple’s Flyover coverage](https://www.apple.com/macos/feature-availability/#maps-flyover). Outside covered areas you may see flat imagery. Game stays visible during initial loading and takes over if loading times out.
+* **Real** uses a **Chase** camera just behind your equipped bike and rider, with 3D scenery from [Apple MapKit](https://developer.apple.com/maps/). Your rider pedals with your cadence and leans through turns. The bike is drawn over the map, so tree cover can hide the road beneath it. City detail and terrain depend on [Apple’s Flyover coverage](https://www.apple.com/macos/feature-availability/#maps-flyover). Outside covered areas you may see flat imagery. Game stays visible during initial loading and takes over if loading times out.
 
-Real requires internet access and requests the visible area from Apple Maps. No API key or Mac location access is needed. The app keeps the GPX file on your Mac and draws the route locally. The map choice resets on launch or profile change. **Live streets & weather** is separate and optional for GPX rides. Free roam uses the existing live street and terrain data for steering and collisions in both views. The imagery can differ from these data and the current weather. Switch to Game for the rider models, simulated traffic and weather effects.
+Real requires internet access and requests the visible area from Apple Maps. No API key or Mac location access is needed. The app keeps the GPX file on your Mac and draws the route locally. The map choice resets on launch or profile change. **Live streets & weather** is separate and optional for GPX rides. Free roam uses the existing live street and terrain data for steering and collisions in both views. The imagery can differ from these data and the current weather. Switch to Game to see nearby riders, simulated traffic and weather effects.
 
 ## Real Life · Free roam
 
@@ -178,7 +180,7 @@ The native game and Go server run independently. A server hosts the [landing pag
 | P / G | Career / Garage |
 | B | Choose a bike |
 | O | Switch the moving demo or current ride to the desktop HUD |
-| C / H | Cycle Game cameras (Chase, Wide, First person, Drive side) or Real map angles / hide or restore the HUD |
+| C / H | Cycle Game cameras (Chase, Wide, First person, Drive side) / hide or restore the HUD |
 | T / A | Toggle Traffic in Game on a fixed course / report the current car with Anzeigen |
 | N | Skip a workout interval |
 | W / S | Raise or lower power in demo free ride |
@@ -257,9 +259,9 @@ Press **G → Rider → Body** to see a [live fitting preview](Preview/Body.png)
 
 * **Height & weight** adjusts overall proportions, seat position, reach and clothing. Existing profiles keep their saved weight and start at 178 cm until you set a height. The visual skeleton scales within 85–115% of its reference size so the grips and pedals stay reachable. See [different rider fits](Preview/Fit-Comparison.png).
 * **Estimate** uses your height, weight, age and the sex input used in the [Deurenberg et al. adult equation](https://www.cambridge.org/core/journals/british-journal-of-nutrition/article/body-mass-index-as-a-measure-of-body-fatness-age-and-sexspecific-prediction-formulas/9C03B18E1A0E4CDB0441644EE64D9AA2). The game offers the estimate for ages 18–83 and BMI 13.9–40.9. The study reported a standard error of 4.1 percentage points. Individual errors can be larger. Height and weight alone cannot separate fat and muscle.
-* **Enter %** uses a value you supply and needs no age or sex. Changing this value affects the avatar’s waist, limbs, face and muscle definition. **Build** remains available for styling.
+* **Enter %** uses a value you supply and needs no age or sex. Changing this value affects the avatar’s waist, limbs, face and muscle definition. The **Build** control adjusts width independently.
 
-**Save rider** applies your measurements and kit together. **Reset → Revert to equipped** discards the draft. The same measurements are available in **Ride menu → Riders**. Weight and height affect your next ride’s [speed estimate](#road-speed). Body composition only affects appearance. Measurements stay in your local profile, outside shared designs, saved looks and MCP fields. Only the active local rider and lap ghost use this fit.
+**Save rider** applies your measurements and kit together. **Reset → Revert to equipped** discards the draft. The same measurements are available in **Ride menu → Riders**. Changes to body measurements or **Build** affect the automatic [drag estimate](#road-speed) on your next ride. Body composition is optional. It changes the silhouette used for drag, with no separate bonus or penalty for a percentage. Measurements stay in your local profile, outside shared designs, saved looks and MCP fields. Only the active local rider and lap ghost use this fit.
 
 [Watch the rider and drivetrain in motion](Preview/Rider-Studio.mp4) · [Compare the original and updated models](Preview/Graphics-Comparison.png)
 
