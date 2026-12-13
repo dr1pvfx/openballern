@@ -529,6 +529,7 @@ final class Game: ObservableObject {
         requestedAt = nil
         spinningUp = false
         feedback = nil
+        let rodeOnline = online.riding && !previewOnly
         online.finish()
         let summary = ride.summary
         if ride.source != .demo && !ride.points.isEmpty && (canWrite || previewOnly) {
@@ -546,6 +547,7 @@ final class Game: ObservableObject {
                 problem = message + " " + error.localizedDescription
             }
             if library.history.first?.id == summary.id {
+                if rodeOnline { online.uploadFinishedRide(summary) }
                 refreshProgress(now: summary.date)
                 if progress.rides > before.rides {
                     rewards = RideRewards(before: before, after: progress, ride: summary, history: library.history)
@@ -619,13 +621,17 @@ final class Game: ObservableObject {
     }
 
     @discardableResult
-    func saveRider(_ rider: Rider) -> Bool {
-        guard rider.valid, preview || rider.id == library.active else { return false }
+    func saveRider(_ rider: Rider, addingWorkouts workouts: [Workout] = []) -> Bool {
+        guard rider.valid, preview || rider.id == library.active, workouts.allSatisfy(\.valid) else { return false }
         guard canWrite || previewOnly else {
             problem = "Local storage unavailable. Profile changes have not been saved."
             return false
         }
         var next = library
+        // Applying a website setup only adds missing workouts. A different
+        // local version is kept until the rider explicitly replaces it.
+        var existing = Set(trainingPlans.map(\.id))
+        next.workouts.insert(contentsOf: workouts.filter { existing.insert($0.id).inserted }, at: 0)
         if let index = next.riders.firstIndex(where: { $0.id == rider.id }) { next.riders[index] = rider }
         else { next.riders.append(rider) }
         next.active = rider.id

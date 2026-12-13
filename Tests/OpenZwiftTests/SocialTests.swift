@@ -54,7 +54,7 @@ final class SocialTests: XCTestCase {
         config.protocolClasses = [SocialFixture.self]
         let client = Multiplayer(session: URLSession(configuration: config))
         client.address = "https://" + host
-        await client.join(guest ? .guest : .login, username: "fixture", password: "pass-for-test")
+        await client.join(guest ? .guest : .login, email: "fixture@example.com", password: "pass-for-test")
         return client
     }
 
@@ -171,7 +171,7 @@ final class SocialTests: XCTestCase {
         XCTAssertNil(client.social)
         XCTAssertNil(client.socialError)
         client.address = "https://fixture.invalid"
-        await client.join(.login, username: "fixture", password: "pass-for-test")
+        await client.join(.login, email: "fixture@example.com", password: "pass-for-test")
         XCTAssertFalse(client.apply(target))
     }
 
@@ -279,7 +279,7 @@ final class SocialTests: XCTestCase {
         let guest = "pal_" + UUID().uuidString.prefix(8).lowercased()
         for (person, username) in [(a, host), (b, guest)] {
             person.address = address
-            await person.join(.register, username: username, password: UUID().uuidString)
+            await person.join(.register, email: username + "@example.com", username: username, password: UUID().uuidString)
             XCTAssertTrue(person.enabled, person.error ?? "Missing synthetic account")
         }
         await a.requestFriend(guest)

@@ -24,12 +24,20 @@ func main() {
 	if *riders < 1 || *riders > 10000 || *perIP < 1 || *perIP > 10000 {
 		log.Fatal("Choose connection limits between 1 and 10000")
 	}
+	sendCode, err := mailFromEnv()
+	if err != nil {
+		log.Fatal(err)
+	}
+	if sendCode == nil {
+		log.Print("SMTP not configured. Recovery is disabled and only direct loopback development registrations are accepted.")
+	}
 	db, err := openStore(*path)
 	if err != nil {
 		log.Fatal(err)
 	}
 	defer db.Close()
 	app := newApp(db)
+	app.sendCode = sendCode
 	app.trustProxy, app.maxRiders, app.maxPerIP = *trustProxy, *riders, *perIP
 	if *site != "" {
 		app.site, err = os.OpenRoot(*site)

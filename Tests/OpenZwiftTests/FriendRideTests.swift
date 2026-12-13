@@ -18,7 +18,7 @@ final class FriendRideTests: XCTestCase {
         }
         for (client, username) in [(host, leader), (friend, follower)] {
             client.address = address
-            await client.join(.register, username: username, password: UUID().uuidString)
+            await client.join(.register, email: username + "@example.com", username: username, password: UUID().uuidString)
             let account = try XCTUnwrap(client.identity, client.error ?? "Registration failed")
             XCTAssertFalse(account.guest)
         }

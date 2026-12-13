@@ -38,8 +38,8 @@ final class MultiplayerTests: XCTestCase {
         XCTAssertNotNil(OnlineServer(OnlineServer.suggested))
         let guest = try OnlineAccess.guest.request(to: server, username: "ignore", password: "ignore", name: "ignore")
         XCTAssertEqual(guest.httpBody, Data("{}".utf8))
-        XCTAssertThrowsError(try OnlineAccess.register.request(to: server, username: "u", password: "long enough", name: ""))
-        XCTAssertThrowsError(try OnlineAccess.login.request(to: server, username: "rider", password: "short", name: ""))
+        XCTAssertThrowsError(try OnlineAccess.register.request(to: server, email: "r@example.com", username: "u", password: "a long enough!"))
+        XCTAssertThrowsError(try OnlineAccess.login.request(to: server, email: "rider@example.com", password: "short"))
     }
 
     @MainActor
@@ -52,7 +52,7 @@ final class MultiplayerTests: XCTestCase {
         client.start(ride: ride)
         XCTAssertFalse(client.riding)
         client.address = "https://example.invalid"
-        await client.join(.login, username: "rider", password: "pass-for-test")
+        await client.join(.login, email: "rider@example.com", password: "pass-for-test")
         XCTAssertTrue(client.enabled)
         XCTAssertEqual(client.identity?.name, "Sprinter")
         client.participate = false
@@ -142,12 +142,12 @@ final class MultiplayerTests: XCTestCase {
         let client = Multiplayer()
         defer { client.reset() }
         client.address = endpoint
-        await client.join(.register, username: username, password: secret, name: "Test Cyclist")
+        await client.join(.register, email: username + "@example.com", username: username, password: secret, name: "Test Cyclist")
         let id = try XCTUnwrap(client.identity?.id)
         XCTAssertEqual(client.identity?.name, "Test Cyclist")
         client.reset()
         client.address = endpoint
-        await client.join(.login, username: username, password: secret)
+        await client.join(.login, email: username + "@example.com", password: secret)
         XCTAssertEqual(client.identity?.id, id)
         await client.refresh(world: .azure)
         XCTAssertEqual(client.stats?.rides, 0)

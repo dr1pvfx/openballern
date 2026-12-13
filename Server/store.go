@@ -27,6 +27,10 @@ CREATE TABLE IF NOT EXISTS accounts (
  rides INTEGER NOT NULL DEFAULT 0, wins INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS distance_order ON accounts(meters DESC,id);
+CREATE TABLE IF NOT EXISTS account_emails (
+ account TEXT PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE,
+ email TEXT NOT NULL UNIQUE
+);
 CREATE TABLE IF NOT EXISTS sessions (
  digest BLOB PRIMARY KEY, account TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
  expires INTEGER NOT NULL
@@ -65,7 +69,7 @@ func openStore(path string) (*store, error) {
 		db.Close()
 		return nil, fmt.Errorf("sqlite: WAL unavailable (%s): %v", mode, err)
 	}
-	if _, err = db.Exec(schema + socialSchema); err != nil {
+	if _, err = db.Exec(schema + socialSchema + companionSchema + verificationSchema); err != nil {
 		db.Close()
 		return nil, err
 	}
@@ -86,8 +90,10 @@ type session struct {
 
 type ticket struct {
 	identity
-	Token   string `json:"token"`
-	evicted []byte
+	Username string `json:"username,omitempty"`
+	Email    string `json:"email,omitempty"`
+	Token    string `json:"token,omitempty"`
+	evicted  []byte
 }
 
 func randomID(n int) string {
@@ -96,35 +102,84 @@ func randomID(n int) string {
 	return base64.RawURLEncoding.EncodeToString(b)
 }
 
-var errTaken = errors.New("username already registered")
+var errTaken = errors.New("username or email already registered")
+var errCredentials = errors.New("account credentials changed")
+
+type accountRecord struct {
+	identity
+	username, email string
+	salt, hash      []byte
+}
 
 // Persist a hashed bearer token, never the secret returned to the caller.
-func (s *store) issue(user identity, username string, salt, hash []byte, now time.Time) (ticket, error) {
-	t := ticket{identity: user, Token: randomID(32)}
+func (s *store) issue(user accountRecord, create bool, now time.Time) (ticket, error) {
+	var t ticket
+	err := s.transaction(func(tx *sql.Tx) error { return issueIn(tx, &t, user, create, now) })
+	return t, err
+}
+
+func issueIn(tx *sql.Tx, t *ticket, user accountRecord, create bool, now time.Time) error {
+	*t = ticket{identity: user.identity, Username: user.username, Email: user.email, Token: randomID(32)}
 	digest := sha256.Sum256([]byte(t.Token))
-	tx, err := s.Begin()
-	if err != nil {
-		return ticket{}, err
-	}
-	defer tx.Rollback()
-	if salt != nil {
-		res, err := tx.Exec("INSERT INTO accounts(id,username,name,salt,password_hash) VALUES(?,?,?,?,?) ON CONFLICT(username) DO NOTHING", user.ID, username, user.Name, salt, hash)
+	if create {
+		res, err := tx.Exec("INSERT INTO accounts(id,username,name,salt,password_hash) VALUES(?,?,?,?,?) ON CONFLICT(username) DO NOTHING", user.ID, user.username, user.Name, user.salt, user.hash)
 		if err != nil {
-			return ticket{}, err
+			return err
 		}
 		if n, _ := res.RowsAffected(); n == 0 {
-			return ticket{}, errTaken
+			return errTaken
+		}
+		if user.email != "" {
+			if err := attachEmail(tx, user.ID, user.email); err != nil {
+				return err
+			}
+		}
+	} else {
+		// A reset or legacy migration may have completed during password hashing.
+		var ok bool
+		if err := tx.QueryRow(`SELECT EXISTS (SELECT 1 FROM accounts a LEFT JOIN account_emails e ON e.account=a.id
+				WHERE a.id=? AND a.password_hash=? AND coalesce(e.email,'')=?)`, user.ID, user.hash, user.email).Scan(&ok); err != nil {
+			return err
+		}
+		if !ok {
+			return errCredentials
 		}
 	}
-	err = tx.QueryRow("DELETE FROM sessions WHERE account=? AND digest NOT IN (SELECT digest FROM sessions WHERE account=? ORDER BY expires DESC, rowid DESC LIMIT 7) RETURNING digest", user.ID, user.ID).Scan(&t.evicted)
+	err := tx.QueryRow("DELETE FROM sessions WHERE account=? AND digest NOT IN (SELECT digest FROM sessions WHERE account=? ORDER BY expires DESC, rowid DESC LIMIT 7) RETURNING digest", user.ID, user.ID).Scan(&t.evicted)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return ticket{}, err
+		return err
 	}
 	_, err = tx.Exec("INSERT INTO sessions(digest,account,expires) VALUES(?,?,?)", digest[:], user.ID, now.Add(30*24*time.Hour).Unix())
+	return err
+}
+
+func attachEmail(tx *sql.Tx, id, email string) error {
+	res, err := tx.Exec("INSERT INTO account_emails(account,email) VALUES(?,?) ON CONFLICT DO NOTHING", id, email)
 	if err != nil {
-		return ticket{}, err
+		return err
 	}
-	return t, tx.Commit()
+	if n, _ := res.RowsAffected(); n == 0 {
+		return errTaken
+	}
+	return nil
+}
+
+// Disconnect live rides only after the account change commits.
+func revokeSessionsIn(tx *sql.Tx, account string) ([][32]byte, error) {
+	rows, err := tx.Query("DELETE FROM sessions WHERE account=? RETURNING digest", account)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var revoked [][32]byte
+	for rows.Next() {
+		var digest []byte
+		if err := rows.Scan(&digest); err != nil {
+			return nil, err
+		}
+		revoked = append(revoked, [32]byte(digest))
+	}
+	return revoked, rows.Err()
 }
 
 func (s *store) lookup(digest [32]byte, now time.Time) (session, error) {
@@ -136,6 +191,10 @@ func (s *store) lookup(digest [32]byte, now time.Time) (session, error) {
 }
 
 type stats struct {
+	ID           string  `json:"id"`
+	Username     string  `json:"username"`
+	Email        string  `json:"email"`
+	Guest        bool    `json:"guest"`
 	Name         string  `json:"name"`
 	Meters       float64 `json:"meters"`
 	Ascent       float64 `json:"ascent"`
@@ -147,15 +206,15 @@ type stats struct {
 }
 
 func (s *store) stats(user identity, world string) (stats, error) {
-	v := stats{Name: user.Name}
+	v := stats{ID: user.ID, Name: user.Name, Guest: user.Guest}
 	if user.Guest {
 		return v, nil
 	}
-	err := s.QueryRow(`SELECT a.meters,a.ascent,CAST(a.seconds AS INTEGER),a.rides,a.wins,
+	err := s.QueryRow(`SELECT a.username,coalesce(e.email,''),a.meters,a.ascent,CAST(a.seconds AS INTEGER),a.rides,a.wins,
 	CASE WHEN a.meters>0 THEN 1+(SELECT count(*) FROM accounts b WHERE b.meters>a.meters) ELSE 0 END,
 	CASE WHEN r.best>0 THEN 1+(SELECT count(*) FROM sprints t WHERE t.world=r.world AND t.best<r.best) ELSE 0 END
-	FROM accounts a LEFT JOIN sprints r ON r.account=a.id AND r.world=? WHERE a.id=?`, world, user.ID).
-		Scan(&v.Meters, &v.Ascent, &v.Seconds, &v.Rides, &v.Wins, &v.DistanceRank, &v.SprintRank)
+	FROM accounts a LEFT JOIN account_emails e ON e.account=a.id LEFT JOIN sprints r ON r.account=a.id AND r.world=? WHERE a.id=?`, world, user.ID).
+		Scan(&v.Username, &v.Email, &v.Meters, &v.Ascent, &v.Seconds, &v.Rides, &v.Wins, &v.DistanceRank, &v.SprintRank)
 	return v, err
 }
 
