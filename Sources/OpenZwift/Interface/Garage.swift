@@ -41,6 +41,15 @@ struct Garage: View {
     private var editedBody: RiderBody { measurements.previewBody ?? rider.body }
     private var pages: [String] { section.groups }
 
+    private var dragPreview: String? {
+        var preview = rider
+        guard measurements.apply(to: &preview) else { return nil }
+        preview.kit = draft
+        let model = SpeedModel(rider: preview, source: game.source)
+        let source = preview.speedSettings?.cda == nil ? "Estimated" : "Manual"
+        return String(format: "%@ CdA %.3f m² · %@", source, model.cda, model.position.rawValue)
+    }
+
     init(game: Game, showBikes: Bool = false, initial: DesignSection? = nil, page: String? = nil) {
         self.game = game
         self.audio = game.bikeAudio
@@ -178,6 +187,11 @@ struct Garage: View {
                                     Label("Flip",systemImage:"arrow.triangle.2.circlepath").studioLabel()
                                 }.buttonStyle(.plain)
                             }
+                        }
+                        if section == .rider && group == "Body", let dragPreview {
+                            Label(dragPreview, systemImage: "wind").studioLabel()
+                                .help("Next ride’s drag area. Clear the CdA field in Speed model for automatic estimates.")
+                                .frame(maxWidth: .infinity, alignment: .leading)
                         }
                         Spacer()
                         HStack {

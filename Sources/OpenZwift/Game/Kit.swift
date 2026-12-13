@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// The garage and level rewards read from one catalogue. A cosmetic never
-/// changes drivetrain, resistance or rider physics.
+/// The garage and level rewards read from one catalogue. Physical choices
+/// such as build and equipment can affect speed. Paint and decals do not.
 protocol KitOption: RawRepresentable, CaseIterable, Hashable, Codable where RawValue == String {
     var level: Int { get }
 }

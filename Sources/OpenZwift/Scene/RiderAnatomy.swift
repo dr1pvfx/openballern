@@ -3,7 +3,7 @@ import simd
 
 /// Shape controls are independent of bone length. Composition changes the
 /// abdomen, shoulders and limb bellies more than joints, wrists or ankles.
-/// The garage build remains a styling choice on top of the profile.
+/// The garage build and profile shape both the mesh and estimated air drag.
 struct RiderAnatomy {
     let pelvis, seat, waist, abdomen, chest, depth, neck: Float
     let thigh, calf, arm, forearm, joint, definition: Float
