@@ -165,7 +165,7 @@ struct RideAtlas: View {
     @State private var selected = "me"
     @State private var tab: Int
 
-    init(game: Game, online: Multiplayer, scenery: RealScenery, track: RealTrack) {
+    @MainActor init(game: Game, online: Multiplayer, scenery: RealScenery, track: RealTrack) {
         self.game = game
         self.online = online
         self.scenery = scenery
@@ -177,6 +177,7 @@ struct RideAtlas: View {
         let p = game.ride.location ?? track.coordinate(at:game.ride.routeDistance)
         let me = RealLocation(id:"me",name:"You",latitude:p.latitude,longitude:p.longitude,trackID:track.id)
         let rows = [me]+online.locations
+        let highlighted = rows.contains { $0.id == selected } ? selected : me.id
         VStack(spacing:13) {
             HStack {
                 Label("Live map",systemImage:"map.fill").font(.system(size:20,weight:.heavy,design:.rounded))
@@ -191,7 +192,7 @@ struct RideAtlas: View {
                 IconButton(icon:"xmark",label:"Back to ride  ·  V",size:30) { game.expandedMap = false }
             }
             HStack(spacing:14) {
-                if tab == 2 { EarthMap(markers:rows,selected:selected) }
+                if tab == 2 { EarthMap(markers:rows,selected:highlighted) }
                 else {
                     TrackMapView(track:track,distance:game.ride.routeDistance,overview:tab == 1,
                                  streets:scenery.snapshot?.mapRoads ?? [],others:online.locations,roam:game.ride.roam)
@@ -210,7 +211,7 @@ struct RideAtlas: View {
                                         }
                                         Text(String(format:"%.4f°, %.4f°",user.latitude,user.longitude)).digits(12).foregroundStyle(Paint.dim)
                                         Text(user.trackID == track.id ? track.name : "Another ride").font(.caption).lineLimit(1)
-                                    }.padding(9).tile(user.id == selected)
+                                    }.padding(9).tile(user.id == highlighted)
                                 }.buttonStyle(.plain)
                             }
                         }
