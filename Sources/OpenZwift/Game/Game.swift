@@ -221,6 +221,7 @@ final class Game: ObservableObject {
     @Published var problem: String?
     @Published var clickStatus = "Press + or − to test"
     @Published var feedback: String?
+    var updateInProgress: (() -> Bool)?
     private(set) var preview = true
     private(set) var usesControl = false
     private var lastTick = 0.0, lastHUD = 0.0, lastControl = 0.0
@@ -368,6 +369,10 @@ final class Game: ObservableObject {
     /// network reply must never take over a ride or request trainer control.
     func start(join: RideJoin? = nil) {
         guard preview, inputReady, result == nil else { return }
+        if updateInProgress?() == true {
+            flash("Finish or close the update first")
+            return
+        }
         // A map update can arrive between rendering the start button and
         // pressing it. Recheck the surface before acquiring trainer control.
         if join == nil && ride.roam != nil {

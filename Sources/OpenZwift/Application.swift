@@ -353,6 +353,7 @@ private final class RideApp: NSObject, NSApplicationDelegate {
     private var window: NSWindow!
     private var keyMonitor: Any?
     private var desktop: DesktopController!
+    private var updates: AppUpdates?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         let visible = NSScreen.main?.visibleFrame.size ?? .init(width: 1440, height: 900)
@@ -381,6 +382,11 @@ private final class RideApp: NSObject, NSApplicationDelegate {
         window.contentView = root
         window.center()
         desktop = DesktopController(game: game, window: window)
+        updates = AppUpdates { [weak game] in
+            guard let game else { return false }
+            return (game.preview || game.result != nil) && !game.devices.releasing
+        }
+        game.updateInProgress = { [weak self] in self?.updates?.isInProgress == true }
         setupMenu()
         game.roamControls.focused = false
         game.roamControls.enableGamepad()
@@ -518,6 +524,7 @@ private final class RideApp: NSObject, NSApplicationDelegate {
         }
         let app = menu(AppIdentity.name)
         app.addItem(withTitle: "About \(AppIdentity.name)", action: #selector(NSApp.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
+        updates?.addMenuItem(to: app)
         app.addItem(.separator())
         app.addItem(withTitle: "Hide \(AppIdentity.name)", action: #selector(NSApp.hide(_:)), keyEquivalent: "h")
         app.addItem(withTitle: "Quit \(AppIdentity.name)", action: #selector(NSApp.terminate(_:)), keyEquivalent: "q")
