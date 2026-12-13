@@ -4,7 +4,7 @@ import XCTest
 
 final class LogoCompatibilityTests: XCTestCase {
     private let legacyMask =
-        "mask:AAAfAAAAPwAAAH4AAAB+AAAA/AAAAfwAAAP4AAAD+AAAB/AAAA/wAAAP8AAAH+AAAD/gAAA//8AAf/+AAP//wAAD//wAB//4AA//8AAAH/AAAB/gAAA/wAAAP8AAAD+AAAB/AAAAfwAAAP4AAAD8AAAB+AAAAfgAAAPwAAAD4AAA="
+        "mask:AAAfAAAAPwAAAH4AAAB+AAAA/AAAAfwAAAP4AAAD+AAAB/AAAA/wAAAP8AAAH+AAAD/gAAA//8AAf/+AAP//AAD//wAB//4AA//8AAAH/AAAB/gAAA/wAAAP8AAAD+AAAB/AAAAfwAAAP4AAAD8AAAB+AAAAfgAAAPwAAAD4AAA="
 
     func testSavedDecalsAndSharedKitsUseTheOpenBallernMark() throws {
         let name = KitDecal.openballern

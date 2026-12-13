@@ -125,7 +125,7 @@ func TestCompanionProfileAndGarage(t *testing.T) {
 }
 
 func TestCompanionGarageReplacesRetiredDecals(t *testing.T) {
-	const oldMask = "mask:AAAfAAAAPwAAAH4AAAB+AAAA/AAAAfwAAAP4AAAD+AAAB/AAAA/wAAAP8AAAH+AAAD/gAAA//8AAf/+AAP//wAAD//wAB//4AA//8AAAH/AAAB/gAAA/wAAAP8AAAD+AAAB/AAAAfwAAAP4AAAD8AAAB+AAAAfgAAAPwAAAD4AAA="
+	const oldMask = "mask:AAAfAAAAPwAAAH4AAAB+AAAA/AAAAfwAAAP4AAAD+AAAB/AAAA/wAAAP8AAAH+AAAD/gAAA//8AAf/+AAP//AAD//wAB//4AA//8AAAH/AAAB/gAAA/wAAAP8AAAD+AAAB/AAAAfwAAAP4AAAD8AAAB+AAAAfgAAAPwAAAD4AAA="
 	f := local(t)
 	a := f.member(t, "Rider")
 	kit := map[string]string{
