@@ -28,6 +28,17 @@ final class HardwareSupportTests: XCTestCase {
         return try XCTUnwrap(result["structuredContent"] as? Object)
     }
 
+    func testHardwareToolsAreAdvertisedWithoutARide() throws {
+        let reply = try XCTUnwrap(trainer.handle(Data(
+            #"{"jsonrpc":"2.0","id":1,"method":"tools/list"}"#.utf8
+        )))
+        let response = try XCTUnwrap(JSONSerialization.jsonObject(with: reply) as? Object)
+        let result = try XCTUnwrap(response["result"] as? Object)
+        let tools = try XCTUnwrap(result["tools"] as? [Object])
+        let names = tools.compactMap { $0["name"] as? String }.filter { $0.hasPrefix("hardware_") }
+        XCTAssertEqual(Set(names), ["hardware_guide", "hardware_status", "hardware_scan", "hardware_prepare", "hardware_submit"])
+    }
+
     @MainActor
     func testSubmitNeedsAppApprovalAndRetriesSamePackage() async throws {
         let support = HardwareSupportSession(bridge: bridge, canProbe: { _ in false })

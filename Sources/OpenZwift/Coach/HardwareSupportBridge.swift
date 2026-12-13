@@ -142,8 +142,8 @@ final class HardwareSupportSession: ObservableObject {
         }
         endpoint = nil
         available = false
-        probe.close()
-        discard()
+        if stage == .uploading { probe.close() }
+        else { discard() }
     }
 
     deinit {
@@ -155,6 +155,7 @@ final class HardwareSupportSession: ObservableObject {
 
     func discard() {
         guard stage != .uploading else { return }
+        probe.close()
         stage = .noDraft
         package = nil
         receipt = nil
