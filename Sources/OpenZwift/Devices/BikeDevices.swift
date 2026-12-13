@@ -14,6 +14,8 @@ struct BikeDevice: Identifiable {
 }
 
 private enum BLE {
+    static let deviceInfo = CBUUID(string: "180A")
+    static let modelNumber = CBUUID(string: "2A24")
     static let fitness = CBUUID(string: "1826")
     static let power = CBUUID(string: "1818")
     static let cadence = CBUUID(string: "1816")
@@ -24,7 +26,7 @@ private enum BLE {
     static let powerData = CBUUID(string: "2A63")
     static let cadenceData = CBUUID(string: "2A5B")
     static let heartData = CBUUID(string: "2A37")
-    static let trainerServices = [fitness, power, cadence, heart]
+    static let trainerServices = [fitness, power, cadence, heart, deviceInfo]
 }
 
 /// Owns the app's BLE connections on the main queue. Launch and demo rides
@@ -37,6 +39,10 @@ final class BikeDevices: NSObject, ObservableObject {
     @Published private(set) var found: [BikeDevice] = []
     @Published private(set) var connecting: Set<UUID> = []
     @Published private(set) var trainerName: String?
+    @Published private(set) var trainerModel: String?
+    var trainerID: UUID? { trainerName == nil ? nil : selected[.trainer]?.id }
+    private var shiftingPreset: ShiftingTuning?
+    private weak var shiftingTest: ShiftingCalibration?
     @Published private(set) var heartName: String?
     @Published private(set) var clickName: String?
     @Published private(set) var watts: Int?
@@ -214,10 +220,15 @@ final class BikeDevices: NSObject, ObservableObject {
             disconnectAfterRelease = false
             nextTrainer = nil
             shiftSent = nil
+            let test = shiftingTest
+            shiftingTest = nil
             trainerName = nil
+            trainerModel = nil
+            shiftingPreset = nil
             controlPoint = nil
             bikeDataReady = false
             controller = TrainerControl()
+            test?.stop("Trainer disconnected.")
             updateControl()
             watts = nil
             cadence = nil
@@ -259,10 +270,42 @@ final class BikeDevices: NSObject, ObservableObject {
         if speedKPH != nil && time - speedAt > 4 { speedKPH = nil }
         if heartRate != nil && time - heartAt > 6 { heartRate = nil }
         updateControl()
+        shiftingTest?.tick(now: time, applied: controller.applied, easy: controller.easyAcknowledged)
         if !scanning && selected.isEmpty {
             timer?.invalidate()
             timer = nil
         }
+    }
+
+    func saveShifting(_ profile: ShiftingProfile, for device: UUID) {
+        guard trainerID == device, shiftingTest == nil else { return }
+        profile.save(for: device)
+        shiftingPreset = profile.enabled ? profile.tuning : nil
+    }
+
+    func beginShiftingTest(_ test: ShiftingCalibration) -> Bool {
+        guard trainerID == test.device, controller.state == .idle, shiftingTest == nil, canControl,
+              (cadence ?? 0) >= 45, now - powerAt <= 2.2, now - cadenceAt <= 2.2 else { return false }
+        shiftingTest = test
+        requestControl()
+        return true
+    }
+
+    func endShiftingTest(_ test: ShiftingCalibration) {
+        guard shiftingTest === test else { return }
+        shiftingTest = nil
+        releaseControl()
+    }
+
+    func setShiftingTestTarget(_ target: TrainerControl.Target, tuning: ShiftingTuning, shift: Bool = false) {
+        guard shiftingTest != nil else { return }
+        controller.set(target, now: now, shift: shift, tuning: tuning)
+        updateControl()
+    }
+
+    private func handleShift(_ direction: Int) {
+        if let shiftingTest { shiftingTest.shift(direction) }
+        else { onShift?(direction) }
     }
 
     func requestControl() {
@@ -283,9 +326,10 @@ final class BikeDevices: NSObject, ObservableObject {
     }
 
     func setSimulation(gradePercent: Double, gear: Int, shift: Bool = false) {
-        let target = TrainerControl.Target.road(gradePercent: gradePercent, gear: gear, strength: shiftStrength)
+        let target = TrainerControl.Target.road(gradePercent: gradePercent, gear: gear, strength: shiftStrength,
+                                                tuning: shiftingPreset)
         if shift { shiftSent = (now, target) }
-        controller.set(target, now: now, shift: shift)
+        controller.set(target, now: now, shift: shift, tuning: shiftingPreset ?? .standard)
         updateControl()
     }
 
@@ -401,6 +445,8 @@ extension BikeDevices: @preconcurrency CBCentralManagerDelegate {
         status = "Connected to \(device.name)."
         switch role {
         case .trainer:
+            let profile = ShiftingProfile.load(for: device.id)
+            shiftingPreset = profile.enabled ? profile.tuning : nil
             trainerName = device.name
             peripheral.discoverServices(BLE.trainerServices)
         case .heart:
@@ -453,7 +499,7 @@ extension BikeDevices: @preconcurrency CBPeripheralDelegate {
             }
             click?.stop()
             let input = ClickInput(model: models[peripheral.identifier] ?? .unknown,
-                onShift: { [weak self] in self?.onShift?($0) },
+                onShift: { [weak self] in self?.handleShift($0) },
                 onSteer: { [weak self] in self?.onSteer?($0) },
                 talkEnabled: { [weak self] in self?.talkEnabled?() == true },
                 onTalk: { [weak self] in self?.onTalk?($0) })
@@ -469,6 +515,7 @@ extension BikeDevices: @preconcurrency CBPeripheralDelegate {
             }
             let ids: [CBUUID]
             switch service.uuid {
+            case BLE.deviceInfo where role == .trainer: ids = [BLE.modelNumber]
             case BLE.fitness: ids = [BLE.bikeData, BLE.control, BLE.machineStatus]
             case BLE.cadence: ids = [BLE.cadenceData]
             case BLE.power: ids = [BLE.powerData]
@@ -486,6 +533,12 @@ extension BikeDevices: @preconcurrency CBPeripheralDelegate {
         let chars = service.characteristics ?? []
         if role == .click {
             click?.discover(chars)
+            return
+        }
+        if service.uuid == BLE.deviceInfo, role == .trainer {
+            if let model = chars.first(where: { $0.uuid == BLE.modelNumber && $0.properties.contains(.read) }) {
+                peripheral.readValue(for: model)
+            }
             return
         }
         for char in chars where !char.properties.intersection([.notify, .indicate]).isEmpty {
@@ -538,6 +591,10 @@ extension BikeDevices: @preconcurrency CBPeripheralDelegate {
             if char.uuid == BLE.heartData { acceptHeart(BikeSample.heart(data)) }
         case .trainer:
             switch char.uuid {
+            case BLE.modelNumber:
+                if data.count <= 80, let text = String(data: data, encoding: .utf8) {
+                    trainerModel = ShiftingDrivetrain.model(text)
+                }
             case BLE.bikeData:
                 if let reading = BikeSample.indoorReading(data) { accept(reading, indoor: true) }
             case BLE.powerData:
@@ -550,6 +607,7 @@ extension BikeDevices: @preconcurrency CBPeripheralDelegate {
                 if heartName == nil { acceptHeart(BikeSample.heart(data)) }
             case BLE.control:
                 controller.indication(data)
+                shiftingTest?.acknowledge(target: controller.applied, now: now)
                 if let shiftSent, controller.applied == shiftSent.target {
                     onGearResponse?(Int((now - shiftSent.when) * 1000))
                     self.shiftSent = nil

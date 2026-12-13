@@ -74,10 +74,12 @@ struct CoachCue: Codable {
 struct TrainerBridge {
     let directory: URL
     let designer: DesignerBridge
+    let shifting: ShiftingBridge
     init(directory: URL = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
-        .appendingPathComponent("OpenZwift/Trainer"), designer: DesignerBridge = .init()) {
+        .appendingPathComponent("OpenZwift/Trainer"), designer: DesignerBridge = .init(), shifting: ShiftingBridge = .init()) {
         self.directory = directory
         self.designer = designer
+        self.shifting = shifting
     }
     private var frameURL: URL { directory.appendingPathComponent("now.json") }
     private var cueURL: URL { directory.appendingPathComponent("cue.json") }
@@ -153,7 +155,7 @@ struct TrainerBridge {
             tool("show_hint", "Display one concise coaching cue in openballern. Never controls the trainer. Respect rest and avoid medical advice.",
                  ["ride_id": session, "message": ["type": "string", "minLength": 1, "maxLength": 160]]),
             tool("clear_hint", "Dismiss the current coaching cue.", ["ride_id": session])
-        ] + DesignerBridge.tools])
+        ] + DesignerBridge.tools + ShiftingBridge.tools])
         case "tools/call":
             let args = params["arguments"] as? Obj ?? [:]
             if let name = params["name"] as? String, name.hasPrefix("designer_") {
@@ -162,6 +164,13 @@ struct TrainerBridge {
                 guard params["arguments"] == nil || params["arguments"] is Obj
                 else { return content("Expected a design arguments object.", error: true) }
                 return reply(designer.call(name, arguments: args))
+            }
+            if let name = params["name"] as? String, name.hasPrefix("shifting_") {
+                guard ShiftingBridge.tools.contains(where: { $0["name"] as? String == name })
+                else { return invalid(-32602, "Unknown tool") }
+                guard params["arguments"] == nil || params["arguments"] is Obj
+                else { return content("Expected a calibration arguments object.", error: true) }
+                return reply(shifting.port.call(name, arguments: args))
             }
             guard let frame = current() else { return content("No active ride with AI Trainer enabled.", error: true) }
             switch params["name"] as? String {

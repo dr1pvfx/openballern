@@ -19,7 +19,7 @@ struct RoadAir {
 /// SI units throughout. Positive forces oppose travel. Based on the road
 /// cycling power balance of Martin et al. (1998), with signed vector drag.
 struct RoadLoad {
-    let gravity, rolling, traction, inertialMass: Double
+    let gravity, rolling, wetRolling, traction, inertialMass: Double
     let air: RoadAir
     private let dragFactor, alongWind, otherWindSquared: Double
 
@@ -30,7 +30,8 @@ struct RoadLoad {
         let cosine = 1 / hypot(1, slope)
         let normal = mass * 9.80665 * cosine
         gravity = normal * slope
-        rolling = normal * (crr + air.wetCrr)
+        wetRolling = normal * air.wetCrr
+        rolling = normal * crr + wetRolling
         inertialMass = mass + rotatingMass
         // Limit the wheel force only at launch and very low speed, where
         // P/v is singular. Scale with available normal load and conditions.

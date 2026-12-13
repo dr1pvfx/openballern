@@ -232,7 +232,8 @@ final class DesignerBridgeTests: XCTestCase {
         let listed = try XCTUnwrap(listing["result"] as? Object)
         let names = try XCTUnwrap(listed["tools"] as? [Object]).compactMap { $0["name"] as? String }
         XCTAssertEqual(Set(names), ["ride_stats", "show_hint", "clear_hint", "designer_catalog", "designer_read",
-                                     "designer_preview", "designer_patch", "designer_equip", "designer_reset"])
+                                     "designer_preview", "designer_patch", "designer_equip", "designer_reset",
+                                     "shifting_read", "shifting_propose", "shifting_rate"])
         let patched = try result(replies[2], error: false)
         XCTAssertEqual(patched["revision"] as? Int, 1)
         XCTAssertEqual(session.draft.jersey, .mint)
