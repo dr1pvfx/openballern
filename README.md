@@ -42,12 +42,12 @@ Speed follows the [road cycling power balance](https://collections.lib.utah.edu/
 
 ## Real Life · Game and Real graphics
 
-Press **I** in the moving demo and choose **Try Hamburg → Graphics → Real → Use route → Start demo**. About 400 m into the ride, press **C** for a wider view of the waterfront buildings. The graphics switch is also available in **Free roam**, in **Ride setup** after selecting a mapped ride, and under the minimap during a ride. Switching preserves progress, steering and trainer targets.
+Press **I** in the moving demo and choose **Try Hamburg → Graphics → Real → Use route → Start demo**. The graphics switch is also available in **Free roam**, in **Ride setup** after selecting a mapped ride, and under the minimap during a ride. Switching preserves progress, steering and trainer targets.
 
 * **Game** is the default. Metal draws your bike and rider, the road and nearby riders. The eight fictional worlds use this mode exclusively. On a GPX route you can ride offline or enable **Live scenery & weather** for mapped terrain, streets and buildings.
-* **Real** streams a 3D aerial view through [Apple MapKit](https://developer.apple.com/maps/). The orange arrow follows your virtual position. Mint shows the route ahead and white shows your recent trail. Press **C** to cycle through Follow, Panorama, Close and North up. The camera moves through a continuous 3D map. City detail and terrain depend on [Apple’s Flyover coverage](https://www.apple.com/macos/feature-availability/#maps-flyover). Outside covered areas you may see flat imagery. Game stays visible during initial loading and takes over if loading times out.
+* **Real** uses a **Chase** camera just behind your equipped bike and rider, with 3D scenery from [Apple MapKit](https://developer.apple.com/maps/). Your rider pedals with your cadence and leans through turns. The bike is drawn over the map, so tree cover can hide the road beneath it. City detail and terrain depend on [Apple’s Flyover coverage](https://www.apple.com/macos/feature-availability/#maps-flyover). Outside covered areas you may see flat imagery. Game stays visible during initial loading and takes over if loading times out.
 
-Real requires internet access and requests the visible area from Apple Maps. No API key or Mac location access is needed. The app keeps the GPX file on your Mac and draws the route locally. The map choice resets on launch or profile change. **Live streets & weather** is separate and optional for GPX rides. Free roam uses the existing live street and terrain data for steering and collisions in both views. The imagery can differ from these data and the current weather. Switch to Game for the rider models, simulated traffic and weather effects.
+Real requires internet access and requests the visible area from Apple Maps. No API key or Mac location access is needed. The app keeps the GPX file on your Mac and draws the route locally. The map choice resets on launch or profile change. **Live streets & weather** is separate and optional for GPX rides. Free roam uses the existing live street and terrain data for steering and collisions in both views. The imagery can differ from these data and the current weather. Switch to Game to see nearby riders, simulated traffic and weather effects.
 
 ## Real Life · Free roam
 
@@ -180,7 +180,7 @@ The native game and Go server run independently. A server hosts the [landing pag
 | P / G | Career / Garage |
 | B | Choose a bike |
 | O | Switch the moving demo or current ride to the desktop HUD |
-| C / H | Cycle Game cameras (Chase, Wide, First person, Drive side) or Real map angles / hide or restore the HUD |
+| C / H | Cycle Game cameras (Chase, Wide, First person, Drive side) / hide or restore the HUD |
 | T / A | Toggle Traffic in Game on a fixed course / report the current car with Anzeigen |
 | N | Skip a workout interval |
 | W / S | Raise or lower power in demo free ride |

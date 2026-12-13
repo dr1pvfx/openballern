@@ -174,7 +174,7 @@ struct RealLifePane: View {
                 VStack(spacing:12) {
                     EarthMap(markers:[])
                     Text("Bring your own route").font(.system(size:18,weight:.bold))
-                    Text("Choose Game to ride with your bike and rider, or Real for a 3D aerial view. Try Hamburg to see the city in 3D.")
+                    Text("Ride behind your bike in the game world or on Apple Maps. Try Hamburg in Real for 3D city scenery.")
                         .foregroundStyle(Paint.dim).multilineTextAlignment(.center).fixedSize(horizontal:false,vertical:true)
                 }.padding(16).tile(targeted)
             }

@@ -1,4 +1,5 @@
 import XCTest
+import MetalKit
 @testable import OpenZwift
 
 final class GraphicsModeTests: XCTestCase {
@@ -54,10 +55,8 @@ final class GraphicsModeTests: XCTestCase {
         XCTAssertEqual(game.ride.distance, distance)
         XCTAssertTrue(game.showsRealMap)
         XCTAssertNil(game.ride.traffic.pass)
-        for angle in [RealMapAngle.panorama, .close, .north, .follow] {
-            game.nextCamera()
-            XCTAssertEqual(game.mapAngle, angle)
-        }
+        game.nextCamera()
+        XCTAssertEqual(game.camera, 2, "Real keeps Chase and preserves the Game camera")
         game.advancePreview(seconds: 30)
         XCTAssertEqual(game.ride.traffic.honks, honks)
         XCTAssertGreaterThan(game.ride.distance, distance)
@@ -72,6 +71,39 @@ final class GraphicsModeTests: XCTestCase {
         game.setGraphics(.real)
         game.finish()
         XCTAssertFalse(game.showsRealMap)
+    }
+
+    @MainActor
+    func testChaseRendersMovingRiderOverTransparentMap() throws {
+        guard MTLCreateSystemDefaultDevice() != nil else { throw XCTSkip("Requires Metal") }
+        _ = NSApplication.shared
+        let rect = CGRect(x: 0, y: 0, width: 480, height: 300)
+        let scene = RideSceneView(frame: rect)
+        let overlay = RideSceneView(frame: rect, mapSource: scene)
+        let ride = Ride(rider: Rider(), source: .demo, mode: .free, world: .real(try track()))
+        overlay.world = ride.world
+        var camera = RealMapCamera()
+        overlay.mapYaw = try XCTUnwrap(camera.update(ride: ride, now: 1)?.riderYaw)
+        func render(_ phase: Double) throws -> NSBitmapImageRep {
+            overlay.update(distance: 10, speed: 5, cadence: 80, grade: 0, phase: phase)
+            let data = try XCTUnwrap(overlay.snapshot().tiffRepresentation)
+            return try XCTUnwrap(NSBitmapImageRep(data: data))
+        }
+        let first = try render(0)
+        let second = try render(.pi)
+        XCTAssertEqual(first.colorAt(x: 10, y: 10)?.alphaComponent, 0)
+        XCTAssertEqual(first.colorAt(x: 470, y: 290)?.alphaComponent, 0)
+        var solid = 0, changed = 0
+        for y in stride(from: 60, to: 255, by: 2) {
+            for x in stride(from: 190, to: 290, by: 2) {
+                let alpha = first.colorAt(x: x, y: y)?.alphaComponent ?? 0
+                let other = second.colorAt(x: x, y: y)?.alphaComponent ?? 0
+                if alpha > 0.95 { solid += 1 }
+                if abs(alpha - other) > 0.5 { changed += 1 }
+            }
+        }
+        XCTAssertGreaterThan(solid, 200, "The rider and bike should fill the chase view")
+        XCTAssertGreaterThan(changed, 10, "The legs should move even when the map stays still")
     }
 
     @MainActor
