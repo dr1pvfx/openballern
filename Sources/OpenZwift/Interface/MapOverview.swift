@@ -44,7 +44,7 @@ struct MapOverview: View {
                         }
                         .help(snapshot.mapCredits.joined(separator: "\n"))
                 } else if !loading {
-                    Text("No offline tiles here. Move along the course or import a map look.")
+                    Text("No offline scenery here yet. Download the map or import local tiles.")
                         .foregroundStyle(Paint.dim).multilineTextAlignment(.center).padding(12)
                 }
                 if loading { ProgressView().controlSize(.small).padding(10).glass(10) }

@@ -7,7 +7,7 @@ extension RealTrack {
             .appendingPathComponent("OpenZwift/Tracks", isDirectory: true))
 
     static func load(id: String) -> RealTrack? {
-        store.load(id: id) ?? premade().first { $0.id == id }
+        store.load(id: id) ?? premade(id: id)
     }
     static func saved() -> [RealTrack] { store.saved() }
     func save() throws { try Self.store.save(self) }

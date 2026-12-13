@@ -4,10 +4,16 @@ import simd
 /// Constructed on the scenery actor. The first draw contains relief and
 /// connected ways. Buildings, street furniture and foliage cast shadows.
 enum RealSceneryMesh {
+    enum MapSource: String {
+        case premade = "Premade"
+        case downloaded = "Offline"
+        case custom = "AI"
+    }
+
     static func build(track: RealTrack, distance: Double, features: [RealMapFeature],
                       tiles: [RealTileID:RealHeightTile], mapped: Bool, partial: Bool,
                       revision: Int, roam: RoamPose? = nil, coverage: Set<RealTileID>? = nil,
-                      enhancements: [RealTileID:MapTile] = [:]) -> RealScenerySnapshot? {
+                      enhancements: [RealTileID:MapTile] = [:], mapSource: MapSource = .custom) -> RealScenerySnapshot? {
         let rider, center: SceneryPoint
         if track.isRoaming {
             guard mapped else { return nil }
@@ -101,11 +107,11 @@ enum RealSceneryMesh {
         street.furniture(local,distance:distance,into:&mesh)
         street.vegetation(local,into:&mesh)
         let label: String
-        if enhancements.isEmpty {
+        if enhancements.isEmpty && mapSource != .downloaded {
             label = mapped ? (tiles.isEmpty ? "Map only" : "Map + terrain") : "Terrain only"
         } else {
             let style = photos.isEmpty ? "Game look" : photos.count == enhancements.count ? "Realistic" : "Mixed"
-            label = "AI · " + style
+            label = mapSource.rawValue + " · " + style
         }
         return RealScenerySnapshot(trackID:track.id,revision:revision,context:mesh,shadowStart:shadowStart,
                                    mapRoads:roads,areaLabel:place,description:label+(partial ? " · partial" : ""),
