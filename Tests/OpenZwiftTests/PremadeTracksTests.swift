@@ -3,19 +3,23 @@ import XCTest
 @testable import OpenZwift
 
 final class PremadeTracksTests: XCTestCase {
-    func testAllClubRidesResolveOfflineAndKeepTheirFullProfiles() throws {
+    func testAllPremadeRidesResolveOfflineAndKeepTheirFullProfiles() throws {
         let tracks = RealTrack.premade()
         // The two Norden Hausrunde rides used the exact same plan.
         XCTAssertEqual(tracks.map(\.name), [
             "Nikolausfahrt", "Norden Hausrunde", "Deichrundfahrt",
-            "Sonntagsrunde · 50 km", "Sonntagsrunde · 100 km"
+            "Sonntagsrunde · 50 km", "Sonntagsrunde · 100 km", "Hamburg · Außenalster"
         ])
-        XCTAssertEqual(Set(tracks.map(\.id)).count, 5)
-        for (track, km) in zip(tracks, [5.44, 50.32, 52.26, 50.06, 98.97]) {
+        XCTAssertEqual(Set(tracks.map(\.id)).count, 6)
+        for (track, km) in zip(tracks, [5.44, 50.32, 52.26, 50.06, 98.97, 8.31]) {
             XCTAssertEqual(track.length / 1_000, km, accuracy: 0.1, track.name)
             XCTAssertGreaterThan(track.ascent, 0)
             XCTAssertGreaterThan(track.maxElevation - track.minElevation, 4)
             XCTAssertEqual(RideWorld(rawValue: "gpx-" + track.id)?.track, track)
+            let reverse = try XCTUnwrap(RealTrack.premade(id: track.reverseID))
+            XCTAssertTrue(track.covers(reverse))
+            XCTAssertEqual(reverse.id, track.reverseID)
+            XCTAssertEqual(reverse.samples.first, track.samples.last)
             XCTAssertEqual(try track.reversed().reversed().id, track.id)
         }
     }
@@ -23,7 +27,9 @@ final class PremadeTracksTests: XCTestCase {
     func testOnlyCourseGeometryShipsInTheBundle() async throws {
         let files = ["Nikolausfahrt", "Hausrunde", "Deichrundfahrt", "Sonntagsrunde50", "Sonntagsrunde100"]
         let tracks = RealTrack.premade()
-        XCTAssertEqual(tracks.count, files.count)
+        XCTAssertEqual(tracks.count, files.count + 1)
+        let sample = try await RealResources.read(RealResources.url("Hamburg.gpx"), online: false)
+        XCTAssertEqual(sample, tracks.last)
         for (track, file) in zip(tracks, files) {
             let url = RealResources.url(file + ".gpx", in: "RSVE/Tracks")
             let data = try Data(contentsOf: url)

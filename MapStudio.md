@@ -1,6 +1,6 @@
-# AI map looks and RSVE rides
+# Premade maps, offline GPX routes and AI map looks
 
-Open **Ride setup → Real Life → GPX route**. Select a route under **Premade · RSVE**, drop in a GPX or choose **Import GPX**. Choose a map look and click **Use route**.
+Open **Ride setup → Real Life → GPX route**. Select a course under **Premade** for immediate offline riding, or drop in a GPX and select it under **My GPX**. Choose a map look and click **Use route**.
 
 | Look | What you ride |
 | --- | --- |
@@ -10,7 +10,26 @@ Open **Ride setup → Real Life → GPX route**. Select a route under **Premade 
 
 Choose **3D** beside the route name and move the preview slider to inspect local scenery anywhere along the course. Switch between **Aerial** and **Road** to check the landscape and street view. Both previews stay offline. Select **Route** for the full course map.
 
-AI map looks use the game's Metal renderer. Neither changing the look nor sharing a map changes your course, gradient, finish or trainer settings. The ride follows the original GPX even where scenery and route data disagree.
+All map looks use the game's Metal renderer. The original GPX controls the course, gradient and finish even where the scenery disagrees.
+
+## Download a low-poly map
+
+1. Select an imported course under **My GPX**, then open **Download map**. Review the coverage and click **Download map** in the sheet to start. If the route is entirely inside a premade area, **Included map** takes you straight to the offline options. OpenFreeMap and Mapzen terrain on AWS receive only the tile numbers for missing areas. Those numbers can reveal the course location. The GPX file stays local. No account, AI model or live weather is required.
+2. Stop and resume as needed. Each explicit download requests up to 3,000 items or 50 MB, whichever comes first, within [OpenFreeMap’s offline limits](https://openfreemap.org/tos/). Saved tiles survive interruptions and work in either direction. Choose **Preview in 3D** to check the result.
+3. Use **Auto** or **Game look** and ride with live data off. The download supplies terrain, streets, water, buildings and land cover. The game infers foliage and crop patterns from the available features. Exact tree positions and dimensions depend on local data. Downloading scenery leaves the GPX elevation profile unchanged.
+
+Downloaded tiles live in `~/Library/Application Support/OpenZwift/OfflineMaps`. They are shared across overlapping routes and local profiles. **Remove download** deletes the tiles for the area and keeps GPX routes, premade maps and custom AI imports. Deleting a GPX alone leaves map data installed.
+
+### Optional detailed vegetation for a personal GPX
+
+The regular download uses the public vector tile layers. These often contain woodland and park boundaries but omit individual trees. For the same level of detail as the premade courses, you can process a regional OpenStreetMap `.osm.pbf` extract locally. Use **Download map** to get the base scenery first. From the source checkout, install the [vegetation builder dependencies](Resources/Vegetation/README.md#rebuilding) and supply your regional extract and GPX paths.
+
+```sh
+scripts/heavy -- .build/veg-env/bin/python scripts/map-vegetation.py region.osm.pbf \
+    --tracks route.gpx --output "$HOME/Library/Application Support/OpenZwift/Vegetation"
+```
+
+The builder reads both files locally. The output covers whole map tiles, so choose an extract covering the course and surrounding area. Rerunning the command replaces matching local files. Reopen **3D** to see the result. These files take priority over bundled vegetation and stay separate from shareable maps. To restore the original layer, remove the corresponding `.veg` files from that directory.
 
 ## Generate with your own assistant
 
@@ -23,15 +42,17 @@ Local imports live in `~/Library/Application Support/OpenZwift/MapTiles` and wor
 
 ## Community maps
 
-The app checks your local tiles first. **Live scenery & weather** also checks for approved tiles by region and style, then falls back to bundled maps and live scenery. With live data off it uses local and bundled tiles only, falling back to the GPX road. Free roam uses improved terrain and imagery with live streets, buildings and collision boundaries. Map credits are available through the info button beneath the minimap.
+GPX rides check custom imports first, then approved community maps when live scenery is enabled, then premade maps, downloaded scenery and finally live tiles if enabled. A missing area falls back to the GPX road. Free roam uses improved terrain and imagery with live streets, buildings and collision boundaries. Map credits are available through the info button beneath the minimap.
 
 Live map lookups send nearby zoom-14 tile numbers to the game server without account credentials. Sequences of requests can identify the approximate route. The client keeps recent responses in memory for up to five minutes. It never submits imports automatically.
 
 Sign in to a member account under **Online** to contribute. Select your imported tiles under **Local tiles → Share for review** and check the destination. Confirm only if the geometry, source credit and any imagery are suitable for public redistribution and contain no private information. The submission includes the selected geographic tiles and uses your signed-in account. It excludes the GPX, local filename and ride activity. The operator reviews each proposal against the currently approved version with their own model. Only an approved proposal replaces the public map. The [operator guide](Server/Maps.md) covers review credentials, local model setup and publication.
 
-## The RSVE sample
+## Premade courses
 
-Five [premade courses](Resources/RSVE/Tracks/README.md) represent six archived rides. The Norden Hausrunde plan was used twice. The short Nikolausfahrt course covers the recorded section. The 241 regional tiles are shared across rides. Each pair of files uses the same zoom-14 Web Mercator x and y. A `.map` holds a raw DEFLATE-compressed game tile. Its companion `.jpg` supplies the satellite image for Realistic. The two styles share the same elevation grid and map objects. Both work offline.
+Five [RSVE courses](Resources/RSVE/Tracks/README.md) represent six archived rides. The Norden Hausrunde plan was used twice. The short Nikolausfahrt course covers the recorded section. [Hamburg’s Außenalster loop](Resources/Hamburg.gpx) adds an 8.31 km city ride. All six courses share 249 regional tiles. Each zoom-14 Web Mercator tile has a raw DEFLATE-compressed `.map`, a satellite `.jpg` for Realistic and a [vegetation and street detail file](Resources/Vegetation/README.md). Both looks work offline and share elevation and geometry.
+
+OpenStreetMap tree points, tree rows and hedges give individual streets their shape. The renderer uses recorded height, crown diameter and leaf type where available. It fills gaps in woodland and orchards with generated trees, keeps trunks clear of the course and limits detail at a distance. Benches, bus stops and bike parking use mapped locations. See the [extraction notes](Resources/Vegetation/README.md) to rebuild this layer.
 
 The sample was precomputed with the included builder. It clips and simplifies mapped features, prioritizes roads in dense areas and samples relief along shared edges. Aerial detail, road widths, terrain and building heights are approximate. GPX elevations on the road can differ from the surrounding terrain. The 10 m satellite mosaic shows ground cover and roof colors. Street-level photography and individual façade textures are outside this dataset.
 
@@ -43,12 +64,12 @@ The sample was precomputed with the included builder. It clips and simplifies ma
 
 ### Rebuild the sample
 
-Use Python 3.9 or later with Requests, Pillow, Shapely 2 and mapbox-vector-tile 2 in a local environment. The first command requests public data by tile number or bounding box. The second builds the pack locally. The builder keeps the source snapshot and cache under `.build/map-cache`. Rebuilding with newer data can change the scenery.
+Use Python 3.9 or later with Requests, Pillow, Shapely 2 and mapbox-vector-tile 2 in a local environment. The first command requests public data by tile number or bounding box. If the offline download limit is reached, run the first command again to resume. The second builds the pack locally. The builder keeps the source snapshot and cache under `.build/map-cache`. Rebuilding with newer data can change the scenery.
 
 ```sh
-python3 scripts/map-tiles.py Resources/RSVE/Tracks/*.gpx --download --satellite Resources/RSVE/Maps
-scripts/heavy -- python3 scripts/map-tiles.py Resources/RSVE/Tracks/*.gpx --output Resources/RSVE/Maps --pack
-scripts/heavy -- swift test --filter MapStudioTests
+scripts/heavy -- python3 scripts/map-tiles.py Resources/Hamburg.gpx Resources/RSVE/Tracks/*.gpx --download --satellite Resources/RSVE/Maps
+scripts/heavy -- python3 scripts/map-tiles.py Resources/Hamburg.gpx Resources/RSVE/Tracks/*.gpx --output Resources/RSVE/Maps --pack
+scripts/heavy -- swift test --filter 'MapStudioTests|OfflineSceneryTests'
 ```
 
 Omit `--pack` and use a separate output directory to inspect uncompressed game tile JSON. The German satellite source and EU terrain attribution are specific to these courses.

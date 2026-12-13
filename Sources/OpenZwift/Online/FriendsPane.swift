@@ -94,10 +94,7 @@ struct FriendsPane: View {
                 .task {
                     let preview = game.previewOnly
                     let saved = await Task.detached { () -> [RealTrack] in
-                        var list = preview ? [] : RealTrack.saved()
-                        if let sample = try? await RealResources.read(RealResources.url("Hamburg.gpx"), online: false),
-                           !list.contains(sample) { list.append(sample) }
-                        return list
+                        (preview ? [] : RealTrack.saved()) + RealTrack.premade()
                     }.value
                     guard !Task.isCancelled else { return }
                     for t in [game.world.track].compactMap({ $0 }) + saved where !t.isRoaming && !tracks.contains(t) {

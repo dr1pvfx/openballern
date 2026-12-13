@@ -64,11 +64,13 @@ The rider gently follows the street direction when you release steering near the
 [Watch a Hamburg ride](Preview/Hamburg.mp4) · [Import screen](Preview/Real-Routes.png) · [Nearby roads](Preview/Real-Map.png) · [Friends map](Preview/World-Friends.png)
 
 1. Press **I** in the moving demo or open **Ride setup → Real Life**. **Live scenery & weather** starts off each session and resets on profile change.
-2. Pick a **Premade · RSVE** club course, choose **Import GPX** or drop a file on the route screen. **Try Hamburg** imports the bundled [Außenalster sample](Resources/Hamburg.gpx) with elevations. Review the map and elevation graph. **Reverse** saves a copy that starts from the other end.
+2. Open **Premade** for five [RSVE courses](Resources/RSVE/Tracks/README.md) and Hamburg’s [Außenalster loop](Resources/Hamburg.gpx). Both **Game look** and **Realistic** are ready offline. Or choose **Import GPX** and find your own courses in **My GPX**. Choose **3D** to preview the road or landscape and **Reverse** to ride from the other end.
 3. Click **Use route**, choose Demo or Bluetooth and start riding. The rider follows the GPX line automatically. Free shifting responds to the route and weather. ERG preserves the specified power target. A ride ends at the last GPX point or when the workout ends, whichever comes first. The built-in worlds retain their repeating laps and green jersey sprints.
 4. Click the minimap or press **V** while riding. Switch between nearby streets, the full route and the world. The arrow shows travel direction on a north-up map. The weather panel shows source wind speed, compass origin, a downwind arrow and the current headwind or tailwind component.
 
-**[AI generate map look](MapStudio.md)** gives your local assistant a prompt and an optional map builder. Import the generated areas, then preview the low-poly **Game look** or **Realistic** terrain with aerial imagery. All five [RSVE courses](Resources/RSVE/Tracks/README.md) include both looks offline. **Auto** reuses local maps across routes and checks for approved community maps when live data is enabled.
+**[Download map](MapStudio.md)** saves low-poly scenery for an imported GPX. It works without an account or AI assistant. The game places roads, buildings, water and vegetation from open map data. Premade courses also include [mapped trees, hedges and street furniture](Resources/Vegetation/README.md). Scenery quality depends on local coverage. The original course controls the climb and gradient.
+
+**[AI generate map look](MapStudio.md#generate-with-your-own-assistant)** is optional. Give your local assistant a prompt and map builder, then import areas with custom details or aerial imagery. **Auto** reuses local maps across routes and checks for approved community maps when live data is enabled.
 
 ![Real Life in Hamburg with public data](Preview/Real-Ride.png)
 
@@ -81,6 +83,7 @@ Each rider opts in with **Share virtual position** in Free ride setup or **Share
 ### What stays local
 
 * Imports remain on this Mac in `~/Library/Application Support/OpenZwift/Tracks`. All local profiles can use them. Removing a route deletes the reusable track. Previous ride summaries and FIT files, including any maps of ridden sections, remain on the Mac. The GPX file, original activity timestamps and device metadata are never uploaded to the game server.
+* **Download map** sends tile numbers that reveal the course area to OpenFreeMap and Mapzen terrain on AWS. This is a separate choice from live data. **Remove download** clears those tiles for all routes and profiles on this Mac.
 * **Real Life exports** include location by default. Review the [Strava and Garmin options](#strava-and-garmin) before sharing a route that starts or finishes near home. These exports are separate from live position sharing.
 * **Live scenery & weather** requests surrounding map and elevation tiles, plus weather at virtual coordinates rounded to 0.01°. When GPX heights are missing, online import can send sampled route coordinates to the elevation provider. Offline imports interpolate available elevations or use a flat fallback. Reimport with live data enabled to fill missing heights. Online requests may reveal the general area of your route.
 * Live scenery also requests approved maps from the game server by area number, without account credentials. Generating a prompt includes area numbers that can reveal where you ride. **Share for review** sends only the selected map tiles and their credits using your signed-in account. [Review and publication](Server/Maps.md) require operator approval.
@@ -149,7 +152,7 @@ Open **Ride menu → Friends**, or press **J** while the demo or a ride is on sc
 4. Open an invitation and choose **Going** or **Decline**. Hosts can cancel. The room opens 15 minutes early and closes 12 hours after the planned start. Joining marks you going. The first active participant can start without the host. Late arrivals start with the active host or the earliest active participant. Cancelling a ride, declining or losing access to an invitation disconnects affected riders from that room. Their current ride continues offline.
 5. Check your selected mode and input and click **Join & start**. To switch sessions during a ride, first finish it and then start the next ride. Joining starts your own distance and climbing at zero. The initial incomplete lap is untimed. Scheduled rides are visible only to the host and invitees, who see each other's usernames and replies.
 
-**Real Life routes.** Everyone needs the same GPX. Hamburg is included on every Mac. The invitation includes a directional route fingerprint and, if you opt in, the route name. Share a custom GPX separately. Import it from the invitation to verify the route, or use the local reverse when offered. This import runs offline. For a route missing elevation, import it from Real Life first with live data enabled if you want to fetch heights. Map sharing is a separate choice on the expanded map.
+**Real Life routes.** Everyone needs the same GPX. All six premade courses are available on every Mac. The invitation includes a directional route fingerprint and, if you opt in, the route name. Share a custom GPX separately. Import it from the invitation to verify the route, or use the local reverse when offered. This import runs offline. For a route missing elevation, import it from Real Life first with live data enabled if you want to fetch heights. Map sharing is a separate choice on the expanded map.
 
 ![Friends and upcoming rides](Preview/Friends.png)
 
