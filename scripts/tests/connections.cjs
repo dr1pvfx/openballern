@@ -35,7 +35,7 @@ async function test(browser) {
   let companion = false;
   let rider = null;
   let authorizeURL = "https://www.strava.com/oauth/authorize?state=demo";
-  const csp = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'";
+  const csp = "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; media-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'";
   await context.route("**/*", async route => {
     const req = route.request();
     const url = new URL(req.url());

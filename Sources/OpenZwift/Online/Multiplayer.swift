@@ -5,6 +5,10 @@ import Foundation
 /// only for a ride started after explicitly joining the lobby.
 @MainActor
 final class Multiplayer: ObservableObject {
+    let voice = VoiceChat()
+    @Published private(set) var blocks = RiderBlocks()
+    @Published var blockCandidate: BlockTarget?
+    private var cheerRiderID: String?
     @Published var address = OnlineServer.suggested
     @Published var room = "" {
         didSet {
@@ -16,7 +20,7 @@ final class Multiplayer: ObservableObject {
     }
     @Published var banded = false
     @Published var participate = false {
-        didSet { if !participate { shareLocation = false; allowFriendsToJoin = false } }
+        didSet { if !participate { shareLocation = false; allowFriendsToJoin = false; voice.stop() } }
     }
     @Published var shareLocation = false {
         didSet { if !shareLocation && !locations.isEmpty { locations = [] } }
@@ -87,6 +91,44 @@ final class Multiplayer: ObservableObject {
     init(session: URLSession = .multiplayerSession()) { self.session = session }
     deinit { session.invalidateAndCancel() }
 
+    func selectProfile(_ profile: UUID, defaults: UserDefaults?) {
+        voice.selectProfile(profile, defaults: defaults)
+        blocks = RiderBlocks(profile: profile, defaults: defaults)
+        blocks.connect(to: server)
+    }
+
+    func requestBlock(_ id: String) {
+        guard riding, id != identity?.id, blocks.allows(id),
+              let name = riders.first(where: { $0.id == id })?.name ??
+                locations.first(where: { $0.id == id })?.name else { return }
+        voice.release()
+        blockCandidate = BlockTarget(id: id, name: name, session: generation)
+    }
+
+    @discardableResult
+    func block(_ target: BlockTarget) -> Bool {
+        guard riding, server != nil, target.session == generation, target.id != identity?.id else { return false }
+        blockCandidate = nil
+        blocks.block(target)
+        voice.exclude(target.id)
+        riders.removeAll { $0.id == target.id }
+        locations.removeAll { $0.id == target.id }
+        if var current = state {
+            blocks.filter(&current)
+            state = current
+        }
+        if !blocks.allows(cheerRiderID) { cheerMessage = nil }
+        return true
+    }
+
+    func unblock(_ id: String) {
+        guard blocks.names[id] != nil else { return }
+        // Unblocking expands the audience. Never grant an already-held mic
+        // to that rider. Rejoin with a fresh ticket and fresh track receivers.
+        voice.stop()
+        blocks.unblock(id)
+    }
+
     // Pin both the website and authenticated requests to the server that
     // issued this session, even if the editable lobby address changes.
     var connectedUpload: ConnectedUpload? {
@@ -120,6 +162,7 @@ final class Multiplayer: ObservableObject {
             guard current == generation else { return }
             guard account.valid else { throw OnlineError.badResponse }
             server = host
+            blocks.connect(to: host)
             identity = account
             participate = participateOnJoin
         } catch {
@@ -204,10 +247,16 @@ final class Multiplayer: ObservableObject {
 
     private func receive(_ event: OnlineEvent) {
         switch event {
-        case .cheer(let name):
+        case .voice(let ticket):
+            guard !inactive, state?.voiceAvailable == true, now - lastPacket < 3 else { return }
+            voice.accept(ticket)
+        case .cheer(let name, let id):
+            guard blocks.allows(id) else { return }
+            cheerRiderID = id
             cheerMessage = name + " cheered you!"
             cheerUntil = now + 3
         case .state(var value):
+            blocks.filter(&value)
             lastPacket = now
             retryDelay = 1
             if reconnecting { reconnecting = false }
@@ -254,7 +303,7 @@ final class Multiplayer: ObservableObject {
         reconnecting = true
     }
 
-    func tick(ride: Ride, paused: Bool) {
+    func tick(ride: Ride, paused: Bool, desktop: Bool = false) {
         guard riding else { return }
         let time = now
         if cheerMessage != nil && time >= cheerUntil { cheerMessage = nil }
@@ -265,11 +314,15 @@ final class Multiplayer: ObservableObject {
         if time - lastPacket > 7 { lost(channel); return }
         let changed = inactive != paused
         inactive = paused
+        let canChat = !paused && !desktop && !roaming && enabled && voice.preferences.enabled &&
+            state?.voiceAvailable == true && time - lastPacket < 3
+        if !canChat { voice.stop() }
         if (paused || time - lastPacket >= 3) && !locations.isEmpty { locations = [] }
         guard !sending, changed || time - lastSent >= 0.25 else { return }
         lastSent = time
         sending = true
         var tick = OnlineTick(ride:ride,paused:paused)
+        if canChat { voice.prepare(&tick, ride: ride, riders: riders, now: time) }
         tick.friends = friendAccess
         if state?.designs == true { tick.design = designSender.update(ride.rider) }
         if sharing, state?.mapAvailable == true, let track = ride.world.track, track.id == mapTrackID,
@@ -286,6 +339,7 @@ final class Multiplayer: ObservableObject {
         guard let channel = socket, now >= nextCheer, riders.contains(where: { $0.id == peer.id }) else { return }
         send(["type": "cheer", "id": peer.id], on: channel)
         nextCheer = now + 3
+        cheerRiderID = peer.id
         cheerMessage = "Cheered " + peer.name
         cheerUntil = nextCheer
     }
@@ -331,6 +385,8 @@ final class Multiplayer: ObservableObject {
     }
 
     private func close(finished: Bool) {
+        blockCandidate = nil
+        voice.stop()
         let channel = socket
         let reader = receiver
         socket = nil
@@ -381,6 +437,7 @@ final class Multiplayer: ObservableObject {
         }
         closing = nil
         server = nil
+        blocks.connect(to: nil)
         identity = nil
         address = OnlineServer.suggested
         participate = false

@@ -208,26 +208,28 @@ private struct OnlineRankings: View {
     @ObservedObject var online: Multiplayer
     let world: RideWorld
     private enum Board: String, CaseIterable {
-        case sprint = "Sprint", distance = "Distance", profile = "My stats"
+        case sprint = "Sprint", distance = "Distance", profile = "My stats", voice = "Voice", blocked = "Blocked"
     }
     @State private var board = Board.sprint
     private var selected: Board { board == .sprint && world.track != nil ? .distance : board }
-    private var choices: [Board] { world.track == nil ? Board.allCases : [.distance, .profile] }
+    private var choices: [Board] { world.track == nil ? Board.allCases : [.distance, .profile, .voice, .blocked] }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 13) {
             HStack(spacing: 6) {
                 ForEach(choices, id: \.self) { choice in
                     Button { board = choice } label: {
-                        Text(choice.rawValue).font(.system(size: 13, weight: .bold))
+                        Text(choice.rawValue).font(.system(size: 13, weight: .bold)).lineLimit(1).minimumScaleFactor(0.85)
                             .frame(maxWidth: .infinity).frame(height: 34).tile(selected == choice)
                     }.buttonStyle(.plain)
                 }
-                IconButton(icon: "arrow.clockwise", label: "Refresh rankings", size: 34) {
-                    Task { await online.refresh(world: world) }
-                }.disabled(online.refreshing)
             }
-            if let message = online.error {
+            if selected == .blocked {
+                BlockedRiders(online: online)
+            } else if selected == .voice {
+                VoiceSettings(voice: online.voice, roaming: world.track?.isRoaming == true,
+                              unavailable: online.state != nil && online.state?.voiceAvailable != true)
+            } else if let message = online.error {
                 empty("wifi.exclamationmark", message)
             } else if online.refreshing {
                 ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -237,9 +239,17 @@ private struct OnlineRankings: View {
             } else {
                 standings
             }
-            Text("Only signed-in trainer rides count. Guest and demo rides are unranked.")
-                .font(.system(size: 12, weight: .medium)).foregroundStyle(Paint.dim)
-                .fixedSize(horizontal: false, vertical: true)
+            if selected != .voice && selected != .blocked {
+                HStack {
+                    Text("Only signed-in trainer rides count. Guest and demo rides are unranked.")
+                        .font(.system(size: 12, weight: .medium)).foregroundStyle(Paint.dim)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 0)
+                    IconButton(icon: "arrow.clockwise", label: "Refresh rankings", size: 30) {
+                        Task { await online.refresh(world: world) }
+                    }.disabled(online.refreshing)
+                }
+            }
         }.padding(16).frame(maxWidth: .infinity, maxHeight: .infinity).tile()
             .task(id: world) { await online.refresh(world: world) }
     }

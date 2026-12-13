@@ -160,6 +160,25 @@ Open **Ride menu → Friends**, or press **J** while the demo or a ride is on sc
 
 [Plan a ride](Preview/Ride-Planner.png) · [Join a friend](Preview/Join-Friend.png) · [Scheduled GPX ride](Preview/Group-Ride.png)
 
+### Blocking riders
+
+Click a cyclist in the game, their name, their video tile or their row in the nearby list. Confirm **Block**. The room icon also lists nearby riders and anyone sharing a map position.
+
+Blocked riders disappear from your rides and map immediately. You stop hearing and seeing them in voice chat, and they lose access to your microphone and camera. This works even when voice chat is switched off. Press **L → Blocked → Unblock** to allow a rider back.
+
+Blocks stay on this Mac for the selected local profile and server until you remove them. They follow an account through name changes, new rides and reconnects. A new guest sign-in creates a new identity. Other riders can still see your cyclist and any position you choose to share. For a private ride, use an invitation-only group.
+
+### Proximity voice and video
+
+Sign in or join as a guest. Press **L → Voice** and turn on **Proximity voice chat**. It starts off for each local rider. You can listen without granting microphone or camera access.
+
+- **Hold K** to speak. On Zwift Click v2, hold **A** on the right pod. On Click v1, press and hold **+ and − together**. Release to mute. If macOS asks for access, grant it and press again.
+- You hear nearby riders within **50 m** along the course in the same room. Volume fades after the first 10 m. Virtual courses wrap at the lap line. GPX rides use distance along the same route. Free roam and the desktop HUD stay silent.
+- **Show video above riders** displays a small camera view in place of a visible rider's name while they talk in Game graphics. **Share my camera while talking** is a separate choice. Your camera targets 640 × 360 at 30 fps. Both video switches start off.
+- Use the speaker button on the multiplayer HUD or turn off **Proximity voice chat** to silence everyone and disconnect media. Pausing, opening a menu or leaving the ride disconnects media. Losing focus releases the talk button. A single press cuts off after 60 seconds.
+
+Nearby people in your room may record what they receive. The game works without chat. See [LiveKit setup](deploy/voice/README.md) and [local media tests](Multiplayer.md#local-voice-and-block-tests).
+
 ### Hosting a server
 
 The native game and Go server run independently. A server hosts the [landing page](Website/), downloads, [status page](https://ballern.finn.wtf/status/), multiplayer and the SQLite database. See [Linux deployment](deploy/README.md), [server operations](Server/README.md) and [the multiplayer protocol](Multiplayer.md). When self-hosting, use a fresh database and your own hostname. Accounts are specific to their server.
@@ -175,6 +194,7 @@ The native game and Go server run independently. A server hosts the [landing pag
 | F or checkered flag | Finish the ride and save real ride data |
 | M / D | Ride menu / devices |
 | R / L | Choose a world in the demo / open Multiplayer |
+| Hold K | Push to talk when proximity voice chat is on |
 | J | Friends, live joins and scheduled rides |
 | I / V | Choose GPX or free roam in the demo / toggle the live map on a Real Life ride |
 | P / G | Career / Garage |
@@ -388,7 +408,7 @@ The local cache in `~/Library/Caches/OpenZwift/Trainer` is cleared on pause, fin
 
 ## Build and verification
 
-Requires macOS 14 or newer and Xcode with a Swift toolchain. The build has no third-party package dependencies. The build script creates an ad-hoc signed app for local use. The public alpha ZIP is signed with Developer ID and has not been notarized. macOS may block it. The original bundle identifier, Keychain service and application support directories are retained for upgrades from OpenZwift. Launch the bundle for Bluetooth permission prompts.
+Requires macOS 14 or newer and Xcode with Swift 6.2 or newer. SwiftPM downloads the [LiveKit Swift SDK](https://github.com/livekit/client-sdk-swift) and its WebRTC and FFI frameworks on the first build. The build script embeds the frameworks and creates an ad-hoc signed app for local use. The public alpha ZIP is signed with Developer ID and has not been notarized. macOS may block it. The original bundle identifier, Keychain service and application support directories are retained for upgrades from OpenZwift. Launch the bundle for Bluetooth, microphone and camera permission prompts.
 
 ```sh
 swift test -c release

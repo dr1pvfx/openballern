@@ -42,6 +42,10 @@
 	</array>
 	<key>NSHighResolutionCapable</key>
 	<true/>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Hold the talk key or Zwift Click button to speak to nearby riders in your online ride.</string>
+	<key>NSCameraUsageDescription</key>
+	<string>With camera sharing enabled, nearby riders can see you above your rider while you hold push to talk.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Join a multiplayer ride on a local game server you select.</string>
 </dict>
