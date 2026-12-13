@@ -40,9 +40,8 @@ struct OnlineHUD: View {
                                       systemImage: "flag.checkered")
                             }
                             Spacer(minLength: 0)
-                            let hasMap = state.liveMap == true || state.mapAvailable == true
-                            Label(hasMap ? "\(online.locations.count) on map" : "Map unavailable",
-                                  systemImage: "map.fill").foregroundStyle(hasMap ? Paint.mint : Paint.orange)
+                            Label(state.hasMap ? "\(online.locations.count) on map" : "Map unavailable",
+                                  systemImage: "map.fill").foregroundStyle(state.hasMap ? Paint.mint : Paint.orange)
                         }.font(.system(size: 12, weight: .semibold)).foregroundStyle(Paint.dim)
                     } else {
                         sprint(state)

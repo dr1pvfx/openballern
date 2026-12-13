@@ -217,7 +217,7 @@ struct RideAtlas: View {
                     }
                     if online.reconnecting {
                         Text("Reconnecting…").foregroundStyle(Paint.dim).font(.caption)
-                    } else if let state = online.state, state.liveMap != true && state.mapAvailable != true {
+                    } else if online.state?.hasMap == false {
                         Text("Live map unavailable on this server.").foregroundStyle(Paint.dim).font(.caption)
                     }
                 }.frame(width:193)

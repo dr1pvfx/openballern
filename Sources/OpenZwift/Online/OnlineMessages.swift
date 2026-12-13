@@ -103,6 +103,8 @@ struct OnlineState: Decodable {
     var voiceAvailable: Bool?
     var locations: [RealLocation]?
 
+    var hasMap: Bool { liveMap == true || mapAvailable == true }
+
     var valid: Bool {
         count >= 1 && (0...24).contains(pace) && leader.count <= 30 &&
         (0...86_400).contains(best) && (0...86_400).contains(last)
