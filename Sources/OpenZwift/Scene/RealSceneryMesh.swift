@@ -196,11 +196,12 @@ enum RealSceneryMesh {
                                          water:water,bridge:bridge)
                     }
                     let range = length_squared(next.0-street.rider)
-                    if !water && range < 265*265 {
+                    // Keep vegetation clear of mapped rivers as well as streets.
+                    if range < 265*265 {
                         let start = (e.0+e.1)*0.5, end = (next.0+next.1)*0.5
                         let lamp = arterial && (traveled+22).truncatingRemainder(dividingBy:42)+step >= 42
                         street.record(start,end,way:self,wayID:id,lamp:lamp)
-                        if range < 185*185 {
+                        if !water && range < 185*185 {
                             let mark = (traveled+step*0.5).truncatingRemainder(dividingBy:11) < 4
                             markings.append(Marking(a:a,b:b,c:c,d:d,way:self,id:id,mark:mark))
                         }

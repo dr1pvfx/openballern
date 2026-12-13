@@ -89,25 +89,6 @@ enum RideShaders {
 
     fragment half4 sky_fragment(SkyVertex in [[stage_in]], constant Frame& f [[buffer(1)]],
                                depth2d<float> bike [[texture(1)]]) {
-        // The map supplies the road. Only the rider's moving shadow and
-        // small contact patches darken it. Output premultiplied black.
-        if (f.eye.w < 0) {
-            if (in.ray.y >= -0.01) return half4(0);
-            float3 p = f.eye.xyz - in.ray * (f.eye.y / in.ray.y);
-            if (dot(p,p) > 6.25) return half4(0);
-            float2 local = (f.bike * float4(p,1)).xz;
-            float2 patch = float2(local.x*12.0, (abs(local.y)-0.50)*5.5);
-            float2 under = local * float2(2.5,1.15);
-            float contact = 0.54*exp(-dot(patch,patch)) + 0.24*exp(-dot(under,under));
-            float4 q = f.bikeLight * float4(p,1);
-            float lit = 0;
-            for (int i=0; i<8; ++i) {
-                float t = float(i)*2.399963;
-                float2 o = float2(cos(t),sin(t)) * (0.008*sqrt(float(i)));
-                lit += sunlight(q + float4(o,0,0),bike,0.00052);
-            }
-            return half4(0,0,0,half(1.0 - (1.0-contact)*(0.64+0.36*lit/8.0)));
-        }
         if (f.eye.w == 0) return half4(half3(studio(in,f,bike)),1);
         float3 v = normalize(in.ray);
         float h = saturate(v.y * 1.98);
@@ -298,7 +279,7 @@ enum RideShaders {
                      : lambert > -0.42 ? float3(0.82,0.86,0.91)
                      : float3(0.59,0.70,0.82);
         float3 nLight = n*sign(lambert);
-        float lit = f.eye.w > 0 && distance < 82.0 ? sunlight(f.light*float4(v.world+nLight*0.05,1),shadow,0.00024) : 1;
+        float lit = f.eye.w != 0 && distance < 82.0 ? sunlight(f.light*float4(v.world+nLight*0.05,1),shadow,0.00024) : 1;
         float overcast = f.atmosphere.x*0.68;
         lit = mix(lit,0.87,overcast);
         light = mix(light,float3(0.86,0.90,0.96),overcast);

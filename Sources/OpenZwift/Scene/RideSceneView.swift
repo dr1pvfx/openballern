@@ -158,21 +158,8 @@ final class RideSceneView: MTKView, MTKViewDelegate {
         }
     }
 
-    var mapYaw: Float? {
-        get { frameState.mapYaw }
-        set {
-            guard newValue != frameState.mapYaw else { return }
-            frameState.mapYaw = newValue
-            needsDisplay = true
-        }
-    }
-
-    override func hitTest(_ point: NSPoint) -> NSView? {
-        mapYaw == nil ? super.hitTest(point) : nil
-    }
-
-    init(frame: NSRect, mapSource: RideSceneView? = nil) {
-        let gpu = mapSource?.device ?? MTLCreateSystemDefaultDevice()
+    init(frame: NSRect) {
+        let gpu = MTLCreateSystemDefaultDevice()
         super.init(frame: frame, device: gpu)
         isPaused = true
         enableSetNeedsDisplay = true
@@ -181,19 +168,6 @@ final class RideSceneView: MTKView, MTKViewDelegate {
         depthStencilPixelFormat = .depth32Float
         clearDepth = 0
         sampleCount = gpu.supportsTextureSampleCount(4) ? 4 : 1
-        if let source = mapSource {
-            // SwiftUI layers this view between MapKit and the HUD. Both
-            // views use the same GPU resources, including the equipped kit.
-            frameState.mapYaw = 0
-            renderer = source.renderer
-            equipped = source.kit
-            frameState.model = equipped.model
-            frameState.body = source.riderBody
-            layer?.isOpaque = false
-            clearColor = MTLClearColorMake(0, 0, 0, 0)
-            delegate = self
-            return
-        }
         do {
             renderer = try RideRenderer(gpu: gpu, samples: sampleCount)
             delegate = self
@@ -281,7 +255,6 @@ enum RiderMotion {
 }
 
 private struct RideCamera {
-    var mapYaw: Float?
     var scenery: RealScenerySnapshot?
     var roam: RoamPose?
     var weather: RideWeather?
@@ -361,28 +334,21 @@ private struct RideCamera {
         let steering = isRoaming ? roam : nil
         let r = steering?.roadPoint ?? world.sample(meters)
         let fwd = r.forward
-        let rider = mapYaw == nil ? (isRoaming ? r.p : r.point(1.48)) : .zero
+        let rider = isRoaming ? r.p : r.point(1.48)
         let terrainUp = normalize(cross(r.right, fwd))
         let bend: Float
         if isRoaming { bend = Float(steering?.curvature ?? 0) }
         else { bend = dot(world.sample(meters+5).forward,r.right) / 5 }
         let load = bend * speed * speed / 9.81
         let lean = isRoaming ? min(0.43,max(-0.43,atan(load))) : min(0.23,max(-0.23,load))
-        let basis = mapYaw.map { spin(-$0, up) } ?? pose(rider, x:r.right, y:terrainUp, z:-fwd)
-        let bike = basis * spin(-lean,south)
+        let bike = pose(rider, x:r.right, y:terrainUp, z:-fwd) * spin(-lean,south)
         let wide = mode == 1, cockpit = mode == 2, profile = mode == 4
         let back: Float = cockpit ? -0.61 : (wide ? 7.6 : 5.32)
         let height: Float = cockpit ? 1.56 : (wide ? 3.24 : 2.13)
         let side: Float = wide ? -2.35 : (cockpit ? 0 : -0.72)
         // Stay just inside the road edge, away from guardrails and trees.
         var eye: V3, look: V3
-        if mapYaw != nil {
-            // MapKit's camera points down from the vertical. Use the same
-            // eye and 30° vertical field of view, in rider-local metres.
-            let tilt = RealMapCamera.Frame.pitchRadians
-            eye = V3(0, RealMapCamera.Frame.height, RealMapCamera.Frame.setback)
-            look = V3(0, -cos(tilt), -sin(tilt))
-        } else if aerialPreview {
+        if aerialPreview {
             // Look along the route from above the roofs. Keep the horizon
             // level on steep climbs and leave the live ride camera untouched.
             let heading = normalize(cross(up, r.right))
@@ -420,8 +386,7 @@ private struct RideCamera {
         let right = normalize(cross(look,up))
         let above = cross(right,look)
         let view = pose(eye,x:right,y:above,z:-look).inverse
-        let gameTangent: Float = profile ? 0.64 : (cockpit ? 0.6 : (wide ? 0.511 : 0.452))
-        let tangent = mapYaw == nil ? gameTangent : tan(Float.pi / 12)
+        let tangent: Float = profile ? 0.64 : (cockpit ? 0.6 : (wide ? 0.511 : 0.452))
         // Reversed infinite projection for stable details at the road surface.
         let projection = simd_float4x4(.init(1/(tangent*aspect),0,0,0), .init(0,1/tangent,0,0),
                                         .init(0,0,0,-1), .init(0,0,0.03,0))
@@ -438,7 +403,7 @@ private struct RideCamera {
         let bikeView = pose(rider+up*0.68, x:lightX, y:lightY, z:sun).inverse
         let frame = SceneFrame(projection: projection * view, light: lightProjection * lightView,
                                bikeLight: bikeLight * bikeView, bike: bike.inverse,
-                               eye: .init(eye,mapYaw == nil ? 1 : -1), sun: .init(sun,time),
+                               eye: .init(eye,1), sun: .init(sun,time),
                                across: .init(right*(tangent*aspect),0), above: .init(above*tangent,RiderMotion.blink(at: time)),
                                forward: .init(look,0))
         // The GPX horizon is 55 m below the route. An anchor has no minimum
@@ -598,7 +563,7 @@ private final class RideRenderer {
 
     func draw(_ state: RideCamera, _ pass: MTLRenderPassDescriptor, _ size: CGSize) -> MTLCommandBuffer? {
         guard size.width > 0, size.height > 0, let cmd = queue.makeCommandBuffer() else { return nil }
-        let drawWorld = state.mode != 3 && state.mapYaw == nil
+        let drawWorld = state.mode != 3
         if drawWorld && (world != state.world || world.track !== state.world.track) {
             world = state.world
             activeBlock = nil
@@ -634,8 +599,8 @@ private final class RideRenderer {
 
         var (frame,joints) = state.transforms(Float(size.width / size.height))
         if state.mode == 3 && state.focus != .full { frame.horizon.w = 1 }
-        if state.mode != 3 {
-            if drawWorld { frame.lighting(world,weather:state.weather) }
+        if drawWorld {
+            frame.lighting(world,weather:state.weather)
             if state.green { frame.jersey.x = RiderPack.jersey | 0x01000000 }
         }
         func bind(_ encoder: MTLRenderCommandEncoder) {
