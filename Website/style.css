@@ -230,12 +230,14 @@ footer .text-link { white-space: nowrap; font-size: .88rem }
   footer p { order: 1; width: 100%; text-align: left }
   footer .text-link { font-size: .8rem }
 }
-@media (max-width: 560px) {
+@media (max-width: 700px) {
   .top { gap: .55rem }
   .menu { display: grid; place-items: center; order: 2; width: 42px; height: 44px }
   .menu svg { width: 21px; height: 21px }
   nav { display: none; position: absolute; inset: 100% var(--gutter) auto; background: var(--ink); padding: .6rem 1rem; border: 1px solid #ffffff40; border-radius: 6px; justify-content: space-around }
-  .menu[aria-expanded=true] + nav { display: flex }
+  .menu[aria-expanded=true] + nav { display: flex; flex-wrap: wrap; gap: .25rem 1rem }
+}
+@media (max-width: 560px) {
   .profile { display: none }
   .actions { justify-content: space-between; gap: .6rem; max-width: 365px }
   .actions .text-link { font-size: .92rem }
