@@ -45,7 +45,7 @@ The proxy must replace [X-Forwarded-For](https://developer.mozilla.org/en-US/doc
 
 The optional `-site` points to a real directory containing only public files. Copy the contents of `Website/` there. The server exposes the index, `style.css`, `ride.js`, favicons and supported media, font, script and style files under `/assets/`. It rejects directory listings, dotfiles and symbolic links. Serve scripts and styles from the same origin. The embedded `/status` page and `/health` work without a website.
 
-For local downloads place `openballern-macOS-arm64.zip` at the site root. Publish a finished archive by atomic rename to that exact filename. `GET` and `HEAD` on `/download` support HTTP byte ranges. With no local archive they redirect to the matching asset on GitHub release `v0.1.2-alpha.3`. Update the fallback tag in `site.go` before shipping a new release. The service opens its site root once, so restart after replacing the directory itself.
+For local downloads place `openballern-macOS-arm64.zip` at the site root. Publish a finished archive by atomic rename to that exact filename. `GET` and `HEAD` on `/download` support HTTP byte ranges. With no local archive they redirect to the matching asset on GitHub release `v0.1.3-alpha.4`. Update the fallback tag in `site.go` before shipping a new release. The service opens its site root once, so restart after replacing the directory itself.
 
 ## Accounts and privacy
 
@@ -67,7 +67,7 @@ These endpoints require a signed-in account and its bearer token. A guest receiv
 | `POST /v1/schedule` | Use `create` with title, world, startsAt (Unix seconds), band, invitees and an optional GPX routeName. For `rsvp` send id and rsvp set to `going` or `declined`. Only the host can send `cancel` with the id. |
 | `POST /v1/join` | Send either a friend username or a scheduled ride id. The response includes world, routeName, room, band, distance in metres and the active rider's demo flag. Query again at ride start for a fresh offset. |
 
-Set `friends=1` on the ride WebSocket to let confirmed friends join that ride by username. The default is off. A visible rider shares the route ID and demo status in the friends list. Joining discloses the room code, current distance and group pacing setting. Paused riders and riders without a fresh tick for three seconds are hidden. Removing a friend prevents further lookups. A previously shared ordinary room code still works, so change it for future rides if needed.
+Set `friends=1` on the ride WebSocket to let confirmed friends join that ride by username. The default is off. A visible rider shares the route ID, distance, demo status and group pacing in the friends list. Joining discloses the room code. Scheduled sessions are visible only to friends with access to that event. A free-roam join needs a coded room, current map sharing and explicit friend access. Only the authorized join response contains the starting coordinates and bearing. See the [wire protocol](../Multiplayer.md#friends-and-scheduled-rides). Paused riders and riders without a fresh tick for three seconds are hidden. Removing a friend prevents further lookups. A previously shared ordinary room code still works, so change it for future rides if needed.
 
 On an ordinary ride a signed-in rider can change visibility at any time by including the boolean `friends` in a tick. Omitting it keeps the current setting. Send the latest choice on reconnect. Guest and scheduled ride sockets ignore this field.
 

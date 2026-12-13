@@ -116,7 +116,7 @@ func (a *app) ride(w http.ResponseWriter, r *http.Request, s session) {
 		}
 		var m message
 		if typ != websocket.MessageText || !budget.take(time.Now(), 24, 12) || json.Unmarshal(raw, &m) != nil || !m.valid() ||
-			(m.Latitude != nil && !p.key.privateTrack()) {
+			(m.Latitude != nil && !p.key.privateTrack()) || (m.RoamBearing != nil && !p.allowsRoamJoin()) {
 			c.Close(websocket.StatusPolicyViolation, "Invalid ride message or rate")
 			return
 		}

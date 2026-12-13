@@ -26,7 +26,7 @@ enum Panel: String, CaseIterable {
 @MainActor
 final class Game: ObservableObject {
     let devices = BikeDevices()
-    let online = Multiplayer()
+    let online: Multiplayer
     let roamControls = RoamControls()
     @Published var world: RideWorld = .azure {
         didSet {
@@ -118,6 +118,8 @@ final class Game: ObservableObject {
     /// in Real Life, and does not replace the rider's saved course.
     func chooseRoam(_ start: RoamStart) {
         guard preview, result == nil, let track = try? RealTrack(roam: start) else { return }
+        online.discardPendingJoin()
+        online.allowFriendsToJoin = false
         stopEarth()
         online.shareLocation = false
         liveEarth = true
@@ -130,7 +132,11 @@ final class Game: ObservableObject {
 
     func chooseWorld(_ choice: RideWorld) {
         guard preview, choice.track?.isRoaming != true else { return }
-        if ride.roam != nil { liveEarth = false }
+        online.discardPendingJoin()
+        if ride.roam != nil {
+            online.allowFriendsToJoin = false
+            liveEarth = false
+        }
         if world != choice || choice.track != nil {
             stopEarth()
             online.shareLocation = false
@@ -236,8 +242,9 @@ final class Game: ObservableObject {
         didSet { scene?.configure(kit: library.rider.kit ?? .standard, body: library.rider.body) }
     }
 
-    init(previewOnly: Bool = false, previewLibrary: Library? = nil) {
+    init(previewOnly: Bool = false, previewLibrary: Library? = nil, previewOnline: Multiplayer? = nil) {
         self.previewOnly = previewOnly
+        online = previewOnly ? (previewOnline ?? Multiplayer()) : Multiplayer()
         coach = Trainer(speechAllowed: !previewOnly)
         bikeAudio = BikeAudio(defaults:previewOnly ? nil : .standard, playable:!previewOnly)
         desktopSettings = DesktopSettings(defaults: previewOnly ? nil : .standard)
@@ -373,6 +380,17 @@ final class Game: ObservableObject {
             if ride.roam != nil { liveEarth = false }
             stopEarth()
             world = join.world
+            if join.world.track?.isRoaming == true {
+                // Location consent is confirmed on the friend detail page.
+                // Wait in setup for a usable map. No network callback may
+                // start a trainer or a ride in the background.
+                liveEarth = true
+                online.shareLocation = true
+                ride = Ride(rider: library.rider, source: .demo, mode: .free, world: world)
+                pedalClock = PedalClock()
+                panel = .setup
+                return
+            }
         }
         devices.stopScan()
         preview = false

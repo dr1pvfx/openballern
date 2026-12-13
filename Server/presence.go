@@ -69,21 +69,62 @@ func (h *hub) eventLeader(ride, host string, now time.Time) *peer {
 	return first
 }
 
+// Sharing map markers in a coded room does not by itself grant a friend
+// access. The WebSocket must also be a non-scheduled member connection.
+func (p *peer) allowsRoamJoin() bool {
+	return !p.Guest && p.schedule == "" && p.key.privateTrack()
+}
+
+func (p *peer) listed(now time.Time) bool {
+	if !p.joinable(now) || !p.friends {
+		return false
+	}
+	return !p.roaming || (p.allowsRoamJoin() && p.sharing(now) && p.previous.RoamBearing != nil)
+}
+
+func (ride *plannedRide) attending(username string) bool {
+	if ride.Host == username {
+		return true
+	}
+	for _, guest := range ride.Guests {
+		if guest.Username == username && guest.RSVP == "going" {
+			return true
+		}
+	}
+	return false
+}
+
 func (out *socialView) addPresence(h *hub, now time.Time) {
-	visible := make(map[string]bool, len(out.Rides))
+	// readRides only returns the viewer's own calendar. Filter declined and
+	// closed entries here too, before adding any identifying friend data.
+	visible := make(map[string]*plannedRide, len(out.Rides))
 	for i := range out.Rides {
 		ride := &out.Rides[i]
-		visible[ride.ID] = true
-		ride.Live = h.eventLeader(ride.ID, "", now) != nil
+		ride.Live = ride.RSVP != "declined" && now.Unix() >= ride.StartsAt-rideEarly &&
+			now.Unix() < ride.StartsAt+rideWindow && h.eventLeader(ride.ID, "", now) != nil
+		if ride.Live {
+			visible[ride.ID] = ride
+		}
 	}
 	for i := range out.Friends {
 		f := &out.Friends[i]
 		p := h.users[f.id]
-		if f.Status == "friend" && p.joinable(now) && p.friends && (p.schedule == "" || visible[p.schedule]) {
-			f.Live = true
-			f.LiveWorld = p.key.world
-			f.LiveDemo = p.demo
+		if f.Status != "friend" || !p.listed(now) {
+			continue
 		}
+		if p.schedule != "" {
+			ride := visible[p.schedule]
+			if ride == nil || ride.World != p.key.world || !ride.attending(f.Username) {
+				continue
+			}
+			f.LiveEvent = p.schedule
+		}
+		f.Live = true
+		f.LiveWorld = p.key.world
+		f.LiveDemo = p.demo
+		f.LiveBand = p.band
+		f.LiveDistance = p.previous.Distance
+		f.LiveRoam = p.roaming
 	}
 }
 
@@ -92,9 +133,15 @@ func (h *hub) friendTarget(id string) (joinTarget, string, error) {
 	var schedule string
 	err := h.inspect(func() {
 		p := h.users[id]
-		if p.joinable(time.Now()) && p.friends {
-			t = joinTarget{World: p.key.world, Room: p.key.code, Band: p.band, Distance: p.previous.Distance, Demo: p.demo}
-			schedule = p.schedule
+		if !p.listed(time.Now()) {
+			return
+		}
+		t = joinTarget{World: p.key.world, Room: p.key.code, Band: p.band, Distance: p.previous.Distance, Demo: p.demo}
+		schedule = p.schedule
+		if p.roaming {
+			t.Distance, t.Band = 0, false
+			lat, lon, bearing := *p.previous.Latitude, *p.previous.Longitude, *p.previous.RoamBearing
+			t.RoamLatitude, t.RoamLongitude, t.RoamBearing = &lat, &lon, &bearing
 		}
 	})
 	if err == nil && t.World == "" {

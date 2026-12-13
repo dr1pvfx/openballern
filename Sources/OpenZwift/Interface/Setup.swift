@@ -96,6 +96,9 @@ struct SetupPanel: View {
                     if game.graphicsMode == .real && game.ride.roam?.ready != false { mapInfo }
                     else if game.ride.roam == nil { TrafficControls(game:game) }
                     Spacer()
+                    if game.ride.roam?.ready != false && !game.trafficEnabled {
+                        FriendSharing(online: game.online, world: game.world)
+                    }
                     if let roam = game.ride.roam, !roam.ready {
                         RoamLoadStatus(scenery: game.scenery, status: roam.status)
                         Button("Change start") { game.open(.realLife) }.buttonStyle(Press())

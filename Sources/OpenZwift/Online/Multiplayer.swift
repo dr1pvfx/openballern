@@ -19,7 +19,12 @@ final class Multiplayer: ObservableObject {
         didSet { if !participate { shareLocation = false; allowFriendsToJoin = false } }
     }
     @Published var shareLocation = false {
-        didSet { if !shareLocation && !locations.isEmpty { locations = [] } }
+        didSet {
+            if !shareLocation {
+                if !locations.isEmpty { locations = [] }
+                if roaming { allowFriendsToJoin = false }
+            }
+        }
     }
     @Published private(set) var locations: [RealLocation] = []
     @Published private(set) var identity: OnlineIdentity?
@@ -46,8 +51,13 @@ final class Multiplayer: ObservableObject {
     }
     private var roaming = false
     private var friendAccess: Bool? {
-        guard !roaming else { return nil }
         guard identity?.guest == false, !inScheduledRide else { return nil }
+        if roaming {
+            // Old servers reject unknown tick fields. Never expose a temporary
+            // free-roam anchor as a GPX session, even while reconnecting.
+            guard state?.roamJoin == true else { return nil }
+            return allowFriendsToJoin && sharing && state?.mapAvailable == true
+        }
         return allowFriendsToJoin
     }
     var green: Bool { state?.green == true }
@@ -169,7 +179,8 @@ final class Multiplayer: ObservableObject {
         guard let endpoint else { return }
         // Build this opt-in at every upgrade, including a reconnect after
         // the rider changed visibility during a network interruption.
-        let channel = session.webSocketTask(with: endpoint.allowingFriendJoin(friendAccess == true))
+        let listed = inScheduledRide ? allowFriendsToJoin : friendAccess == true
+        let channel = session.webSocketTask(with: endpoint.allowingFriendJoin(!roaming && listed))
         channel.maximumMessageSize = 128 * 1024
         socket = channel
         lastPacket = now
@@ -269,8 +280,13 @@ final class Multiplayer: ObservableObject {
             if (-90...90).contains(point.latitude), (-180...180).contains(point.longitude) {
                 tick.latitude = point.latitude
                 tick.longitude = point.longitude
+                if tick.friends == true, let pose = ride.roam?.pose {
+                    let degrees = pose.bearing * 180 / .pi
+                    tick.roamBearing = (degrees + 360).truncatingRemainder(dividingBy: 360)
+                }
             }
         }
+        if roaming && tick.roamBearing == nil && tick.friends == true { tick.friends = false }
         send(tick, on: channel, tick: true, containsLocation: tick.latitude != nil, sharesRide: tick.friends == true)
     }
 
@@ -400,12 +416,12 @@ extension Multiplayer {
         }
         let current = generation
         socialBusy = true
-        socialError = nil
         defer { if current == generation { socialBusy = false } }
         do {
             let client = SocialClient(server: server, session: session, token: identity.token)
             let result = try await operation(client)
             guard current == generation, !Task.isCancelled else { return nil }
+            socialError = nil
             return result
         } catch {
             guard current == generation, !Task.isCancelled else { return nil }
@@ -420,7 +436,9 @@ extension Multiplayer {
     }
 
     func refreshSocial() async {
-        if let value = await socialRequest({ try await $0.fetch() }) { social = value }
+        if let value = await socialRequest({ try await $0.fetch() }) {
+            if value != social { social = value }
+        }
     }
 
     private func changeSocial(_ operation: (SocialClient) async throws -> Void) async -> Bool {
@@ -492,6 +510,12 @@ extension Multiplayer {
         return result
     }
 
+    // A roaming join waits in Setup for the map to load and the rider
+    // to confirm their input. Leaving that course restores the old lobby.
+    func discardPendingJoin() {
+        if !riding && previousLobby != nil { finish() }
+    }
+
     /// Apply a join only when the game is ready to start. A private room
     /// granted for one ride is cleared on finish. Map consent is independent.
     @discardableResult
@@ -501,6 +525,7 @@ extension Multiplayer {
         allowFriendsToJoin = false
         shareLocation = false
         room = join.room
+        allowFriendsToJoin = inScheduledRide && join.listForInvitedFriends
         banded = join.band
         participate = true
         return true

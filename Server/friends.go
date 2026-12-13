@@ -22,6 +22,11 @@ type friend struct {
 	Live      bool   `json:"live"`
 	LiveWorld string `json:"liveWorld,omitempty"`
 	LiveDemo  bool   `json:"liveDemo"`
+
+	LiveDistance float64 `json:"liveDistance"`
+	LiveBand     bool    `json:"liveBand"`
+	LiveRoam     bool    `json:"liveRoam"`
+	LiveEvent    string  `json:"liveEvent,omitempty"`
 }
 
 func (out *socialView) readFriends(tx *sql.Tx, id string) error {

@@ -116,6 +116,11 @@ type joinTarget struct {
 	Band      bool    `json:"band"`
 	Distance  float64 `json:"distance"`
 	Demo      bool    `json:"demo"`
+
+	// Only a confirmed friend's explicit join can return a current roam fix.
+	RoamLatitude  *float64 `json:"roamLatitude,omitempty"`
+	RoamLongitude *float64 `json:"roamLongitude,omitempty"`
+	RoamBearing   *float64 `json:"roamBearing,omitempty"`
 }
 
 func (a *app) join(w http.ResponseWriter, r *http.Request, s session) {

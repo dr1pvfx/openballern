@@ -20,7 +20,7 @@ enum SocialTarget {
 
     var available: Bool {
         switch self {
-        case .friend(let friend): return friend.live
+        case .friend(let friend): return friend.ridingNow
         case .event(let event): return event.canJoin
         }
     }
@@ -34,10 +34,15 @@ struct SocialRideDetail: View {
     @Binding var page: SocialPage
     @State private var cancel = false
     @State private var confirmFinish = false
-    @State private var joinTask: Task<Void, Never>?
-    @State private var changed = false
+    @StateObject private var join = FriendJoin()
+    @State private var consent = false
+    @State private var liveGPX = false
+    @State private var listForInvitedFriends = false
 
-    private var course: RideWorld? { SocialRoute.find(target.routeID, tracks: tracks) }
+    private var course: RideWorld? { target.roaming ? nil : SocialRoute.find(target.routeID, tracks: tracks) }
+    private var showJoin: Bool {
+        target.current(in: online.social) && (course != nil || target.roaming)
+    }
 
     var body: some View {
         VStack(spacing: 12) {
@@ -60,36 +65,74 @@ struct SocialRideDetail: View {
             }
             HStack(alignment: .top, spacing: 18) {
                 VStack(alignment: .leading, spacing: 9) {
-                    if let course {
-                        SocialRoutePreview(world: course, height: 117)
+                    if target.roaming {
+                        roamCard
+                    } else if let course {
+                        SocialRoutePreview(world: course, height: 101)
                         if course.track != nil && game.preview {
-                            Toggle("Live scenery & weather", isOn: $game.liveEarth)
+                            Toggle("Live scenery & weather", isOn: $liveGPX)
                                 .toggleStyle(.switch).controlSize(.small)
+                                .disabled(join.waiting != nil)
                                 .help("Fetch nearby tiles and weather for approximate virtual coordinates.")
                         }
                     } else if target.routeID.hasPrefix("gpx-") {
                         missingTrack
+                    } else {
+                        VStack(spacing: 10) {
+                            Image(systemName: "bicycle").font(.largeTitle).foregroundStyle(Paint.dim)
+                            Text("No shared route").font(.headline)
+                        }.frame(maxWidth: .infinity, maxHeight: .infinity).tile()
                     }
                     Spacer(minLength: 0)
-                    if target.available, course != nil {
-                        inputs
-                    }
+                    if showJoin { inputs }
                 }.frame(width: 360)
                 VStack(alignment: .leading, spacing: 10) {
                     switch target {
                     case .friend(let friend): friendPanel(friend)
                     case .event(let event): eventPanel(event)
                     }
-                    if target.available && course != nil {
+                    if showJoin {
+                        if game.preview && target.invitationID != nil {
+                            Toggle("Show me to invited friends", isOn: $listForInvitedFriends)
+                                .toggleStyle(.switch).controlSize(.small).font(.system(size: 13, weight: .semibold))
+                                .disabled(join.waiting != nil)
+                                .help("Friends invited to this group ride can see you're riding and join via their invitation.")
+                        }
                         startButton
                     }
                 }.padding(16).frame(maxWidth: .infinity, maxHeight: .infinity).tile()
             }
         }
-        .onDisappear { joinTask?.cancel() }
-        .alert("The session changed", isPresented: $changed) {
-            Button("OK") {}
-        } message: { Text("Review the new route or input before starting.") }
+        .joinError($join.message)
+        .onAppear { liveGPX = game.ride.roam == nil && game.liveEarth }
+        .onChange(of: target.routeID) { _, _ in
+            consent = false
+            liveGPX = false
+            listForInvitedFriends = false
+            confirmFinish = false
+        }
+        .onChange(of: target.invitationID) { _, _ in
+            listForInvitedFriends = false
+            confirmFinish = false
+        }
+        .onChange(of: target.roaming) { _, _ in consent = false }
+        .onDisappear { join.cancel() }
+    }
+
+    private var roamCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Label("Free roam", systemImage: "location.north.fill")
+                .font(.system(size: 19, weight: .bold, design: .rounded)).foregroundStyle(Paint.mint)
+            Text("Start near your friend and steer freely. Load the streets first, then press Start in Ride setup.")
+                .fixedSize(horizontal: false, vertical: true)
+            Text("Map and weather services receive the virtual area. Your position is visible to other riders sharing in this private room.")
+                .foregroundStyle(Paint.dim).font(.system(size: 13)).fixedSize(horizontal: false, vertical: true)
+            if game.preview {
+                Toggle("Allow live data and share my position", isOn: $consent)
+                    .toggleStyle(.switch).controlSize(.small).font(.system(size: 13, weight: .semibold))
+                    .disabled(join.waiting != nil)
+            }
+        }.padding(16).frame(maxWidth: .infinity, alignment: .leading).tile()
     }
 
     private var missingTrack: some View {
@@ -118,7 +161,7 @@ struct SocialRideDetail: View {
         if game.preview {
             Picker("Input", selection: $game.source) {
                 ForEach(RideInput.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-            }.pickerStyle(.segmented).disabled(joinTask != nil)
+            }.pickerStyle(.segmented).disabled(join.waiting != nil)
             HStack {
                 Text(game.mode.rawValue).fontWeight(.bold)
                 Spacer()
@@ -132,35 +175,65 @@ struct SocialRideDetail: View {
 
     @ViewBuilder private var startButton: some View {
         if !game.preview {
-            Button("End current ride…") { confirmFinish = true }
-                .buttonStyle(Press(small: true))
+            Button("End current ride & review…") { confirmFinish = true }
+                .buttonStyle(Press(small: true)).disabled(online.socialError != nil)
                 .alert("Finish your current ride?", isPresented: $confirmFinish) {
-                    Button("End ride") {
+                    Button("End ride", role: .destructive) {
+                        guard !game.preview, game.panel == .friends, game.result == nil,
+                              online.socialError == nil, target.current(in: online.social) else { return }
+                        let destination = target.page
                         game.finish()
                         // Keep the summary on screen if saving failed.
                         guard game.problem == nil else { return }
                         game.changeRide()
                         game.panel = .friends
+                        page = destination
+                        Task { await online.refreshSocial() }
                     }
                     Button("Keep riding", role: .cancel) {}
-                } message: { Text("Trainer rides are saved to History. You can then start a separate ride with your friends.") }
+                } message: { Text("Trainer rides are saved to History. You’ll return here to confirm the new session before it starts.") }
         } else {
-            JoinControl(game: game, devices: game.devices, waiting: joinTask != nil, join: join)
-                .disabled(online.socialBusy || joinTask != nil)
+            JoinControl(game: game, devices: game.devices, waiting: join.waiting != nil, roaming: target.roaming) {
+                join.start(target, game: game, tracks: tracks, consent: consent, liveGPX: liveGPX,
+                           listForInvitedFriends: listForInvitedFriends)
+            }
+            .disabled(online.socialBusy || online.socialError != nil || join.waiting != nil || (target.roaming && !consent))
         }
     }
 
     @ViewBuilder private func friendPanel(_ friend: OnlineFriend) -> some View {
-        Label(friend.live ? "Riding now" : "No active ride", systemImage: "bicycle")
-            .font(.title2.bold()).foregroundStyle(friend.live ? Paint.mint : Paint.dim)
-        Text("@" + friend.username).font(.headline)
-        if friend.live {
-            Text(friend.liveDemo ? "Demo ride" : "Trainer ride").captionStyle()
-            Text("Start at your friend’s latest position in their room. Distance and climbing count from the moment you join.")
-                .foregroundStyle(Paint.dim).fixedSize(horizontal: false, vertical: true)
-            if friend.liveDemo != (game.source == .demo) {
-                Text("Demo and trainer riders can see each other. Stay together works within each input type.")
-                    .font(.system(size: 12)).foregroundStyle(Paint.gold).fixedSize(horizontal: false, vertical: true)
+        let stale = online.socialError != nil
+        Label(stale ? "Status unavailable" : friend.ridingNow ? "Riding now" : "No shared ride", systemImage: "bicycle")
+            .font(.title2.bold()).foregroundStyle(stale ? Paint.gold : friend.ridingNow ? Paint.mint : Paint.dim)
+        Text("@" + friend.username).font(.headline).lineLimit(1)
+        if stale {
+            Text("Checking for a fresh update…").foregroundStyle(Paint.dim)
+        } else if friend.ridingNow {
+            HStack(spacing: 12) {
+                Label(friend.liveDemo ? "Demo" : "Trainer", systemImage: friend.liveDemo ? "play.fill" : "bolt.fill")
+                if let progress = friend.progressText { Text(progress).monospacedDigit() }
+                if friend.liveBand == true && !target.roaming { Label("Together", systemImage: "person.2.fill") }
+            }.font(.system(size: 13, weight: .semibold)).foregroundStyle(Paint.mint)
+            Divider()
+            if friend.invitationID != nil {
+                if let event = friend.invitation(in: online.social), event.canJoin {
+                    Text(event.title).fontWeight(.bold).lineLimit(1)
+                    Text("Invite-only group ride. Joining confirms that you’re going and places you with the group.")
+                        .foregroundStyle(Paint.dim).fixedSize(horizontal: false, vertical: true)
+                } else {
+                    Text("A matching invitation is required. Check Group rides or ask the host.")
+                        .foregroundStyle(Paint.gold).fixedSize(horizontal: false, vertical: true)
+                }
+            } else if target.roaming {
+                Text("You’ll join a private room. Sharing ends when you finish the ride.")
+                    .foregroundStyle(Paint.dim).fixedSize(horizontal: false, vertical: true)
+            } else {
+                Text("Start at your friend’s latest position. Your distance and climbing start at zero.")
+                    .foregroundStyle(Paint.dim).fixedSize(horizontal: false, vertical: true)
+                if friend.liveDemo != (game.source == .demo) && friend.liveBand == true {
+                    Text("Stay together works within each input type.")
+                        .font(.system(size: 12)).foregroundStyle(Paint.gold).fixedSize(horizontal: false, vertical: true)
+                }
             }
         } else {
             Text("Your friend has paused, finished or stopped sharing.").foregroundStyle(Paint.dim)
@@ -209,43 +282,28 @@ struct SocialRideDetail: View {
         }
     }
 
-    private func join() {
-        guard joinTask == nil, game.preview else { return }
-        let input = game.source, id = target.routeID
-        joinTask = Task {
-            defer { joinTask = nil }
-            let join: RideJoin?
-            switch target {
-            case .friend(let friend): join = await online.joinFriend(friend.username, tracks: tracks)
-            case .event(let ride): join = await online.joinScheduled(ride, tracks: tracks)
-            }
-            guard !Task.isCancelled, let join, game.panel == .friends, game.preview else { return }
-            guard join.world.id == id, game.source == input else {
-                changed = true
-                await online.refreshSocial()
-                return
-            }
-            game.start(join: join)
-        }
-    }
 }
 
 private struct JoinControl: View {
     @ObservedObject var game: Game
     @ObservedObject var devices: BikeDevices
     let waiting: Bool
+    let roaming: Bool
     let join: () -> Void
+    private var releasing: Bool { game.source == .bluetooth && devices.releasing }
     var body: some View {
         Button {
             if game.inputReady { join() } else { game.open(.devices) }
         } label: {
             Label(waiting ? "Joining…" : title, systemImage: game.inputReady ? "play.fill" : "antenna.radiowaves.left.and.right")
                 .frame(maxWidth: .infinity)
-        }.buttonStyle(Press(accent: true))
+        }.buttonStyle(Press(accent: true)).disabled(releasing)
     }
 
     private var title: String {
+        if releasing { return "Releasing trainer…" }
         if !game.inputReady { return "Pair devices" }
+        if roaming { return "Load & join free roam" }
         if game.source == .demo { return "Join & start demo" }
         if game.mode == .free && game.startFreeERG { return "Join with ERG · \(game.freeERGStartWatts) W" }
         return game.mode == .free ? "Join & start free shifting" : "Join & start ERG"

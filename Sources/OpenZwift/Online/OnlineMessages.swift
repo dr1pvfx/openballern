@@ -86,6 +86,7 @@ struct OnlineState: Decodable {
     let best, last: Double
     var designs: Bool?
     var mapAvailable: Bool?
+    var roamJoin: Bool?
     var locations: [RealLocation]?
 
     var valid: Bool {
@@ -106,6 +107,7 @@ struct OnlineTick: Encodable {
     var design: String?
     var latitude, longitude: Double?
     var friends: Bool?
+    var roamBearing: Double?
 
     init(ride: Ride, paused: Bool) {
         let kit = ride.rider.kit ?? .standard
