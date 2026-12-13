@@ -43,8 +43,15 @@ final class LiveRainTests: XCTestCase {
     func testWetGripWorksInFreeRoamAndKeepsTrainerTargetsSeparate() throws {
         let track = try RealTrack(roam:.init(name:"North",latitude:53.55,longitude:10,bearing:0))
         var ride = Ride(rider:Rider(),source:.bluetooth,mode:.free,world:.real(track))
+        let street = RealMapFeature(layer:"transportation",kind:2,tags:["class":"minor"],
+                                    paths:[[.init(0,-500),.init(0,500)]])
+        let map = try XCTUnwrap(RealSceneryMesh.build(track:track,distance:0,features:[street],tiles:[:],
+                                                      mapped:true,partial:false,revision:1,roam:ride.roam?.pose))
+        ride.installScenery(map)
+        XCTAssertEqual(ride.roam?.ready,true)
         ride.speed = 8
         ride.weather = conditions(0)
+        var dryRide = ride
         let dry = ride.roadLoad(at:0)
         ride.weather = conditions(0.1)
         let light = ride.roadLoad(at:0)
@@ -55,6 +62,12 @@ final class LiveRainTests: XCTestCase {
         XCTAssertLessThan(heavy.step(speed:8,wheelWatts:200,seconds:0.2).speed,
                           light.step(speed:8,wheelWatts:200,seconds:0.2).speed)
         XCTAssertEqual(ride.simulationGrade,grade)
+        let input = SensorSample(watts:200,rpm:85)
+        dryRide.advance(seconds:10,sample:input)
+        ride.advance(seconds:10,sample:input)
+        XCTAssertGreaterThan(ride.distance,0)
+        XCTAssertLessThan(ride.distance,dryRide.distance)
+        XCTAssertLessThan(ride.speed,dryRide.speed)
         ride.gear = 1
         XCTAssertEqual(ride.simulationGrade,ride.grade,accuracy:0.001)
         ride.toggleFreeERG()
@@ -152,6 +165,15 @@ final class LiveRainTests: XCTestCase {
         game.desktopActive = true
         XCTAssertNil(game.visiblePrecipitation)
         game.desktopActive = false
+        game.useRealWeather = false
+        XCTAssertTrue(game.liveEarth)
+        XCTAssertNil(game.ride.weather)
+        XCTAssertNil(game.visiblePrecipitation)
+        XCTAssertEqual(game.ride.roadLoad(at:0).wetRolling,0)
+        game.useRealWeather = true
+        XCTAssertNil(game.visiblePrecipitation)
+        game.showPreviewRide(ride)
+        XCTAssertNotNil(game.visiblePrecipitation)
         game.liveEarth = false
         XCTAssertNil(game.ride.weather)
         XCTAssertNil(game.visiblePrecipitation)

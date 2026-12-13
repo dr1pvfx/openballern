@@ -71,7 +71,7 @@ struct PrecipitationField {
 
 extension Game {
     var visiblePrecipitation: PrecipitationField? {
-        guard active, !desktopActive, liveEarth, ride.roam?.ready != false else { return nil }
+        guard active, !desktopActive, liveEarth, useRealWeather, ride.roam?.ready != false else { return nil }
         return PrecipitationField(ride:ride, sideView:camera == 4)
     }
 }
