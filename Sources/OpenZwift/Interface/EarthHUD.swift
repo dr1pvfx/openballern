@@ -73,7 +73,7 @@ struct EarthHUD: View {
             HStack(spacing:5) {
                 if game.graphicsMode == .real {
                     Image(systemName: "camera.fill").foregroundStyle(Paint.mint)
-                    Text("Apple Maps · " + game.mapAngle.rawValue)
+                    Text("Apple Maps · Chase")
                 } else {
                     Circle().fill(scenery.snapshot == nil ? Paint.gold : Paint.mint).frame(width:6,height:6)
                     Text(scenery.status).lineLimit(1).minimumScaleFactor(0.75)

@@ -86,7 +86,7 @@ struct SpeedSetup: View {
                         entry("Drag · CdA m²",String(format:"%.3f",base.cda),$draft.area)
                         entry("Rolling · Crr",String(format:"%.4f",base.crr),$draft.rolling)
                     }
-                    Text(draft.message ?? "Empty fields follow your equipment, position and rider size. Enter measured values to override these estimates for all routes and bikes on this profile.")
+                    Text(draft.message ?? "Leave CdA blank to use your riding position and body proportions. Measured values override estimates for all bikes on this profile.")
                         .font(.system(size:12)).lineSpacing(2).fixedSize(horizontal:false,vertical:true)
                         .foregroundStyle(draft.message == nil ? Paint.dim : Paint.gold)
                 }.padding(15).frame(width:444,alignment:.topLeading).frame(maxHeight:.infinity).tile()
@@ -144,7 +144,8 @@ struct SpeedSetup: View {
                 }
             }
             Divider()
-            Text(String(format:"%.2f kg total  ·  %@",model.mass,model.position.rawValue))
+            Text(String(format:"%.2f kg  ·  %@  ·  CdA %.3f m²",model.mass,model.position.rawValue,model.cda))
+                .lineLimit(1).minimumScaleFactor(0.85)
                 .font(.system(size:14,weight:.bold))
             Text(model.meter == .hub ? "KICKR watts are measured after the chain. Demo uses pedal power." :
                     String(format:"Pedal power includes %.1f%% drivetrain loss.",100*(1-model.efficiency)))

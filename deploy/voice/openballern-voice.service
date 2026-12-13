@@ -1,0 +1,29 @@
+[Unit]
+Description=openballern proximity chat (LiveKit)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+DynamicUser=yes
+LoadCredential=livekit.yaml:/etc/openballern/voice/livekit.yaml
+ExecStart=/usr/local/bin/livekit-server --config ${CREDENTIALS_DIRECTORY}/livekit.yaml
+Restart=on-failure
+RestartSec=4
+TimeoutStopSec=30
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
+LimitNOFILE=65536
+
+[Install]
+WantedBy=multi-user.target

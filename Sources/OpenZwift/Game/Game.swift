@@ -36,7 +36,6 @@ final class Game: ObservableObject {
     // Streaming a map is a separate, route-specific choice from fetching
     // weather and streets. Neither choice is stored in the rider library.
     @Published private(set) var graphicsMode: GraphicsMode = .game
-    @Published private(set) var mapAngle: RealMapAngle = .follow
     weak var realMap: RealMapView?
     var showsRealMap: Bool {
         graphicsMode == .real && !desktopActive && panel == nil && result == nil && ride.location != nil
@@ -51,7 +50,6 @@ final class Game: ObservableObject {
             scene?.traffic = nil
         }
         graphicsMode = mode
-        mapAngle = .follow
     }
 
     private var trafficVisible: Bool { !desktopActive && !preview && graphicsMode == .game }
@@ -475,12 +473,7 @@ final class Game: ObservableObject {
     }
 
     func nextCamera() {
-        if graphicsMode == .real {
-            let angles = RealMapAngle.allCases
-            mapAngle = angles[((angles.firstIndex(of: mapAngle) ?? 0) + 1) % angles.count]
-            flash("Real · " + mapAngle.rawValue)
-            return
-        }
+        guard graphicsMode == .game else { return }
         // Mode 3 is the Garage turntable.
         let modes = [0, 1, 2, 4]
         let next = ((modes.firstIndex(of: camera) ?? 0) + 1) % modes.count
@@ -819,22 +812,28 @@ final class Game: ObservableObject {
             bikeAudio.update(ride:ride, cadence:pedalClock.rpm, speaking:coach.isSpeaking, desktop:desktopActive)
         }
         guard !desktopActive else { return }
-        if showsRealMap, let realMap {
-            realMap.follow(ride: ride, angle: mapAngle, now: now)
-            if realMap.ready { return }
+        let map = showsRealMap ? realMap : nil
+        map?.follow(ride: ride, now: now)
+        let view: RideSceneView
+        if let map, map.ready {
+            view = map.cyclist
+        } else {
+            guard let scene else { return }
+            view = scene
+            scene.scenery = scenery.snapshot
+            scene.weather = ride.weather
+            scene.traffic = trafficVisible && result == nil && trafficEnabled ? ride.traffic.pass : nil
+            scene.pack = pack.update(ride.roam == nil && online.enabled && !preview && result == nil ? online.riders : [],
+                                     distance: ride.routeDistance, world: ride.world, now: now)
+            scene.cameraMode = graphicsMode == .real ? 0 : camera
+            scene.ghost = ghost?.pose(lap: ride.routeLap, elapsed: ride.lapElapsed)
         }
-        scene?.world = ride.world
-        scene?.roam = ride.roam?.pose
-        scene?.scenery = scenery.snapshot
-        scene?.weather = ride.weather
-        scene?.green = green
-        scene?.traffic = trafficVisible && result == nil && trafficEnabled ? ride.traffic.pass : nil
-        scene?.pack = pack.update(ride.roam == nil && online.enabled && !preview && result == nil ? online.riders : [],
-                                  distance: ride.routeDistance, world: ride.world, now: now)
-        scene?.cameraMode = camera
-        scene?.ghost = ghost?.pose(lap: ride.routeLap, elapsed: ride.lapElapsed)
-        scene?.update(distance: ride.routeDistance, speed: moving ? ride.speed : 0,
-                      cadence: pedalClock.rpm, grade: ride.grade,
-                      phase: pedalClock.phase, effort: Double(ride.watts) / Double(max(1, ride.rider.ftp)))
+        // Keep pedalling at the ride clock rate even between map frames.
+        view.world = ride.world
+        view.roam = ride.roam?.pose
+        view.green = green
+        view.update(distance: ride.routeDistance, speed: moving ? ride.speed : 0,
+                    cadence: pedalClock.rpm, grade: ride.grade,
+                    phase: pedalClock.phase, effort: Double(ride.watts) / Double(max(1, ride.rider.ftp)))
     }
 }
