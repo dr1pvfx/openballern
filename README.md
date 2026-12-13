@@ -40,15 +40,6 @@ Speed follows the [road cycling power balance](https://collections.lib.utah.edu/
 
 **Reference check.** At 200 W at the hub, 84 kg total, CdA 0.32 m² and Crr 0.004 in calm air at sea level, the model settles at 34.14 km/h on level ground, 15.01 km/h up 5% and 57.57 km/h down 5%. The stock 75 kg rider on the loaded Terra Race has gravel tyres and gives 33.36 km/h on the same flat road. The tests also compare force terms against the published example on pp. 290–291. The presets and grip budgets are estimates. Rider position, pressure, road condition, cornering technique and shelter can change outdoor results.
 
-## Real Life · Game and Real graphics
-
-Press **I** in the moving demo and choose **Try Hamburg → Graphics → Real → Use route → Start demo**. The graphics switch is also available in **Free roam**, in **Ride setup** after selecting a mapped ride, and under the minimap during a ride. Switching preserves progress, steering and trainer targets.
-
-* **Game** is the default. Metal draws your bike and rider, the road and nearby riders. The eight fictional worlds use this mode exclusively. On a GPX route you can ride offline or enable **Live scenery & weather** for mapped terrain, streets and buildings.
-* **Real** uses a **Chase** camera just behind your equipped bike and rider, with 3D scenery from [Apple MapKit](https://developer.apple.com/maps/). Your rider pedals with your cadence and leans through turns. The bike is drawn over the map, so tree cover can hide the road beneath it. City detail and terrain depend on [Apple’s Flyover coverage](https://www.apple.com/macos/feature-availability/#maps-flyover). Outside covered areas you may see flat imagery. Game stays visible during initial loading and takes over if loading times out.
-
-Real requires internet access and requests the visible area from Apple Maps. No API key or Mac location access is needed. The app keeps the GPX file on your Mac and draws the route locally. The map choice resets on launch or profile change. **Live streets & weather** is separate and optional for GPX rides. Free roam uses the existing live street and terrain data for steering and collisions in both views. The imagery can differ from these data and the current weather. Switch to Game to see nearby riders, simulated traffic and weather effects.
-
 ## Real Life · Free roam
 
 1. Open **Ride setup → Real Life → Free roam**. Choose Hamburg, Berlin or Amsterdam, enter coordinates, or select a GPX first and use **Use GPX start**. That option takes only its first point and heading. To follow the full course automatically, stay on **GPX route**.
@@ -72,12 +63,12 @@ The rider gently follows the street direction when you release steering near the
 
 [Watch a Hamburg ride](Preview/Hamburg.mp4) · [Import screen](Preview/Real-Routes.png) · [Nearby roads](Preview/Real-Map.png) · [Friends map](Preview/World-Friends.png)
 
-1. Press **I** in the moving demo or open **Ride setup → Real Life**. Choose **Game** or **Real**. The optional live scenery and weather switch starts off each session and resets on profile change.
+1. Press **I** in the moving demo or open **Ride setup → Real Life**. **Live scenery & weather** starts off each session and resets on profile change.
 2. Pick a **Premade · RSVE** club course, choose **Import GPX** or drop a file on the route screen. **Try Hamburg** imports the bundled [Außenalster sample](Resources/Hamburg.gpx) with elevations. Review the map and elevation graph. **Reverse** saves a copy that starts from the other end.
 3. Click **Use route**, choose Demo or Bluetooth and start riding. The rider follows the GPX line automatically. Free shifting responds to the route and weather. ERG preserves the specified power target. A ride ends at the last GPX point or when the workout ends, whichever comes first. The built-in worlds retain their repeating laps and green jersey sprints.
 4. Click the minimap or press **V** while riding. Switch between nearby streets, the full route and the world. The arrow shows travel direction on a north-up map. The weather panel shows source wind speed, compass origin, a downwind arrow and the current headwind or tailwind component.
 
-**[AI generate map look](MapStudio.md)** gives your local assistant a prompt and an optional map builder. Import the generated areas, then use **Game** graphics to preview the low-poly **Game look** or **Realistic** terrain with aerial imagery. All five [RSVE courses](Resources/RSVE/Tracks/README.md) include both looks offline. **Auto** reuses local maps across routes and checks for approved community maps when live data is enabled.
+**[AI generate map look](MapStudio.md)** gives your local assistant a prompt and an optional map builder. Import the generated areas, then preview the low-poly **Game look** or **Realistic** terrain with aerial imagery. All five [RSVE courses](Resources/RSVE/Tracks/README.md) include both looks offline. **Auto** reuses local maps across routes and checks for approved community maps when live data is enabled.
 
 ![Real Life in Hamburg with public data](Preview/Real-Ride.png)
 
@@ -93,19 +84,20 @@ Each rider opts in with **Share virtual position** in Free ride setup or **Share
 * **Real Life exports** include location by default. Review the [Strava and Garmin options](#strava-and-garmin) before sharing a route that starts or finishes near home. These exports are separate from live position sharing.
 * **Live scenery & weather** requests surrounding map and elevation tiles, plus weather at virtual coordinates rounded to 0.01°. When GPX heights are missing, online import can send sampled route coordinates to the elevation provider. Offline imports interpolate available elevations or use a flat fallback. Reimport with live data enabled to fill missing heights. Online requests may reveal the general area of your route.
 * Live scenery also requests approved maps from the game server by area number, without account credentials. Generating a prompt includes area numbers that can reveal where you ride. **Share for review** sends only the selected map tiles and their credits using your signed-in account. [Review and publication](Server/Maps.md) require operator approval.
-* **Ride online** sends a route fingerprint and progress. Anyone riding with the same GPX can infer your position from progress. Sharing on the friends map also sends your virtual latitude and longitude, kept only in the live room. See [the multiplayer protocol](Multiplayer.md). For a local GPX ride choose **Game** and leave live data and multiplayer off.
+* **Ride online** sends a route fingerprint and progress. Anyone riding with the same GPX can infer your position from progress. Sharing on the friends map also sends your virtual latitude and longitude, kept only in the live room. See [the multiplayer protocol](Multiplayer.md). For a local GPX ride, leave live data and multiplayer off.
 
 ### Simulation and limits
 
+**Failed experiment · Apple Maps chase view.** We removed the Real graphics option. On the Hamburg route, the scale of the road in Apple Maps varied with the terrain. The separate Metal camera could not keep the bike at the right size and angle. GPX rides and free roam draw the rider and scenery together in Metal.
+
 GPX files can contain tracks or routes in UTF-8 XML, up to 32 MiB and 250,000 fixes. The importer takes the longest continuous section between 20 m and 500 km, joining adjacent segments only within 15 m. Sparse waypoints are connected directly. GPS noise and implausible altitude spikes are smoothed, so distance, climb and grade can differ from the recording. The Hamburg sample measures about 8.31 km after smoothing.
 
-In Game, Metal builds the scene around the rider as you move. Terrain blends into the GPX road. OpenStreetMap provides mapped roads, building footprints, land cover and waterways. Building heights can be defaults where surveys are incomplete. Windows, trees, lighting and lane markings are stylized. The route has a standard road width even on paths. GPS conflicts, tunnels, bridges, intersections and tightly folded tracks can differ from the street. Detail is bounded in dense areas. Missing tiles leave a partial scene or the plain rideable GPX road.
+Metal builds the scene around the rider as you move. Terrain blends into the GPX road. OpenStreetMap provides mapped roads, building footprints, land cover and waterways. Building heights can be defaults where surveys are incomplete. Windows, trees, lighting and lane markings are stylized. The route has a standard road width even on paths. GPS conflicts, tunnels, bridges, intersections and tightly folded tracks can differ from the street. Detail is bounded in dense areas. Missing tiles leave a partial scene or the plain rideable GPX road.
 
 Current model weather refreshes every 15 minutes or after moving 5 km, at most once per minute in normal operation. Forecast failures retry with a delay. Samples over an hour old are dropped. Wind is projected onto the current road direction. Crosswind changes apparent airspeed, temperature and surface pressure affect air density, and rain or snow increase rolling resistance. Cloud cover, day and night, rain and snow change the view. For speed, the 10 m wind estimate is scaled by 0.75 to approximate [wind at rider height on open ground](https://www.fao.org/4/X0490E/x0490e07.htm). Buildings and trees do not shelter the rider. The weather panel shows forecast wind. Click Speed for rider-height components. The trainer uses its separate 10 m weather mapping. Weather adds at most 2.5 percentage points in either direction to the simulated slope before existing trainer limits and ramps. Gear 1 retains minimum load. The wind response has been tested with simulated power only.
 
 ### Data and attribution
 
-* Real uses Apple Maps through the [native MapKit view](https://developer.apple.com/documentation/mapkit/mkmapview). MapKit handles rendering and attribution. The app does not extract or store Apple’s 3D models. See [Apple Maps terms, Attachment 6](https://developer.apple.com/support/terms/apple-developer-program-license-agreement/).
 * Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright) under [ODbL](https://opendatacommons.org/licenses/odbl/1-0/), via [OpenFreeMap](https://openfreemap.org/) and © [OpenMapTiles](https://openmaptiles.org/). The Hamburg sample uses a [FOSSGIS OSRM bicycle route](https://routing.openstreetmap.de/about.html) trimmed to a section around the Alster, with interpolated elevation. The route geometry is available under ODbL. [Improve the map](https://www.openstreetmap.org/).
 * [Terrain Tiles on AWS](https://registry.opendata.aws/terrain-tiles/), accessed December 13, 2026. See [Mapzen and its underlying elevation sources](https://github.com/tilezen/joerd/blob/master/docs/attribution.md). The world overview uses reduced-precision [Natural Earth land polygons](https://www.naturalearthdata.com/downloads/110m-physical-vectors/110m-land/).
 * [Open-Meteo weather](https://open-meteo.com/en/docs) and [elevation](https://open-meteo.com/en/docs/elevation-api), with [Copernicus DEM GLO-90](https://doi.org/10.5270/ESA-c5d3d65). Data is transformed into route heights, weather visuals and drag under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The app uses the [noncommercial public service](https://open-meteo.com/en/terms). Live data requires an internet connection and is subject to provider availability and quotas.
@@ -177,7 +169,7 @@ Sign in or join as a guest. Press **L → Voice** and turn on **Proximity voice 
 
 - **Hold K** to speak. On Zwift Click v2, hold **A** on the right pod. On Click v1, press and hold **+ and − together**. Release to mute. If macOS asks for access, grant it and press again.
 - You hear nearby riders within **50 m** along the course in the same room. Volume fades after the first 10 m. Virtual courses wrap at the lap line. GPX rides use distance along the same route. Free roam and the desktop HUD stay silent.
-- **Show video above riders** displays a small camera view in place of a visible rider's name while they talk in Game graphics. **Share my camera while talking** is a separate choice. Your camera targets 640 × 360 at 30 fps. Both video switches start off.
+- **Show video above riders** displays a small camera view in place of a visible rider's name while they talk. **Share my camera while talking** is a separate choice. Your camera targets 640 × 360 at 30 fps. Both video switches start off.
 - Use the speaker button on the multiplayer HUD or turn off **Proximity voice chat** to silence everyone and disconnect media. Pausing, opening a menu or leaving the ride disconnects media. Losing focus releases the talk button. A single press cuts off after 60 seconds.
 
 Nearby people in your room may record what they receive. The game works without chat. See [LiveKit setup](deploy/voice/README.md) and [local media tests](Multiplayer.md#local-voice-and-block-tests).
@@ -203,8 +195,8 @@ The native game and Go server run independently. A server hosts the [landing pag
 | P / G | Career / Garage |
 | B | Choose a bike |
 | O | Switch the moving demo or current ride to the desktop HUD |
-| C / H | Cycle Game cameras (Chase, Wide, First person, Drive side) / hide or restore the HUD |
-| T / A | Toggle Traffic in Game on a fixed course / report the current car with Anzeigen |
+| C / H | Cycle through Chase, Wide, First person and Drive side / hide or restore the HUD |
+| T / A | Toggle Traffic on a fixed course / report the current car with Anzeigen |
 | N | Skip a workout interval |
 | W / S | Raise or lower power in demo free ride |
 | Control + Command + F | Toggle full screen |

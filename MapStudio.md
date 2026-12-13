@@ -1,6 +1,6 @@
 # AI map looks and RSVE rides
 
-Open **Ride setup → Real Life → GPX route**. Select a route under **Premade · RSVE**, drop in a GPX or choose **Import GPX**. With **Game** graphics, choose a map look and click **Use route**.
+Open **Ride setup → Real Life → GPX route**. Select a route under **Premade · RSVE**, drop in a GPX or choose **Import GPX**. Choose a map look and click **Use route**.
 
 | Look | What you ride |
 | --- | --- |
@@ -10,7 +10,7 @@ Open **Ride setup → Real Life → GPX route**. Select a route under **Premade 
 
 Choose **3D** beside the route name and move the preview slider to inspect local scenery anywhere along the course. Switch between **Aerial** and **Road** to check the landscape and street view. Both previews stay offline. Select **Route** for the full course map.
 
-**Real** still streams Apple Maps. AI map looks use the game's Metal renderer. Neither changing the look nor sharing a map changes your course, gradient, finish or trainer settings. The ride follows the original GPX even where scenery and route data disagree.
+AI map looks use the game's Metal renderer. Neither changing the look nor sharing a map changes your course, gradient, finish or trainer settings. The ride follows the original GPX even where scenery and route data disagree.
 
 ## Generate with your own assistant
 
