@@ -13,7 +13,7 @@ Open [the local signup page](http://127.0.0.1:8787/signup). See [account setup](
 
 All paths below start with `/v1/companion`. Native clients use the existing bearer token. Same-origin browser requests use the session cookie and `X-Companion: web` header, including file requests. Unsigned requests receive 401 and guests receive 403. Responses use `Cache-Control: no-store`.
 
-At startup the server creates an account-scoped SQLite table in the existing database. It stores measurements, designs, text and logo masks, workouts, training plans, route geometry and any ride records and files the rider saves. Updating a profile also changes the public display name. The username stays the same. Library data never contributes to leaderboard scores. The separate multiplayer design and live location switches still control those disclosures.
+The server uses account-scoped records in PostgreSQL or SQLite. Production keeps rider files separately under a private 16 GiB directory with [coordinated snapshots](../deploy/POSTGRES-RECOVERY.md). It stores measurements, designs, text and logo masks, workouts, training plans, route geometry and any ride records and files the rider saves. Updating a profile also changes the public display name. The username stays the same. Library data never contributes to leaderboard scores. The separate multiplayer design and live location switches still control those disclosures.
 
 A FIT or CSV file may include heart rate and other sensor data. A mapped FIT may also include the rider's simulated location. Keep the database, WAL files and backups private. The server stores these files as received. Removing a record removes the server copy and its attachments from the library. Existing downloads, local game data and backups have separate lifetimes.
 
@@ -41,7 +41,7 @@ Training plans stay private. To schedule a solo or group ride in the shared game
 
 GPX import selects the longest continuous track, falling back to route points. It discards timestamps, metadata, device data, extensions and unrelated sections. The route ID uses the same normalized source coordinates, optional elevations and directional SHA-256 prefix as the Mac. The website reports raw surface distance and positive elevation deltas. The Mac smooths the road and builds a 3D profile, so its final distance and climbing totals may vary.
 
-- GPX imports accept up to 8 MiB, 250,000 points and 20 m–500 km. Ride attachments share an 8 MiB limit per ride. The server accepts two simultaneous uploads or downloads of these files and caps file request JSON at 12 MiB.
+- GPX imports accept up to 8 MiB, 250,000 points and 20 m–500 km. Ride attachments share an 8 MiB limit per ride. The server accepts four simultaneous transfers in production and two for standalone inline SQLite and caps file request JSON at 12 MiB.
 - Other companion POST bodies allow 64 KiB. Each account can store 100 workouts, 100 plans, 100 routes and 1,000 rides, with an overall 2 MiB limit on index records and 128 MiB on files.
 - Duplicate route and ride IDs return 409. Remove the existing copy before replacing a file.
 

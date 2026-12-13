@@ -1,5 +1,7 @@
 # Hosting openballern
 
+For production, follow the [PostgreSQL and private file storage guide](POSTGRES.md) and [restore procedure](POSTGRES-RECOVERY.md). The default standalone backend and SQLite-specific instructions below also support existing installations.
+
 Use a systemd Linux host with curl, iproute2 and Caddy. This installer owns `/opt/openballern`, the `openballern` service and loopback port 8787. It never edits your reverse proxy or DNS. The public domain in the example belongs to the project. Substitute a domain you control.
 
 1. From the repository root, run `./scripts/package-server.sh` with a current Go 1.26 patch release or newer. Set `GOARCH=arm64` for ARM servers. To serve a signed Mac ZIP directly, pass its path as the first argument. Otherwise the download redirects to the GitHub prerelease pinned in `Server/site.go`. Update the pin, page version and signing information with each release.
@@ -34,7 +36,7 @@ grep -q '^age1pq1' service.pub
 3. Have your secret manager emit a JSON object with `user` (the mailbox address) and `password` on a private pipe directly into `age -R service.pub -R recovery.pub -o mail.age.new`. Use only these two hybrid recipients. Verify the encrypted file with the recovery identity on the trusted machine, without printing the contents. Install it by atomic rename to `mail.age`. Both files loaded by the service must belong to root with mode 0600. Keep an encrypted copy off-host. On rotation, keep the previous ciphertext available until the new login is verified and the service restarts successfully.
 4. The installer enables `mail.conf` when these files exist. The unit loads a systemd-encrypted hybrid identity and the encrypted mail envelope into the service's [credential directory](https://man7.org/linux/man-pages/man5/systemd.exec.5.html). The app authenticates the envelope before opening its database. Missing or corrupt configured credentials fail startup. The default SMTP destination is `mail.finn.wtf:465` with implicit TLS. Override the public HTTPS origin and mail host for other deployments as described in the [server guide](../Server/README.md#account-email). Check SMTP authentication and authorized envelope sender before deploying.
 
-## Upgrade and rollback checks
+## SQLite upgrade and rollback checks
 
 - Upgrades require Bash, Python 3 with sqlite3, util-linux and age 1.4. Set `AGE_BIN` to an absolute path if needed. Provide the single off-host recovery recipient even for a guest-only server. Check free space in `/run` for one complete SQLite snapshot. The installer locks deployments and checks the existing unit. Set `EXPECTED_RELEASE` to the inspected absolute target of `/opt/openballern/current` to guard against concurrent deployments.
 - Run `backup.sh` first and test recovery off-host. It uses SQLite online backup into a private tmpfs directory, checks integrity and foreign keys, and encrypts the self-contained database into `/var/backups/openballern/`. Protect backups as personal data. Plan retention and monitor available space. The installer takes another snapshot immediately before the switch and defers if riders are connected.

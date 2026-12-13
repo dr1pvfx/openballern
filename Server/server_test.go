@@ -24,10 +24,7 @@ type fixture struct {
 
 func local(t *testing.T, configure ...func(*app)) *fixture {
 	t.Helper()
-	db, err := openStore(filepath.Join(t.TempDir(), "state.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	db := testStore(t)
 	a := newApp(db)
 	for _, step := range configure {
 		step(a)
@@ -105,7 +102,7 @@ func TestAccounts(t *testing.T) {
 		t.Fatal("invalid login")
 	}
 	var hash, salt, digest []byte
-	if err := f.app.db.QueryRow("SELECT salt,password_hash,digest FROM accounts JOIN sessions ON id=account WHERE username=? ORDER BY sessions.rowid LIMIT 1", c.Username).Scan(&salt, &hash, &digest); err != nil {
+	if err := f.app.db.QueryRow("SELECT salt,password_hash,digest FROM accounts JOIN sessions ON id=account WHERE username=$1 ORDER BY sessions.rowid LIMIT 1", c.Username).Scan(&salt, &hash, &digest); err != nil {
 		t.Fatal(err)
 	}
 	expected := sha256.Sum256([]byte(first.Token))

@@ -1,0 +1,36 @@
+[Unit]
+Description=openballern alpha multiplayer and downloads
+After=network.target postgresql@17-openballern.service
+Wants=postgresql@17-openballern.service
+
+[Service]
+Type=simple
+User=openballern_app
+Group=openballern_app
+Environment=GOMEMLIMIT=500MiB
+StateDirectory=openballern-files
+StateDirectoryMode=0700
+WorkingDirectory=/var/lib/openballern-files
+ExecStart=/opt/openballern/current/openballernd -listen 127.0.0.1:8787 -trust-proxy -postgres -files /var/lib/openballern-files -file-limit 17179869184 -hold-writes /run/openballern-cutover -site /opt/openballern/current/Website
+Restart=on-failure
+RestartSec=4
+TimeoutStopSec=20
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+LimitCORE=0
+MemorySwapMax=0
+LimitNOFILE=8192
+
+[Install]
+WantedBy=multi-user.target

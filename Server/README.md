@@ -2,6 +2,8 @@
 
 One Go process serves the [native client protocol](../Multiplayer.md) over HTTP and WebSockets. A server instance owns its accounts, leaderboards and live rooms. Riders see the same results when they use the same server.
 
+Production uses [PostgreSQL and a private object directory](../deploy/POSTGRES.md). Local installations default to SQLite and inline attachments. The HTTP API is shared.
+
 ## Run locally
 
 Use a [patched Go release](https://go.dev/doc/devel/release) from version 1.26 onward. Run these commands from `Server/`. The SQLite driver is pure Go.
@@ -108,11 +110,11 @@ The server interpolates the 250 and 450 metre crossings on its own clock. A paus
 
 ## Storage and service limits
 
-A single [SQLite](https://pkg.go.dev/modernc.org/sqlite) WAL connection serializes transactions. The room loop queues aggregate changes for a separate writer. A socket's first cumulative sample establishes the baseline. Only subsequent plausible active deltas earn credit. A reconnect to the same room within two minutes with nondecreasing distance preserves ride and win counts. Distance covered while disconnected is omitted.
+PostgreSQL uses a bounded pool and retries explicit transaction aborts. The health endpoint checks database connectivity. Standalone mode uses one [SQLite](https://pkg.go.dev/modernc.org/sqlite) WAL connection to serialize transactions. The room loop queues aggregate changes for a separate writer. A socket's first cumulative sample establishes the baseline. Only subsequent plausible active deltas earn credit. A reconnect to the same room within two minutes with nondecreasing distance preserves ride and win counts. Distance covered while disconnected is omitted.
 
 The server checkpoints every 30 seconds, on sprint improvements, at disconnect and on finish. Explicit finish waits for the queued commit. SIGTERM or Ctrl-C drains pending activity. An abrupt shutdown can lose work since the last checkpoint. SQLite uses NORMAL synchronous mode. If a batch still fails after retries, the process reports HTTP 503 at `/health` until restart. Check disk health and free space. Failed batches may be lost.
 
-For a consistent backup, stop the service cleanly before copying the database and any remaining WAL sidecar together, or use SQLite's online backup facility. Restrict access to all copies. A restored database also restores the saved session digests and expiry dates.
+For PostgreSQL and file recovery see the [snapshot guide](../deploy/POSTGRES-RECOVERY.md). For an inline SQLite backup, stop the service cleanly before copying the database and any remaining WAL sidecar together, or use SQLite's online backup facility. Restrict access to all copies. A restored database also restores the saved session digests and expiry dates.
 
 | Limit | Setting |
 | --- | --- |
@@ -132,13 +134,18 @@ For a consistent backup, stop the service cleanly before copying the database an
 
 ## Verify
 
+Use disposable PostgreSQL databases for integration tests. Set `OPENBALLERN_TEST_POSTGRES` to a test URL with schema creation permission and `OPENBALLERN_TEST_POSTGRES_RUNTIME` to a restricted role in that database. Each test creates and drops its own schema. Run the same suite with the variables unset to verify SQLite.
+
 ```sh
 go test ./...
 go test -race ./...
+OB_STORAGE_RIDERS=1000 go test -run '^TestStorageBurst$' -count=1 -v
 go vet ./...
 OZ_LOAD_RIDERS=3000 go test -run '^TestLoopbackScale$' -count=1 -v -timeout=90s
 OZ_LOAD_DESIGNS=1 OZ_LOAD_RIDERS=3000 go test -run '^TestLoopbackScale$' -count=1 -v -timeout=90s
 ```
+
+The optional storage test uses disposable PostgreSQL schemas and 32 workers. Each synthetic rider opens a session, saves a profile, records ride credit and reads their statistics. Every tenth rider stores a 64 KiB attachment. This measures database and file contention. The account count does not indicate simultaneous rider capacity.
 
 The optional scale test creates its own loopback listener and temporary database. It assigns each synthetic rider a separate documentation-only IPv6 prefix through the trusted proxy path and sets its own socket capacity. It pre-mints synthetic guest tickets in memory so one local address can simulate thousands of riders. Authorization, movement updates and snapshots travel over actual WebSockets. It has no remote target option. Choose a smaller number if the host lacks file descriptors for both ends of each connection.
 

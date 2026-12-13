@@ -31,9 +31,9 @@ type friend struct {
 
 func (out *socialView) readFriends(tx *sql.Tx, id string) error {
 	rows, err := tx.Query(`SELECT a.id,a.username,a.name,
-	  CASE WHEN f.confirmed THEN 'friend' WHEN f.sender=? THEN 'outgoing' ELSE 'incoming' END
-	  FROM friendships f JOIN accounts a ON a.id=CASE WHEN f.first_id=? THEN f.second_id ELSE f.first_id END
-	  WHERE f.first_id=? OR f.second_id=? ORDER BY a.username`, id, id, id, id)
+	  CASE WHEN f.confirmed=1 THEN 'friend' WHEN f.sender=$1 THEN 'outgoing' ELSE 'incoming' END
+	  FROM friendships f JOIN accounts a ON a.id=CASE WHEN f.first_id=$2 THEN f.second_id ELSE f.first_id END
+	  WHERE f.first_id=$3 OR f.second_id=$4 ORDER BY a.username`, id, id, id, id)
 	if err != nil {
 		return err
 	}
@@ -53,7 +53,7 @@ func findFriend(tx *sql.Tx, id, username string, confirmed bool) (string, error)
 		return "", badRequest
 	}
 	var other string
-	err := tx.QueryRow("SELECT id FROM accounts WHERE username=?", strings.ToLower(username)).Scan(&other)
+	err := tx.QueryRow("SELECT id FROM accounts WHERE username=$1", strings.ToLower(username)).Scan(&other)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return "", err
 	}
@@ -67,7 +67,7 @@ func findFriend(tx *sql.Tx, id, username string, confirmed bool) (string, error)
 		return other, nil
 	}
 	var ok bool
-	err = tx.QueryRow("SELECT EXISTS(SELECT 1 FROM friendships WHERE first_id=? AND second_id=? AND confirmed=1)", min(id, other), max(id, other)).Scan(&ok)
+	err = tx.QueryRow("SELECT EXISTS(SELECT 1 FROM friendships WHERE first_id=$1 AND second_id=$2 AND confirmed=1)", min(id, other), max(id, other)).Scan(&ok)
 	if err != nil {
 		return "", err
 	}
@@ -111,7 +111,7 @@ func (a *app) friends(w http.ResponseWriter, r *http.Request, s session) {
 		case "request":
 			for _, id := range []string{s.ID, other} {
 				var n int
-				err = tx.QueryRow("SELECT COUNT(*) FROM friendships WHERE first_id=? OR second_id=?", id, id).Scan(&n)
+				err = tx.QueryRow("SELECT COUNT(*) FROM friendships WHERE first_id=$1 OR second_id=$2", id, id).Scan(&n)
 				if err != nil {
 					return err
 				}
@@ -119,13 +119,13 @@ func (a *app) friends(w http.ResponseWriter, r *http.Request, s session) {
 					return problem{409, "Friend list full."}
 				}
 			}
-			result, err = tx.Exec("INSERT INTO friendships(first_id,second_id,sender) VALUES(?,?,?) ON CONFLICT DO NOTHING", left, right, s.ID)
+			result, err = tx.Exec("INSERT INTO friendships(first_id,second_id,sender) VALUES($1,$2,$3) ON CONFLICT DO NOTHING", left, right, s.ID)
 		case "accept":
-			result, err = tx.Exec("UPDATE friendships SET confirmed=1 WHERE first_id=? AND second_id=? AND confirmed=0 AND sender=?", left, right, other)
+			result, err = tx.Exec("UPDATE friendships SET confirmed=1 WHERE first_id=$1 AND second_id=$2 AND confirmed=0 AND sender=$3", left, right, other)
 		case "decline":
-			result, err = tx.Exec("DELETE FROM friendships WHERE first_id=? AND second_id=? AND confirmed=0 AND sender=?", left, right, other)
+			result, err = tx.Exec("DELETE FROM friendships WHERE first_id=$1 AND second_id=$2 AND confirmed=0 AND sender=$3", left, right, other)
 		case "remove":
-			result, err = tx.Exec("DELETE FROM friendships WHERE first_id=? AND second_id=? AND (confirmed=1 OR sender=?)", left, right, s.ID)
+			result, err = tx.Exec("DELETE FROM friendships WHERE first_id=$1 AND second_id=$2 AND (confirmed=1 OR sender=$3)", left, right, s.ID)
 		default:
 			return badRequest
 		}
@@ -151,8 +151,8 @@ func (a *app) friends(w http.ResponseWriter, r *http.Request, s session) {
 func removeInvitations(tx *sql.Tx, first, second string) ([]eviction, error) {
 	var list []eviction
 	for _, pair := range [][2]string{{first, second}, {second, first}} {
-		rows, err := tx.Query(`DELETE FROM invitations WHERE guest=? AND ride IN
-			(SELECT id FROM planned WHERE host=?) RETURNING ride`, pair[1], pair[0])
+		rows, err := tx.Query(`DELETE FROM invitations WHERE guest=$1 AND ride IN
+			(SELECT id FROM planned WHERE host=$2) RETURNING ride`, pair[1], pair[0])
 		if err != nil {
 			return nil, err
 		}
