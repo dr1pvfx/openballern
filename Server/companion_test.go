@@ -40,6 +40,31 @@ func (f *fixture) libraryRequest(t *testing.T, method, path string, who ticket, 
 	return body, r.Header
 }
 
+func TestCompanionGarageRenamedParts(t *testing.T) {
+	f := local(t)
+	a := f.member(t, "Rider")
+	legacy := []byte(`{"groupset":"SRAM RED AXS","rearWheel":"Zipp 858","rimName":"Zipp 858"}`)
+	_, err := f.app.db.Exec("INSERT INTO companion(account, kind, id, version, record, file_bytes) VALUES (?, 'garage', '', 'old', ?, 0)", a.ID, legacy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stored := f.library(t, a)
+	var garage map[string]string
+	if err := json.Unmarshal(stored.Garage, &garage); err != nil {
+		t.Fatal(err)
+	}
+	if garage["groupset"] != "Larm Blue" || garage["rearWheel"] != "Kivaro Wave 85" || garage["rimName"] != "Zipp 858" {
+		t.Fatalf("Unexpected migrated garage: %v", garage)
+	}
+	garage["groupset"] = "Shimano Dura-Ace Di2"
+	garage["frontRimName"] = "Night Shift"
+	garage["crankName"] = "Fast Club"
+	f.api(t, companionPath+"/garage?version="+stored.Versions["garage"], garage, a.Token, 200, &garage)
+	if garage["groupset"] != "Baniyes Pura-Base" || garage["frontRimName"] != "Night Shift" || garage["crankName"] != "Fast Club" {
+		t.Fatalf("Unexpected saved garage: %v", garage)
+	}
+}
+
 func TestCompanionProfileAndGarage(t *testing.T) {
 	f := local(t)
 	a, b := f.member(t, "Rider1"), f.member(t, "Rider2")

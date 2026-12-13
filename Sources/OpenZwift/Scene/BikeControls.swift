@@ -26,9 +26,9 @@ extension BikeMesh {
         let w,h: Float
         let paper, ink, path: UInt32
         switch kind {
-        case "Wahoo ELEMNT": (w,h,paper,ink,path) = (0.054,0.092,0xc0ccd3,rubber,0x405e60)
-        case "Hammerhead Karoo": (w,h,paper,ink,path) = (0.066,0.102,0x203c5a,0xd7e9f9,0x52cbe9)
-        case "Garmin Edge": (w,h,paper,ink,path) = (0.062,0.108,0xaed3b2,0x223547,0x376bdf)
+        case "Nimvale Mono": (w,h,paper,ink,path) = (0.054,0.092,0xc0ccd3,rubber,0x405e60)
+        case "Cartovale Color": (w,h,paper,ink,path) = (0.066,0.102,0x203c5a,0xd7e9f9,0x52cbe9)
+        case "Navirun Tour": (w,h,paper,ink,path) = (0.062,0.108,0xaed3b2,0x223547,0x376bdf)
         default: (w,h,paper,ink,path) = (0.056,0.085,0x95c6b5,0x202c38,0x2260ad)
         }
         let center = bar - south*(0.030+h*0.5) + up*(indoor ? 0.109 : 0.026)
@@ -81,11 +81,11 @@ extension BikeMesh {
     /// inside, and a raised thumb switch on the Italian-style hood.
     static func controls(_ m: inout WorldMesh, kit: RiderKit, grip: V3, side x: V3,
                          cover: UInt32, blade: UInt32) {
-        let group = kit.designerGroupset?.name ?? ""
-        let axs = group.hasPrefix("SRAM")
-        let italian = group.hasPrefix("Campagnolo")
+        let shift = kit.designerGroupset?.shift
+        let wireless = shift == .wireless
+        let thumb = shift?.hasThumbPaddle == true
         let retro = kit.model == .retro
-        let hood = grip - south*(axs ? 0.024 : 0.018) + up*(axs ? 0.047 : 0.036)
+        let hood = grip - south*(wireless ? 0.024 : 0.018) + up*(wireless ? 0.047 : 0.036)
         let bottom = grip - up*0.041
         m.solid(bottom,hood,cover,[V3(0,0.016,0.012),V3(0.34,0.022,0.031),
                                   V3(0.69,0.019,0.025),V3(0.96,0.018,0.019),V3(1.09,0.012,0.013),V3(1.12,0,0)],n:10)
@@ -111,10 +111,10 @@ extension BikeMesh {
         }
         m.ball(tip,V3(0.008,0.005,0.006),blade,n:6,rings:3)
         if !retro {
-            let paddle = toe - x*0.012 + south*(axs ? 0.023 : 0.016)
+            let paddle = toe - x*0.012 + south*(wireless ? 0.023 : 0.016)
             m.solid(pivot-x*0.012,paddle,graphite,[V3(0,0.005,0.007),V3(0.57,0.004,0.006),
-                                                  V3(0.83,0.006,axs ? 0.015 : 0.010),V3(1,0,0)],n:6)
-            if italian {
+                                                  V3(0.83,0.006,wireless ? 0.015 : 0.010),V3(1,0,0)],n:6)
+            if thumb {
                 m.box(grip-x*0.024+south*0.018,V3(0.027,0.009,0.025),blade)
             }
         }

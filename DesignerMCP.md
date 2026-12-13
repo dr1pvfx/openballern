@@ -49,11 +49,13 @@ Read the draft first. Replace the illustrative session and revision below with i
 
 All change values are strings, including numbers printed on the jersey. Use a catalog option exactly as returned, a six-digit `#RRGGBB` color or short single-line text for a text field. An empty string resets an individual field. Clearing `frameColor` reveals the underlying frame paint. Changing the club bike selects its stock configuration before applying any specific components in that patch.
 
+Use `rimName` for both rims, or set `frontRimName` and `rearRimName` individually. `groupsetName` covers the crank and rear derailleur. `crankName` and `derailleurName` take priority on their own parts. `tyreName` and `hubName` add lettering to both wheels.
+
 Logo fields accept named symbols or an original one-bit mask. Prefix the standard base64 encoding of exactly 128 bytes with `mask:`. A mask is 32 rows of 32 pixels from top to bottom. Within each row start at the left, taking the most significant bit first in each byte. A set bit receives ink. File paths and URLs cannot import logos.
 
 Equipping a bike, tyres, wheels, bars or accessories can affect the [road speed model](README.md#road-speed) on the next ride. The active ride keeps its starting setup. Rider calibration values stay local and outside the designer catalogue.
 
-The `hubs` field also selects the [freewheel sound](README.md#bike-sounds). For example, patch `{"hubs":"Hope Pro 5"}` or reset to stock with `{"hubs":""}`. In **Bike → Hubs**, click **Listen** to audition the draft before equipping it. A patch can change an active sample. It cannot initiate audio playback by itself.
+The `hubs` field also selects the [freewheel sound](README.md#bike-sounds). For example, patch `{"hubs":"Echoforge 108"}` or reset to stock with `{"hubs":""}`. In **Bike → Hubs**, click **Listen** to audition the draft before equipping it. A patch can change an active sample. It cannot initiate audio playback by itself.
 
 ## Privacy and lifecycle
 

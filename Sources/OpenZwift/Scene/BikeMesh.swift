@@ -202,22 +202,7 @@ enum BikeMesh {
             m.solid(downA,downB,paint,[V3(0.87,width*0.99,depth),V3(1,width*1.07,depth*1.18)],n:12)
         }
         // Large type is formed with original simple block lettering on both faces.
-        let word: String
-        switch model {
-        case .terraRace: word = "ORBEA"
-        case .brff: word = ""
-        case .backroadAL: word = "ROSE"
-        case .retro: word = "DIAMANT"
-        case .ajcpt3, .stahlmaschine: word = "SUICYCLE"
-        case .vanyon: word = "CANYON"
-        case .wechsel: word = "WECHSEL"
-        case .huso: word = "VAN RYSEL"
-        case .kubikes: word = "KUBIKES"
-        case .muellrad: word = "BROTHER"
-        case .lavender: word = "SOUR"
-        case .intec: word = "INTEC"
-        case .zwiftRide: word = "RIDE"
-        }
+        let word = model.wordmark
         let lettering = gradient ? UInt32(0x452064) :
             (stockPaint && (model == .vanyon || model == .stahlmaschine) ? UInt32(0x596275) : accent)
         let labelSize = min(0.058,depth*1.35)
@@ -227,7 +212,7 @@ enum BikeMesh {
         let style = kit.designValue("decalStyle")
         if badge != nil || text != nil || style != nil || kit.designRGB("decalColor") != nil || pattern != nil {
             if style != "Blank" {
-                let name = text ?? (word.isEmpty ? "ROSE" : word)
+                let name = text ?? word
                 let size: Float = style == "Compact" ? labelSize*0.63 : labelSize
                 let color = kit.designRGB("decalColor") ?? contrast(downPaint(bars/2))
                 decalOnTube(&m,.text(name),downA+delta*(badge == nil ? 0.5 : 0.455),delta,
@@ -249,7 +234,9 @@ enum BikeMesh {
                 }
             }
         } else {
-            letteringOnTube(&m,word,center,delta,width+0.001,labelSize,lettering)
+            let usableSpan = length(delta) * (model == .backroadAL ? 0.52 : 0.70)
+            let stockSize = min(labelSize,usableSpan*7/Float(word.count*6))
+            letteringOnTube(&m,word,center,delta,width+0.001,stockSize,lettering)
         }
         if kit.designValue("topTubeName") != nil || kit.designRGB("topTubeColor") != nil {
             let label = kit.designValue("topTubeName") ?? model.name

@@ -62,6 +62,21 @@ For self-hosting, configure the public HTTPS origin and your own mail service be
 
 Without SMTP, public registrations, adding an email address behind a proxy and password recovery return HTTP 503. Existing sign-ins and guests still work. For local testing, only direct loopback requests to a loopback host without `-trust-proxy` or forwarding headers can register or add an email immediately. Use a disposable test database for this mode. Keep development accounts separate from production.
 
+## Hardware support tickets
+
+The [native MCP workflow](../HardwareSupport.md) submits versioned JSON to `POST /v1/hardware-support` after the rider confirms the upload in the app. The endpoint accepts a valid native member or guest session and applies per-session and per-address intake limits. It stores the complete package privately in the server SQLite database and returns `{"ticketID":"<uuid>"}`. An identical retry with the same ID returns the same receipt. A different package reusing the ID returns HTTP 409.
+
+Run these queries as an operator with access to the private SQLite file. The first lists recent tickets, and the second exports one complete package by receipt ID. Use the actual database path and ticket ID.
+
+```sh
+sqlite3 -readonly -header -column /var/lib/openballern/global.sqlite \
+  "SELECT id, datetime(received_at,'unixepoch') AS utc, json_extract(package,'$.model') AS model FROM hardware_support_tickets ORDER BY received_at DESC LIMIT 50;"
+sqlite3 -readonly /var/lib/openballern/global.sqlite \
+  "SELECT package FROM hardware_support_tickets WHERE id = 'E179B183-C898-4801-902F-A1C08D94B0CB';"
+```
+
+Ticket storage contains the receipt ID, submission time and report. Keep packages and any exports private. Review sample data and free-text notes before using excerpts in a public issue or commit. Apply the server's retention and backup procedures to these reports.
+
 ## Connected apps
 
 Serve `Website/` with `-site` and open `/connections` on the same origin. Sign in with an openballern account. Each authorization opens a provider tab. Approve access, then return to the first tab. Use **Refresh** if necessary. Connect and disconnect are independent for each provider. Signing out ends the browser session and leaves the connections available to the same account on the Mac. Guests cannot manage links or upload.

@@ -6,14 +6,14 @@ extension BikeMesh {
         let style = kit.designValue("saddle")
         let width, length, padding, nose: Float
         switch style {
-        case "Fizik Argo": (width,length,padding,nose) = (0.078,0.248,0.021,0.022)
-        case "Selle Italia SLR": (width,length,padding,nose) = (0.067,0.275,0.016,0.016)
-        case "Specialized Power": (width,length,padding,nose) = (0.075,0.238,0.018,0.023)
-        case "Brooks B17": (width,length,padding,nose) = (0.087,0.279,0.034,0.019)
-        case "Prologo Dimension": (width,length,padding,nose) = (0.072,0.245,0.025,0.017)
+        case "Faron Short": (width,length,padding,nose) = (0.078,0.248,0.021,0.022)
+        case "Cervelle Slim": (width,length,padding,nose) = (0.067,0.275,0.016,0.016)
+        case "Serevik Wide": (width,length,padding,nose) = (0.075,0.238,0.018,0.023)
+        case "Bracken Leather": (width,length,padding,nose) = (0.087,0.279,0.034,0.019)
+        case "Solvane Compact": (width,length,padding,nose) = (0.072,0.245,0.025,0.017)
         default: (width,length,padding,nose) = (0.073,0.254,0.022,0.021)
         }
-        let leather = style == "Brooks B17"
+        let leather = style == "Bracken Leather"
         let cover = kit.designRGB("saddleColor") ?? (leather ? 0x9a5031 : rubber)
         let tail = p + south*0.095
         let tip = tail - south*length
