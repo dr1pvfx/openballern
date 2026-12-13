@@ -443,7 +443,7 @@ private struct SceneFrame {
                 horizon = .init(0.24,0.30,0.46,night)
                 zenith = .init(0.025,0.06,0.14,0)
             }
-            atmosphere = .init(clouds,night,Float(min(1,weather.precipitation)),1)
+            atmosphere = .init(clouds,night,Float(weather.precipitationIntensity),1)
         case .azure: break
         case .dunes: horizon = .init(1,0.84,0.59,0); zenith = .init(0.16,0.64,0.86,0.18)
         case .fjord: horizon = .init(0.76,0.98,1,0); zenith = .init(0.10,0.37,0.64,0)
