@@ -65,7 +65,7 @@ func openStore(path string) (*store, error) {
 		db.Close()
 		return nil, fmt.Errorf("sqlite: WAL unavailable (%s): %v", mode, err)
 	}
-	if _, err = db.Exec(schema + socialSchema + connectionSchema); err != nil {
+	if _, err = db.Exec(schema + socialSchema + connectionSchema + clubSchema); err != nil {
 		db.Close()
 		return nil, err
 	}

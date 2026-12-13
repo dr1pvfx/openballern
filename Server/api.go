@@ -61,6 +61,7 @@ func newApp(db *store) *app {
 	a.website()
 	a.connectionRoutes()
 	a.calendar()
+	a.clubRoutes()
 	a.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) {
 		if a.hub.storeError.Load() {
 			fail(w, 503, "Storage unavailable")
@@ -112,6 +113,8 @@ func (a *app) maintenance(ctx context.Context) {
 			a.db.Exec("DELETE FROM link_attempts WHERE expires<=?", now.Unix())
 			a.db.Exec("DELETE FROM upload_receipts WHERE expires<=?", now.Unix())
 			a.db.Exec("DELETE FROM planned WHERE starts_at<=?", now.Unix()-rideWindow)
+			a.db.Exec("DELETE FROM club_invitations WHERE expires<=?", now.Unix())
+			a.db.Exec("DELETE FROM club_links WHERE expires<=?", now.Unix())
 		}
 	}
 }
