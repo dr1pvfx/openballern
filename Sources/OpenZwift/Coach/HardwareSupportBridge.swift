@@ -76,7 +76,7 @@ struct HardwareSupportBridge {
             "For Bluetooth, open Devices → Hardware Support before starting a ride, then use hardware_scan.",
             "Ask the user to select only their own device in the app. They can opt in to capture short measurement or vendor notification samples.",
             "Use hardware_status to read the selected device data. Compare service and characteristic UUIDs and the connection outcome to the pairing guidance. Record which action the user performed during sampling.",
-            "For USB, ANT+, or other hardware, prepare a manual report from the user's observations. The Bluetooth scanner cannot inspect these transports.",
+            "For USB, ANT+, or other hardware, prepare a manual report. Include USB vendor and product IDs, or the ANT+ sensor profile and dongle model, when known.",
             "Use hardware_prepare for a draft. Use hardware_submit only on the user's request to upload, and direct them to review the package and click Upload ticket in the app."
         ]
     ]
