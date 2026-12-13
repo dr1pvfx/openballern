@@ -32,9 +32,11 @@ async function test(browser) {
   let logout = 0;
   let approved = false;
   let expired = false;
+  let companion = false;
+  let rider = null;
   let authorizeURL = "https://www.strava.com/oauth/authorize?state=demo";
   const csp = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'";
-  await context.route("**/*", route => {
+  await context.route("**/*", async route => {
     const req = route.request();
     const url = new URL(req.url());
     if (url.href === "https://www.strava.com/oauth/authorize?state=demo") {
@@ -51,11 +53,22 @@ async function test(browser) {
       return route.fulfill({path: path.join(__dirname, "../../Website", file), headers: {"Content-Security-Policy": csp}});
     }
     const respond = (json, status = 200) => route.fulfill({status, json});
+    if (endpoint === "/v1/session" || companion) {
+      const headers = await req.allHeaders();
+      if (headers.authorization || headers["x-companion"] !== "web") errors.push("Invalid session headers");
+      if (endpoint === "/v1/session") {
+        if (!companion) return respond({error: "Unknown endpoint"}, 404);
+        return respond(rider || {guest: true});
+      }
+      if (!rider || headers["x-rider-id"] !== rider.id || !headers.cookie?.includes("openballern=mock-cookie")) {
+        errors.push("Missing rider binding on " + endpoint);
+      }
+    }
     if (endpoint === "/v1/login" || endpoint === "/v1/register") {
       login++;
       return respond({token: "mock-session"});
     }
-    if (expired || req.headers().authorization !== "Bearer mock-session") return respond({error: "Session expired"}, 401);
+    if (expired || (!companion && req.headers().authorization !== "Bearer mock-session")) return respond({error: "Session expired"}, 401);
     switch (endpoint) {
       case "/v1/connections": return respond({providers});
       case "/v1/calendar":
@@ -172,6 +185,33 @@ async function test(browser) {
   assert(await page.isHidden("#member"));
   await page.reload();
   await page.waitForSelector("#auth");
+
+  // Companion guests authenticate on the existing site. A cookie session must
+  // never use the legacy credential form, even when the pinned rider changes.
+  companion = true;
+  expired = false;
+  await page.reload();
+  await page.waitForSelector('#companion a[href="/login"]');
+  assert(await page.isVisible('#companion a[href="/signup"]'));
+  assert(await page.isHidden("#auth"));
+  await context.addCookies([{name: "openballern", value: "mock-cookie", url: site, httpOnly: true}]);
+  rider = {id: "rider-A", username: "cookie_rider", guest: false};
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await page.waitForSelector("#generate:enabled");
+  assert.equal(await page.textContent("#identity"), "@cookie_rider");
+  await page.click("#generate");
+  await page.waitForSelector("#feed");
+  expired = true;
+  await page.click("#refresh");
+  await page.waitForSelector("#companion");
+  assert.equal(await page.inputValue("#feed"), "");
+  assert(await page.isHidden("#auth"));
+  expired = false;
+  await page.reload();
+  await page.click("#logout");
+  await page.waitForSelector("#companion");
+  assert.equal(logout, 2);
+  assert.equal(login, 2);
   assert.deepEqual(errors, []);
   console.log("Connections browser checks passed");
 }
