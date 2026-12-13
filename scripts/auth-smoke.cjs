@@ -73,8 +73,10 @@ async function checkVerification(browser, width, height, mobile) {
   await checkForm(page, "Sign in", "Sign in");
   assert.equal(await input("password").getAttribute("minlength"), null);
   await page.getByRole("link", { name: "Forgot password?" }).click();
+  await checkForm(page, "Forgot password?", "Send reset link");
   await input("email").fill(email);
   await submit("Send reset link");
+  await checkForm(page, "Check your email", "Save password");
   await input("code").fill(code);
   await input("password").fill(password);
   await checkSubmit({ email, code, password }, "Save password", "reset");
