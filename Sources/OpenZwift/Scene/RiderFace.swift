@@ -30,23 +30,30 @@ extension RiderMesh {
         let sections: [(Float,Float,Float)] = [
             (62,-57,32),(69,-51,12),(74,-42,-1),(76,-36,crop ? -13 : -27),
             (79,-22,crop ? -16 : -33),(81,-15,2),(81,0,9),(81,16,0),
-            (80,21,-24),(78,30,-35),(72,49,-41),(61,68,-44),(46,84,-50),
-            (29,92,-51),(14,96,-53),(0,97,-53)
+            (80,21,-24),(78,30,-33),(76,39,-40),(73,49,-39),(68,58,-45),
+            (61,68,-43),(54,77,-48),(46,84,-47),(37,89,-53),(29,92,-51),
+            (21,95,-56),(14,96,-52),(7,97,-56),(0,97,-54)
         ]
         for sign: Float in [-1,1] {
             var previous = [V3]()
             for (i,s) in sections.enumerated() {
                 let v = max(0,s.1)/97
                 let drop = crop ? v*15 : 0
-                let bottom = V3(sign*s.0,s.2+drop,s.1)
-                let mid = V3(sign*s.0,(s.2+drop)*0.55,s.1)
+                // Follow the occipital curve to the nape, then turn the
+                // short ends in toward the neck. Alternate the lay of locks.
+                let taper = max(0,v-0.18)
+                let inset: Float = crop ? 0.044 : 0.072
+                let sweep = sign*taper*(i.isMultiple(of:2) ? 4 : 1)
+                let bottom = V3(sign*s.0*(1-taper*inset),s.2+drop,s.1*(1-taper*inset))
+                let mid = V3(sign*s.0+sweep,(s.2+drop)*0.64,s.1)
                 let upper = V3(sign*s.0,max(9,s.2),s.1)
                 let top = V3(sign*s.0,41-7*v,s.1)
                 let ring = [bottom*V3(0.82,1,0.75),bottom,
-                            mid*V3(1.05,1,1.12),upper*V3(1.046,1,1.1),top*V3(1.03,1,1.06)]
+                            mid*V3(1.035,1,1.065),upper*V3(1.046,1,1.1),top*V3(1.03,1,1.06)]
                 if i > 0 {
                     for j in 1..<ring.count {
-                        let color = i%4 == 2 ? mix(tint,pearl,0.06) : tint
+                        let shade = j == 1 || i%4 == 0
+                        let color = shade ? mix(tint,ink,0.23) : i%4 == 2 ? mix(tint,pearl,0.065) : tint
                         let hint = V3(sign*s.0,-12,s.1)
                         m.quad(previous[j-1]*0.001,previous[j]*0.001,ring[j]*0.001,ring[j-1]*0.001,color,hint)
                     }

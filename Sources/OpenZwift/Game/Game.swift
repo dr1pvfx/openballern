@@ -147,7 +147,7 @@ final class Game: ObservableObject {
     let desktopSettings: DesktopSettings
     @Published var startOnDesktop = false
     @Published var desktopActive = false {
-        didSet { if desktopActive { horn.stop() } }
+        didSet { if desktopActive { horn.stop(); online.voice.stop() } }
     }
     private let horn = TrafficHorn()
     var trafficEnabled: Bool { library.rider.trafficEnabled == true }
@@ -186,6 +186,7 @@ final class Game: ObservableObject {
     @Published var panel: Panel? {
         didSet {
             guard panel != oldValue else { return }
+            if panel != nil { online.voice.stop() }
             resetSteering()
             bikeAudio.stop()
             coach.stopPreview()
@@ -215,7 +216,9 @@ final class Game: ObservableObject {
     private var startGate = SpinUp()
     private(set) var pedalClock = PedalClock()
     @Published var strength = 1.0
-    @Published var paused = false
+    @Published var paused = false {
+        didSet { if paused { online.voice.stop() } }
+    }
     @Published var camera = 0
     @Published var minimal = false
     @Published var result: RideSummary?
@@ -251,6 +254,12 @@ final class Game: ObservableObject {
         world = course
         ride = Ride(rider: library.rider, source: .demo, mode: .free, world: course)
         problem = error
+        online.selectProfile(library.active, defaults: previewOnly ? nil : .standard)
+        devices.talkEnabled = { [weak self] in self?.canTalk == true }
+        devices.onTalk = { [weak self] down in
+            guard let self, !down || self.canTalk else { return }
+            self.online.voice.input(.click, down: down)
+        }
         devices.onSteer = { [weak self] value in
             guard let self, self.canSteer else { return }
             self.roamControls.steerClick(value)
@@ -268,6 +277,10 @@ final class Game: ObservableObject {
     }
 
     var active: Bool { panel == nil && result == nil && !paused }
+    var canTalk: Bool {
+        active && !preview && !spinningUp && !desktopActive && exportRide == nil && roamControls.focused &&
+        online.riding && online.blockCandidate == nil && online.voice.phase == .ready
+    }
     var canSteer: Bool { active && !preview && ride.roam?.ready == true && !ride.finished }
     private func resetSteering() {
         roamControls.reset()
@@ -621,6 +634,7 @@ final class Game: ObservableObject {
             liveEarth = false
             coach.enabled = false
             online.reset()
+            online.selectProfile(rider.id, defaults: previewOnly ? nil : .standard)
             pack = RiderPack()
             sprintRecord = .infinity
         }
@@ -694,7 +708,7 @@ final class Game: ObservableObject {
         lastTick = now
         if feedback != nil && now > clearFeedback { feedback = nil }
         if !preview && result == nil && online.enabled {
-            online.tick(ride: ride, paused: !active || spinningUp)
+            online.tick(ride: ride, paused: !active || spinningUp, desktop: desktopActive)
         }
         updateEarth()
         if !active || (preview && ride.roam != nil) {

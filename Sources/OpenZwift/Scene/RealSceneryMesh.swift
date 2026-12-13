@@ -2,7 +2,7 @@ import Foundation
 import simd
 
 /// Constructed on the scenery actor. The first draw contains relief and
-/// connected ways. Only the remaining buildings and trees cast shadows.
+/// connected ways. Buildings, street furniture and foliage cast shadows.
 enum RealSceneryMesh {
     static func build(track: RealTrack, distance: Double, features: [RealMapFeature],
                       tiles: [RealTileID:RealHeightTile], mapped: Bool, partial: Bool,
@@ -36,7 +36,7 @@ enum RealSceneryMesh {
             for shape in local where shape.layer == "water" && shape.kind == 3 { surface?.addObstacle(shape) }
         }
         var mesh = WorldMesh()
-        mesh.vertices.reserveCapacity(470_000)
+        mesh.vertices.reserveCapacity(510_000)
         terrain.draw(&mesh)
 
         // Prioritise nearby streets above footpaths, then fill in paths while
@@ -47,56 +47,79 @@ enum RealSceneryMesh {
         let streets = local.filter { $0.kind == 2 && ($0.layer == "transportation" || $0.layer == "waterway") }
             .compactMap { item -> (Double,RealMapFeature,Way)? in
                 guard let way = Way(item) else { return nil }
-                return (range(item)+(way.path ? (track.isRoaming ? 1_600 : 110_000) : 0),item,way)
+                return (range(item)+(way.path ? 1_600 : 0),item,way)
             }.sorted { $0.0 < $1.0 }
         var roads = [[SceneryPoint]]()
         let pavingLimit = mesh.vertices.count + (track.isRoaming ? 142_000 : 95_000)
-        var markings = WorldMesh()
-        for (_,item,way) in streets {
+        var markings = [Marking]()
+        var street = RealSceneryDetails(rider:rider,land:terrain)
+        for (index,entry) in streets.enumerated() {
             guard !Task.isCancelled else { return nil }
+            let (_,item,way) = entry
             for line in item.paths where line.count > 1 {
                 if !way.water && roads.count < 300 && (!track.isRoaming || mesh.vertices.count < pavingLimit) {
                     roads.append(line)
                 }
                 if mesh.vertices.count < pavingLimit {
-                    way.draw(line,on:terrain,into:&mesh,limit:pavingLimit,surface:&surface,markings:&markings)
+                    way.draw(line,id:index,on:terrain,into:&mesh,limit:pavingLimit,surface:&surface,markings:&markings,street:&street)
                 }
             }
         }
         if track.isRoaming {
             guard surface?.hasRoads == true, surface?.contains(rider) == true else { return nil }
-            mesh.vertices.append(contentsOf:markings.vertices)
         }
+        let trimLimit = mesh.vertices.count+68_000
+        for span in markings {
+            if mesh.vertices.count >= trimLimit { break }
+            span.way.trim(span,street:street,into:&mesh)
+        }
+        street.edges(local,into:&mesh)
         let shadowStart = mesh.vertices.count
+        // Use the same footprint and courtyard test to keep plants and
+        // street furniture out of buildings on both kinds of ride.
+        var occupied = surface ?? RoamSurface(land:terrain)
         let buildings = local.filter { $0.layer == "building" && $0.kind == 3 }
             .map { (range($0),$0) }.sorted { $0.0 < $1.0 }
-        var count = 0, detail = 90_000
+        var count = 0, detail = 118_000
         var seen = Set<[SceneryPoint]>()
         for (d,building) in buildings {
             guard !Task.isCancelled else { return nil }
-            if mesh.vertices.count >= (track.isRoaming ? shadowStart+205_000 : 477_000) { break }
+            if mesh.vertices.count >= (track.isRoaming ? shadowStart+230_000 : 505_000) { break }
             guard let exterior = building.paths.first, seen.insert(exterior).inserted else { continue }
-            if extrude(building,near:sqrt(d),on:terrain,detail:&detail,into:&mesh) {
+            if extrude(building,near:sqrt(d),rider:rider,on:terrain,detail:&detail,into:&mesh) {
                 count += 1
-                surface?.addObstacle(building)
+                occupied.addObstacle(building)
             }
         }
         guard !Task.isCancelled else { return nil }
-        vegetation(local,on:terrain,rider:rider,surface:surface,into:&mesh)
+        street.occupied = occupied
+        street.furniture(local,distance:distance,into:&mesh)
+        street.vegetation(local,into:&mesh)
         let label = mapped ? (tiles.isEmpty ? "Map only" : "Map + terrain") : "Terrain only"
         return RealScenerySnapshot(trackID:track.id,revision:revision,context:mesh,shadowStart:shadowStart,
                                    mapRoads:roads,areaLabel:place,description:label+(partial ? " · partial" : ""),
-                                   partial:partial,buildingCount:count,roamSurface:surface)
+                                   partial:partial,buildingCount:count,roamSurface:track.isRoaming ? occupied : nil)
     }
 
-    private struct Way {
+    struct Marking {
+        let a, b, c, d: V3
+        let way: Way
+        let id: Int
+        let mark: Bool
+    }
+
+    struct Way {
         let width: Double
+        let cycleway, gravel, paved: Bool
         var water = false
         var path = false
         var bridge = false
         var arterial = false
 
         init?(_ item: RealMapFeature) {
+            cycleway = item.category == "cycleway" || item.tags["subclass"] == "cycleway"
+            paved = item.tags["surface"] == "paved"
+            gravel = item.tags["surface"] == "unpaved"
             bridge = item.tags["brunnel"] == "bridge"
             if item.layer == "waterway" {
                 water = true
@@ -114,13 +137,15 @@ enum RealSceneryMesh {
             }
         }
 
-        func draw(_ line: [SceneryPoint],on land: RealSceneryTerrain,into mesh: inout WorldMesh,limit: Int,
-                  surface: inout RoamSurface?, markings: inout WorldMesh) {
+        func draw(_ line: [SceneryPoint],id: Int,on land: RealSceneryTerrain,into mesh: inout WorldMesh,limit: Int,
+                  surface: inout RoamSurface?, markings: inout [Marking], street: inout RealSceneryDetails) {
             let roam = land.track.isRoaming
             let asphalt: UInt32 = roam ? (arterial ? 0x5c6572 : 0x6a727b) : (arterial ? 0x707681 : 0x81858a)
-            let paint: UInt32 = water ? 0x28a1c3 : path ? 0xd8c6a9 : asphalt
+            let paving: UInt32 = cycleway ? 0xb66553 : paved ? 0xbab9af : 0xd8c6a9
+            let paint: UInt32 = water ? 0x0828a1c3 : gravel ? 0xbca17a : path ? paving : asphalt
             let height = water ? 0.055 : bridge ? 0.23 : path ? 0.085 : arterial ? 0.15 : 0.12
             var previous: SceneryPoint?
+            var traveled = 0.0
             for i in 1..<line.count {
                 if mesh.vertices.count >= limit { return }
                 let a = line[i-1], delta = line[i]-a
@@ -149,7 +174,8 @@ enum RealSceneryMesh {
                 var e = edge(0)
                 for k in 1...steps {
                     let next = edge(k)
-                    defer { e = next }
+                    let step = span/Double(steps)
+                    defer { e = next; traveled += step }
                     guard length_squared(next.0-land.center)<510*510 else { continue }
                     let a = land.point(e.0,height), b = land.point(e.1,height)
                     let c = land.point(next.1,height), d = land.point(next.0,height)
@@ -157,15 +183,15 @@ enum RealSceneryMesh {
                     if roam {
                         surface?.addDeck(e,next,heights:SIMD4(Double(a.y),Double(b.y),Double(c.y),Double(d.y)),
                                          water:water,bridge:bridge)
-                        if !water, markings.vertices.count < 64_000, length_squared(next.0-land.center) < 220*220 {
-                            trim(a,b,c,d,mark:k.isMultiple(of:3),into:&markings)
-                        }
-                    } else if arterial && length_squared(next.0-land.center) < 280*280 {
-                        for fraction in [0.025,0.96] {
-                            let s = e.1-e.0, t = next.1-next.0
-                            let h = height+0.026
-                            mesh.quad(land.point(e.0+s*fraction,h),land.point(e.0+s*(fraction+0.016),h),
-                                      land.point(next.0+t*(fraction+0.016),h),land.point(next.0+t*fraction,h),0xf3ebd3)
+                    }
+                    let range = length_squared(next.0-street.rider)
+                    if !water && range < 265*265 {
+                        let start = (e.0+e.1)*0.5, end = (next.0+next.1)*0.5
+                        let lamp = arterial && (traveled+22).truncatingRemainder(dividingBy:42)+step >= 42
+                        street.record(start,end,way:self,wayID:id,lamp:lamp)
+                        if range < 185*185 {
+                            let mark = (traveled+step*0.5).truncatingRemainder(dividingBy:11) < 4
+                            markings.append(Marking(a:a,b:b,c:c,d:d,way:self,id:id,mark:mark))
                         }
                     }
                 }
@@ -174,121 +200,41 @@ enum RealSceneryMesh {
 
         /// Details follow the real way edges. Keep this budget separate from
         /// the paving budget so a dense junction never loses a nearby street.
-        private func trim(_ a: V3,_ b: V3,_ c: V3,_ d: V3,mark: Bool,into mesh: inout WorldMesh) {
+        func trim(_ span: Marking,street: RealSceneryDetails,into mesh: inout WorldMesh) {
+            let (a,b,c,d) = (span.a,span.b,span.c,span.d)
+            let land = street.land
             let side = b-a, end = c-d
-            func stripe(_ lo: Float,_ hi: Float,_ color: UInt32) {
+            func stripe(_ lo: Float,_ hi: Float,_ color: UInt32,_ extent: ClosedRange<Float> = 0...1) {
                 let lift = up * 0.016
-                mesh.quad(a+side*lo+lift,a+side*hi+lift,d+end*hi+lift,d+end*lo+lift,color)
+                let l = a+side*lo+lift, r = a+side*hi+lift
+                let dl = d+end*lo+lift-l, dr = d+end*hi+lift-r
+                let start = extent.lowerBound, finish = extent.upperBound
+                mesh.quad(l+dl*start,r+dr*start,r+dr*finish,l+dl*finish,color)
             }
-            let edge: UInt32 = path ? 0xb69b77 : 0xa39e92
-            let band: Float = path ? 0.07 : 0.035
-            stripe(0,band,edge)
-            stripe(1-band,1,edge)
+            let edge: UInt32 = cycleway ? 0xf0d0a5 : path ? 0xb19e85 : 0xa39e92
+            let band: Float = path ? 0.045 : 0.035
             let drop = up * 0.30
-            mesh.quad(a-drop,a,d,d-drop,0x646363,-side)
-            mesh.quad(b-drop,b,c,c-drop,0x646363,side)
-            if arterial {
-                stripe(0.047,0.062,0xfff7dd)
-                stripe(0.938,0.953,0xfff7dd)
-                if mark { stripe(0.49,0.51,0xfff7dd) }
-            }
-            if bridge {
-                for (p,q) in [(a,d),(b,c)] where length_squared(q-p) > 0.001 {
-                    mesh.tube(p,p+up*0.82,0.044,0x677782,n:4)
-                    mesh.tube(p+up*0.82,q+up*0.82,0.052,0xb7c9c8,n:4)
-                }
-            }
-        }
-    }
-
-    private static let walls: [UInt32] = [0xffe6be,0xe7d3b9,0xc57759,0xeca579,0xc9d2cd,0xb6ccd0,0xf6d8b5,0xf5ebd5]
-
-    /// Use the vector tile's render height (including its published default
-    /// when untagged). Façade colours, window spacing and trim are stylised.
-    private static func extrude(_ shape: RealMapFeature,near distance: Double,on land: RealSceneryTerrain,
-                                detail: inout Int,into mesh: inout WorldMesh) -> Bool {
-        let size = shape.hi-shape.lo
-        let count = shape.paths.reduce(0) { $0+$1.count }
-        guard min(size.x,size.y)>0.55, count >= 3, count <= 720 else { return false }
-        let height = Double(shape.tags["render_height"] ?? "") ?? 3
-        let lower = Double(shape.tags["render_min_height"] ?? "") ?? 0
-        guard height.isFinite,lower.isFinite,height>max(0,lower),height<=1_000 else { return false }
-        let midpoint = (shape.lo+shape.hi)*0.5
-        let base = land.ground(midpoint)
-        // Keep the GPX passable through GPS errors, arcades and underpasses.
-        // No made-up replacement building is placed beside the road.
-        if lower < 4 && !land.track.isRoaming {
-            if land.road.nearest(midpoint).distance < 3.9 { return false }
-            for line in shape.paths {
-                for i in line.indices {
-                    let a = line[i], step = line[(i+1)%line.count]-a
-                    let n = min(96,max(1,Int(ceil(length(step)/6))))
-                    for k in 0..<n {
-                        let p = a+step*(Double(k)/Double(n))
-                        if land.road.nearest(p).distance < 4 { return false }
+            for left in [true,false] {
+                let from = left ? a : b, to = left ? d : c
+                for interval in street.exposed(from,to,ignoring:span.id) {
+                    if left {
+                        stripe(0,band,edge,interval)
+                        if arterial { stripe(0.047,0.062,0xfff7dd,interval) }
+                    } else {
+                        stripe(1-band,1,edge,interval)
+                        if arterial { stripe(0.938,0.953,0xfff7dd,interval) }
                     }
+                    let p = from+(to-from)*interval.lowerBound
+                    let q = from+(to-from)*interval.upperBound
+                    mesh.quad(p-drop,p,q,q-drop,0x646363,left ? -side : side)
                 }
             }
-        }
-        let seed = Int(abs((shape.lo.x*31+shape.lo.y*23).rounded()))
-        var color = walls[seed % walls.count]
-        if let value = shape.tags["colour"], value.count == 7, value.hasPrefix("#"),
-           let tint = UInt32(value.dropFirst(),radix:16) { color = tint }
-        let top = Float(base+height), floor = Float(base+max(lower,0))
-        let cap: UInt32 = height > 14 ? 0x778698 : seed.isMultiple(of:3) ? 0xa65745 : 0x637386
-        for ring in shape.paths {
-            for i in ring.indices {
-                let a = ring[i], b = ring[(i+1)%ring.count]
-                let p = V3(Float(a.x),top,-Float(a.y)), q = V3(Float(b.x),top,-Float(b.y))
-                let span = length(q-p)
-                guard span > 0.09 else { continue }
-                let out = cross(up,(q-p)/span)
-                var lowL = p, lowR = q
-                lowL.y = lower > 0 ? floor : Float(land.ground(a))-0.52
-                lowR.y = lower > 0 ? floor : Float(land.ground(b))-0.52
-                let detailed = distance <= 155 && detail >= 24 && span >= 1.7 && top-floor >= 2.65
-                // The high byte selects a shader material. Far walls get
-                // inexpensive window bands instead of individual geometry.
-                mesh.quad(lowL,lowR,q,p,detailed ? color : color | 0x04000000,out)
-                if !detailed { continue }
-                let start = mesh.vertices.count
-                facade(a:p,b:q,span:span,out:out,floor:floor,close:distance<70,cap:cap,
-                       budget:start+detail,into:&mesh)
-                detail -= mesh.vertices.count-start
-            }
-        }
-        roof(shape.paths,y:top,tint:cap,into:&mesh)
-        return true
-    }
-
-    private static func facade(a: V3,b: V3,span: Float,out: V3,floor: Float,close: Bool,
-                               cap: UInt32,budget: Int,into mesh: inout WorldMesh) {
-        let tangent = (b-a)/span, height = a.y-floor
-        func panel(_ left: Float,_ right: Float,_ bottom: Float,_ high: Float,_ tint: UInt32,_ inset: Float) {
-            let offset = a+out*inset
-            let p = offset+tangent*left+up*(bottom-height)
-            let q = offset+tangent*right+up*(bottom-height)
-            let dy = up*(high-bottom)
-            mesh.quad(p,q,q+dy,p+dy,tint,out)
-        }
-        panel(0,span,height-0.31,height,cap,0.065)
-        panel(0,span,0,0.45,0x898588,0.065)
-        let floors = min(70,max(1,Int((height/3.35).rounded())))
-        let rows = min(42,max(1,Int(span/3)))
-        let story = height/Float(floors)
-        let pitch = span/Float(rows)
-        for i in 0..<floors {
-            let sill = Float(i)*story+0.27*story
-            for k in 0..<rows {
-                guard mesh.vertices.count+18<=budget else { return }
-                let x = pitch*(Float(k)+0.21), end = x+pitch*0.58
-                let upper = sill+story*0.48
-                let door = i == 0 && k == rows/2 && span > 7
-                let lit: UInt32 = ((i*11 + k*7 + Int(abs(a.x+a.z))) % 13) < 6 ? 0x02000000 : 0
-                panel(x,end,door ? 0 : sill,upper,0x374f68 | lit,0.072)
-                if close {
-                    panel(x+0.10,end-0.10,sill+story*0.18,upper-0.11,0x77abc4 | lit,0.092)
-                    if !door { panel(x-0.09,end+0.09,sill-0.13,sill,0xf8eacf,0.115) }
+            if arterial && span.mark { stripe(0.49,0.51,0xfff7dd) }
+            if cycleway && span.mark { stripe(0.48,0.52,0xffedc4) }
+            if bridge {
+                for (p,q) in [(a,d),(b,c)] {
+                    if !land.track.isRoaming && land.road.nearest(.init(Double(p.x),-Double(p.z))).distance < 5 { continue }
+                    RealSceneryDetails.railing(p,q,into:&mesh)
                 }
             }
         }
@@ -319,33 +265,6 @@ enum RealSceneryMesh {
                 let l = row[i-1], h = row[i]
                 mesh.quad(V3(Float(l.x),y,z),V3(Float(h.x),y,z),V3(Float(h.y),y,end),V3(Float(l.y),y,end),tint)
             }
-        }
-    }
-
-    private static func vegetation(_ local: [RealMapFeature],on land: RealSceneryTerrain,
-                                   rider: SceneryPoint,surface: RoamSurface?,into mesh: inout WorldMesh) {
-        var trees = local.filter { $0.layer == "poi" && $0.kind == 1 }.map(\.lo)
-        // Tree groups represent mapped forest cover. Cell IDs are stable
-        // while riding. Bare land and unmapped areas stay bare.
-        for j in stride(from:0,to:RealSceneryTerrain.cells,by:2) {
-            for i in stride(from:0,to:RealSceneryTerrain.cells,by:2) {
-                let cell = land.origin+SceneryPoint(Double(i)+0.5,Double(j)+0.5)*RealSceneryTerrain.step
-                let base = SceneryPoint(floor(cell.x/13)*13,floor(cell.y/13)*13)
-                var rng = LandscapeRandom(Int(base.x)*47+Int(base.y)*31)
-                let p = base+SceneryPoint(Double(rng.between(2,11)),Double(rng.between(2,11)))
-                if land.material(p) == .woodland { trees.append(p) }
-            }
-        }
-        let limit = mesh.vertices.count+64_000
-        for p in trees.sorted(by:{ length_squared($0-rider) < length_squared($1-rider) }) {
-            if mesh.vertices.count >= limit { break }
-            guard land.road.nearest(p).distance>6, surface?.nearestRoad(to:p,within:5.5) == nil else { continue }
-            var rng = LandscapeRandom(Int(p.x)*37+Int(p.y)*47)
-            let h = rng.between(6,15)
-            let base = land.point(p,-0.23)
-            let tint = rng.pick([0x51984c,0x257b54,0x659f3d,0x408954])
-            mesh.tube(base,base+up*(h*0.62),0.24,0x785442,n:5)
-            mesh.ball(base+up*(h*0.68),V3(0.35,0.42,0.35)*h,tint,n:6,rings:3)
         }
     }
 }

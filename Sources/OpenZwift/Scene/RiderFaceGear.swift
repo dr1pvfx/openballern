@@ -113,10 +113,13 @@ extension RiderMesh {
         func surface(_ u: Float,_ v: Float,_ lift: Float = 0) -> V3 {
             let c = cos(u), s = sin(v)
             let tail = max(s,0)*max(s,0)
-            let depth: Float = s < 0 ? 0.126 : aero ? 0.177 : 0.149
-            let height: Float = (0.091 + 0.016*tail)*cos(v)
-            let y = 0.032+c*(0.016+height-0.073*tail)
-            return V3(0.101*sin(u),y,depth*s*c)+normal(u,v)*lift
+            let depth: Float = s < 0 ? 0.126 : aero ? 0.177 : 0.151
+            // The brow dips at the temples. The crown flattens into a
+            // swept tail instead of continuing the sphere of the skull.
+            let height: Float = (0.084 + 0.023*tail)*cos(v)
+            let brow = max(-s,0)*(0.011-0.016*c*c)
+            let y = 0.032+c*(0.016+height-0.068*tail-brow)
+            return V3(0.097*sin(u),y,depth*s*c)+normal(u,v)*lift
         }
         struct Rib {
             let p: V3
@@ -133,9 +136,9 @@ extension RiderMesh {
                 let t = Float(i)/Float(steps)
                 let v = (t-0.5) * .pi
                 var ribs = [Rib]()
-                func station(_ x: Float,_ lift: Float,_ tint: UInt32,_ wall: Bool = false) {
+                func station(_ x: Float,_ lift: Float,_ tint: UInt32,_ wall: Bool = false, slope: Float = 0) {
                     let u = x*sign
-                    ribs.append(Rib(p:surface(u,v,lift),color:tint,n:normal(u,v),wall:wall))
+                    ribs.append(Rib(p:surface(u,v,lift),color:tint,n:normal(u+sign*slope,v),wall:wall))
                 }
                 station(0,0,stripe)
                 station(0.145,0,stripe)
@@ -143,24 +146,27 @@ extension RiderMesh {
                     // A shorter central web between the inlet and exhaust.
                     let vented = kit.shell == .vented
                     let open = vented || (!aero && k==1) || (aero && k==2 && i>8)
-                    let start = 1+k, stop = 8-k
+                    let start = k, stop = 8-k
                     let end = 16-k/2
                     let d = min(Float(i-start),Float(stop-i))
                     let e = min(Float(i-9),Float(end-i))
                     let aperture = open ? min(1,max(0,max(d,e)*0.72)) : 0
-                    let angle: Float = 0.29+0.332*Float(k)+0.029*sin(t * 4.7)
+                    let angle: Float = 0.29+0.332*Float(k)+0.052*sin(t * 4.7)
                     let half = 0.024+aperture*(vented ? 0.085 : 0.104)
                     let hollow = aperture>0
-                    station(angle-half,0,main)
+                    // A beveled lip on each side catches a fine highlight
+                    // as the helmet rolls with the pedal stroke.
+                    let bevel = aperture*0.17
+                    station(angle-half,0,main,slope:bevel)
                     station(angle-half*0.62,aperture * -0.011,hollow ? graphite : main,hollow)
                     station(angle+half*0.62,aperture * -0.011,hollow ? ink : main)
                     station(angle+half,0,hollow ? ink : main,hollow)
-                    if k < 2 { station(angle+0.169,0.001,main) }
+                    if k < 2 { station(angle+0.169,0.003*aperture,main,slope:-bevel) }
                 }
                 let signet = !aero && i >= 3 && i<=11
                 station(1.16,0,main)
                 station(1.16+0.072*max(0.03,sin(Float(i-2) * .pi/10)),0,signet ? decal | gloss : main)
-                station(1.39,0,main)
+                station(1.39,0,main,slope:0.11)
                 station(.pi/2,0,main)
                 if i > 0 {
                     for j in 1..<ribs.count {
@@ -186,7 +192,8 @@ extension RiderMesh {
                     let e = surface(a,v,-0.003)-up*0.005, f = surface(b,v,-0.003)-up*0.005
                     let g = surface(a,v,-0.008)-up*0.012, h = surface(b,v,-0.008)-up*0.012
                     let direction = normal(a,v)
-                    m.quad(p,q,f,e,main,direction)
+                    let trim = j >= 8 && j <= 10 && !aero
+                    m.quad(p,q,f,e,trim ? decal | gloss : main,direction)
                     m.quad(e,f,h,g,ink,direction)
                     m.quad(g,h,h*0.66,g*0.66,graphite,-up)
                 }
@@ -206,15 +213,19 @@ extension RiderMesh {
                 }
             }
             KitDecal.logo(value).draw(&m,color:decal,maxWidth:0.038,maxHeight:0.038,normal:-south) { x,y in
-                surface(-x/0.101,-1.31+y/0.098,0.002)
+                surface(-x/0.097,-1.31+y/0.098,0.002)
             }
         }
         // Rear retention bridge and ratchet, visible in the chase camera.
         for side: Float in [-1,1] {
             let a = V3(0,-0.035,0.121), b = V3(0.058*side,-0.029,0.094)
             m.solid(a,b,graphite,[V3(0,0.009,0.006),V3(1,0.012,0.004)],n:5,right:up)
-            let p = surface(0.105*side,1.52,0.001), q = surface(0.35*side,1.47,0.001)
-            m.quad(p,q,q+up*0.005,p+up*0.005,pearl,south)
+            for j in 0..<3 {
+                let t = Float(j)*0.073
+                let p = surface((0.082+t)*side,1.54-t*0.21,0.001)
+                let q = surface((0.139+t)*side,1.528-t*0.21,0.001)
+                m.quad(p,q,q+up*0.005,p+up*0.005,pearl,south)
+            }
         }
         m.tube(V3(0,-0.035,0.119),V3(0,-0.035,0.134),0.013,ink,n:12,caps:true)
         m.tube(V3(0,-0.035,0.134),V3(0,-0.035,0.135),0.008,decal,n:10,caps:true)

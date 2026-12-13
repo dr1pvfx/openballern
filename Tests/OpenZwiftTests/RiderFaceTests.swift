@@ -60,6 +60,45 @@ final class RiderFaceTests: XCTestCase {
         }
     }
 
+    func testFacialLandmarksAndJawShape() throws {
+        // Head space is in metres, with the nose facing negative Z.
+        func surface(_ settings: [String:String]) throws -> [WorldVertex] {
+            try render(settings).filter { $0.rgb & 0x40000000 != 0 }
+        }
+        let skin = try surface([:])
+        func depth(_ range: ClosedRange<Float>) throws -> Float {
+            let strip = skin.filter { abs($0.x) < 0.001 && range.contains($0.y) }
+            return try XCTUnwrap(strip.map(\.z).min())
+        }
+        let tip = try depth(-0.044 ... -0.032)
+        let lip = try depth(-0.067 ... -0.060)
+        let crease = try depth(-0.080 ... -0.076)
+        let chin = try depth(-0.103 ... -0.087)
+        XCTAssertLessThan(tip, lip - 0.012)
+        XCTAssertLessThan(lip, crease - 0.003)
+        XCTAssertLessThan(chin, crease - 0.002)
+        func jaw(_ shape: String) throws -> Float {
+            let jaw = try surface(["faceShape":shape]).filter { $0.y < -0.075 && $0.y > -0.086 }
+            return try XCTUnwrap(jaw.map(\.x).max())
+        }
+        XCTAssertGreaterThan(try jaw("Angular"), try jaw("Oval") + 0.005)
+    }
+
+    func testStubbleFollowsSkinWithoutAnOverlappingShell() throws {
+        let clean = try render(["faceShape":"Oval"])
+        let shaded = try render(["faceShape":"Oval","beard":"Stubble","beardColor":"#173045"])
+        XCTAssertEqual(clean.count,shaded.count)
+        var tinted = [WorldVertex]()
+        for (a,b) in zip(clean,shaded) where a.rgb != b.rgb {
+            XCTAssertEqual(V3(a.x,a.y,a.z),V3(b.x,b.y,b.z))
+            XCTAssertEqual(a.normal,b.normal)
+            tinted.append(b)
+        }
+        XCTAssertTrue(tinted.contains { $0.y < -0.09 && abs($0.x) < 0.02 })
+        XCTAssertTrue(tinted.contains { $0.y > -0.062 && abs($0.x) < 0.02 })
+        XCTAssertTrue(tinted.allSatisfy { $0.y < -0.02 && $0.rgb & 0x40000000 != 0 })
+    }
+
     func testDetailedStylesStayWithinHeadAndHairBudget() throws {
         let hair = ["Shaved","Crop","Curls","Ponytail","Braid","Long","Bun"]
         let beard = ["Stubble","Moustache","Full","Long","Goatee"]

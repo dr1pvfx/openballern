@@ -8,8 +8,17 @@ app="$PWD/dist/openballern.app"
 swift build -c release -j "$OPENBALLERN_JOBS" --product openballern \
     -Xswiftc -file-prefix-map -Xswiftc "$PWD=." \
     -Xswiftc -debug-prefix-map -Xswiftc "$PWD=."
-bin="$(swift build -c release --show-bin-path)/openballern"
-mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources/Worlds"
+products="$(swift build -c release --show-bin-path)"
+bin="$products/openballern"
+mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources/Worlds" "$app/Contents/Frameworks"
+# SwiftPM links LiveKit's dynamic libraries with @rpath. Bundle and sign
+# them inside-out so the app also launches away from the build directory.
+for framework in LiveKitWebRTC RustLiveKitFFI; do
+    target="$app/Contents/Frameworks/$framework.framework"
+    ditto --norsrc --noextattr "$products/$framework.framework" "$target"
+    codesign --force --sign - "$target"
+done
+ditto --norsrc --noextattr "$products/LiveKit_LiveKit.bundle" "$app/Contents/Resources/LiveKit_LiveKit.bundle"
 cp -X Resources/Info.plist "$app/Contents/"
 cp -X Resources/Land.json Resources/Hamburg.gpx "$app/Contents/Resources/"
 cp -X Resources/Worlds/*.jpg "$app/Contents/Resources/Worlds/"
@@ -26,5 +35,5 @@ swiftc -parse-as-library Sources/OpenZwift/Interface/BallernMark.swift scripts/i
 .build/make-icon .build/openballern.iconset
 iconutil -c icns .build/openballern.iconset -o "$app/Contents/Resources/openballern.icns"
 codesign --force --sign - "$app"
-codesign --verify --strict "$app"
+codesign --verify --deep --strict "$app"
 echo "$app"
