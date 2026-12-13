@@ -94,11 +94,15 @@ final class ConnectedUploadTests: XCTestCase {
     private var session: URLSession!
     private var requests: [String] { ConnectionsFixture.requests.withLock { $0 } }
 
-    override func setUpWithError() throws {
-        ConnectionsFixture.requests.withLock { $0 = [] }
+    private func fixtureSession() -> URLSession {
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [ConnectionsFixture.self]
-        session = URLSession(configuration: config)
+        return URLSession(configuration: config)
+    }
+
+    override func setUpWithError() throws {
+        ConnectionsFixture.requests.withLock { $0 = [] }
+        session = fixtureSession()
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let track = try RealTrack(name: "private GPX", coordinates: [
             .init(latitude: 50, longitude: 10, elevation: 25), .init(latitude: 50.003, longitude: 10, elevation: 28)
@@ -124,7 +128,9 @@ final class ConnectedUploadTests: XCTestCase {
 
     @MainActor
     func testSharingLoginStaysOfflineAndUsesOriginalServer() async throws {
-        let online = Multiplayer(session: session)
+        // Multiplayer owns this session until its asynchronous logout completes.
+        // Test teardown may invalidate the upload fixture session earlier.
+        let online = Multiplayer(session: fixtureSession())
         XCTAssertNil(online.connectedUpload)
         online.address = "https://fixture.invalid"
         await online.join(.guest)
