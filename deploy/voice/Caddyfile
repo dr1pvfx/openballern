@@ -1,0 +1,17 @@
+# Replace with the hostname passed to configure.sh. Keep debug logging off.
+voice.example.org {
+	log_skip
+	@signal path /rtc /rtc/*
+	handle @signal {
+		reverse_proxy 127.0.0.1:7880 {
+			stream_close_delay 5m
+		}
+	}
+	handle {
+		respond 404
+	}
+	# Handle upstream failures without logging the original signaling URI.
+	handle_errors {
+		respond "{err.status_text}" {err.status_code}
+	}
+}
