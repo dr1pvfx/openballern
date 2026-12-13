@@ -20,9 +20,19 @@ Set `MAP_SERVER` to the trusted HTTPS origin of your multiplayer server. Omittin
 
 The reviewer pulls one candidate and its current counterpart at a time. If no approved version exists, it uses matching local scenery from `Resources/RSVE/Maps` when available. Realistic comparisons require the companion JPEG. This local reference appears as `current` with `bundled` set to true in saved comparisons. The server still sees baseline ID 0. Use `--no-bundle` to skip this fallback.
 
-For each pair, it sends a terrain grid, elevation jumps, object counts, spatial coverage and photo statistics to the local model. Use `--full` to include all heights and vertices when the model has sufficient context. Add `--vision` for a vision model to see the actual orthophotos. Attribution is shown to you and excluded from the prompt. Verify sources, redistribution terms, geography and privacy before publishing. To inspect the exact data, use `--save` with an existing private directory. It creates a new file per pair and stops if the file already exists.
+For each pair that passes the terrain check, it sends a terrain grid, elevation jumps, object counts, spatial coverage and photo statistics to the local model. Use `--full` to include all heights and vertices when the model has sufficient context. Add `--vision` for a vision model to see the actual orthophotos. Attribution is shown to you and excluded from the prompt. Verify sources, redistribution terms, geography and privacy before publishing. To inspect the exact data, use `--save` with an existing private directory. It creates a new file per pair and stops if the file already exists.
 
-Type `approve` to make the candidate public or `reject` to discard it. Type `skip` to revisit it in a later pass. Press Enter to stop without changes. A changed baseline or an already decided proposal returns HTTP 409. Run the reviewer again to compare fresh data.
+### Review checks
+
+The reviewer checks all 4,225 elevation samples before consulting the model. A point at least 1,000 m above every immediate neighbour or below every neighbour blocks approval in this tool. The check includes diagonals and works at the edges of the tile. The reviewer prints the grid location and surrounding elevation range, then skips the model call. Check the original elevation source, missing-value handling and units before regenerating a damaged tile. A continuous high mountain can pass this check.
+
+Other changes warrant a closer look. The reviewer warns about an elevation step of at least 300 m, a height above 9,000 m or a change of at least 500 m at the same grid point. It also flags a loss of 75% or more of road length, combined path and cycleway length or building footprint area against the approved or bundled baseline. These measurements allow roads to be split or joined. Losing all the baseline features also raises a warning. A genuine cliff or a corrected source may explain a warning, so check the evidence before deciding.
+
+- Type `approve` to publish a candidate that passed without warnings. When warnings appear, publication requires `approve despite warnings`. A blocked candidate cannot be approved in this reviewer.
+- Type `reject` to discard the proposal or `skip` to revisit it in a later pass. Press Enter to stop without changes.
+- A changed baseline or an already decided proposal returns HTTP 409. Run the reviewer again to compare fresh data.
+
+These checks run in the Python reviewer. The server validates the tile format and decision IDs independently. Other clients using the operator API must apply their own review checks.
 
 ## HTTP endpoints
 
