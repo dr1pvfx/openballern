@@ -1,0 +1,2097 @@
+{
+  "bikes" : [
+    {
+      "detail" : "Orbea · Terra Race",
+      "id" : "terraRace",
+      "name" : "Orbea Terra Race",
+      "paint" : "#8246BF"
+    },
+    {
+      "detail" : "Suicycle · Steel road",
+      "id" : "stahlmaschine",
+      "name" : "Suicycle Stahlmaschine",
+      "paint" : "#343B47"
+    },
+    {
+      "detail" : "ROSE · Backroad FF",
+      "id" : "brff",
+      "name" : "BRFF",
+      "paint" : "#F9ECC3"
+    },
+    {
+      "detail" : "ROSE · Backroad AL",
+      "id" : "backroadAL",
+      "name" : "George Michael",
+      "paint" : "#B5C687"
+    },
+    {
+      "detail" : "Diamant · Classic road",
+      "id" : "retro",
+      "name" : "Retro Renner",
+      "paint" : "#191824"
+    },
+    {
+      "detail" : "Hagen Wechsel · Custom",
+      "id" : "wechsel",
+      "name" : "Wechsel Allroad",
+      "paint" : "#BCC4C4"
+    },
+    {
+      "detail" : "SOUR · Purple Haze",
+      "id" : "lavender",
+      "name" : "Lavender Haze",
+      "paint" : "#C5B6D2"
+    },
+    {
+      "detail" : "Brother · Kepler",
+      "id" : "muellrad",
+      "name" : "Müllrad",
+      "paint" : "#22584C"
+    },
+    {
+      "detail" : "Suicycle · AJCPT3 by H. Wechsel",
+      "id" : "ajcpt3",
+      "name" : "AJCPT3",
+      "paint" : "#183A68"
+    },
+    {
+      "detail" : "Canyon · Endurace 7",
+      "id" : "vanyon",
+      "name" : "Vanyon",
+      "paint" : "#20232B"
+    },
+    {
+      "detail" : "Van Rysel · Road",
+      "id" : "huso",
+      "name" : "Huso Ride One",
+      "paint" : "#E7EDF6"
+    },
+    {
+      "detail" : "KuBikes · Balance bike adaptation",
+      "id" : "kubikes",
+      "name" : "KuBikes Terror Machine",
+      "paint" : "#26A6A4"
+    },
+    {
+      "detail" : "Zwift · Indoor frame adaptation",
+      "id" : "zwiftRide",
+      "name" : "Zwift Ride",
+      "paint" : "#FFFCF0"
+    },
+    {
+      "detail" : "INTEC · F010 Randonneur",
+      "id" : "intec",
+      "name" : "INTEC F010 Randonneur",
+      "paint" : "#B71668"
+    }
+  ],
+  "defaults" : {
+    "bike" : "road",
+    "build" : "regular",
+    "clubBike" : "terraRace",
+    "frame" : "",
+    "helmet" : "ember",
+    "jersey" : "ember",
+    "pattern" : "ascent",
+    "shell" : "vented",
+    "shorts" : "ink",
+    "skin" : "tan",
+    "socks" : "pearl",
+    "wheels" : ""
+  },
+  "fields" : [
+    {
+      "group" : "Originals",
+      "key" : "jersey",
+      "kind" : "choice",
+      "label" : "Jersey",
+      "lockedUntilLevel" : {
+        "crimson" : 11,
+        "glacier" : 14,
+        "gold" : 20,
+        "lemon" : 17,
+        "lime" : 2,
+        "raspberry" : 5,
+        "violet" : 8
+      },
+      "options" : [
+        "ember",
+        "mint",
+        "cobalt",
+        "ink",
+        "pearl",
+        "lime",
+        "raspberry",
+        "violet",
+        "crimson",
+        "glacier",
+        "lemon",
+        "gold"
+      ],
+      "section" : "jersey"
+    },
+    {
+      "group" : "Originals",
+      "key" : "pattern",
+      "kind" : "choice",
+      "label" : "Pattern",
+      "lockedUntilLevel" : {
+        "checkers" : 12,
+        "sash" : 3,
+        "signal" : 6,
+        "summit" : 18
+      },
+      "options" : [
+        "ascent",
+        "solid",
+        "sash",
+        "signal",
+        "checkers",
+        "summit"
+      ],
+      "section" : "jersey"
+    },
+    {
+      "format" : "#RRGGBB",
+      "group" : "Colors",
+      "key" : "jerseyColor",
+      "kind" : "color",
+      "label" : "Base fabric",
+      "section" : "jersey"
+    },
+    {
+      "format" : "#RRGGBB",
+      "group" : "Colors",
+      "key" : "graphicColor",
+      "kind" : "color",
+      "label" : "Graphic",
+      "section" : "jersey"
+    },
+    {
+      "format" : "#RRGGBB",
+      "group" : "Colors",
+      "key" : "accentColor",
+      "kind" : "color",
+      "label" : "Accent",
+      "section" : "jersey"
+    },
+    {
+      "format" : "#RRGGBB",
+      "group" : "Colors",
+      "key" : "sleeveColor",
+      "kind" : "color",
+      "label" : "Sleeves",
+      "section" : "jersey"
+    },
+    {
+      "format" : "#RRGGBB",
+      "group" : "Colors",
+      "key" : "cuffColor",
+      "kind" : "color",
+      "label" : "Cuffs",
+      "section" : "jersey"
+    },
+    {
+      "format" : "#RRGGBB",
+      "group" : "Colors",
+      "key" : "collarColor",
+      "kind" : "color",
+      "label" : "Collar",
+      "section" : "jersey"
+    },
+    {
+      "group" : "Cut",
+      "key" : "jerseyPattern",
+      "kind" : "choice",
+      "label" : "Graphic",
+      "options" : [
+        "Divide",
+        "Prism",
+        "Pulse",
+        "Raceway",
+        "Sunrise",
+        "Dots",
+        "Plain"
+      ],
+      "section" : "jersey"
+    },
+    {
+      "group" : "Cut",
+      "key" : "sleeveLength",
+      "kind" : "choice",
+      "label" : "Sleeves",
+      "options" : [
+        "Cap",
+        "Race",
+        "Elbow",
+        "Long"
+      ],
+      "section" : "jersey"
+    },
+    {
+      "group" : "Cut",
+      "key" : "cuffStyle",
+      "kind" : "choice",
+      "label" : "Cuffs",
+      "options" : [
+        "Plain",
+        "Twin",
+        "Tricolor"
+      ],
+      "section" : "jersey"
+    },
+    {
+      "group" : "Cut",
+      "key" : "collarStyle",
+      "kind" : "choice",
+      "label" : "Collar",
+      "options" : [
+        "Crew",
+        "High",
+        "V-neck"
+      ],
+      "section" : "jersey"
+    },
+    {
+      "group" : "Cut",
+      "key" : "sideStyle",
+      "kind" : "choice",
+      "label" : "Side seams",
+      "options" : [
+        "Piping",
+        "Panels",
+        "Ribs"
+      ],
+      "section" : "jersey"
+    },
+    {
+      "group" : "Print",
+      "key" : "jerseyName",
+      "kind" : "text",
+      "label" : "Name",
+      "maxLength" : 18,
+      "section" : "jersey"
+    },
+    {
+      "group" : "Print",
+      "key" : "jerseyNumber",
+      "kind" : "text",
+      "label" : "Race number",
+      "maxLength" : 18,
+      "section" : "jersey"
+    },
+    {
+      "group" : "Print",
+      "key" : "chestName",
+      "kind" : "text",
+      "label" : "Chest name",
+      "maxLength" : 18,
+      "section" : "jersey"
+    },
+    {
+      "custom" : "mask: + base64 of 32 × 32 bits, top row first, MSB first",
+      "group" : "Print",
+      "key" : "jerseyLogo",
+      "kind" : "logo",
+      "label" : "Team logo",
+      "options" : [
+        "Bolt",
+        "Peak",
+        "Sun",
+        "Wings",
+        "Chain",
+        "Chevron",
+        "Diamond",
+        "Cross"
+      ],
+      "section" : "jersey"
+    },
+    {
+      "format" : "#RRGGBB",
+      "group" : "Print",
+      "key" : "printColor",
+      "kind" : "color",
+      "label" : "Ink",
+      "section" : "jersey"
+    },
+    {
+      "group" : "Print",
+      "key" : "printPanel",
+      "kind" : "choice",
+      "label" : "Backing",
+      "options" : [
+        "Light",
+        "Dark",
+        "None"
+      ],
+      "section" : "jersey"
+    },
+    {
+      "group" : "Print",
+      "key" : "printPlacement",
+      "kind" : "choice",
+      "label" : "Placement",
+      "options" : [
+        "Back",
+        "Chest",
+        "Both"
+      ],
+      "section" : "jersey"
+    },
+    {
+      "group" : "Details",
+      "key" : "pocketStyle",
+      "kind" : "choice",
+      "label" : "Pockets",
+      "options" : [
+        "Twin",
+        "Single",
+        "None"
+      ],
+      "section" : "jersey"
+    },
+    {
+      "format" : "#RRGGBB",
+      "group" : "Details",
+      "key" : "pocketColor",
+      "kind" : "color",
+      "label" : "Pocket fabric",
+      "section" : "jersey"
+    },
+    {
+      "group" : "Details",
+      "key" : "zipStyle",
+      "kind" : "choice",
+      "label" : "Zipper",
+      "options" : [
+        "Half",
+        "Quarter",
+        "Hidden"
+      ],
+      "section" : "jersey"
+    },
+    {
+      "format" : "#RRGGBB",
+      "group" : "Details",
+      "key" : "zipColor",
+      "kind" : "color",
+      "label" : "Zip tape",
+      "section" : "jersey"
+    },
+    {
+      "format" : "#RRGGBB",
+      "group" : "Details",
+      "key" : "hemColor",
+      "kind" : "color",
+      "label" : "Hem",
+      "section" : "jersey"
+    },
+    {
+      "custom" : "mask: + base64 of 32 × 32 bits, top row first, MSB first",
+      "group" : "Details",
+      "key" : "sleeveLogo",
+      "kind" : "logo",
+      "label" : "Sleeve logo",
+      "options" : [
+        "Bolt",
+        "Peak",
+        "Sun",
+        "Wings",
+        "Chain",
+        "Chevron",
+        "Diamond",
+        "Cross"
+      ],
+      "section" : "jersey"
+    },
+    {
+      "group" : "Originals",
+      "key" : "skin",
+      "kind" : "choice",
+      "label" : "Skin tone",
+      "lockedUntilLevel" : {
+
+      },
+      "options" : [
+        "fair",
+        "sand",
+        "tan",
+        "bronze",
+        "umber",
+        "deep"
+      ],
+      "section" : "rider"
+    },
+    {
+      "group" : "Originals",
+      "key" : "build",
+      "kind" : "choice",
+      "label" : "Build",
+      "lockedUntilLevel" : {
+
+      },
+      "options" : [
+        "lean",
+        "regular",
+        "broad"
+      ],
+      "section" : "rider"
+    },
+    {
+      "group" : "Originals",
+      "key" : "helmet",
+      "kind" : "choice",
+      "label" : "Helmet",
+      "lockedUntilLevel" : {
+        "crimson" : 11,
+        "glacier" : 14,
+        "gold" : 20,
+        "lemon" : 17,
+        "lime" : 2,
+        "raspberry" : 5,
+        "violet" : 8
+      },
+      "options" : [
+        "ember",
+        "mint",
+        "cobalt",
+        "ink",
+        "pearl",
+        "lime",
+        "raspberry",
+        "violet",
+        "crimson",
+        "glacier",
+        "lemon",
+        "gold"
+      ],
+      "section" : "rider"
+    },
+    {
+      "group" : "Originals",
+      "key" : "shell",
+      "kind" : "choice",
+      "label" : "Shell",
+      "lockedUntilLevel" : {
+        "aero" : 15,
+        "split" : 9,
+        "stripe" : 4
+      },
+      "options" : [
+        "vented",
+        "mono",
+        "stripe",
+        "split",
+        "aero"
+      ],
+      "section" : "rider"
+    },
+    {
+      "group" : "Originals",
+      "key" : "shorts",
+      "kind" : "choice",
+      "label" : "Shorts",
+      "lockedUntilLevel" : {
+        "crimson" : 11,
+        "glacier" : 14,
+        "gold" : 20,
+        "lemon" : 17,
+        "lime" : 2,
+        "raspberry" : 5,
+        "violet" : 8
+      },
+      "options" : [
+        "ember",
+        "mint",
+        "cobalt",
+        "ink",
+        "pearl",
+        "lime",
+        "raspberry",
+        "violet",
+        "crimson",
+        "glacier",
+        "lemon",
+        "gold"
+      ],
+      "section" : "rider"
+    },
+    {
+      "group" : "Originals",
+      "key" : "socks",
+      "kind" : "choice",
+      "label" : "Socks",
+      "lockedUntilLevel" : {
+        "crimson" : 11,
+        "glacier" : 14,
+        "gold" : 20,
+        "lemon" : 17,
+        "lime" : 2,
+        "raspberry" : 5,
+        "violet" : 8
+      },
+      "options" : [
+        "ember",
+        "mint",
+        "cobalt",
+        "ink",
+        "pearl",
+        "lime",
+        "raspberry",
+        "violet",
+        "crimson",
+        "glacier",
+        "lemon",
+        "gold"
+      ],
+      "section" : "rider"
+    },
+    {
+      "group" : "Body",
+      "key" : "physique",
+      "kind" : "choice",
+      "label" : "Build",
+      "options" : [
+        "Slim",
+        "Athletic",
+        "Stocky",
+        "Strong"
+      ],
+      "section" : "rider"
+    },
+    {
+      "format" : "#RRGGBB",
+      "group" : "Face",
+      "key" : "skinColor",
+      "kind" : "color",
+      "label" : "Skin tone",
+      "section" : "rider"
+    },
+    {
+      "group" : "Face",
+      "key" : "faceShape",
+      "kind" : "choice",
+      "label" : "Face",
+      "options" : [
+        "Round",
+        "Angular",
+        "Oval"
+      ],
+      "section" : "rider"
+    },
+    {
+      "group" : "Face",
+      "key" : "nose",
+      "kind" : "choice",
+      "label" : "Nose",
+      "options" : [
+        "Petite",
+        "Broad",
+        "Aquiline"
+      ],
+      "section" : "rider"
+    },
+    {
+      "group" : "Face",
+      "key" : "expression",
+      "kind" : "choice",
+      "label" : "Expression",
+      "options" : [
+        "Smile",
+        "Focused",
+        "Grin"
+      ],
+      "section" : "rider"
+    },
+    {
+      "format" : "#RRGGBB",
+      "group" : "Face",
+      "key" : "lipColor",
+      "kind" : "color",
+      "label" : "Lips",
+      "section" : "rider"
+    },
+    {
+      "group" : "Face",
+      "key" : "freckles",
+      "kind" : "choice",
+      "label" : "Freckles",
+      "options" : [
+        "Light",
+        "Dense"
+      ],
+      "section" : "rider"
+    },
+    {
+      "group" : "Hair",
+      "key" : "hair",
+      "kind" : "choice",
+      "label" : "Hair style",
+      "options" : [
+        "Shaved",
+        "Crop",
+        "Curls",
+        "Ponytail",
+        "Braid",
+        "Long",
+        "Bun"
+      ],
+      "section" : "rider"
+    },
+    {
+      "format" : "#RRGGBB",
+      "group" : "Hair",
+      "key" : "hairColor",
+      "kind" : "color",
+      "label" : "Hair",
+      "section" : "rider"
+    },
+    {
+      "group" : "Hair",
+      "key" : "beard",
+      "kind" : "choice",
+      "label" : "Facial hair",
+      "options" : [
+        "Stubble",
+        "Moustache",
+        "Goatee",
+        "Full",
+        "Long"
+      ],
+      "section" : "rider"
+    },
+    {
+      "format" : "#RRGGBB",
+      "group" : "Hair",
+      "key" : "beardColor",
+      "kind" : "color",
+      "label" : "Facial hair color",
+      "section" : "rider"
+    },
+    {
+      "group" : "Hair",
+      "key" : "browStyle",
+      "kind" : "choice",
+      "label" : "Brows",
+      "options" : [
+        "Slim",
+        "Thick",
+        "Arched"
+      ],
+      "section" : "rider"
+    },
+    {
+      "format" : "#RRGGBB",
+      "group" : "Hair",
+      "key" : "helmetColor",
+      "kind" : "color",
+      "label" : "Helmet",
+      "section" : "rider"
+    },
+    {
+      "custom" : "mask: + base64 of 32 × 32 bits, top row first, MSB first",
+      "group" : "Hair",
+      "key" : "helmetLogo",
+      "kind" : "logo",
+      "label" : "Helmet logo",
+      "options" : [
+        "Bolt",
+        "Peak",
+        "Sun",
+        "Wings",
+        "Chain",
+        "Chevron",
+        "Diamond",
+        "Cross"
+      ],
+      "section" : "rider"
+    },
+    {
+      "format" : "#RRGGBB",
+      "group" : "Hair",
+      "key" : "helmetTrim",
+      "kind" : "color",
+      "label" : "Helmet markings",
+      "section" : "rider"
+    },
+    {
+      "group" : "Eyewear",
+      "key" : "glasses",
+      "kind" : "choice",
+      "label" : "Glasses",
+      "options" : [
+        "None",
+        "Shield",
+        "Round",
+        "Sport"
+      ],
+      "section" : "rider"
+    },
+    {
+      "format" : "#RRGGBB",
+      "group" : "Eyewear",
+      "key" : "lensColor",
+      "kind" : "color",
+      "label" : "Lenses",
+      "section" : "rider"
+    },
+    {
+      "format" : "#RRGGBB",
+      "group" : "Eyewear",
+      "key" : "eyewearColor",
+      "kind" : "color",
+      "label" : "Eyeglass frames",
+      "section" : "rider"
+    },
+    {
+      "format" : "#RRGGBB",
+      "group" : "Eyewear",
+      "key" : "eyeColor",
+      "kind" : "color",
+      "label" : "Eyes",
+      "section" : "rider"
+    },
+    {
+      "group" : "Eyewear",
+      "key" : "eyeStyle",
+      "kind" : "choice",
+      "label" : "Eye shape",
+      "options" : [
+        "Open",
+        "Narrow",
+        "Upturned"
+      ],
+      "section" : "rider"
+    },
+    {
+      "format" : "#RRGGBB",
+      "group" : "Eyewear",
+      "key" : "strapColor",
+      "kind" : "color",
+      "label" : "Helmet strap",
+      "section" : "rider"
+    },
+    {
+      "format" : "#RRGGBB",
+      "group" : "Kit",
+      "key" : "shortsColor",
+      "kind" : "color",
+      "label" : "Shorts",
+      "section" : "rider"
+    },
+    {
+      "format" : "#RRGGBB",
+      "group" : "Kit",
+      "key" : "socksColor",
+      "kind" : "color",
+      "label" : "Socks",
+      "section" : "rider"
+    },
+    {
+      "group" : "Kit",
+      "key" : "sockHeight",
+      "kind" : "choice",
+      "label" : "Sock height",
+      "options" : [
+        "Ankle",
+        "Mid",
+        "Tall"
+      ],
+      "section" : "rider"
+    },
+    {
+      "group" : "Kit",
+      "key" : "gloveStyle",
+      "kind" : "choice",
+      "label" : "Gloves",
+      "options" : [
+        "Bare",
+        "Half",
+        "Full"
+      ],
+      "section" : "rider"
+    },
+    {
+      "format" : "#RRGGBB",
+      "group" : "Kit",
+      "key" : "gloveColor",
+      "kind" : "color",
+      "label" : "Glove color",
+      "section" : "rider"
+    },
+    {
+      "format" : "#RRGGBB",
+      "group" : "Kit",
+      "key" : "shoeColor",
+      "kind" : "color",
+      "label" : "Shoes",
+      "section" : "rider"
+    },
+    {
+      "group" : "Kit",
+      "key" : "shoeStyle",
+      "kind" : "choice",
+      "label" : "Closure",
+      "options" : [
+        "Straps",
+        "Laces"
+      ],
+      "section" : "rider"
+    },
+    {
+      "group" : "Frames",
+      "key" : "clubBike",
+      "kind" : "choice",
+      "label" : "Club frame",
+      "options" : [
+        "terraRace",
+        "stahlmaschine",
+        "brff",
+        "backroadAL",
+        "retro",
+        "wechsel",
+        "lavender",
+        "muellrad",
+        "ajcpt3",
+        "vanyon",
+        "huso",
+        "kubikes",
+        "zwiftRide",
+        "intec"
+      ],
+      "section" : "bike"
+    },
+    {
+      "group" : "Originals",
+      "key" : "frame",
+      "kind" : "choice",
+      "label" : "Frame paint",
+      "lockedUntilLevel" : {
+        "crimson" : 11,
+        "glacier" : 14,
+        "gold" : 20,
+        "lemon" : 17,
+        "lime" : 2,
+        "raspberry" : 5,
+        "violet" : 8
+      },
+      "options" : [
+        "ember",
+        "mint",
+        "cobalt",
+        "ink",
+        "pearl",
+        "lime",
+        "raspberry",
+        "violet",
+        "crimson",
+        "glacier",
+        "lemon",
+        "gold"
+      ],
+      "section" : "bike"
+    },
+    {
+      "group" : "Originals",
+      "key" : "bike",
+      "kind" : "choice",
+      "label" : "Livery",
+      "lockedUntilLevel" : {
+        "aero" : 7,
+        "blade" : 13,
+        "chrono" : 19
+      },
+      "options" : [
+        "road",
+        "classic",
+        "aero",
+        "blade",
+        "chrono"
+      ],
+      "section" : "bike"
+    },
+    {
+      "group" : "Originals",
+      "key" : "wheels",
+      "kind" : "choice",
+      "label" : "Wheelset",
+      "lockedUntilLevel" : {
+        "disc" : 16,
+        "tri" : 10
+      },
+      "options" : [
+        "light",
+        "deep",
+        "tri",
+        "disc"
+      ],
+      "section" : "bike"
+    },
+    {
+      "format" : "#RRGGBB",
+      "group" : "Frame",
+      "key" : "frameColor",
+      "kind" : "color",
+      "label" : "Frame paint",
+      "section" : "bike"
+    },
+    {
+      "group" : "Frame",
+      "key" : "framePattern",
+      "kind" : "choice",
+      "label" : "Livery",
+      "options" : [
+        "Solid",
+        "Split",
+        "Fade",
+        "Stripes",
+        "Dash",
+        "Rings"
+      ],
+      "section" : "bike"
+    },
+    {
+      "format" : "#RRGGBB",
+      "group" : "Frame",
+      "key" : "frameAccent",
+      "kind" : "color",
+      "label" : "Accent",
+      "section" : "bike"
+    },
+    {
+      "group" : "Frame",
+      "key" : "fork",
+      "kind" : "choice",
+      "label" : "Fork",
+      "options" : [
+        "Aero blade",
+        "Tapered",
+        "Curved steel",
+        "Suspension"
+      ],
+      "section" : "bike"
+    },
+    {
+      "format" : "#RRGGBB",
+      "group" : "Frame",
+      "key" : "forkColor",
+      "kind" : "color",
+      "label" : "Fork paint",
+      "section" : "bike"
+    },
+    {
+      "group" : "Frame",
+      "key" : "seatpost",
+      "kind" : "choice",
+      "label" : "Seatpost",
+      "options" : [
+        "Round",
+        "Aero",
+        "Dropper",
+        "Suspension"
+      ],
+      "section" : "bike"
+    },
+    {
+      "format" : "#RRGGBB",
+      "group" : "Frame",
+      "key" : "postColor",
+      "kind" : "color",
+      "label" : "Post finish",
+      "section" : "bike"
+    },
+    {
+      "group" : "Decals",
+      "key" : "frameName",
+      "kind" : "text",
+      "label" : "Down tube",
+      "maxLength" : 18,
+      "section" : "bike"
+    },
+    {
+      "group" : "Decals",
+      "key" : "decalStyle",
+      "kind" : "choice",
+      "label" : "Type style",
+      "options" : [
+        "Bold",
+        "Italic",
+        "Compact",
+        "Blank"
+      ],
+      "section" : "bike"
+    },
+    {
+      "format" : "#RRGGBB",
+      "group" : "Decals",
+      "key" : "decalColor",
+      "kind" : "color",
+      "label" : "Lettering",
+      "section" : "bike"
+    },
+    {
+      "custom" : "mask: + base64 of 32 × 32 bits, top row first, MSB first",
+      "group" : "Decals",
+      "key" : "frameLogo",
+      "kind" : "logo",
+      "label" : "Head badge",
+      "options" : [
+        "Bolt",
+        "Peak",
+        "Sun",
+        "Wings",
+        "Chain",
+        "Chevron",
+        "Diamond",
+        "Cross"
+      ],
+      "section" : "bike"
+    },
+    {
+      "format" : "#RRGGBB",
+      "group" : "Decals",
+      "key" : "logoColor",
+      "kind" : "color",
+      "label" : "Badge",
+      "section" : "bike"
+    },
+    {
+      "group" : "Decals",
+      "key" : "topTubeName",
+      "kind" : "text",
+      "label" : "Top tube",
+      "maxLength" : 18,
+      "section" : "bike"
+    },
+    {
+      "format" : "#RRGGBB",
+      "group" : "Decals",
+      "key" : "topTubeColor",
+      "kind" : "color",
+      "label" : "Top text",
+      "section" : "bike"
+    },
+    {
+      "group" : "Wheels",
+      "key" : "frontWheel",
+      "kind" : "choice",
+      "label" : "Front wheel",
+      "options" : [
+        "Zipp 303",
+        "Zipp 404",
+        "Zipp 858",
+        "ENVE SES 3.4",
+        "ENVE SES 4.5",
+        "ENVE SES 6.7",
+        "Roval Rapide CLX II",
+        "Roval Alpinist",
+        "DT Swiss ARC 1100",
+        "DT Swiss ERC 1400",
+        "Campagnolo Bora Ultra",
+        "Campagnolo Shamal",
+        "HED Jet",
+        "HED H3",
+        "Shimano Dura-Ace C50",
+        "Vision Metron 60",
+        "Mavic Cosmic",
+        "Mavic Ellipse",
+        "Lightweight Meilenstein",
+        "Cadex Aero",
+        "FFWD Five",
+        "Princeton Wake",
+        "Reserve 52\/63",
+        "Hunt 48"
+      ],
+      "section" : "bike"
+    },
+    {
+      "group" : "Wheels",
+      "key" : "rearWheel",
+      "kind" : "choice",
+      "label" : "Rear wheel",
+      "options" : [
+        "Zipp 303",
+        "Zipp 404",
+        "Zipp 858",
+        "Zipp Super-9",
+        "ENVE SES 3.4",
+        "ENVE SES 4.5",
+        "ENVE SES 6.7",
+        "Roval Rapide CLX II",
+        "Roval Alpinist",
+        "DT Swiss ARC 1100",
+        "DT Swiss ERC 1400",
+        "Campagnolo Bora Ultra",
+        "Campagnolo Shamal",
+        "HED Jet",
+        "HED H3",
+        "HED Jet Disc",
+        "Shimano Dura-Ace C50",
+        "Vision Metron 60",
+        "Mavic Cosmic",
+        "Mavic Ellipse",
+        "Lightweight Meilenstein",
+        "Cadex Aero",
+        "FFWD Five",
+        "Princeton Wake",
+        "Reserve 52\/63",
+        "Hunt 48"
+      ],
+      "section" : "bike"
+    },
+    {
+      "group" : "Wheels",
+      "key" : "rimName",
+      "kind" : "text",
+      "label" : "Rim wordmark",
+      "maxLength" : 18,
+      "section" : "bike"
+    },
+    {
+      "format" : "#RRGGBB",
+      "group" : "Wheels",
+      "key" : "rimColor",
+      "kind" : "color",
+      "label" : "Rims",
+      "section" : "bike"
+    },
+    {
+      "format" : "#RRGGBB",
+      "group" : "Wheels",
+      "key" : "rimDecalColor",
+      "kind" : "color",
+      "label" : "Wheel logos",
+      "section" : "bike"
+    },
+    {
+      "group" : "Wheels",
+      "key" : "rimGraphics",
+      "kind" : "choice",
+      "label" : "Graphics",
+      "options" : [
+        "Bold",
+        "Stealth",
+        "Twin rings",
+        "Blank"
+      ],
+      "section" : "bike"
+    },
+    {
+      "group" : "Wheels",
+      "key" : "tyres",
+      "kind" : "choice",
+      "label" : "Tyres",
+      "options" : [
+        "Continental GP 5000",
+        "Vittoria Corsa",
+        "Pirelli P Zero",
+        "Schwalbe Pro One",
+        "Michelin Power",
+        "Specialized Turbo",
+        "Panaracer GravelKing",
+        "Schwalbe G-One",
+        "WTB Riddler",
+        "Maxxis Rambler"
+      ],
+      "section" : "bike"
+    },
+    {
+      "format" : "#RRGGBB",
+      "group" : "Wheels",
+      "key" : "sidewallColor",
+      "kind" : "color",
+      "label" : "Sidewalls",
+      "section" : "bike"
+    },
+    {
+      "group" : "Hubs",
+      "key" : "spokes",
+      "kind" : "choice",
+      "label" : "Spokes",
+      "options" : [
+        "Classic 32",
+        "Aero",
+        "Radial 18",
+        "Paired 24",
+        "Carbon 16"
+      ],
+      "section" : "bike"
+    },
+    {
+      "format" : "#RRGGBB",
+      "group" : "Hubs",
+      "key" : "spokeColor",
+      "kind" : "color",
+      "label" : "Spoke finish",
+      "section" : "bike"
+    },
+    {
+      "group" : "Hubs",
+      "key" : "hubs",
+      "kind" : "choice",
+      "label" : "Hubs",
+      "options" : [
+        "Chris King",
+        "DT Swiss 240",
+        "Hope Pro 5",
+        "Onyx Vesper",
+        "Phil Wood"
+      ],
+      "section" : "bike"
+    },
+    {
+      "format" : "#RRGGBB",
+      "group" : "Hubs",
+      "key" : "hubColor",
+      "kind" : "color",
+      "label" : "Hub shells",
+      "section" : "bike"
+    },
+    {
+      "format" : "#RRGGBB",
+      "group" : "Hubs",
+      "key" : "valveColor",
+      "kind" : "color",
+      "label" : "Valves",
+      "section" : "bike"
+    },
+    {
+      "group" : "Drive",
+      "key" : "groupset",
+      "kind" : "choice",
+      "label" : "Groupset",
+      "options" : [
+        "Shimano Dura-Ace Di2",
+        "Shimano Ultegra Di2",
+        "Shimano 105",
+        "Shimano GRX",
+        "SRAM RED AXS",
+        "SRAM Force AXS",
+        "SRAM Rival AXS",
+        "SRAM XPLR",
+        "Campagnolo Super Record",
+        "Campagnolo Record",
+        "Campagnolo Ekar",
+        "FSA K-Force",
+        "Sugino 75"
+      ],
+      "section" : "bike"
+    },
+    {
+      "group" : "Drive",
+      "key" : "crankset",
+      "kind" : "choice",
+      "label" : "Crankset",
+      "options" : [
+        "Shimano Dura-Ace Di2",
+        "Shimano Ultegra Di2",
+        "Shimano 105",
+        "Shimano GRX",
+        "SRAM RED AXS",
+        "SRAM Force AXS",
+        "SRAM Rival AXS",
+        "SRAM XPLR",
+        "Campagnolo Super Record",
+        "Campagnolo Record",
+        "Campagnolo Ekar",
+        "FSA K-Force",
+        "Sugino 75"
+      ],
+      "section" : "bike"
+    },
+    {
+      "group" : "Drive",
+      "key" : "derailleur",
+      "kind" : "choice",
+      "label" : "Rear derailleur",
+      "options" : [
+        "Shimano Dura-Ace Di2",
+        "Shimano Ultegra Di2",
+        "Shimano 105",
+        "Shimano GRX",
+        "SRAM RED AXS",
+        "SRAM Force AXS",
+        "SRAM Rival AXS",
+        "SRAM XPLR",
+        "Campagnolo Super Record",
+        "Campagnolo Record",
+        "Campagnolo Ekar",
+        "FSA K-Force",
+        "Sugino 75"
+      ],
+      "section" : "bike"
+    },
+    {
+      "group" : "Drive",
+      "key" : "cassette",
+      "kind" : "choice",
+      "label" : "Cassette",
+      "options" : [
+        "11s · 11–30",
+        "12s · 11–34",
+        "12s · 10–44",
+        "13s · 10–46"
+      ],
+      "section" : "bike"
+    },
+    {
+      "format" : "#RRGGBB",
+      "group" : "Drive",
+      "key" : "cassetteColor",
+      "kind" : "color",
+      "label" : "Sprockets",
+      "section" : "bike"
+    },
+    {
+      "format" : "#RRGGBB",
+      "group" : "Drive",
+      "key" : "crankColor",
+      "kind" : "color",
+      "label" : "Cranks",
+      "section" : "bike"
+    },
+    {
+      "format" : "#RRGGBB",
+      "group" : "Drive",
+      "key" : "chainColor",
+      "kind" : "color",
+      "label" : "Chain",
+      "section" : "bike"
+    },
+    {
+      "group" : "Drive",
+      "key" : "brakes",
+      "kind" : "choice",
+      "label" : "Brakes",
+      "options" : [
+        "Disc 140",
+        "Disc 160",
+        "Disc 180",
+        "Rim caliper",
+        "V-brake"
+      ],
+      "section" : "bike"
+    },
+    {
+      "format" : "#RRGGBB",
+      "group" : "Drive",
+      "key" : "brakeColor",
+      "kind" : "color",
+      "label" : "Calipers",
+      "section" : "bike"
+    },
+    {
+      "group" : "Drive",
+      "key" : "pedals",
+      "kind" : "choice",
+      "label" : "Pedals",
+      "options" : [
+        "Look Keo",
+        "Shimano SPD-SL",
+        "Shimano SPD",
+        "Wahoo Speedplay",
+        "Race Face Chester"
+      ],
+      "section" : "bike"
+    },
+    {
+      "format" : "#RRGGBB",
+      "group" : "Drive",
+      "key" : "pedalColor",
+      "kind" : "color",
+      "label" : "Pedal bodies",
+      "section" : "bike"
+    },
+    {
+      "group" : "Cockpit",
+      "key" : "bars",
+      "kind" : "choice",
+      "label" : "Handlebar",
+      "options" : [
+        "Compact",
+        "Aero",
+        "Gravel flare",
+        "Track",
+        "Bullhorn",
+        "Flat"
+      ],
+      "section" : "bike"
+    },
+    {
+      "group" : "Cockpit",
+      "key" : "stem",
+      "kind" : "choice",
+      "label" : "Stem",
+      "options" : [
+        "Integrated",
+        "Classic quill",
+        "Forged",
+        "Adjustable"
+      ],
+      "section" : "bike"
+    },
+    {
+      "format" : "#RRGGBB",
+      "group" : "Cockpit",
+      "key" : "stemColor",
+      "kind" : "color",
+      "label" : "Bar and stem",
+      "section" : "bike"
+    },
+    {
+      "group" : "Cockpit",
+      "key" : "tape",
+      "kind" : "choice",
+      "label" : "Wrap",
+      "options" : [
+        "Smooth",
+        "Chevron",
+        "Spiral",
+        "Two tone"
+      ],
+      "section" : "bike"
+    },
+    {
+      "format" : "#RRGGBB",
+      "group" : "Cockpit",
+      "key" : "hoodColor",
+      "kind" : "color",
+      "label" : "Hoods",
+      "section" : "bike"
+    },
+    {
+      "format" : "#RRGGBB",
+      "group" : "Cockpit",
+      "key" : "leverColor",
+      "kind" : "color",
+      "label" : "Levers",
+      "section" : "bike"
+    },
+    {
+      "format" : "#RRGGBB",
+      "group" : "Cockpit",
+      "key" : "tapeColor",
+      "kind" : "color",
+      "label" : "Bar tape",
+      "section" : "bike"
+    },
+    {
+      "group" : "Cockpit",
+      "key" : "saddle",
+      "kind" : "choice",
+      "label" : "Saddle",
+      "options" : [
+        "Fizik Argo",
+        "Selle Italia SLR",
+        "Specialized Power",
+        "Brooks B17",
+        "Prologo Dimension"
+      ],
+      "section" : "bike"
+    },
+    {
+      "format" : "#RRGGBB",
+      "group" : "Cockpit",
+      "key" : "saddleColor",
+      "kind" : "color",
+      "label" : "Saddle cover",
+      "section" : "bike"
+    },
+    {
+      "group" : "Gear",
+      "key" : "computer",
+      "kind" : "choice",
+      "label" : "Computer",
+      "options" : [
+        "Garmin Edge",
+        "Wahoo ELEMNT",
+        "Hammerhead Karoo",
+        "None"
+      ],
+      "section" : "bike"
+    },
+    {
+      "group" : "Gear",
+      "key" : "bottles",
+      "kind" : "choice",
+      "label" : "Bottle cages",
+      "options" : [
+        "Single",
+        "Double",
+        "Empty",
+        "None"
+      ],
+      "section" : "bike"
+    },
+    {
+      "format" : "#RRGGBB",
+      "group" : "Gear",
+      "key" : "bottleColor",
+      "kind" : "color",
+      "label" : "Bottles",
+      "section" : "bike"
+    },
+    {
+      "group" : "Gear",
+      "key" : "bag",
+      "kind" : "choice",
+      "label" : "Luggage",
+      "options" : [
+        "Saddle roll",
+        "Frame bag",
+        "Bar bag",
+        "Panniers",
+        "None"
+      ],
+      "section" : "bike"
+    },
+    {
+      "format" : "#RRGGBB",
+      "group" : "Gear",
+      "key" : "bagColor",
+      "kind" : "color",
+      "label" : "Bag fabric",
+      "section" : "bike"
+    },
+    {
+      "group" : "Gear",
+      "key" : "lights",
+      "kind" : "choice",
+      "label" : "Lights",
+      "options" : [
+        "Front",
+        "Rear",
+        "Front and rear",
+        "None"
+      ],
+      "section" : "bike"
+    },
+    {
+      "group" : "Gear",
+      "key" : "guards",
+      "kind" : "choice",
+      "label" : "Mudguards",
+      "options" : [
+        "Full",
+        "Clip-on",
+        "None"
+      ],
+      "section" : "bike"
+    }
+  ],
+  "logos" : {
+    "Bolt" : "mask:AAAfAAAAPwAAAH4AAAB+AAAA\/AAAAfwAAAP4AAAD+AAAB\/AAAA\/wAAAP8AAAH+AAAD\/gAAA\/\/8AAf\/+AAP\/\/AAD\/\/wAB\/\/4AA\/\/8AAAH\/AAAB\/gAAA\/wAAAP8AAAD+AAAB\/AAAAfwAAAP4AAAD8AAAB+AAAAfgAAAPwAAAD4AAA=",
+    "Chain" : "mask:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD\/D\/AB\/5\/4A\/\/\/\/Af\/\/\/4PgfgfDwDwDw8A8A8PAPAPDwDwDw8A8A8PAPAPD4H4Hwf\/\/\/4D\/\/\/8Af+f+AD\/D\/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+    "Chevron" : "mask:AAAAAAAAAAAAAYAAAAPAAAAH4AAAH\/gAAD\/8AAB\/\/gAB\/n+AA\/w\/wAf4H+Af4Af4P8AD\/D+AAfw+AYB8PAPAPDgH4BwgH\/gEAD\/8AAB\/\/gAB\/n+AA\/w\/wAf4H+Af4Af4P8AD\/D+AAfw+AAB8PAAAPDgAABwgAAAEAAAAAAAAAAA=",
+    "Cross" : "mask:AAAAAAAAAAAAD\/AAAA\/wAAAP8AAAD\/AAAA\/wAAAP8AAAD\/AAAA\/wAAAP8AAAD\/AAP\/\/\/\/D\/\/\/\/w\/\/\/\/8P\/\/\/\/D\/\/\/\/w\/\/\/\/8P\/\/\/\/D\/\/\/\/wAD\/AAAA\/wAAAP8AAAD\/AAAA\/wAAAP8AAAD\/AAAA\/wAAAP8AAAD\/AAAAAAAAAAAAA=",
+    "Diamond" : "mask:AAAAAAABgAAAA8AAAAfgAAAP8AAAH\/gAAD\/8AAB\/\/gAA\/n8AAfw\/gAP4H8AH8A\/gD+GH8B\/Dw\/g\/h+H8fw\/w\/n8P8P4\/h+H8H8PD+A\/hh\/AH8A\/gA\/gfwAH8P4AA\/n8AAH\/+AAA\/\/AAAH\/gAAA\/wAAAH4AAAA8AAAAGAAAAAAAA=",
+    "Peak" : "mask:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAYAAAAPAAAADwAAAB+AAAA\/wAAAP8AAAH\/gAAD\/8AAA+fAAAfD4AAPw\/AAD4HwAB8A+AA\/GPwAPjx8AHw8PgD8fj8A+P8fAfD\/D4Hx\/4+D4\/\/Hx8P\/w+fAAAPvgAAB\/wAAAP8AAAD+AAAAc=",
+    "Sun" : "mask:AAAAAAAMMAAAfD4AAHw+AAA8PAAEPDwgDhgYcA8AAPAfh+H4Hx\/4+Ac\/\/OAAf\/4AAH\/+AED\/\/wJ8\/\/8+fP\/\/Pnz\/\/z58\/\/8+QP\/\/AgB\/\/gAAf\/4ABz\/84B8f+Pgfh+H4DwAA8A4YGHAEPDwgADw8AAB8PgAAfD4AAAwwAAAAAAA=",
+    "Wings" : "mask:AAAAAAAAAAAAAAAAAAAAAEAAAAJwAAAOeAAAHn4AAH4\/gAH8D8AD8EfwD+Jx\/D+OeH5+Hn4+fH4\/jnH8D8JD8EfwD+Ix\/D+MGH5+GA4+fHADjnHAAcJDgADwDwAAfD4AAD58AAAOcAAABmAAAAJAAAAAAAAAAAAAAAAAAAAAAAA="
+  },
+  "presets" : {
+    "Apex" : {
+      "accentColor" : "#FFEFA8",
+      "bars" : "Aero",
+      "cuffColor" : "#152030",
+      "cuffStyle" : "Twin",
+      "frameAccent" : "#FF5B28",
+      "frameColor" : "#151A26",
+      "frameLogo" : "Peak",
+      "framePattern" : "Dash",
+      "frontWheel" : "Zipp 404",
+      "graphicColor" : "#FF5B28",
+      "groupset" : "SRAM RED AXS",
+      "helmetColor" : "#FF5B28",
+      "hubColor" : "#FF5B28",
+      "jerseyColor" : "#172436",
+      "jerseyLogo" : "Peak",
+      "jerseyPattern" : "Prism",
+      "logoColor" : "#FF5B28",
+      "rearWheel" : "Zipp 858",
+      "rimDecalColor" : "#FFF4E6",
+      "sleeveColor" : "#FF5B28"
+    },
+    "Aurora" : {
+      "accentColor" : "#B4FE42",
+      "bars" : "Gravel flare",
+      "cuffColor" : "#1FE1CC",
+      "cuffStyle" : "Tricolor",
+      "frameAccent" : "#22E2C6",
+      "frameColor" : "#5837AF",
+      "frameLogo" : "Bolt",
+      "framePattern" : "Fade",
+      "frontWheel" : "ENVE SES 4.5",
+      "graphicColor" : "#1FE1CC",
+      "groupset" : "Shimano Dura-Ace Di2",
+      "helmetColor" : "#1FE1CC",
+      "hubColor" : "#1FE1CC",
+      "jerseyColor" : "#4833A9",
+      "jerseyLogo" : "Bolt",
+      "jerseyPattern" : "Pulse",
+      "logoColor" : "#B4FE42",
+      "rearWheel" : "ENVE SES 6.7",
+      "rimDecalColor" : "#76FFDE",
+      "sleeveColor" : "#312366"
+    },
+    "Sunset" : {
+      "accentColor" : "#FFCF67",
+      "bars" : "Compact",
+      "cuffColor" : "#FFCF67",
+      "cuffStyle" : "Plain",
+      "frameAccent" : "#D83455",
+      "frameColor" : "#FFCF67",
+      "frameLogo" : "Sun",
+      "framePattern" : "Split",
+      "frontWheel" : "Campagnolo Bora Ultra",
+      "graphicColor" : "#FF7449",
+      "groupset" : "Campagnolo Super Record",
+      "helmetColor" : "#FFCF67",
+      "hubColor" : "#B73349",
+      "jerseyColor" : "#862644",
+      "jerseyLogo" : "Sun",
+      "jerseyPattern" : "Sunrise",
+      "logoColor" : "#862644",
+      "rearWheel" : "Campagnolo Bora Ultra",
+      "rimDecalColor" : "#FFE8C5",
+      "sleeveColor" : "#862644"
+    }
+  },
+  "samples" : {
+    "accentColor" : "#4EEDCF",
+    "bagColor" : "#374555",
+    "beardColor" : "#352331",
+    "bottleColor" : "#4EEDCF",
+    "brakeColor" : "#D03229",
+    "cassetteColor" : "#8496A6",
+    "chainColor" : "#CFAF54",
+    "collarColor" : "#FFF8EA",
+    "crankColor" : "#202838",
+    "cuffColor" : "#FFF8EA",
+    "decalColor" : "#FFF9E9",
+    "eyeColor" : "#47716A",
+    "eyewearColor" : "#101729",
+    "forkColor" : "#252C39",
+    "frameAccent" : "#FF6441",
+    "frameColor" : "#8246BF",
+    "gloveColor" : "#101729",
+    "graphicColor" : "#FFF8EA",
+    "hairColor" : "#352331",
+    "helmetColor" : "#FF5322",
+    "helmetTrim" : "#FFF8EA",
+    "hemColor" : "#101729",
+    "hoodColor" : "#12161F",
+    "hubColor" : "#DE4638",
+    "jerseyColor" : "#FF5322",
+    "lensColor" : "#1465A5",
+    "leverColor" : "#252C39",
+    "lipColor" : "#73382D",
+    "logoColor" : "#FFC234",
+    "pedalColor" : "#FF6532",
+    "pocketColor" : "#152039",
+    "postColor" : "#252C39",
+    "printColor" : "#FFFCF1",
+    "rimColor" : "#202838",
+    "rimDecalColor" : "#FFF9E9",
+    "saddleColor" : "#181B24",
+    "shoeColor" : "#FFFCF1",
+    "shortsColor" : "#152039",
+    "sidewallColor" : "#D8AD6B",
+    "skinColor" : "#D88755",
+    "sleeveColor" : "#FF5322",
+    "socksColor" : "#FFF8EA",
+    "spokeColor" : "#65727C",
+    "stemColor" : "#252C39",
+    "strapColor" : "#101729",
+    "tapeColor" : "#12161F",
+    "topTubeColor" : "#FFF9E9",
+    "valveColor" : "#FFC234",
+    "zipColor" : "#101729"
+  },
+  "sections" : [
+    "jersey",
+    "rider",
+    "bike"
+  ],
+  "workouts" : [
+    {
+      "blocks" : [
+        {
+          "absolute" : false,
+          "id" : "D36F08DC-EAFF-40F4-A842-B1545F6EC0B6",
+          "name" : "Warm up",
+          "percent" : 55,
+          "seconds" : 300
+        },
+        {
+          "absolute" : false,
+          "id" : "D57043A9-F674-430C-B718-F558F79CF04B",
+          "name" : "Build",
+          "percent" : 75,
+          "seconds" : 180
+        },
+        {
+          "absolute" : false,
+          "id" : "2954BD2F-E24D-4B37-958D-AB7FADB15120",
+          "name" : "Effort 1",
+          "percent" : 90,
+          "seconds" : 360
+        },
+        {
+          "absolute" : false,
+          "id" : "55DDC9AA-1A5E-42F4-9EAF-ED60CD7667FE",
+          "name" : "Recover",
+          "percent" : 55,
+          "seconds" : 120
+        },
+        {
+          "absolute" : false,
+          "id" : "6F484E98-4454-4897-9609-1C8A08388751",
+          "name" : "Effort 2",
+          "percent" : 90,
+          "seconds" : 360
+        },
+        {
+          "absolute" : false,
+          "id" : "6F72BECF-49AF-4D4B-88A4-8DBBD18C698B",
+          "name" : "Recover",
+          "percent" : 55,
+          "seconds" : 120
+        },
+        {
+          "absolute" : false,
+          "id" : "895C0290-C2A9-4507-B2FE-F49B928BE753",
+          "name" : "Effort 3",
+          "percent" : 90,
+          "seconds" : 360
+        },
+        {
+          "absolute" : false,
+          "id" : "61020197-3FE4-412D-A7B3-8AB21991278E",
+          "name" : "Cool down",
+          "percent" : 50,
+          "seconds" : 240
+        }
+      ],
+      "id" : "0A546A58-B832-465A-BD85-9F3304703FC2",
+      "name" : "Sweet spot · 3 × 6"
+    },
+    {
+      "blocks" : [
+        {
+          "absolute" : false,
+          "id" : "C03752CA-B005-4D01-8F5A-393D74F434A8",
+          "name" : "Warm up",
+          "percent" : 50,
+          "seconds" : 300
+        },
+        {
+          "absolute" : false,
+          "id" : "B6A15516-568E-4CA5-845D-A408B11BFC1B",
+          "name" : "Endurance",
+          "percent" : 68,
+          "seconds" : 1200
+        },
+        {
+          "absolute" : false,
+          "id" : "D6F14B4F-C603-4B40-854D-180512779997",
+          "name" : "Cool down",
+          "percent" : 45,
+          "seconds" : 300
+        }
+      ],
+      "id" : "756713AA-6267-49DA-99AD-2DBBF4DD43B4",
+      "name" : "Steady endurance"
+    },
+    {
+      "blocks" : [
+        {
+          "absolute" : false,
+          "id" : "CE37CCDE-4DAF-4CE1-945E-9EF9A971958A",
+          "name" : "Warm up",
+          "percent" : 55,
+          "seconds" : 180
+        },
+        {
+          "absolute" : false,
+          "id" : "C9272F5C-326C-41C0-BDBE-5FACDB40A0CD",
+          "name" : "Spin 1",
+          "percent" : 115,
+          "seconds" : 30
+        },
+        {
+          "absolute" : false,
+          "id" : "09D84CE7-A9CF-4870-9063-F313D3EA64AA",
+          "name" : "Recover",
+          "percent" : 55,
+          "seconds" : 60
+        },
+        {
+          "absolute" : false,
+          "id" : "D275A05F-85E6-40FA-936D-71EADDF26C68",
+          "name" : "Spin 2",
+          "percent" : 115,
+          "seconds" : 30
+        },
+        {
+          "absolute" : false,
+          "id" : "96974208-E5BB-4C71-A820-2FB07BF44990",
+          "name" : "Recover",
+          "percent" : 55,
+          "seconds" : 60
+        },
+        {
+          "absolute" : false,
+          "id" : "75BDC58B-E05A-4D47-965A-74C04515CD45",
+          "name" : "Spin 3",
+          "percent" : 115,
+          "seconds" : 30
+        },
+        {
+          "absolute" : false,
+          "id" : "68AC92D2-C385-45EA-8BC8-5D3422B871EE",
+          "name" : "Recover",
+          "percent" : 55,
+          "seconds" : 60
+        },
+        {
+          "absolute" : false,
+          "id" : "0535339A-CA1E-4412-8141-1A262F79A624",
+          "name" : "Spin 4",
+          "percent" : 115,
+          "seconds" : 30
+        },
+        {
+          "absolute" : false,
+          "id" : "8FD4B7A0-37B4-40A1-973E-55B076205E66",
+          "name" : "Recover",
+          "percent" : 55,
+          "seconds" : 60
+        },
+        {
+          "absolute" : false,
+          "id" : "045974C3-D28F-4776-A1B2-58B44496D813",
+          "name" : "Spin 5",
+          "percent" : 115,
+          "seconds" : 30
+        },
+        {
+          "absolute" : false,
+          "id" : "DB8CA47C-9180-41E3-90F2-62314691BB3E",
+          "name" : "Recover",
+          "percent" : 55,
+          "seconds" : 60
+        },
+        {
+          "absolute" : false,
+          "id" : "2A565476-D9B7-4857-8047-108B92864814",
+          "name" : "Cool down",
+          "percent" : 45,
+          "seconds" : 90
+        }
+      ],
+      "id" : "660F109C-56EE-48ED-95C9-E2979697E4DF",
+      "name" : "Quick spins · 5 × 30s"
+    },
+    {
+      "blocks" : [
+        {
+          "absolute" : false,
+          "id" : "11D9048E-1CFB-43F7-B9DB-4B9F02549605",
+          "name" : "Warm up",
+          "percent" : 45,
+          "seconds" : 240
+        },
+        {
+          "absolute" : false,
+          "id" : "6B804D50-11E5-495E-8984-5143C1DC81A4",
+          "name" : "Spin",
+          "percent" : 55,
+          "seconds" : 720
+        },
+        {
+          "absolute" : false,
+          "id" : "D97BAB1C-25CA-40AD-BB09-C63F779456C8",
+          "name" : "Cool down",
+          "percent" : 40,
+          "seconds" : 240
+        }
+      ],
+      "id" : "927B5485-5C95-46AF-AE99-3408DC565858",
+      "name" : "Easy spin"
+    },
+    {
+      "blocks" : [
+        {
+          "absolute" : false,
+          "id" : "3162A591-CACC-43B5-B0DE-80253471CAE8",
+          "name" : "Warm up",
+          "percent" : 50,
+          "seconds" : 300
+        },
+        {
+          "absolute" : false,
+          "id" : "473A84BC-7723-4A09-907F-5B6719BB9889",
+          "name" : "Build",
+          "percent" : 75,
+          "seconds" : 180
+        },
+        {
+          "absolute" : false,
+          "id" : "DEF11648-1F41-4661-B3DE-435532F1B381",
+          "name" : "Threshold 1",
+          "percent" : 100,
+          "seconds" : 600
+        },
+        {
+          "absolute" : false,
+          "id" : "8F79C8AB-BBCD-414D-AF27-CB5452626001",
+          "name" : "Recover",
+          "percent" : 50,
+          "seconds" : 300
+        },
+        {
+          "absolute" : false,
+          "id" : "66B286E4-F091-4058-A04D-B77866ACC1C1",
+          "name" : "Threshold 2",
+          "percent" : 100,
+          "seconds" : 600
+        },
+        {
+          "absolute" : false,
+          "id" : "F23D83B2-2E12-456E-9018-9DD08A15D75C",
+          "name" : "Cool down",
+          "percent" : 45,
+          "seconds" : 300
+        }
+      ],
+      "id" : "8458E92B-9D82-47C2-A3BE-3F888BCE5BF0",
+      "name" : "Threshold · 2 × 10"
+    },
+    {
+      "blocks" : [
+        {
+          "absolute" : false,
+          "id" : "9A131B4A-92F4-43C7-8D9C-B9FE82660C89",
+          "name" : "Warm up",
+          "percent" : 50,
+          "seconds" : 300
+        },
+        {
+          "absolute" : false,
+          "id" : "1906BC7C-5E54-4AA1-AF85-708BFC447277",
+          "name" : "Build",
+          "percent" : 75,
+          "seconds" : 180
+        },
+        {
+          "absolute" : false,
+          "id" : "FAD2BEE0-B296-48EA-A841-1BB9023BAFBC",
+          "name" : "Under 1A",
+          "percent" : 90,
+          "seconds" : 120
+        },
+        {
+          "absolute" : false,
+          "id" : "B33E8698-0CC2-4FEA-8D08-F58228A8D99A",
+          "name" : "Over 1A",
+          "percent" : 105,
+          "seconds" : 60
+        },
+        {
+          "absolute" : false,
+          "id" : "DC84FF6E-2EE4-4B73-82FA-1FAB9D4D176C",
+          "name" : "Under 1B",
+          "percent" : 90,
+          "seconds" : 120
+        },
+        {
+          "absolute" : false,
+          "id" : "A4D7964E-8242-4941-9004-5119A10C9B5C",
+          "name" : "Over 1B",
+          "percent" : 105,
+          "seconds" : 60
+        },
+        {
+          "absolute" : false,
+          "id" : "F6DB34A4-EBAB-47A1-970B-8D79C3B681F3",
+          "name" : "Recover",
+          "percent" : 50,
+          "seconds" : 180
+        },
+        {
+          "absolute" : false,
+          "id" : "8CD187AB-1176-48BD-966F-D3DDE687C9E8",
+          "name" : "Under 2A",
+          "percent" : 90,
+          "seconds" : 120
+        },
+        {
+          "absolute" : false,
+          "id" : "2D656A28-E545-481B-8371-79D5C1E3C0DD",
+          "name" : "Over 2A",
+          "percent" : 105,
+          "seconds" : 60
+        },
+        {
+          "absolute" : false,
+          "id" : "9511604B-1284-43AC-87E0-BD40870C42C8",
+          "name" : "Under 2B",
+          "percent" : 90,
+          "seconds" : 120
+        },
+        {
+          "absolute" : false,
+          "id" : "A445340C-579F-468A-B703-05A1B752140F",
+          "name" : "Over 2B",
+          "percent" : 105,
+          "seconds" : 60
+        },
+        {
+          "absolute" : false,
+          "id" : "85CF34D0-5242-417D-9FBC-B7CD4B8E2530",
+          "name" : "Recover",
+          "percent" : 50,
+          "seconds" : 180
+        },
+        {
+          "absolute" : false,
+          "id" : "F316D312-68D0-4B9B-AB2A-4A7406059610",
+          "name" : "Under 3A",
+          "percent" : 90,
+          "seconds" : 120
+        },
+        {
+          "absolute" : false,
+          "id" : "5B2C339D-7D8A-440C-A3F1-D704C85E8500",
+          "name" : "Over 3A",
+          "percent" : 105,
+          "seconds" : 60
+        },
+        {
+          "absolute" : false,
+          "id" : "960E5779-8F80-406E-8D3B-931A07F12E1F",
+          "name" : "Under 3B",
+          "percent" : 90,
+          "seconds" : 120
+        },
+        {
+          "absolute" : false,
+          "id" : "CAB3BE25-5775-4437-9009-3713E9C02945",
+          "name" : "Over 3B",
+          "percent" : 105,
+          "seconds" : 60
+        },
+        {
+          "absolute" : false,
+          "id" : "DC4BD0F1-6126-44FF-B042-D5B07A88456D",
+          "name" : "Cool down",
+          "percent" : 50,
+          "seconds" : 300
+        }
+      ],
+      "id" : "7C8B02A2-C567-4D33-AAB3-5AD75AFBC377",
+      "name" : "Over-unders · 3 × 6"
+    }
+  ]
+}

@@ -5,20 +5,25 @@ const form = document.querySelector("#join");
 const statusLine = document.querySelector("#status");
 const copy = document.querySelector("#copy");
 const copyStatus = document.querySelector("#copy-status");
-const mode = document.querySelector("#mode");
+const signin = document.querySelector("#signin");
 const submit = document.querySelector("#submit");
 const username = document.querySelector("#username");
 const password = document.querySelector("#password");
 
-let register = false;
+let rider = null;
+let checking = 0;
 let clubName = "";
 let signedOut = Promise.resolve();
 
-async function post(path, body, session) {
+async function request(path, body, session, expected) {
   const headers = { "Content-Type": "application/json" };
   if (session) headers.Authorization = "Bearer " + session;
+  const web = path === "/v1/session" || !!expected;
+  if (web) headers["X-Companion"] = "web";
+  if (expected) headers["X-Rider-ID"] = expected;
   const response = await fetch(path, {
-    method: "POST", headers, body: JSON.stringify(body), credentials: "omit", redirect: "error",
+    method: body ? "POST" : "GET", headers, body: JSON.stringify(body),
+    credentials: web ? "same-origin" : "omit", redirect: "error",
   });
   const result = await response.json();
   if (!response.ok) throw new Error(result.error || "Try again in a moment.");
@@ -32,42 +37,56 @@ async function preview() {
   }
   copy.hidden = false;
   try {
-    const club = await post("/v1/club-invite", { token });
+    const club = await request("/v1/club-invite", { token });
     clubName = club.name;
     document.querySelector("h1").textContent = "Join " + clubName;
-    statusLine.textContent = "Sign in with an openballern account on this server.";
-    form.hidden = false;
+    await checkRider();
+    window.addEventListener("focus", checkRider);
   } catch (error) {
     statusLine.textContent = error.message;
   }
 }
 
-function setRegistration(value) {
-  register = value;
-  password.autocomplete = register ? "new-password" : "current-password";
-  password.minLength = register ? 8 : 0;
-  submit.textContent = register ? "Create account and join" : "Sign in and join";
-  mode.textContent = register ? "Use an existing account" : "Create an account";
-  statusLine.textContent = register ? "Choose a username and a password of at least 8 characters."
-    : "Sign in with an openballern account on this server.";
+// Opening a signup tab never transfers the invitation token. Return to this
+// page and explicitly accept for the rider shown on the button.
+async function checkRider() {
+  if (submit.disabled) return;
+  const revision = ++checking;
+  try {
+    const current = await request("/v1/session");
+    if (revision !== checking) return;
+    rider = current.guest ? null : current;
+    if (rider) form.reset();
+    signin.hidden = username.disabled = password.disabled = !!rider;
+    submit.textContent = rider ? "Join as @" + rider.username : "Sign in and join";
+    statusLine.textContent = rider ? "Accept this invitation with your signed-in account."
+      : "Sign in with an openballern account on this server.";
+    form.hidden = false;
+  } catch (error) {
+    if (revision === checking) statusLine.textContent = error.message;
+  }
 }
-mode.addEventListener("click", () => setRegistration(!register));
 
 form.addEventListener("submit", async (event) => {
   event.preventDefault();
   if (submit.disabled) return;
+  checking++;
   submit.disabled = true;
-  mode.disabled = true;
   let session;
   try {
-    await signedOut;
-    const account = await post(register ? "/v1/register" : "/v1/login", {
-      username: username.value, password: password.value,
-    });
-    session = account.token;
-    if (register) setRegistration(false);
-    password.value = "";
-    await post("/v1/clubs", { action: "join", token }, session);
+    if (!rider) {
+      // Preserve one-off sign-in for standalone servers without the full site.
+      await signedOut;
+      const login = username.value.trim();
+      const account = await request("/v1/login", {
+        [login.includes("@") ? "email" : "username"]: login, password: password.value,
+      });
+      password.value = "";
+      if (!account.token) throw new Error("Verify your email in the signup tab, then return here.");
+      session = account.token;
+    }
+    await request("/v1/clubs", { action: "join", token }, session, rider?.id);
+    window.removeEventListener("focus", checkRider);
     statusLine.textContent = "You joined " + clubName + ". Find it in Friends → Clubs in the Mac app.";
     form.hidden = true;
     copy.hidden = true;
@@ -76,9 +95,8 @@ form.addEventListener("submit", async (event) => {
   } catch (error) {
     statusLine.textContent = error.message;
   } finally {
-    if (session) signedOut = post("/v1/logout", {}, session).catch(() => {});
+    if (session) signedOut = request("/v1/logout", {}, session).catch(() => {});
     submit.disabled = false;
-    mode.disabled = false;
   }
 });
 
