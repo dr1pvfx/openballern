@@ -355,13 +355,14 @@ struct EarthSettings: View {
                 }
                 LiveRideSettings(game:game)
             }
-            if online.enabled && !online.room.isEmpty {
-                Toggle("Share virtual position in \(online.roomLabel)",isOn:$online.shareLocation)
-                    .toggleStyle(.switch).lineLimit(1).help("For this ride only. Maps your route position for other riders sharing in the same room.")
-            } else {
+            if online.riding || (game.preview && online.enabled) {
+                Label("Live map · \(online.roomLabel)", systemImage: "person.2.fill")
+                    .foregroundStyle(Paint.mint)
+                    .help("Online Real Life rides share your virtual position automatically.")
+            } else if game.preview {
                 Button { game.open(.online) } label: {
-                    Label("Join a private room to share positions",systemImage:"person.2.fill").foregroundStyle(Paint.mint)
-                }.buttonStyle(.plain).disabled(!game.preview)
+                    Label("Ride online to share your position", systemImage: "person.2.fill").foregroundStyle(Paint.mint)
+                }.buttonStyle(.plain)
             }
         }.padding(16).tile()
     }
