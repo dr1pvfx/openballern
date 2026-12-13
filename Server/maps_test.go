@@ -25,7 +25,7 @@ func TestMapReview(t *testing.T) {
 	t.Setenv("OPENBALLERN_MAP_REVIEW_TOKEN", key)
 	f := local(t)
 	var user, guest ticket
-	f.api(t, "/v1/register", credentials{"mapper", "fixture password", "Private name"}, "", 200, &user)
+	f.api(t, "/v1/register", credentials{Username: "mapper", Password: "fixture password", Name: "Private name", Email: "mapper@example.invalid"}, "", 200, &user)
 	f.api(t, "/v1/guest", struct{}{}, "", 200, &guest)
 	const maps, reviews = "/v1/maps", "/v1/map-reviews"
 	const game, realistic, auto = maps + "/game/8646/5300", maps + "/realistic/8646/5300", maps + "/auto/8646/5300"
@@ -43,7 +43,8 @@ func TestMapReview(t *testing.T) {
 	var first mapComparison
 	f.api(t, reviews, nil, key, 200, &first)
 	if first.ID == 0 || first.CurrentID != 0 || string(first.Current) != "null" ||
-		!bytes.Contains(first.Candidate, []byte("CC0")) || bytes.Contains(first.Candidate, []byte(user.ID)) {
+		!bytes.Contains(first.Candidate, []byte("CC0")) || bytes.Contains(first.Candidate, []byte(user.ID)) ||
+		bytes.Contains(first.Candidate, []byte("mapper@example.invalid")) {
 		t.Fatal("wrong initial map pair")
 	}
 	next := reviews + "?after=1"
@@ -103,7 +104,7 @@ func TestMapAutoStyle(t *testing.T) {
 	t.Setenv("OPENBALLERN_MAP_REVIEW_TOKEN", key)
 	f := local(t)
 	var user ticket
-	f.api(t, "/v1/register", credentials{"mapper", "fixture password", ""}, "", 200, &user)
+	f.api(t, "/v1/register", credentials{Username: "mapper", Password: "fixture password", Email: "mapper@example.invalid"}, "", 200, &user)
 	check := func(want string) {
 		var got mapTile
 		f.api(t, "/v1/maps/auto/8646/5300", nil, "", 200, &got)
@@ -133,7 +134,7 @@ func TestMapUnavailable(t *testing.T) {
 	t.Setenv("OPENBALLERN_MAP_REVIEW_TOKEN", "")
 	f := local(t)
 	var user ticket
-	f.api(t, "/v1/register", credentials{"mapper", "fixture password", ""}, "", 200, &user)
+	f.api(t, "/v1/register", credentials{Username: "mapper", Password: "fixture password", Email: "mapper@example.invalid"}, "", 200, &user)
 	f.api(t, "/v1/maps", testMap(), user.Token, 503, nil)
 	f.api(t, "/v1/map-reviews", nil, "", 403, nil)
 
@@ -153,7 +154,7 @@ func TestMapValidation(t *testing.T) {
 	t.Setenv("OPENBALLERN_MAP_REVIEW_TOKEN", key)
 	f := local(t)
 	var user ticket
-	f.api(t, "/v1/register", credentials{"mapper", "fixture password", ""}, "", 200, &user)
+	f.api(t, "/v1/register", credentials{Username: "mapper", Password: "fixture password", Email: "mapper@example.invalid"}, "", 200, &user)
 	for _, change := range []map[string]any{
 		{"version": 2}, {"style": "auto"}, {"style": "realistic"}, {"x": -1}, {"y": 16384},
 		{"x": nil}, {"credit": "Name\nOther"}, {"credit": strings.Repeat("ü", 121)}, {"photo": "garbage"},
@@ -179,7 +180,7 @@ func TestMapQueueQuota(t *testing.T) {
 	t.Setenv("OPENBALLERN_MAP_REVIEW_TOKEN", key)
 	f := local(t)
 	var user ticket
-	f.api(t, "/v1/register", credentials{"mapper", "fixture password", ""}, "", 200, &user)
+	f.api(t, "/v1/register", credentials{Username: "mapper", Password: "fixture password", Email: "mapper@example.invalid"}, "", 200, &user)
 	if _, err := f.app.db.Exec(`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<128)
 		INSERT INTO map_tiles(style,x,y,digest,tile,uploader) SELECT 'game',i,0,randomblob(32),'{}',? FROM n`, user.ID); err != nil {
 		t.Fatal(err)

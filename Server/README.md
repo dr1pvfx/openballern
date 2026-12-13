@@ -10,10 +10,10 @@ Use a [patched Go release](https://go.dev/doc/devel/release) from version 1.26 o
 mkdir -p ../dist
 go build -trimpath -buildvcs=false -o ../dist/openballernd .
 state=$(mktemp -d)
-../dist/openballernd -listen 127.0.0.1:8787 -db "$state/openballern.db"
+../dist/openballernd -listen 127.0.0.1:8787 -db "$state/openballern.db" -site ../Website
 ```
 
-Open `http://127.0.0.1:8787/status` for the status page or `/health` for JSON health and the aggregate connection count. Both are public. The macOS development helper `scripts/server.sh start` starts a loopback listener for the current login. For a permanent installation, replace the temporary directory with a private, persistent directory on a local disk. Start with the same absolute database path after every restart. Keep the database, sidecars and backups outside the repository.
+Open [the game website](http://127.0.0.1:8787/) or [create a local rider](http://127.0.0.1:8787/signup). See `http://127.0.0.1:8787/status` for the status page or `/health` for JSON health and the aggregate connection count. Both are public. The macOS development helper `scripts/server.sh start` starts a loopback listener for the current login. For a permanent installation, replace the temporary directory with a private, persistent directory on a local disk. Start with the same absolute database path after every restart. Keep the database, sidecars and backups outside the repository.
 
 For an x86-64 Linux host, build from the same directory with
 
@@ -43,9 +43,24 @@ The proxy must replace [X-Forwarded-For](https://developer.mozilla.org/en-US/doc
 
 ### Website and download
 
-The optional `-site` points to a real directory containing only public files. Copy the contents of `Website/` there. The server exposes the index, `/connections` (from `connections.html`), `style.css`, `ride.js`, favicons and supported media, font, script and style files under `/assets/`. It rejects directory listings, dotfiles and symbolic links. Serve scripts and styles from the same origin. The embedded `/status` page and `/health` work without a website.
+The optional `-site` points to a real directory containing only public files. Copy the contents of `Website/` there. The server exposes the index, `/connections` (from `connections.html`), `style.css`, `ride.js`, favicons and supported media, font, script and style files under `/assets/`. The `/signup`, `/login`, `/verify`, `/reset` and `/companion` pages share `companion.html`. The built-in garage catalog is available at `/assets/catalog.json`. It rejects directory listings, dotfiles and symbolic links. Serve scripts and styles from the same origin. The embedded `/status` page and `/health` work without a website.
 
-For local downloads place `openballern-macOS-arm64.zip` at the site root. Publish a finished archive by atomic rename to that exact filename. `GET` and `HEAD` on `/download` support HTTP byte ranges. With no local archive they redirect to the matching asset on GitHub release `v0.1.2-alpha.3`. Update the fallback tag in `site.go` before shipping a new release. The service opens its site root once, so restart after replacing the directory itself.
+For local downloads place `openballern-macOS-arm64.zip` at the site root. Publish a finished archive by atomic rename to that exact filename. `GET` and `HEAD` on `/download` support HTTP byte ranges. With no local archive they redirect to the matching asset on GitHub release `v0.1.4-alpha.5`. Update the fallback tag in `site.go` before shipping a new release. The service opens its site root once, so restart after replacing the directory itself.
+
+### Account email
+
+The service reads the encrypted mail login through [systemd credentials](../deploy/README.md#account-email). It rejects plaintext SMTP login variables. Keep the service identity separate from the recovery key. Only the following non-secret settings may be overridden in the unit.
+
+| Variable | Default |
+| --- | --- |
+| `APP_URL` | `https://ballern.finn.wtf` |
+| `SMTP_HOST` | `mail.finn.wtf` |
+| `SMTP_PORT` | `465` with implicit TLS. Other ports require STARTTLS. |
+| `SMTP_FROM` | `openballern <login address>` |
+
+For self-hosting, configure the public HTTPS origin and your own mail service before enabling registration. The server builds links using the configured origin. Keep passwords, cookies, mail codes, tokens and request bodies out of logs. No SMTP credentials are bundled.
+
+Without SMTP, public registrations, adding an email address behind a proxy and password recovery return HTTP 503. Existing sign-ins and guests still work. For local testing, only direct loopback requests to a loopback host without `-trust-proxy` or forwarding headers can register or add an email immediately. Use a disposable test database for this mode. Keep development accounts separate from production.
 
 ## Connected apps
 
@@ -69,7 +84,7 @@ Keep secrets out of client builds, website files, shell history, logs and source
 
 ### Upload protocol
 
-Use the registered rider's bearer token. `GET /v1/connections` returns a `providers` array with `id`, `name`, `available`, `connected` and `account`. An unlinked destination has an empty account ID. On the website, POST an empty JSON object to `/v1/connections/{provider}/connect` for an authorization URL or `/v1/connections/{provider}/disconnect` to remove access.
+Native clients use the registered rider's bearer token. The website sends the existing session cookie with `X-Companion: web` and `X-Rider-ID`. `GET /v1/connections` returns a `providers` array with `id`, `name`, `available`, `connected` and `account`. An unlinked destination has an empty account ID. On the website, POST an empty JSON object to `/v1/connections/{provider}/connect` for an authorization URL or `/v1/connections/{provider}/disconnect` to remove access.
 
 Only send a ride after explicit selection. POST multipart fields `file` (one FIT up to 8 MiB), `name` (1–200 characters) and `account` (the selected provider's linked ID) to `/v1/connections/{provider}/uploads`. The server passes through the entire file in memory. It can contain heart rate and location, including simulated starts and finishes. The Mac connected-app export omits the map. Strava uploads request Only Me and trainer classification. Check the destination's privacy settings before sharing. Neither linking nor finishing a ride uploads automatically.
 
@@ -85,16 +100,18 @@ From `Server/`, run `../scripts/heavy -- go test ./...` for provider fixtures. W
 
 ## Accounts and privacy
 
-- Usernames can be discovered through registration and friend requests. Choose a case-insensitive username of 3–24 ASCII letters, numbers or underscores and an 8–128 byte password. A blank display name generates a random nickname. Display names accept up to 30 printable Unicode characters after trimming, excluding the @ sign. No email or recovery flow is provided.
+- New accounts use an email address and a password of at least 12 characters and at most 128 UTF-8 bytes. Choose a case-insensitive username of 3–24 ASCII letters, numbers or underscores. Usernames can be discovered through registration and friend requests. A blank display name generates a random nickname. Display names accept up to 30 printable Unicode characters after trimming, excluding the @ sign. Email addresses are lowercased and private.
+- A registration becomes active after confirming the chosen password with the email link or code. Verification links last 24 hours. Resending keeps earlier unexpired links valid until one succeeds. Password-reset links last one hour and only the newest works. The newest six-digit code also works for 15 minutes, with a five-attempt limit. Request a fresh code after a server restart. Resetting the password revokes existing sessions and ride sockets.
+- Upgrades add `account_emails` and `auth_challenges` alongside existing accounts. Riders with an old username-only account can use `/login#legacy` with their existing password and add their email in the same browser. Linking requires the current password and replaces all earlier sessions. Once linked, sign in with email. IDs, prior credits, friendships and scheduled rides are preserved.
 - Passwords use [Argon2id](https://pkg.go.dev/golang.org/x/crypto/argon2) with an independent 16-byte salt, 32 MiB of memory, three passes, one lane and a 32-byte result. Four simultaneous hash workers bound active hashing. See the [OWASP password storage guidance](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html).
-- A login returns a 32-byte random bearer credential encoded as unpadded URL-safe base64. Only its SHA-256 digest goes into SQLite. Sessions expire in 30 days, up to eight per account. Logout and session eviction also disconnect a socket using that credential.
-- Guest identities and session digests live only in memory. Guest access expires after 12 hours or a server restart. Guest and demo results have no persistent credit. IP and username rate counters are temporary in memory.
-- A rider shares their opaque ID, nickname, distance, speed, power, cadence, bike, jersey color, demo flag and sprint status with nearby riders. With **Share design online** enabled, nearby riders also see the equipped kit, including its text and badge masks. The service relays design changes in memory and keeps account totals and per-world sprint bests. It does not record ride traces, heart rate, FTP, contact details or a workout library. Registered results in private rooms still contribute to global standings. Everyone signed in, including guests, can read the displayed names and values on the top-25 leaderboards. Use a display name suitable for public view.
+- Native sign-in returns a 32-byte random bearer credential encoded as unpadded URL-safe base64. The browser uses a same-origin HttpOnly, SameSite=Lax cookie with a Secure flag outside direct loopback development. The [authentication protocol](../Multiplayer.md) covers both. Only its SHA-256 digest goes into SQLite. Sessions expire in 30 days, up to eight per account. Logout and session eviction also disconnect a socket using that credential.
+- Guest identities and session digests live only in memory. Guest access expires after 12 hours or a server restart. Guest and demo results have no persistent credit. IP and account rate counters are temporary in memory.
+- A rider shares their opaque ID, nickname, distance, speed, power, cadence, bike, jersey color, demo flag and sprint status with nearby riders. With **Share design online** enabled, nearby riders also see the equipped kit, including its text and badge masks. The service relays design changes in memory and keeps account totals and per-world sprint bests. The separate [companion API](companion.md) stores private profile and garage settings, workouts, plans, GPX routes and ride archives when riders save or sync them. Archives can contain precise coordinates and heart rate. Protect the database and backups accordingly. Registered results in private rooms still contribute to global standings. Everyone signed in, including guests, can read the displayed names and values on the top-25 leaderboards. Use a display name suitable for public view.
 - Online GPX rides use a route fingerprint and distance. Riders with the same GPX can infer your virtual position. The optional [friends map](../Multiplayer.md#gpx-routes-and-the-optional-friends-map) lets riders in a nonempty room share virtual coordinates across routes. It requires both participants to opt in on this ride. Anyone who knows or guesses an ordinary room code can enter and opt in, including a guest. Use a random 16-character room code shared privately or choose an invitation-only scheduled ride. The server discards a map position on withdrawal, pause, disconnect or three seconds of inactivity. It hides paused and stale GPX riders from nearby views. Keep socket content and query strings out of proxy logs.
 
 ## Friends and scheduled rides
 
-These endpoints require a signed-in account and its bearer token. A guest receives HTTP 403. Usernames are case-insensitive. Successful changes to friends or the calendar return `{"ok":true}`.
+These endpoints require a signed-in account using a native bearer token or a web session. A guest receives HTTP 403. Usernames are case-insensitive. Successful changes to friends or the calendar return `{"ok":true}`.
 
 | Request | Behaviour |
 | --- | --- |
@@ -135,7 +152,8 @@ For a consistent backup, stop the service cleanly before copying the database an
 
 | Limit | Setting |
 | --- | --- |
-| Registration and login | 12 per IP, refill 12 per minute. 8 per username, refill 4 per minute. Registration also has a burst of 8 per IP, refill 1 every 2 minutes |
+| Registration and login | 12 per IP, refill 12 per minute. 8 per email or legacy username, refill 4 per minute. Registration also has a burst of 8 per IP, refill 1 every 2 minutes |
+| Account emails | 8 per IP, refill 1 per minute. 3 per recipient, refill 1 per 3 minutes. Up to 4 simultaneous deliveries |
 | Guest creation | Burst of 30 per IP, refill 1 every 10 seconds. Up to 50,000 active guest tickets |
 | Account API | Burst of 100 authenticated API requests per IP, including guest tokens, refill 12 per second. Burst of 30 per identity, refill 4 per second |
 | Friend requests | 128 relationships including pending requests per account. Request burst of 20, refill 4 per minute |
