@@ -41,6 +41,20 @@ struct EarthHUD: View {
                     Spacer()
                     Text(weather.time,style:.time).foregroundStyle(Paint.dim)
                 }.font(.system(size:12,weight:.semibold))
+                if weather.precipitationIntensity > 0 {
+                    let loss = ride.roadLoad(at:ride.routeDistance).wetRolling * ride.speed
+                    HStack(spacing:5) {
+                        Image(systemName:weather.snow ? "snowflake" : "drop.fill")
+                        Text(weather.snow ? "Snow" : "Wet road")
+                        if !weather.snow && weather.millimetersPerHour >= 0.1 {
+                            Text(String(format:"· %.1f mm/h",weather.millimetersPerHour))
+                        }
+                        Spacer()
+                        if loss >= 0.5 { Text(String(format:"−%.0f W",loss)).monospacedDigit() }
+                    }
+                    .font(.system(size:12,weight:.semibold)).foregroundStyle(.cyan)
+                    .help("Extra rolling resistance at your current speed.")
+                }
             } else if game.liveEarth {
                 Text(conditions.status).foregroundStyle(Paint.dim).font(.system(size:12))
             }
@@ -71,32 +85,5 @@ struct EarthHUD: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
         }.padding(13).frame(width:262).glass(15)
-    }
-}
-
-/// A small screen-space layer over the road. It is below all HUD hit targets.
-struct WeatherParticles: View {
-    let weather: RideWeather
-    let heading: Double
-    let time: Double
-    var body: some View {
-        Canvas { context,size in
-            let count = Int(min(225,40+weather.precipitation*100))
-            let snow = weather.snow
-            let lateral = -weather.components(heading:heading).cross
-            let w = size.width+48, h = size.height+48
-            var lines = Path()
-            for i in 0..<count {
-                let depth = Double(i%13)/13
-                let speed = (0.45+depth)*(snow ? 68 : 540)
-                let dx = lateral*(4+depth*6)
-                let x = (Double(i*167)+dx*time).truncatingRemainder(dividingBy:w)
-                let y = (Double(i*347)+speed*time).truncatingRemainder(dividingBy:h)
-                let p = CGPoint(x:(x < 0 ? x+w : x)-24,y:y-24)
-                lines.move(to:p)
-                lines.addLine(to:CGPoint(x:p.x+dx*0.02,y:p.y+speed*0.02))
-            }
-            context.stroke(lines,with:.color(.white.opacity(snow ? 0.70 : 0.32)),style:StrokeStyle(lineWidth:snow ? 2 : 1,lineCap:.round))
-        }.allowsHitTesting(false)
     }
 }

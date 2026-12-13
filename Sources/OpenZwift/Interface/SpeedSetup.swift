@@ -176,7 +176,10 @@ struct SpeedBreakdown: View {
             Divider()
             row("Power at wheel",min(wheel,speed*road.traction))
             row("Air drag", -road.drag(at:speed)*speed)
-            row("Tyres & bearings", -(road.rolling + road.bearings(at:speed))*speed)
+            row("Tyres & bearings", -(road.rolling - road.wetRolling + road.bearings(at:speed))*speed)
+            if road.wetRolling > 0 {
+                row(ride.weather?.snow == true ? "Snow" : "Wet road", -road.wetRolling*speed)
+            }
             row(String(format:"Slope  %+.1f%%",ride.grade), -road.gravity*speed)
             if ride.brakeWatts > 0.5 { row("Corner braking", -ride.brakeWatts) }
             Divider()

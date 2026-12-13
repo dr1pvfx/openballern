@@ -17,6 +17,10 @@ struct RideOverlay: View {
                     else if let result = game.result { FinishView(game: game, result: result) }
                     else { SetupPanel(game: game, devices: game.devices) }
                 } else {
+                    if let field = game.visiblePrecipitation {
+                        RidePrecipitation(field:field)
+                            .frame(width:proxy.size.width,height:proxy.size.height)
+                    }
                     HUD(game: game)
                         .frame(width: proxy.size.width / s, height: proxy.size.height / s)
                         .scaleEffect(s)
@@ -62,9 +66,6 @@ private struct HUD: View {
     var ride: Ride { game.ride }
     var body: some View {
         ZStack {
-            if let weather = ride.weather, weather.precipitation > 0, game.active {
-                WeatherParticles(weather:weather,heading:ride.heading,time:ride.elapsed)
-            }
             if !game.minimal {
                 if game.online.riding {
                     RiderTags(game: game, voice: game.online.voice)

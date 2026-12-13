@@ -45,10 +45,23 @@ final class Game: ObservableObject {
         }
     }
 
-    private func stopEarth() {
+    // The session's live-map consent gates all requests. Weather can
+    // be switched off independently, including while steering in free roam.
+    @Published var useRealWeather = true {
+        didSet {
+            if !useRealWeather { stopWeather() }
+        }
+    }
+
+    private func stopWeather() {
         conditions.stop()
-        scenery.stop()
         ride.weather = nil
+        scene?.weather = nil
+    }
+
+    private func stopEarth() {
+        stopWeather()
+        scenery.stop()
         scene?.scenery = nil
         expandedMap = false
     }
@@ -61,7 +74,7 @@ final class Game: ObservableObject {
         }
         guard liveEarth else { return }
         installStreets()
-        guard ride.roam?.ready != false else { return }
+        guard useRealWeather, ride.roam?.ready != false else { return }
         conditions.update(track: track, distance: ride.routeDistance, location: ride.roam == nil ? nil : ride.location)
         ride.weather = conditions.current
     }

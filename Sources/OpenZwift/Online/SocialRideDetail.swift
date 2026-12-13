@@ -63,9 +63,7 @@ struct SocialRideDetail: View {
                     if let course {
                         SocialRoutePreview(world: course, height: 117)
                         if course.track != nil && game.preview {
-                            Toggle("Live scenery & weather", isOn: $game.liveEarth)
-                                .toggleStyle(.switch).controlSize(.small)
-                                .help("Fetch nearby tiles and weather for approximate virtual coordinates.")
+                            LiveRideSettings(game: game).controlSize(.small)
                         }
                     } else if target.routeID.hasPrefix("gpx-") {
                         missingTrack
