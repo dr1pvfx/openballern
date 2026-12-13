@@ -6,7 +6,36 @@ The public client defaults to HTTPS and WSS at `ballern.finn.wtf`. The server bi
 * Authorization: Bearer <token> for all further requests, including WebSocket upgrade. POST /v1/logout {}. GET /v1/me returns {"name":"...","meters":0,"ascent":0,"seconds":0,"rides":0,"wins":0}. GET /v1/leaders?world=azure returns {"distance":[{"name":"...","value":7300}],"sprint":[{"name":"...","value":21.1}]}. Distance global metres and sprint per world seconds, both restricted to registered real rides. Guests may view.
 * WS /v1/ride?world=azure&room=&band=0&demo=0 . Room optional alphanumeric up to 16 chars, uppercase, blank for public. band=1 enables stay together for opted in group. demo=1 enables demo ride with unranked results. Same public world/room shares presence for demos and regular riders. Worlds and lap lengths are azure 8000, dunes 4000, fjord 12000, alpine 24000, blossom 6000, canyon 16000, ember 20000, midnight 10000.
 * Client -> socket text {"type":"tick","distance":5.3,"speed":6.2,"soloSpeed":6.1,"watts":165,"rpm":88,"ascent":0.0,"bike":"terraRace","color":16733000,"paused":false} 4x/sec. distance is the cumulative course position including any join offset, ascent is cumulative from the rider’s own start, speed m/s, soloSpeed optional unaided speed, color RGB integer. Send an initial tick as soon as the connection opens. Paused includes menus. {"type":"cheer","id":"peerID"} or {"type":"finish"} before close.
-* Server -> client {"type":"state","count":1,"riders":[{"id":"...","name":"...","distance":0.0,"speed":0,"watts":0,"rpm":0,"bike":"terraRace","color":0,"green":false,"demo":false}],"green":false,"pace":0.0,"leader":"","best":0.0,"last":0.0} nearby peers only, exclude self, count includes self. Green is fastest current active sprint in the room (separate demo/real competition). "pace" suggested optional target speed if banded including proportional gap correction, 0 to use local physics (no band or inactive, and 200-450 m lap to allow fair sprint). leader name, best seconds, last personal sprint seconds or 0. Server computes sprint gate crossings at 250m-450m per lap with time interpolation and validity checks. Server sends {"type":"cheer","name":"..."} to recipient. Save real stats on finish or disconnect, use incremental deltas on reconnect. No HR, FTP, account secrets or private library on sockets.
+* Server -> client {"type":"state","count":1,"riders":[{"id":"...","name":"...","distance":0.0,"speed":0,"watts":0,"rpm":0,"bike":"terraRace","color":0,"green":false,"demo":false}],"green":false,"pace":0.0,"leader":"","best":0.0,"last":0.0} nearby peers only, exclude self, count includes self. Green is fastest current active sprint in the room (separate demo/real competition). "pace" suggested optional target speed if banded including proportional gap correction, 0 to use local physics (no band or inactive, and 200-450 m lap to allow fair sprint). leader name, best seconds, last personal sprint seconds or 0. Server computes sprint gate crossings at 250m-450m per lap with time interpolation and validity checks. Server sends {"type":"cheer","name":"...","id":"peerID"} to recipient. Save real stats on finish or disconnect, use incremental deltas on reconnect. No HR, FTP, account secrets or private library on sockets.
+
+### Proximity voice and video
+
+* A configured server includes `"voiceAvailable":true` in state frames. Wait for this flag on each connection. To opt in, send `"voice":true` on each unpaused tick. Omission, false, pause or three seconds without an update removes the rider from nearby media lists.
+* Add `"voiceToken":true` to an opted-in tick when joining LiveKit or retrying a failed join. Only the requesting ride socket gets `{"type":"voice","url":"wss://voice.example.org","identity":"…","token":"…"}`. Allow five seconds between retries. A dropped or rate-limited request does not interrupt the ride. Discard late replies after opting out or losing the ride.
+* The ticket is valid for initial connection for at most two minutes. It grants microphone and camera publication and subscription in one opaque LiveKit room per active world and room code. Each ride connection has its own random media identity. The ticket omits profile data, the GPX ID and the room code. Keep it out of logs and storage.
+* Each state includes an optional `voiceID` on nearby riders. Both riders must be opted in and active within 50 metres. The usual 12-rider limit, lap wrap and linear GPX rules apply. This is a full replacement each frame. Discard missing IDs and never infer identity from display names.
+* Clients join with automatic subscription off. Restrict permission to subscribe to local tracks to the current nearby identities before publishing, and subscribe only to nearby riders. Stop capture on push-to-talk release. Clear permissions, stop playback and leave media on opt-out, stale ride state or disconnect. A LiveKit ticket expiring does not disconnect an established session.
+
+### Blocking riders
+
+The native client keeps a persistent list of blocked rider IDs per local profile and server origin. A click on a cyclist, their name, their video or the nearby list selects their ride ID for confirmation. The room menu also includes riders visible only on the friends map. **L → Blocked** manages the list independently of voice settings.
+
+* The same account keeps its ID across reconnects and name changes. Guest IDs only identify the current guest session. A new guest sign-in or a different account has a new ID.
+* Filter blocked IDs before rendering nearby riders and map markers, calculating drafting, accepting cheers or building media subscriptions and publication permissions. Revoke active playback immediately. Unblocking allows future snapshots to restore visibility.
+* New servers include the sender’s ride ID in `{"type":"cheer","id":"…","name":"…"}` and supply `leaderID` for the live sprint leader. For older servers, clients with active blocks suppress unattributed cheers and other riders’ live sprint results without an ID. Never use a display name to resolve a block.
+* Blocking changes this profile’s view of the ride. It does not remove anyone from the room, change friendships or alter official results. It is not a way to hide your own course or map position from other riders.
+
+### Local voice and block tests
+
+Use [the media service setup](deploy/voice/README.md) with a disposable loopback game server and a loopback LiveKit instance. Select unique ports. The optional [synthetic rider](scripts/voice-probe.py) publishes silent audio and 640 × 360 video without opening a capture device. Use Python 3.11 or newer in a virtual environment with `aiohttp==3.14.5` and `livekit==1.3.0`. Set the same environment variables in two terminals, adjusting the port and room.
+
+```sh
+export OPENZWIFT_TEST_SERVER=http://127.0.0.1:18787
+export OPENZWIFT_TEST_VOICE_ROOM=BLOCKTEST
+export OPENZWIFT_WINDOW_TEST=1
+```
+
+On a Mac with a display, first run `scripts/heavy -- swift build --build-tests`. Once the queue is free, run `python scripts/voice-probe.py` in the first terminal. When it prints Ready, run `scripts/heavy -- swift test --skip-build --filter 'RiderBlockTests|VoiceChatTests|ClickTalkTests'` in the second. The synthetic rider leaves after two minutes. Check for zero skips and verify both directions with two Macs and physical controllers before distribution.
 
 ### Friends and scheduled rides
 
