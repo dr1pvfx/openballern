@@ -56,6 +56,8 @@ OpenStreetMap tree points, tree rows and hedges give individual streets their sh
 
 The sample was precomputed with the included builder. It clips and simplifies mapped features, prioritizes roads in dense areas and samples relief along shared edges. Aerial detail, road widths, terrain and building heights are approximate. GPX elevations on the road can differ from the surrounding terrain. The 10 m satellite mosaic shows ground cover and roof colors. Street-level photography and individual façade textures are outside this dataset.
 
+The Hamburg sample uses a consistent elevation on both passes through the short turnaround near kilometre six. This correction changes the route fingerprint. For multiplayer, select the same premade course on each Mac. An older copy saved under **My GPX** still uses its original profile.
+
 ### Sources and attribution
 
 * [OpenFreeMap](https://openfreemap.org/), © [OpenMapTiles](https://openmaptiles.org/), © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright). The extracted and simplified vector database is available under the [Open Database License 1.0](https://opendatacommons.org/licenses/odbl/1-0/). The vector tile snapshot used here is `20261122_124456_pt`.

@@ -1,4 +1,5 @@
 import Foundation
+import simd
 import XCTest
 @testable import OpenZwift
 
@@ -22,6 +23,22 @@ final class PremadeTracksTests: XCTestCase {
             XCTAssertEqual(reverse.samples.first, track.samples.last)
             XCTAssertEqual(try track.reversed().reversed().id, track.id)
         }
+    }
+
+    func testAlsterTurnaroundUsesOneRoadHeightInBothDirections() throws {
+        let url = RealResources.url("Hamburg.gpx")
+        let points = try GPXReader.read(Data(contentsOf: url)).points
+        let junction = points.filter { $0.latitude == 53.572128 && $0.longitude == 9.997153 }
+        XCTAssertEqual(junction.count, 2)
+        XCTAssertEqual(junction.first?.height, junction.last?.height)
+        // The returning deck used to hide the rider just before the turn.
+        let track = try XCTUnwrap(RealTrack.premade().last)
+        let road = track.roadXY(at: 5990)
+        let back = try XCTUnwrap(stride(from: 6005.0, through: 6160, by: 0.25).min {
+            distance_squared(track.roadXY(at: $0), road) < distance_squared(track.roadXY(at: $1), road)
+        })
+        XCTAssertLessThan(distance(track.roadXY(at: back), road), 0.5)
+        XCTAssertEqual(track.elevation(at: back), track.elevation(at: 5990), accuracy: 0.1)
     }
 
     func testOnlyCourseGeometryShipsInTheBundle() async throws {
