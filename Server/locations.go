@@ -14,6 +14,10 @@ func (k roomKey) privateTrack() bool {
 	return k.code != "" && trackWorld.MatchString(k.world)
 }
 
+func (p *peer) clearLocation() {
+	p.previous.Latitude, p.previous.Longitude, p.previous.RoamBearing = nil, nil, nil
+}
+
 func (p *peer) sharing(now time.Time) bool {
 	return p.previous.Latitude != nil && p.previous.Longitude != nil &&
 		p.key.privateTrack() && p.active(now) && now.Before(p.expires)
@@ -33,7 +37,7 @@ func (h *hub) locationFrames(now time.Time) map[string][]mapMarker {
 			continue
 		}
 		if !p.sharing(now) {
-			p.previous.Latitude, p.previous.Longitude = nil, nil
+			p.clearLocation()
 			continue
 		}
 		if groups == nil {

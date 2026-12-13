@@ -31,6 +31,7 @@ type peer struct {
 	key                         roomKey
 	demo, band, friends         bool
 	schedule                    string
+	roaming                     bool
 	cancel                      context.CancelFunc
 	frames                      chan []byte
 	notices                     chan []byte
@@ -152,7 +153,7 @@ func (h *hub) save(p *peer, ack chan bool) {
 }
 
 func (h *hub) detach(p *peer, now time.Time, ack chan bool) {
-	p.previous.Latitude, p.previous.Longitude = nil, nil
+	p.clearLocation()
 	delete(h.users, p.ID)
 	h.online.Add(-1)
 	r := h.rooms[p.key]
@@ -217,6 +218,12 @@ func (h *hub) apply(e event) {
 	case "tick":
 		if e.msg.Friends != nil && !p.Guest && p.schedule == "" {
 			p.friends = *e.msg.Friends
+		}
+		if e.msg.RoamBearing != nil {
+			// A withdrawn fix must never downgrade a roaming session to
+			// a joinable ordinary GPX room with the same random track ID.
+			p.roaming = true
+			p.band = false
 		}
 		if e.msg.Design != nil {
 			p.design = *e.msg.Design
@@ -398,6 +405,9 @@ func (r *room) publish(now time.Time, lap float64, markers ...mapMarker) {
 		b = strconv.AppendFloat(b, p.last, 'f', -1, 64)
 		if p.key.privateTrack() {
 			b = append(b, `,"mapAvailable":true`...)
+			if p.allowsRoamJoin() {
+				b = append(b, `,"roamJoin":true`...)
+			}
 			if p.sharing(now) {
 				b = appendLocations(b, markers, p.ID)
 			}

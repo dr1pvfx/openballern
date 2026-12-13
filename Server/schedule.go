@@ -219,6 +219,22 @@ func (a *app) joinScheduled(id, ride, friendID string) (joinTarget, error) {
 		if err != nil {
 			return err
 		}
+		if friendID != "" {
+			// Joining via a friend can accept a pending invitation, but
+			// only an explicit calendar action can reverse a decline.
+			var eligible bool
+			err = tx.QueryRow(`SELECT
+				EXISTS (SELECT 1 FROM friendships WHERE first_id=? AND second_id=? AND confirmed=1)
+				AND (?=? OR EXISTS (SELECT 1 FROM invitations WHERE ride=? AND guest=? AND rsvp<>'declined'))
+				AND (?=? OR EXISTS (SELECT 1 FROM invitations WHERE ride=? AND guest=? AND rsvp='going'))`,
+				min(id, friendID), max(id, friendID), id, host, ride, id, friendID, host, ride, friendID).Scan(&eligible)
+			if err != nil {
+				return err
+			}
+			if !eligible {
+				return unavailableRide
+			}
+		}
 		now := time.Now().Unix()
 		if now < starts-rideEarly {
 			return problem{409, "The room opens 15 minutes before the start."}

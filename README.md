@@ -1,8 +1,8 @@
 # openballern
 
-**0.1.2 alpha · Apple silicon · macOS 14+**
+**0.1.3 alpha · Apple silicon · macOS 14+**
 
-[Download the Mac app](https://github.com/dr1pvfx/openballern/releases/download/v0.1.2-alpha.3/openballern-macOS-arm64.zip) · [Website](https://ballern.finn.wtf) · [Build from source](#build-and-verification)
+[Download the Mac app](https://github.com/dr1pvfx/openballern/releases/download/v0.1.3-alpha.4/openballern-macOS-arm64.zip) · [Website](https://ballern.finn.wtf) · [Build from source](#build-and-verification)
 
 > Start with the offline demo. Early hardware tests exposed excessive trainer resistance. The revised controls still need verification on a physical trainer. See [First ride](#first-ride) before pairing.
 
@@ -147,16 +147,22 @@ Choose **Ride setup → Worlds** or press **R** during the moving demo. Select a
 Open **Ride menu → Friends**, or press **J** while the demo or a ride is on screen. Sign in with a username and password on the same server as your friends. Guest and offline rides work independently. Your friends and calendar follow your online account. Switching local profiles signs you out.
 
 1. Enter a friend's **username** with or without the @ and choose **Add**. They can accept or decline in Friends. Use the menu beside a confirmed friend to plan a ride together or remove them.
-2. For a spontaneous ride, switch on **Let friends join my ride** before starting or during an online ride. Resume riding after leaving the menu. Accepted friends can see the course and input type, then choose **Join** to get your current position, room and pacing setting. Pauses hide your ride. Access switches off on finish. Turning it off stops new lookups. Anyone who already knows an ordinary room code can still use it.
+2. Turn on **Ride online** and **Let friends join** in the lobby or **Let friends join this ride** in Friends. Start or resume your ride. Friends can now see your course, progress, Demo or Trainer input and group pacing in **Riding now**. The list refreshes every five seconds while open. Pausing hides your ride. Finishing turns sharing off. Anyone who already knows an ordinary room code can still use it.
 3. For an invite-only ride, choose **Schedule**, enter a title, set your local date and time, pick a virtual world or a Real Life route, select friends and choose **Schedule & invite**. **Stay together** starts on. Invitations and replies appear inside the game. The Friends tab shows a gold dot for requests and invitations or mint when a ride is available.
 4. Open an invitation and choose **Going** or **Decline**. Hosts can cancel. The room opens 15 minutes early and closes 12 hours after the planned start. Joining marks you going. The first active participant can start without the host. Late arrivals start with the active host or the earliest active participant. Cancelling a ride, declining or losing access to an invitation disconnects affected riders from that room. Their current ride continues offline.
-5. Check your selected mode and input and click **Join & start**. To switch sessions during a ride, first finish it and then start the next ride. Joining starts your own distance and climbing at zero. The initial incomplete lap is untimed. Scheduled rides are visible only to the host and invitees, who see each other's usernames and replies.
+5. Choose **Join** beside an active friend. A compatible demo can start in one click. Review trainer input and ERG settings before starting a recorded ride. If already riding, finish the current session first. Distance and climbing start at zero even when you join halfway through a lap. For scheduled rides, **Show me to invited friends** lists you only for friends who also have access to the event.
+
+**Free roam.** Host in a coded room and enable both **Share virtual position** and **Let friends join this ride**. Your friend chooses **Join**, accepts live map data and room position sharing, then chooses **Load & join free roam**. When the streets have loaded, press **Start** to ride near your friend and steer independently. The server sends the virtual starting point and direction only when a join is authorized. The friends list contains no coordinates. Other riders sharing in the room can see your marker.
 
 **Real Life routes.** Everyone needs the same GPX. Hamburg is included on every Mac. The invitation includes a directional route fingerprint and, if you opt in, the route name. Share a custom GPX separately. Import it from the invitation to verify the route, or use the local reverse when offered. This import runs offline. For a route missing elevation, import it from Real Life first with live data enabled if you want to fetch heights. Map sharing is a separate choice on the expanded map.
 
-![Friends and upcoming rides](Preview/Friends.png)
+![Riding now and upcoming rides](Preview/Friends-Live.png)
 
 [Plan a ride](Preview/Ride-Planner.png) · [Join a friend](Preview/Join-Friend.png) · [Scheduled GPX ride](Preview/Group-Ride.png)
+
+### Discord on Mac
+
+While the app is running, open **Discord → User Settings → Registered Games**. Choose **Add it**, select the running app and set the display name to **openBallern**. This is a local Discord setting. Check your activity sharing preferences in Discord to choose who can see it.
 
 ### Hosting a server
 

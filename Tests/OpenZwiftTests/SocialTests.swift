@@ -23,6 +23,14 @@ private final class SocialFixture: URLProtocol {
             """
         case "/v1/join":
             switch request.url?.host {
+            case "roam.invalid", "incomplete.invalid", "public.invalid", "range.invalid":
+                let room = request.url?.host == "public.invalid" ? "" : "GROUP"
+                let heading = request.url?.host == "incomplete.invalid" ? "null" : "92"
+                let latitude = request.url?.host == "range.invalid" ? 91 : 52
+                json = """
+                {"world":"gpx-0123456789abcdef0123456789abcdef","room":"\(room)","band":false,"distance":0,"demo":true,
+                 "roamLatitude":\(latitude),"roamLongitude":13,"roamBearing":\(heading)}
+                """
             case "expired.invalid": status = 401; json = #"{"error":"Expired"}"#
             case "bad.invalid": json = #"{"world":"azure","room":"bad/path","band":true,"distance":1,"demo":true}"#
             default: json = #"{"world":"azure","room":"GROUP","band":true,"distance":16123.5,"demo":true}"#
@@ -48,6 +56,83 @@ final class SocialTests: XCTestCase {
         client.address = "https://" + host
         await client.join(guest ? .guest : .login, email: "fixture@example.com", password: "pass-for-test")
         return client
+    }
+
+    @MainActor
+    func testRoamingJoinRequiresMapAndCanBeAbandonedBeforeStart() async throws {
+        let client = await fixture("roam.invalid")
+        defer { client.reset() }
+        client.room = "LOBBY"
+        client.banded = true
+        let game = Game(previewOnly: true, previewOnline: client)
+        game.source = .demo
+        let reply = await client.joinFriend("pal", tracks: [])
+        let destination = try XCTUnwrap(reply)
+        game.panel = .setup
+        game.start(join: destination)
+        XCTAssertEqual(client.room, "LOBBY", "A reply after leaving Friends must be ignored")
+        game.panel = .friends
+        game.start(join: destination)
+        XCTAssertEqual(game.panel, .setup)
+        XCTAssertTrue(game.liveEarth)
+        XCTAssertTrue(game.preview)
+        XCTAssertNotNil(game.ride.roam)
+        XCTAssertFalse(game.canStart)
+        XCTAssertFalse(client.riding)
+        XCTAssertTrue(client.shareLocation)
+        XCTAssertFalse(client.allowFriendsToJoin)
+        XCTAssertEqual(client.room, "GROUP")
+        game.start()
+        XCTAssertTrue(game.preview)
+        game.chooseWorld(.azure)
+        XCTAssertFalse(game.liveEarth)
+        XCTAssertEqual(client.room, "LOBBY")
+        XCTAssertTrue(client.banded)
+        XCTAssertFalse(client.shareLocation)
+    }
+
+    @MainActor
+    func testRejectsIncompletePublicOrInvalidRoamingJoins() async {
+        for host in ["incomplete.invalid", "public.invalid", "range.invalid"] {
+            let client = await fixture(host)
+            defer { client.reset() }
+            let reply = await client.joinFriend("pal", tracks: [])
+            XCTAssertNil(reply)
+            XCTAssertNotNil(client.socialError)
+            XCTAssertFalse(client.shareLocation)
+        }
+    }
+
+    @MainActor
+    func testQuickDemoRequiresUnchangedSelectionAndNoERG() async throws {
+        let client = await fixture()
+        defer { client.reset() }
+        await client.refreshSocial()
+        let friend = try XCTUnwrap(client.social?.friends.first)
+        let game = Game(previewOnly: true, previewOnline: client)
+        game.panel = .friends
+        game.source = .demo
+        let helper = FriendJoin()
+        game.startFreeERG = true
+        helper.start(.friend(friend), game: game, tracks: [], quick: true)
+        XCTAssertNil(helper.waiting)
+        game.startFreeERG = false
+        helper.start(.friend(friend), game: game, tracks: [], quick: true)
+        XCTAssertEqual(helper.waiting, .friend(friend.username))
+        game.panel = .setup
+        for _ in 0..<100 where helper.waiting != nil { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertNil(helper.waiting)
+        XCTAssertTrue(game.preview)
+        XCTAssertTrue(client.room.isEmpty)
+        game.panel = .friends
+        helper.start(.friend(friend), game: game, tracks: [], quick: true)
+        for _ in 0..<100 where helper.waiting != nil { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertNil(helper.waiting)
+        XCTAssertNil(helper.message)
+        XCTAssertFalse(game.preview)
+        XCTAssertEqual(game.ride.routeDistance, 123.5, accuracy: 0.01)
+        XCTAssertEqual(game.ride.distance, 0)
+        XCTAssertEqual(client.room, "GROUP")
     }
 
     @MainActor
@@ -303,7 +388,9 @@ final class SocialTests: XCTestCase {
         let live = try XCTUnwrap(a.social?.rides.first, a.socialError ?? "No live ride")
         XCTAssertEqual(live.routeName, "Training loop")
         let hostJoin = await a.joinScheduled(live, tracks: [route])
-        let entry = try XCTUnwrap(hostJoin, a.socialError ?? "No scheduled destination")
+        var entry = try XCTUnwrap(hostJoin, a.socialError ?? "No scheduled destination")
+        XCTAssertFalse(entry.listForInvitedFriends)
+        entry.listForInvitedFriends = true
         XCTAssertFalse(entry.room.isEmpty)
         XCTAssertTrue(a.apply(entry))
         XCTAssertTrue(a.inScheduledRide)
@@ -316,6 +403,7 @@ final class SocialTests: XCTestCase {
         await b.refreshSocial()
         let pending = try XCTUnwrap(b.social?.rides.first)
         XCTAssertTrue(pending.live)
+        XCTAssertEqual(b.social?.friends.first?.liveEvent, pending.id)
         let missing = await b.joinScheduled(pending, tracks: [])
         XCTAssertNil(missing)
         XCTAssertTrue(b.socialError?.contains("GPX") == true)

@@ -107,6 +107,7 @@ struct OnlinePane: View {
                     Toggle("Stay together", isOn: $online.banded).padding(.top, 6)
                 }
             }.disabled(!online.participate || online.riding)
+            FriendSharing(online: online, world: world)
             Group {
                 if !online.validRoom {
                     Text("Use up to 16 letters and numbers with no spaces.").foregroundStyle(Paint.orange)
