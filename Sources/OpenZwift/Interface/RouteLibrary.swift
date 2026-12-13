@@ -33,7 +33,7 @@ struct RouteLibrary: View {
             } else {
                 ScrollViewReader { reader in
                     ScrollView {
-                        LazyVStack(spacing: 5) {
+                        LazyVStack(spacing: browsingPremade ? 3 : 5) {
                             ForEach(routes) { route in
                                 row(route).id(route.id)
                             }
@@ -57,20 +57,31 @@ struct RouteLibrary: View {
             selected = route
             message = nil
         } label: {
-            HStack(spacing: 9) {
+            HStack(spacing: 7) {
                 RouteTrace(track: route, color: active ? Paint.orange : Paint.mint)
-                    .frame(width: 42, height: 34).accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(track.name).font(.system(size: 13, weight: .semibold)).lineLimit(1)
-                    Text(RideWorld.real(route).distanceLabel + "  ·  ↑ \(route.ascent) m")
-                        .digits(12).foregroundStyle(Paint.dim)
+                    .frame(width: browsingPremade ? 30 : 42, height: browsingPremade ? 19 : 34)
+                    .accessibilityHidden(true)
+                if browsingPremade {
+                    // The two Sunday rides include the nominal length in the
+                    // title. Keep actual GPX distances in one aligned column.
+                    let name = track.name.hasSuffix(" km") ? track.name.components(separatedBy: " · ")[0] : track.name
+                    Text(name).font(.system(size: 13, weight: .semibold)).lineLimit(1)
+                    Spacer(minLength: 0)
+                    Text(RideWorld.real(route).distanceLabel).digits(12)
+                        .foregroundStyle(active ? Paint.orange : Paint.dim).fixedSize()
+                } else {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(track.name).font(.system(size: 13, weight: .semibold)).lineLimit(1)
+                        Text(RideWorld.real(route).distanceLabel + "  ·  ↑ \(route.ascent) m")
+                            .digits(12).foregroundStyle(Paint.dim)
+                    }
+                    Spacer(minLength: 0)
                 }
-                Spacer(minLength: 0)
-                if active { Image(systemName: "checkmark.circle.fill").foregroundStyle(Paint.orange) }
-            }.padding(.horizontal, 8).padding(.vertical, 5).tile(active)
+                if active && !browsingPremade { Image(systemName: "checkmark.circle.fill").foregroundStyle(Paint.orange) }
+            }.padding(.horizontal, 8).padding(.vertical, browsingPremade ? 2.5 : 5).tile(active)
         }.buttonStyle(.plain)
             .accessibilityAddTraits(active ? .isSelected : [])
-            .help(route.name)
+            .help(route.name + "  ·  " + RideWorld.real(route).distanceLabel + "  ·  ↑ \(route.ascent) m")
     }
 }
 

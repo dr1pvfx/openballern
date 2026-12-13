@@ -50,7 +50,7 @@ Sign in to a member account under **Online** to contribute. Select your imported
 
 ## Premade courses
 
-Five [RSVE courses](Resources/RSVE/Tracks/README.md) represent six archived rides. The Norden Hausrunde plan was used twice. The short Nikolausfahrt course covers the recorded section. [Hamburg’s Außenalster loop](Resources/Hamburg.gpx) adds an 8.31 km city ride. All six courses share 249 regional tiles. Each zoom-14 Web Mercator tile has a raw DEFLATE-compressed `.map`, a satellite `.jpg` for Realistic and a [vegetation and street detail file](Resources/Vegetation/README.md). Both looks work offline and share elevation and geometry.
+Five [RSVE courses](Resources/RSVE/Tracks/README.md) represent six archived rides. The Norden Hausrunde plan was used twice. The short Nikolausfahrt course covers the recorded section. [Hamburg’s Außenalster loop](Resources/Hamburg.gpx) adds an 8.32 km city ride. All six courses share 249 regional tiles. Each zoom-14 Web Mercator tile has a raw DEFLATE-compressed `.map`, a satellite `.jpg` for Realistic and a [vegetation and street detail file](Resources/Vegetation/README.md). Both looks work offline and share elevation and geometry.
 
 OpenStreetMap tree points, tree rows and hedges give individual streets their shape. The renderer uses recorded height, crown diameter and leaf type where available. It fills gaps in woodland and orchards with generated trees, keeps trunks clear of the course and limits detail at a distance. Benches, bus stops and bike parking use mapped locations. See the [extraction notes](Resources/Vegetation/README.md) to rebuild this layer.
 

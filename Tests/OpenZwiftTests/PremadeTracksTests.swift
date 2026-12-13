@@ -12,7 +12,7 @@ final class PremadeTracksTests: XCTestCase {
             "Sonntagsrunde · 50 km", "Sonntagsrunde · 100 km", "Hamburg · Außenalster"
         ])
         XCTAssertEqual(Set(tracks.map(\.id)).count, 6)
-        for (track, km) in zip(tracks, [5.44, 50.32, 52.26, 50.06, 98.97, 8.31]) {
+        for (track, km) in zip(tracks, [5.44, 50.32, 52.26, 50.06, 98.97, 8.32]) {
             XCTAssertEqual(track.length / 1_000, km, accuracy: 0.1, track.name)
             XCTAssertGreaterThan(track.ascent, 0)
             XCTAssertGreaterThan(track.maxElevation - track.minElevation, 4)
