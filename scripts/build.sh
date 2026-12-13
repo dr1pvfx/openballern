@@ -4,7 +4,7 @@ cd "$(dirname "$0")/.."
 if [[ -z ${OPENBALLERN_HEAVY_TICKET:-} ]]; then
     exec ./scripts/heavy -- ./scripts/build.sh "$@"
 fi
-app="$PWD/dist/openballern.app"
+app="${OPENBALLERN_APP_OUTPUT:-$PWD/dist/openballern.app}"
 swift build -c release -j "$OPENBALLERN_JOBS" --product openballern \
     -Xswiftc -file-prefix-map -Xswiftc "$PWD=." \
     -Xswiftc -debug-prefix-map -Xswiftc "$PWD=."
@@ -19,7 +19,10 @@ for framework in LiveKitWebRTC RustLiveKitFFI; do
     codesign --force --sign - "$target"
 done
 ditto --norsrc --noextattr "$products/LiveKit_LiveKit.bundle" "$app/Contents/Resources/LiveKit_LiveKit.bundle"
+ditto --norsrc --noextattr "$products/Sparkle.framework" "$app/Contents/Frameworks/Sparkle.framework"
 cp -X Resources/Info.plist "$app/Contents/"
+# The release script restores the feed URL before signing with Developer ID.
+plutil -remove SUFeedURL "$app/Contents/Info.plist"
 cp -X Resources/Land.json Resources/Hamburg.gpx "$app/Contents/Resources/"
 cp -X Resources/Worlds/*.jpg "$app/Contents/Resources/Worlds/"
 mkdir -p "$app/Contents/Resources/RSVE/Tracks" "$app/Contents/Resources/RSVE/Maps"
