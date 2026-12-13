@@ -30,6 +30,9 @@ func main() {
 	}
 	defer db.Close()
 	app := newApp(db)
+	if err := app.links.configure(os.Getenv); err != nil {
+		log.Fatal(err)
+	}
 	app.trustProxy, app.maxRiders, app.maxPerIP = *trustProxy, *riders, *perIP
 	if *site != "" {
 		app.site, err = os.OpenRoot(*site)
