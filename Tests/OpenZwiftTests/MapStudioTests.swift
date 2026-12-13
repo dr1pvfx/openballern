@@ -111,6 +111,60 @@ final class MapStudioTests: XCTestCase {
         }
     }
 
+    func testAssistantFolderContainsOnlyTheHelperPromptAndAreaNumbers() throws {
+        let track = try track()
+        let region = MapRegion(track: track)
+        for style in MapStyle.allCases {
+            let folder = try region.saveBuilder(style, in: directory)
+            let names = try FileManager.default.contentsOfDirectory(atPath: folder.path)
+            XCTAssertEqual(names.sorted(), ["map-tiles.py", "prompt.txt", "tiles.json"])
+            let instructions = try String(contentsOf: folder.appendingPathComponent("prompt.txt"), encoding: .utf8)
+            XCTAssertTrue(instructions.hasSuffix(region.prompt(style)))
+            XCTAssertEqual(instructions.contains("--photos photos"), style == .realistic)
+            XCTAssertFalse(instructions.contains(track.name))
+            let json = try Data(contentsOf: folder.appendingPathComponent("tiles.json"))
+            XCTAssertEqual(try JSONDecoder().decode([[Int]].self, from: json), region.sorted.map { [$0.x, $0.y] })
+        }
+    }
+
+    @MainActor
+    func testRideControllerLoadsBothLooksOfflineAndClearsPreviousStyle() async throws {
+        let source = RealScenerySource(library: MapLibrary(directory: directory),
+                                        community: CommunityMaps(session: session()))
+        let scenery = RealScenery(source: source)
+        let track = try XCTUnwrap(RealTrack.premade().first)
+        defer { scenery.stop() }
+        for style in MapStyle.allCases {
+            scenery.mapStyle = style
+            XCTAssertNil(scenery.snapshot)
+            scenery.update(track: track, distance: 0, online: false, server: server)
+            for _ in 0..<200 {
+                if scenery.snapshot != nil { break }
+                try await Task.sleep(nanoseconds: 25_000_000)
+            }
+            XCTAssertEqual(scenery.snapshot?.trackID, track.id)
+            XCTAssertTrue(scenery.status.contains(style.title))
+        }
+        XCTAssertTrue(MapFixture.requests.withLock { $0.isEmpty })
+    }
+
+    func testRealisticTileRoundTripsThroughLocalImport() async throws {
+        let region = MapRegion(track: try XCTUnwrap(RealTrack.premade().first))
+        let library = MapLibrary(directory: directory.appendingPathComponent("tiles"))
+        let id = try XCTUnwrap(region.sorted.first)
+        let original = await library.bundled(id, style: .realistic)
+        let tile = try XCTUnwrap(original)
+        let file = directory.appendingPathComponent("realistic.json")
+        try JSONEncoder().encode(tile).write(to: file)
+        _ = try await library.install([file], in: region, style: .realistic)
+        let records = await library.records(in: region, style: .realistic)
+        let restored = try await library.reviewedTile(XCTUnwrap(records.first))
+        XCTAssertEqual(restored.photo, tile.photo)
+        XCTAssertEqual(restored.heights, tile.heights)
+        XCTAssertEqual(restored.objects.count, tile.objects.count)
+        XCTAssertEqual(restored.credit, tile.credit)
+    }
+
     func testValidateWholeBatchAndCheckForChangesBeforeSharing() async throws {
         let area = MapRegion(track: try track())
         let library = MapLibrary(directory: directory.appendingPathComponent("tiles"))

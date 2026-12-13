@@ -15,7 +15,7 @@ Choose **3D** beside the route name and move the preview slider to inspect local
 ## Generate with your own assistant
 
 1. Choose **AI generate map look**, select a style and click **Copy prompt**. Paste it into a local AI assistant that can retrieve geodata and run code to create files. The app makes no model calls. The prompt contains the nearby map tile numbers, which reveal the general area. It excludes the rider, route name, point sequence and activity file.
-2. Ask the assistant to resolve any gaps in coverage or missing attribution. Use only material you can redistribute. The [tile format](Server/Maps.md#version-1-tile) describes a complete geographic area. The prompt supplies the grid, projection and output limits.
+2. If your assistant can open folders, **Save builder** gives it a head start. Ask it to follow the saved `prompt.txt`. The new folder contains the prompt, `tiles.json` with the area numbers and a Python builder for both looks. The builder can download map and terrain data by tile number. Realistic also needs a folder of georeferenced JPEGs from your assistant. Ask it to verify coverage and attribution. Use only material you can redistribute. The [tile format](Server/Maps.md#version-1-tile) describes a complete geographic area.
 3. Choose **Import tiles** and select the JSON files for this route and look. Import up to 128 files at a time, with a 2 MiB limit per tile and 64 MiB total per batch. A tile that fails validation prevents installation of the batch. Importing the same region and style replaces its local version. You can import partial coverage.
 4. Choose **Use Realistic** or **Use Game look**, then **Use route**. The map applies to other routes through those areas too. Switch back to **Auto** at any time.
 

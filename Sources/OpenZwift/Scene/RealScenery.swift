@@ -12,7 +12,7 @@ final class RealScenery: ObservableObject {
     var mapStyle: MapStyle? {
         didSet { if mapStyle != oldValue { stop() } }
     }
-    private let source = RealScenerySource()
+    private let source: RealScenerySource
     private var activeServer: URL?
     private var task: Task<Void,Never>?
     private var activeID: String?
@@ -23,8 +23,10 @@ final class RealScenery: ObservableObject {
     private var retry = Date.distantFuture
     private var revision = 0
 
+    init(source: RealScenerySource = RealScenerySource()) { self.source = source }
+
     func update(track: RealTrack, distance: Double, online: Bool, roam: RoamPose? = nil,
-                server: OnlineServer = OnlineServer(OnlineServer.suggested)!) {
+                server: OnlineServer = .defaultMaps) {
         guard distance.isFinite, online || !track.isRoaming else { stop(); return }
         let host = online ? server.url : nil
         if activeID != track.id || activeServer != host {
@@ -255,7 +257,7 @@ actor RealScenerySource {
 
     func load(track: RealTrack,distance: Double,revision: Int,roam: RoamPose? = nil,
               online: Bool = true, style: MapStyle? = nil,
-              server: OnlineServer = OnlineServer(OnlineServer.suggested)!) async -> RealScenerySnapshot? {
+              server: OnlineServer = .defaultMaps) async -> RealScenerySnapshot? {
         if track.id != mapID {
             vectors.removeAll()
             mapID = track.id

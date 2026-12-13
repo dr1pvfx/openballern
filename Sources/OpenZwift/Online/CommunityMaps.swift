@@ -1,5 +1,9 @@
 import Foundation
 
+extension OnlineServer {
+    static let defaultMaps = OnlineServer(OnlineServer.suggested)!
+}
+
 /// Anonymous approved downloads use a separate session from explicit,
 /// authenticated submissions. Never follow a redirect with map data.
 actor CommunityMaps {

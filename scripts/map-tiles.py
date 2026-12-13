@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""Build a low-poly regional map pack from stripped GPX tracks. See MapStudio.md."""
+"""Build openballern game or realistic map tiles from XYZ tile numbers or GPX tracks."""
 import argparse
+import base64
 import functools
 import json
 import math
@@ -12,6 +13,17 @@ import zlib
 
 CREDIT = ("OpenFreeMap · © OpenMapTiles · © OpenStreetMap contributors (ODbL) "
           "https://osm.org/copyright · Mapzen terrain (EU-DEM)")
+
+
+def tile_list(path):
+    pairs = json.loads(path.read_bytes())
+    if not isinstance(pairs, list) or not pairs:
+        raise ValueError("expected an array of [x,y] pairs")
+    for pair in pairs:
+        if not isinstance(pair, list) or len(pair) != 2 or not all(
+                type(v) is int and 0 <= v < 16384 for v in pair):
+            raise ValueError("invalid zoom 14 tile coordinates")
+    return sorted(set(map(tuple, pairs)))
 
 
 def regions(tracks):
@@ -221,15 +233,26 @@ def objects(data):
     return result
 
 
-def build(keys, directory, output, pack):
+def photo(directory, x, y):
+    from PIL import Image
+    with Image.open(directory / f"{x}-{y}.jpg") as image:
+        if image.size != (256, 256) or image.format != "JPEG":
+            raise ValueError(f"expected a 256x256 JPEG for {x}/{y}")
+        return base64.b64encode(image.convert("RGB").tobytes()).decode("ascii")
+
+
+def build(keys, directory, output, pack, credit, photos):
     output.mkdir(exist_ok=True, parents=True)
     count = 0
     for i, (x, y) in enumerate(keys):
         if i % 20 == 0:
             print(f"Building {i + 1}/{len(keys)}", flush=True)
         features = objects((directory / f"{x}-{y}.pbf").read_bytes())
-        tile = dict(version=1, style="game", x=x, y=y, credit=CREDIT,
+        style = "realistic" if photos else "game"
+        tile = dict(version=1, style=style, x=x, y=y, credit=credit,
                     heights=heights(x, y, directory), objects=features)
+        if photos:
+            tile["photo"] = photo(photos, x, y)
         data = json.dumps(tile, ensure_ascii=False, separators=(",", ":"), allow_nan=False).encode()
         if len(data) > 2097152:
             raise ValueError("tile exceeds 2 MiB")
@@ -237,28 +260,40 @@ def build(keys, directory, output, pack):
             compressor = zlib.compressobj(9, wbits=-15)
             (output / f"{x}-{y}.map").write_bytes(compressor.compress(data) + compressor.flush())
         else:
-            (output / f"game-{x}-{y}.json").write_bytes(data)
+            (output / f"{style}-{x}-{y}.json").write_bytes(data)
         count += len(features)
     print(f"{len(keys)} tiles, {count} objects")
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("tracks", type=Path, nargs="+")
+    parser.add_argument("tracks", type=Path, nargs="*")
+    parser.add_argument("--tiles", type=Path, help="Local tiles.json with zoom 14 [x,y] pairs instead of GPX")
     parser.add_argument("--cache", type=Path, default=Path(".build/map-cache"))
     parser.add_argument("--download", action="store_true", help="Request public map and terrain tile IDs")
     parser.add_argument("--satellite", type=Path, help="Download German Sentinel-2 tile images to this directory")
     parser.add_argument("--output", type=Path, help="Build offline from cached data")
     parser.add_argument("--pack", action="store_true", help="Use raw deflate for bundled maps")
+    parser.add_argument("--photos", type=Path, help="Build realistic JSON from north-up 256x256 x-y.jpg tiles")
+    parser.add_argument("--credit", help="Combined credit for vectors, elevation and any imagery")
     args = parser.parse_args()
-    keys = regions(args.tracks)
+    if bool(args.tracks) == bool(args.tiles):
+        parser.error("provide either --tiles or GPX tracks")
+    if args.photos and (args.pack or not args.output):
+        parser.error("--photos requires --output without --pack")
+    if args.output and (args.tiles or args.photos) and not args.credit:
+        parser.error("supply --credit for all sources used in this area")
+    credit = args.credit if args.credit is not None else CREDIT
+    if not 1 <= len(credit.encode()) <= 240 or not credit.isprintable() or credit.strip() != credit:
+        parser.error("credit must be trimmed, single-line text up to 240 UTF-8 bytes")
+    keys = tile_list(args.tiles) if args.tiles else regions(args.tracks)
     print(f"{len(keys)} map regions", flush=True)
     if args.download:
         fetch(keys, args.cache)
     if args.satellite:
         satellite(keys, args.satellite)
     if args.output:
-        build(keys, args.cache, args.output, args.pack)
+        build(keys, args.cache, args.output, args.pack, credit, args.photos)
 
 
 if __name__ == "__main__":

@@ -140,6 +140,9 @@ struct MapStudio: View {
                     message = "Copied the prompt for \(region.ids.count) areas. Your GPX stays on this Mac."
                 } label: { Label("Copy prompt", systemImage: "doc.on.doc") }
                     .buttonStyle(Press(small: true))
+                Button { saveBuilder(region) } label: { Label("Save builder", systemImage: "folder.badge.plus") }
+                    .buttonStyle(Press(small: true))
+                    .help("Save the prompt, tile numbers and optional Python builder in a new folder for your assistant.")
                 Spacer()
                 Button { pick(region) } label: { Label("Import tiles", systemImage: "square.and.arrow.down") }
                     .buttonStyle(Press(small: true))
@@ -191,6 +194,21 @@ struct MapStudio: View {
     private func finish(_ look: MapStyle?) {
         apply(look)
         dismiss()
+    }
+
+    private func saveBuilder(_ region: MapRegion) {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.canCreateDirectories = true
+        panel.prompt = "Save builder here"
+        panel.message = "Choose where to create a folder for the local AI assistant. It contains the map area, prompt and Python builder."
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do {
+            let folder = try region.saveBuilder(style, in: url)
+            message = "Open \(folder.lastPathComponent) in your local assistant and ask it to follow prompt.txt."
+            NSWorkspace.shared.activateFileViewerSelecting([folder])
+        } catch { message = error.localizedDescription }
     }
 
     private func refresh(_ area: MapRegion, style current: MapStyle) async {

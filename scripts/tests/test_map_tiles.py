@@ -1,3 +1,4 @@
+import json
 from pathlib import Path
 import runpy
 import tempfile
@@ -8,6 +9,16 @@ builder = runpy.run_path(str(Path(__file__).parents[1] / "map-tiles.py"))
 
 
 class MapTilesTests(unittest.TestCase):
+    def test_kit_input_is_only_valid_tile_numbers(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp, "tiles.json")
+            for value in ([], {}, [[False, 1]], [[-1, 0]], [[0, 16384]], [[0.5, 1]], [[0, 1, 2]]):
+                path.write_text(json.dumps(value))
+                with self.assertRaises(ValueError):
+                    builder["tile_list"](path)
+            path.write_text("[[0,16383],[0,16383],[2,3]]")
+            self.assertEqual(builder["tile_list"](path), [(0, 16383), (2, 3)])
+
     def regions(self, points):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp, "test.gpx")

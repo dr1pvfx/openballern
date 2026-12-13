@@ -29,6 +29,43 @@ struct MapRegion: Sendable {
         ids.sorted { ($0.y, $0.x) < ($1.y, $1.x) }
     }
 
+    /// Save a self-contained starting point for assistants that can use
+    /// files. The app never launches Python or runs model output.
+    func saveBuilder(_ style: MapStyle, in parent: URL) throws -> URL {
+        let helper: URL
+        #if DEBUG
+        helper = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("scripts/map-tiles.py")
+        #else
+        guard let bundled = Bundle.main.url(forResource: "map-tiles", withExtension: "py") else {
+            throw CocoaError(.fileNoSuchFile)
+        }
+        helper = bundled
+        #endif
+        let access = parent.startAccessingSecurityScopedResource()
+        defer { if access { parent.stopAccessingSecurityScopedResource() } }
+        let folder = parent.appendingPathComponent("openballern-\(style.rawValue)-\(UUID().uuidString.prefix(6))",
+                                                   isDirectory: true)
+        let script = try Data(contentsOf: helper)
+        let directions = """
+        The rider supplied an optional local builder in this folder. Read map-tiles.py before use. It needs Python 3.9+, Requests, Pillow, Shapely 2 and mapbox-vector-tile 2. Use a local environment. Its --download option requests these tile numbers from OpenFreeMap and Mapzen terrain on AWS. Verify coverage, regional terrain credits and licenses. Improve the inputs or output with more precise survey data where available. Never invent credits.
+
+        \(style == .realistic ? "Prepare a photos directory with licensed north-up 256×256 x-y.jpg files matching tiles.json. Include imagery in CREDIT." : "")
+        Replace CREDIT with a valid combined credit for all sources. A starting command in this folder is
+        python3 map-tiles.py --tiles tiles.json --download --output results --credit "CREDIT"\(style == .realistic ? " --photos photos" : "")
+
+        \(prompt(style))
+        """
+        let files = ["map-tiles.py": script, "prompt.txt": Data(directions.utf8),
+                     "tiles.json": try JSONEncoder().encode(sorted.map { [$0.x, $0.y] })]
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false,
+                                                attributes: [.posixPermissions: 0o700])
+        for (name, data) in files {
+            try data.write(to: folder.appendingPathComponent(name), options: .withoutOverwriting)
+        }
+        return folder
+    }
+
     func prompt(_ style: MapStyle) -> String {
         let photo = style == .realistic
             ? "Build a realistic 3D landscape. Find licensed, georeferenced orthophotos. Reproject and crop each tile to 256×256 north-up pixels. Set photo to standard base64 of exactly 196608 raw sRGB RGB8 bytes in row-major order (no alpha, header or compression). Use measured building heights and plausible facade colors. Skip tiles missing imagery, never synthesize photographs."
@@ -43,7 +80,7 @@ struct MapRegion: Sendable {
         Write one UTF-8 JSON file under 2 MiB per tile named \(style.rawValue)-x-y.json. Use code to serialize and validate the arrays. The root must contain:
         version = 1, style = "\(style.rawValue)", x and y = integer XYZ indices, credit = trimmed single-line plain text naming sources, licenses and required attribution (1–240 UTF-8 bytes), heights = flat array of 4225 numeric elevations in meters (-600 to 9200), objects = array of mapped objects. Sample heights row-major from NW, including all four edges at u=column/64, v=row/64. \(style == .realistic ? "Include photo as described above." : "")
 
-        Each object has kind and points. Use normalized [u,v] pairs in [0,1] with no duplicate neighbors. Use building, water, forest, grass, farm or park for polygons (3+ points, nonzero area, do not repeat first point at end), road, cycleway, path or river for lines (2+), tree for a single point. Buildings require height in meters (1–1000) and may include color as #RRGGBB. Example object: {"kind":"building","height":12,"color":"#b58d6a","points":[[0.1,0.2],[0.12,0.2],[0.12,0.21],[0.1,0.21]]}. Keep under 257 points per object, 4000 objects and 32000 total points per tile. Preserve streets, bridges and important landmarks when simplifying. Verify alignment, elevation units, attribution and schema. Summarize coverage and the output folder for import.
+        Each object has kind and points. Use normalized [u,v] pairs in [0,1] with no duplicate neighbors. Use building, water, forest, grass, farm or park for polygons (3+ points, nonzero area, do not repeat first point at end), road, cycleway, path or river for lines (2+), tree for a single point. Buildings require height in meters (1–1000) and may include color as #RRGGBB. Example object: {"kind":"building","height":12,"color":"#b58d6a","points":[[0.1,0.2],[0.12,0.2],[0.12,0.21],[0.1,0.21]]}. Use at most 256 points per object, 4000 objects and 32000 total points per tile. No extra fields. Preserve streets, bridges and important landmarks when simplifying. Verify alignment, elevation units, attribution and schema. Summarize coverage and the output folder for import.
 
         Tiles [x,y] at z14:
         [\(sorted.map { "[\($0.x),\($0.y)]" }.joined(separator: ","))]
