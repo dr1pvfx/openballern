@@ -45,7 +45,6 @@ struct RealLifePane: View {
     @State private var targeted = false
     @State private var roaming = false
     @State private var gpxLive = false
-    @State private var graphics = GraphicsMode.game
 
     var body: some View {
         VStack(spacing:10) {
@@ -64,7 +63,7 @@ struct RealLifePane: View {
                 }
             }
             if roaming {
-                RoamLaunch(game: game, route: selected, graphics: $graphics)
+                RoamLaunch(game: game, route: selected)
             } else {
                 routes
             }
@@ -85,7 +84,6 @@ struct RealLifePane: View {
             roaming = game.world.track?.isRoaming == true
             // Roaming consent does not grant permission to upload GPX elevation samples.
             gpxLive = !roaming && game.liveEarth
-            graphics = game.graphicsMode
             mapStyle = game.scenery.mapStyle
             selected = roaming ? nil : game.world.track
             let includeSaved = !game.previewOnly
@@ -103,7 +101,6 @@ struct RealLifePane: View {
         }
         .sheet(item: $studio, onDismiss: { refresh &+= 1 }) { route in
             MapStudio(track: route, online: game.online, premade: premade.contains(route), apply: { look in
-                graphics = .game
                 mapStyle = look
                 inspecting = true
             }, style: mapStyle ?? .game)
@@ -159,20 +156,18 @@ struct RealLifePane: View {
                         }
                     }
                 }
-                GraphicsPicker(mode: graphics) { graphics = $0 }.disabled(busy)
-                if graphics == .game && selected != nil {
+                if selected != nil {
                     Picker("Map look", selection: $mapStyle) {
                         Text("Auto").tag(MapStyle?.none)
                         Text("Game look").tag(MapStyle?.some(.game))
                         Text("Realistic").tag(MapStyle?.some(.realistic))
                     }.labelsHidden().pickerStyle(.segmented).disabled(busy)
                 }
-                Text(graphics == .real ? "Real streams Apple Maps. 3D coverage varies." :
-                    (selected.map { premade.contains($0) } == true
+                Text(selected.map { premade.contains($0) } == true
                      ? "Both looks included offline. Live adds approved community maps."
-                     : "Local tiles first. Live adds approved maps. Use AI to build missing areas."))
+                     : "Local tiles first. Live adds approved maps. Use AI to build missing areas.")
                     .font(.system(size: 11.5)).foregroundStyle(Paint.dim).fixedSize(horizontal: false, vertical: true)
-                Toggle(graphics == .real ? "Live streets & weather" : "Live scenery & weather",isOn:$gpxLive)
+                Toggle("Live scenery & weather",isOn:$gpxLive)
                     .toggleStyle(.switch).font(.system(size:14,weight:.bold)).disabled(busy)
                 Text("Live sends tile IDs to map providers and the game server. Open-Meteo gets approximate weather locations and route samples for missing heights on import.")
                     .font(.system(size:11.5)).foregroundStyle(Paint.dim).fixedSize(horizontal:false,vertical:true)
@@ -182,18 +177,16 @@ struct RealLifePane: View {
                     HStack {
                         Text(t.name).font(.system(size:17,weight:.bold)).lineLimit(1)
                         Spacer()
-                        if graphics == .game {
-                            Picker("Preview", selection: $inspecting) {
-                                Text("Route").tag(false)
-                                Text("3D").tag(true)
-                            }.pickerStyle(.segmented).labelsHidden().frame(width: 110)
-                        }
+                        Picker("Preview", selection: $inspecting) {
+                            Text("Route").tag(false)
+                            Text("3D").tag(true)
+                        }.pickerStyle(.segmented).labelsHidden().frame(width: 110)
                         Button("Reverse") { reverse(t) }.buttonStyle(Press(small:true))
                         if tracks.contains(t) {
                             IconButton(icon:"trash",label:"Remove local route",size:30) { confirm = true }
                         }
                     }
-                    if inspecting && graphics == .game {
+                    if inspecting {
                         MapOverview(track: t, style: mapStyle, refresh: refresh).id(t.id)
                     } else {
                         TrackMapView(track:t,distance:0,overview:true)
@@ -208,7 +201,7 @@ struct RealLifePane: View {
                         Button { studio = t } label: {
                             Label("AI generate map look", systemImage: "sparkles")
                         }.buttonStyle(Press(small:true)).disabled(busy)
-                        if premade.contains(t) && graphics == .game {
+                        if premade.contains(t) {
                             Label("Offline 3D", systemImage: "checkmark.circle.fill")
                                 .foregroundStyle(Paint.mint).font(.system(size:12,weight:.semibold))
                         }
@@ -218,7 +211,6 @@ struct RealLifePane: View {
                             if game.world.track == t {
                                 game.scenery.mapStyle = mapStyle
                                 game.liveEarth = gpxLive
-                                game.setGraphics(graphics)
                             }
                         }.buttonStyle(Press(accent:true,small:true)).disabled(busy)
                     }
@@ -227,7 +219,7 @@ struct RealLifePane: View {
                 VStack(spacing:12) {
                     EarthMap(markers:[])
                     Text("Bring your own route").font(.system(size:18,weight:.bold))
-                    Text("Ride behind your bike in the game world or on Apple Maps. Try Hamburg in Real for 3D city scenery.")
+                    Text("Import a GPX file or try the Hamburg route. Turn on live scenery to add terrain, buildings and weather.")
                         .foregroundStyle(Paint.dim).multilineTextAlignment(.center).fixedSize(horizontal:false,vertical:true)
                 }.padding(16).tile(targeted)
             }
@@ -334,7 +326,7 @@ struct EarthSettings: View {
                         Text("Auto-steer to the GPX finish").foregroundStyle(Paint.dim).font(.system(size:12))
                     }
                 }
-                Toggle(game.graphicsMode == .real ? "Live streets & weather" : "Live scenery & weather",isOn:$game.liveEarth).toggleStyle(.switch)
+                Toggle("Live scenery & weather",isOn:$game.liveEarth).toggleStyle(.switch)
                     .help("Share nearby tile IDs with map providers and the game server, and approximate weather coordinates with Open-Meteo.")
             }
             if online.enabled && !online.room.isEmpty {

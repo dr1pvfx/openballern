@@ -1,32 +1,5 @@
 import SwiftUI
 
-struct GraphicsPicker: View {
-    let mode: GraphicsMode
-    let select: (GraphicsMode) -> Void
-
-    var body: some View {
-        HStack(spacing: 5) {
-            Text("GRAPHICS").captionStyle().padding(.trailing, 3)
-            ForEach(GraphicsMode.allCases, id: \.self) { choice in
-                Button { select(choice) } label: {
-                    HStack(spacing: 4) {
-                        Image(systemName: choice == .real ? "globe.europe.africa.fill" : "cube.fill")
-                            .foregroundStyle(choice == mode ? Paint.orange : Paint.dim)
-                        Text(choice.rawValue)
-                    }
-                    .font(.system(size: 13, weight: .bold)).frame(width: 74, height: 30)
-                    .tile(choice == mode)
-                }
-                .buttonStyle(.plain)
-                .accessibilityAddTraits(choice == mode ? .isSelected : [])
-                .help(choice == .real
-                      ? "Stream this virtual area from Apple Maps. 3D terrain and buildings depend on coverage."
-                      : "Ride in the game’s 3D scene with your bike and rider.")
-            }
-        }.fixedSize()
-    }
-}
-
 struct EarthHUD: View {
     @ObservedObject var game: Game
     @ObservedObject var scenery: RealScenery
@@ -72,25 +45,20 @@ struct EarthHUD: View {
                 Text(conditions.status).foregroundStyle(Paint.dim).font(.system(size:12))
             }
             HStack(spacing:5) {
-                if game.graphicsMode == .real {
-                    Image(systemName: "camera.fill").foregroundStyle(Paint.mint)
-                    Text("Apple Maps · Chase")
-                } else {
-                    Circle().fill(scenery.snapshot == nil ? Paint.gold : Paint.mint).frame(width:6,height:6)
-                    Text(scenery.status).lineLimit(1).minimumScaleFactor(0.75)
-                    if let sources = scenery.snapshot?.mapCredits, !sources.isEmpty {
-                        Button { credits.toggle() } label: {
-                            Image(systemName: "info.circle").foregroundStyle(Paint.mint)
-                        }.buttonStyle(.plain).accessibilityLabel("Map credits").help(sources.joined(separator: "\n"))
-                        .popover(isPresented: $credits) {
-                            VStack(alignment: .leading, spacing: 8) {
-                                Text("Map credits").font(.headline)
-                                ForEach(sources, id: \.self) { Text($0).textSelection(.enabled) }
-                                if sources.contains(where: { $0.contains("EU-DEM") }) {
-                                    Text(MapLibrary.elevationCredit)
-                                }
-                            }.fixedSize(horizontal: false, vertical: true).frame(width: 320).padding()
-                        }
+                Circle().fill(scenery.snapshot == nil ? Paint.gold : Paint.mint).frame(width:6,height:6)
+                Text(scenery.status).lineLimit(1).minimumScaleFactor(0.75)
+                if let sources = scenery.snapshot?.mapCredits, !sources.isEmpty {
+                    Button { credits.toggle() } label: {
+                        Image(systemName: "info.circle").foregroundStyle(Paint.mint)
+                    }.buttonStyle(.plain).accessibilityLabel("Map credits").help(sources.joined(separator: "\n"))
+                    .popover(isPresented: $credits) {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text("Map credits").font(.headline)
+                            ForEach(sources, id: \.self) { Text($0).textSelection(.enabled) }
+                            if sources.contains(where: { $0.contains("EU-DEM") }) {
+                                Text(MapLibrary.elevationCredit)
+                            }
+                        }.fixedSize(horizontal: false, vertical: true).frame(width: 320).padding()
                     }
                 }
                 Spacer()
@@ -98,12 +66,10 @@ struct EarthHUD: View {
                     Text(String(format:"%.0f m",ride.roam?.pose.elevation ?? track.elevation(at:ride.routeDistance)))
                 }
             }.font(.system(size:11,weight:.medium)).foregroundStyle(Paint.dim)
-            if game.graphicsMode == .game,
-               scenery.snapshot?.mapCredits.contains(where: { $0.contains(MapLibrary.satelliteCredit) }) == true {
+            if scenery.snapshot?.mapCredits.contains(where: { $0.contains(MapLibrary.satelliteCredit) }) == true {
                 Text(MapLibrary.satelliteCredit).font(.system(size: 10)).foregroundStyle(Paint.dim)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            GraphicsPicker(mode: game.graphicsMode, select: game.setGraphics)
         }.padding(13).frame(width:262).glass(15)
     }
 }
