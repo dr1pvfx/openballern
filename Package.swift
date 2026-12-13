@@ -6,11 +6,13 @@ let package = Package(
     platforms: [.macOS(.v14)],
     products: [.executable(name: "openballern", targets: ["OpenZwift"])],
     dependencies: [
-        .package(url: "https://github.com/livekit/client-sdk-swift.git", exact: "2.21.0")
+        .package(url: "https://github.com/livekit/client-sdk-swift.git", exact: "2.21.0"),
+        .package(url: "https://github.com/sparkle-project/Sparkle", exact: "2.11.0")
     ],
     targets: [
         .executableTarget(name: "OpenZwift", dependencies: [
-            .product(name: "LiveKit", package: "client-sdk-swift")
+            .product(name: "LiveKit", package: "client-sdk-swift"),
+            .product(name: "Sparkle", package: "Sparkle")
         ], linkerSettings: [
             .unsafeFlags(["-Xlinker", "-rpath", "-Xlinker", "@executable_path/../Frameworks"])
         ]),
