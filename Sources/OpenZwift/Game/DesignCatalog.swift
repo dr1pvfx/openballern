@@ -1,0 +1,177 @@
+import Foundation
+
+/// One schema for the garage, local MCP bridge and incoming cosmetic data.
+/// Optional fields layer over the original level rewards, so old saves keep their look.
+struct DesignField: Identifiable {
+    enum Kind: String { case color, choice, text, logo }
+    let key, label, group: String
+    let kind: Kind
+    var options: [String] = []
+    var sample: UInt32 = 0
+    var id: String { key }
+    var levels: [String:Int] = [:]
+    var read: ((RiderKit) -> String)?
+    var write: ((inout RiderKit, String) -> Void)?
+
+    static func choice(_ key: String, _ label: String, _ group: String, _ options: [String]) -> Self {
+        Self(key:key, label:label, group:group, kind:.choice, options:options)
+    }
+    static func color(_ key: String, _ label: String, _ group: String, _ sample: UInt32) -> Self {
+        Self(key:key, label:label, group:group, kind:.color, sample:sample)
+    }
+    static func text(_ key: String, _ label: String, _ group: String) -> Self {
+        Self(key:key, label:label, group:group, kind:.text)
+    }
+    static func logo(_ key: String, _ label: String, _ group: String) -> Self {
+        Self(key:key, label:label, group:group, kind:.logo, options:KitDecal.symbols)
+    }
+
+    /// The original options also remain addressable by name via MCP.
+    static func base<T: KitOption>(_ key: String, _ label: String, _ path: WritableKeyPath<RiderKit,T>) -> Self {
+        var field = choice(key, label, "Originals", T.allCases.map(\.rawValue))
+        field.levels = Dictionary(uniqueKeysWithValues: T.allCases.map { ($0.rawValue, $0.level) })
+        field.read = { kit in
+            if (key == "frame" && kit.factoryPaint == true) || (key == "wheels" && kit.factoryWheels == true) { return "" }
+            return kit[keyPath:path].rawValue
+        }
+        field.write = { kit, value in
+            kit[keyPath:path] = T(rawValue:value) ?? RiderKit.standard[keyPath:path]
+            if key == "frame" { kit.factoryPaint = value.isEmpty }
+            if key == "wheels" { kit.factoryWheels = value.isEmpty }
+        }
+        return field
+    }
+
+    func validated(_ input: String) throws -> String {
+        if input.isEmpty { return input }
+        switch kind {
+        case .color:
+            if input.utf8.count == 7, input.hasPrefix("#"), input.dropFirst().utf8.allSatisfy({
+                (48...57).contains($0) || (65...70).contains($0) || (97...102).contains($0)
+            }) { return input.uppercased() }
+        case .text:
+            if input.utf8.count <= 72, input.count <= DesignCatalog.textLimit,
+               input.unicodeScalars.allSatisfy({ !CharacterSet.controlCharacters.contains($0)
+                   && !CharacterSet.newlines.contains($0) }) { return input }
+        case .logo:
+            if KitDecal.unpack(input) != nil { return input }
+            fallthrough
+        case .choice:
+            if options.contains(input) { return input }
+        }
+        throw DesignError.invalid(key)
+    }
+}
+
+enum DesignError: LocalizedError {
+    case invalid(String)
+    var errorDescription: String? {
+        switch self {
+        case .invalid(let key): return "Check the field “\(key)” against designer_catalog."
+        }
+    }
+}
+
+enum DesignCatalog {
+    static let textLimit = 18
+    static let sections = ["jersey", "rider", "bike"]
+    private static let club: DesignField = {
+        var f = DesignField.choice("clubBike", "Club frame", "Frames", ClubBike.allCases.map(\.rawValue))
+        f.read = { $0.model.rawValue }
+        f.write = { kit, value in kit.select(ClubBike(rawValue:value) ?? .terraRace) }
+        return f
+    }()
+
+    static let base: [[DesignField]] = [
+        [.base("jersey", "Jersey", \.jersey), .base("pattern", "Pattern", \.pattern)],
+        [.base("skin", "Skin tone", \.skin), .base("build", "Build", \.build),
+         .base("helmet", "Helmet", \.helmet), .base("shell", "Shell", \.shell),
+         .base("shorts", "Shorts", \.shorts), .base("socks", "Socks", \.socks)],
+        [club, .base("frame", "Frame paint", \.frame), .base("bike", "Livery", \.bike),
+         .base("wheels", "Wheelset", \.wheels)]
+    ]
+    static let custom = [jerseyFields, riderFields, bikeFields]
+    static let fields = sections.indices.flatMap { base[$0] + custom[$0] }
+    private static let byKey = Dictionary(uniqueKeysWithValues: fields.map { ($0.key, $0) })
+    private static let overrides = [
+        "jersey": ["jerseyColor"], "pattern": ["jerseyPattern"], "helmet": ["helmetColor"],
+        "skin": ["skinColor"], "build": ["physique"], "socks": ["socksColor"], "shorts": ["shortsColor"],
+        "frame": ["frameColor"], "wheels": ["frontWheel", "rearWheel"]
+    ]
+
+    static func describe(section: String?, level: Int) -> [[String:Any]] {
+        var result = [[String:Any]]()
+        for i in sections.indices where section == nil || section == sections[i] {
+            for field in base[i] + custom[i] {
+                var info: [String:Any] = ["key":field.key, "label":field.label, "group":field.group,
+                                         "section":sections[i], "kind":field.kind.rawValue]
+                if !field.options.isEmpty { info["options"] = field.options }
+                if field.kind == .text { info["maxLength"] = textLimit }
+                if field.kind == .color { info["format"] = "#RRGGBB" }
+                if field.kind == .logo { info["custom"] = "mask: + base64 of 32 × 32 bits, top row first, MSB first" }
+                if !field.levels.isEmpty { info["lockedUntilLevel"] = field.levels.filter { $0.value > level } }
+                result.append(info)
+            }
+        }
+        return result
+    }
+
+    static func values(_ kit: RiderKit) -> [String:String] {
+        var result = kit.design ?? [:]
+        for field in base.joined() { result[field.key] = field.read?(kit) }
+        return result
+    }
+
+    /// Patches are atomic and order independent. Changing frame restores the stock build
+    /// first. A specific part in the same patch always wins over a general wheelset.
+    static func applying(_ changes: [String:String], to original: RiderKit) throws -> RiderKit {
+        var kit = original
+        if let model = changes["clubBike"] {
+            club.write?(&kit, try club.validated(model))
+        }
+        for f in base.joined() where f.key != "clubBike" {
+            guard let raw = changes[f.key] else { continue }
+            f.write?(&kit, try f.validated(raw))
+            for key in overrides[f.key] ?? [] { kit.design?[key] = nil }
+        }
+        var values = kit.design ?? [:]
+        for (key, raw) in changes {
+            guard let f = byKey[key] else { throw DesignError.invalid(key) }
+            guard f.write == nil else { continue }
+            let value = try f.validated(raw)
+            values[key] = value.isEmpty ? nil : value
+        }
+        kit.design = values.isEmpty ? nil : values
+        return kit
+    }
+}
+
+extension RiderKit {
+    var jerseyRGB: UInt32 { designRGB("jerseyColor") ?? jersey.rgb }
+    func designValue(_ key: String) -> String? { design?[key] }
+    func designRGB(_ key: String) -> UInt32? {
+        guard let value = design?[key], value.utf8.count == 7, value.first == "#" else { return nil }
+        return UInt32(value.dropFirst(), radix:16)
+    }
+}
+
+extension DesignCatalog {
+    /// Curated starting points. Only the listed cosmetics change, never the rider's features, name or race number.
+    static let presets: [String:[String:String]] = [
+        "Apex": ["jerseyColor":"#172436","graphicColor":"#FF5B28","accentColor":"#FFEFA8","jerseyPattern":"Prism",
+                 "sleeveColor":"#FF5B28","cuffColor":"#152030","cuffStyle":"Twin","jerseyLogo":"Peak",
+                 "helmetColor":"#FF5B28","frameColor":"#151A26","frameAccent":"#FF5B28","framePattern":"Dash",
+                 "groupset":"SRAM RED AXS","frontWheel":"Zipp 404","rearWheel":"Zipp 858","bars":"Aero",
+                 "frameLogo":"Peak","logoColor":"#FF5B28","rimDecalColor":"#FFF4E6","hubColor":"#FF5B28"],
+        "Aurora": ["jerseyColor":"#4833A9","graphicColor":"#1FE1CC","accentColor":"#B4FE42","jerseyPattern":"Pulse",
+                   "sleeveColor":"#312366","cuffColor":"#1FE1CC","cuffStyle":"Tricolor","jerseyLogo":"Bolt",
+                   "helmetColor":"#1FE1CC","frameColor":"#5837AF","frameAccent":"#22E2C6","framePattern":"Fade",
+                   "groupset":"Shimano Dura-Ace Di2","frontWheel":"ENVE SES 4.5","rearWheel":"ENVE SES 6.7",
+                   "bars":"Gravel flare","frameLogo":"Bolt","logoColor":"#B4FE42","hubColor":"#1FE1CC","rimDecalColor":"#76FFDE"],
+        "Sunset": ["jerseyColor":"#862644","graphicColor":"#FF7449","accentColor":"#FFCF67","jerseyPattern":"Sunrise",
+                   "sleeveColor":"#862644","cuffColor":"#FFCF67","cuffStyle":"Plain","jerseyLogo":"Sun",
+                   "helmetColor":"#FFCF67","frameColor":"#FFCF67","frameAccent":"#D83455","framePattern":"Split",
+                   "groupset":"Campagnolo Super Record","frontWheel":"Campagnolo Bora Ultra","rearWheel":"Campagnolo Bora Ultra",
+                   "bars":"Compact","frameLogo":"Sun","logoColor":"#862644","hubColor":"#B73349","rimDecalColor":"#FFE8C5"]
+    ]
+}

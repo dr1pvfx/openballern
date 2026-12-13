@@ -1,0 +1,246 @@
+import SwiftUI
+
+struct Profiles: View {
+    @ObservedObject var game: Game
+    @State private var draft = Rider()
+    @State private var measurements = BodyDraft(Rider())
+    private var ready: Bool {
+        draft.valid && measurements.message == nil && (game.preview || draft.id == game.library.active)
+    }
+
+    private func select(_ rider: Rider) {
+        draft = rider
+        measurements = BodyDraft(rider)
+    }
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 20) {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack {
+                    Text("RIDERS").captionStyle()
+                    Spacer()
+                    Button("New rider") { select(Rider(name: "")) }.buttonStyle(Press(small: true))
+                }
+                ScrollView {
+                    VStack(spacing: 7) {
+                        ForEach(game.library.riders) { rider in
+                            Button { select(rider) } label: {
+                                HStack(spacing: 10) {
+                                    Image(systemName: "tshirt.fill").font(.title2).foregroundStyle((rider.kit ?? .standard).jerseyColor)
+                                    Text(rider.name).fontWeight(.bold).lineLimit(1)
+                                    Spacer()
+                                    if rider.id == game.library.active { Text("ACTIVE").captionStyle(Paint.mint) }
+                                }.padding(12).tile(rider.id == draft.id)
+                            }.buttonStyle(.plain)
+                        }
+                    }
+                }
+                Label("Measurements stay on this Mac.", systemImage: "lock.fill").font(.caption).foregroundStyle(Paint.dim)
+                Text("FTP sets power zones. Weight affects climbing speed. Preview your fit in Garage → Rider.")
+                    .font(.system(size: 12)).lineSpacing(2).foregroundStyle(Paint.dim).fixedSize(horizontal: false, vertical: true)
+            }.frame(width: 264)
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 12) {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("DISPLAY NAME").captionStyle()
+                        TextField("Rider name", text: $draft.name).fieldStyle()
+                    }
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("FTP  /  W").captionStyle()
+                        TextField("220", value: $draft.ftp, format: .number.grouping(.never)).fieldStyle()
+                    }.frame(width: 120)
+                }
+                BodyEditor(draft: $measurements, compact: true)
+                Spacer(minLength: 0)
+                HStack {
+                    if !game.preview && draft.id != game.library.active {
+                        Text("Finish your ride to switch riders.").foregroundStyle(Paint.dim)
+                    } else if !draft.valid {
+                        Text("Use a name up to 30 characters and 40–600 W FTP.").foregroundStyle(Paint.gold)
+                    } else if let kg = measurements.kg {
+                        Text(String(format: "%.2f W/kg", Double(draft.ftp) / kg)).digits(18).foregroundStyle(Paint.mint)
+                    }
+                    Spacer()
+                    Button("Save and use") {
+                        guard measurements.apply(to: &draft) else { return }
+                        game.saveRider(draft)
+                        game.panel = .setup
+                    }.buttonStyle(Press(accent: true, small: true)).disabled(!ready)
+                }.font(.system(size: 12))
+            }.padding(15).tile()
+        }.frame(width: 780, height: 365).font(.system(size: 14)).onAppear { select(game.library.rider) }
+    }
+}
+
+private struct GarminExport: View {
+    let game: Game
+    let ride: RideSummary
+    var small = false
+
+    var body: some View {
+        if ride.exportKind == .realLife {
+            HStack(spacing:3) {
+                Button { game.garmin(ride) } label: {
+                    Label("Garmin",systemImage:"map.fill")
+                }.buttonStyle(Press(small:small))
+                    .help("Reveal the ridden GPX section as a road cycling FIT and open Garmin Connect Import Data")
+                Menu {
+                    Button("Road cycling with GPX map") { game.garmin(ride) }
+                    Button("Virtual cycling without a map") { game.garmin(ride,kind:.virtual) }
+                } label: {
+                    Image(systemName:"chevron.down").font(.caption.bold()).frame(width:24,height:small ? 33 : 44).tile()
+                }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                    .accessibilityLabel("Garmin export options")
+            }
+        } else {
+            Button("Garmin") { game.garmin(ride) }.buttonStyle(Press(small:small))
+                .help("Reveal the FIT file and open Garmin Connect Import Data")
+        }
+    }
+}
+
+struct History: View {
+    @ObservedObject var game: Game
+    var body: some View {
+        let rides = game.library.history.filter { $0.riderID == game.library.active }
+        VStack(alignment: .leading, spacing: 15) {
+            HStack {
+                Text("Ride history").font(.system(size: 23, weight: .bold))
+                Spacer()
+                Text((rides.count == 1 ? "1 ride" : "\(rides.count) rides") + "  ·  " + String(format: "%.1f km", rides.reduce(0) { $0 + $1.distance } / 1000))
+                    .digits(17).foregroundStyle(Paint.mint)
+            }
+            if rides.isEmpty {
+                VStack(spacing: 10) {
+                    Image(systemName: "flag.checkered").font(.largeTitle).foregroundStyle(Paint.mint)
+                    Text("No recorded rides for this rider yet.").font(.headline)
+                    Text("Finish a Bluetooth ride to save it here.").foregroundStyle(Paint.dim)
+                }.frame(maxWidth: .infinity, maxHeight: .infinity).tile()
+            } else {
+                ScrollView {
+                    VStack {
+                        ForEach(rides) { item in
+                            HStack {
+                                VStack(alignment: .leading, spacing: 4) {
+                                    let mapped = item.exportKind == .realLife
+                                    Text(mapped ? item.courseName : item.title).font(.headline).lineLimit(1)
+                                    Text(item.date.formatted(date: .abbreviated, time: .shortened) + "  ·  " + (mapped ? item.title : item.courseName))
+                                        .foregroundStyle(Paint.dim)
+                                }
+                                Spacer()
+                                Text(durationText(item.duration)).digits(15)
+                                Text(String(format: "%.2f km", item.distance / 1000)).digits(15).frame(width: 100)
+                                Text("\(item.average) W").digits(15).frame(width: 69)
+                                Button("Strava") { game.exportRide = item }
+                                    .buttonStyle(Press(accent: true, small: true))
+                                GarminExport(game:game,ride:item,small:true)
+                                Button("CSV") { NSWorkspace.shared.activateFileViewerSelecting([Library.csvURL(item)]) }
+                                    .buttonStyle(Press(small: true))
+                            }.padding(14).tile()
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+struct FinishView: View {
+    @ObservedObject var game: Game
+    let result: RideSummary
+
+    var body: some View {
+        HStack(spacing: 14) {
+            summary
+            if let rewards = game.rewards { RewardPanel(game: game, rewards: rewards) }
+        }
+    }
+
+    private var summary: some View {
+        VStack(spacing: 22) {
+            HStack {
+                Brand()
+                Spacer()
+                Text(result.input.uppercased()).captionStyle(Paint.mint)
+            }
+            VStack(spacing: 7) {
+                Image(systemName: "flag.checkered").font(.system(size: 35)).foregroundStyle(Paint.orange)
+                Text(game.ride.routeComplete ? "Route complete" : result.title).font(.system(size: 28, weight: .heavy, design: .rounded)).lineLimit(1)
+                Text(result.courseName + "  ·  " + game.ride.rider.name).foregroundStyle(Paint.dim).lineLimit(2)
+            }
+            if let time = result.bestSprint {
+                Label(String(format: "Best 200 m sprint  ·  %.2f s", time), systemImage: "flag.checkered")
+                    .font(.system(size: 14, weight: .bold)).foregroundStyle(Paint.mint)
+            }
+            Grid(horizontalSpacing: 12, verticalSpacing: 12) {
+                GridRow {
+                    item("DISTANCE", String(format: "%.2f km", result.distance / 1000))
+                    item("TIME", durationText(result.duration))
+                    item("CLIMB", "\(Int(result.ascent)) m")
+                }
+                GridRow {
+                    item("AVG POWER", "\(result.average) W")
+                    item("PEAK POWER", "\(result.peak) W")
+                    item("WORK", "\(result.kilojoules) kJ")
+                }
+            }
+            if game.ride.source == .bluetooth {
+                if game.previewOnly {
+                    Text("Simulated trainer ride  ·  Offline preview").foregroundStyle(Paint.dim)
+                } else { ReleaseLabel(devices: game.devices) }
+            }
+            if game.ride.source == .demo {
+                Text("Demo ride · Your profile and history are unchanged.").foregroundStyle(Paint.dim)
+            } else if let estimate = result.ftp {
+                HStack {
+                    Text("Estimated FTP   \(estimate) W").digits(19).foregroundStyle(Paint.mint)
+                    Spacer()
+                    if (40...600).contains(estimate) {
+                        Button(game.library.rider.ftp == estimate ? "Applied" : "Use this FTP") { game.applyFTP() }
+                            .buttonStyle(Press(small: true)).disabled(game.library.rider.ftp == estimate)
+                    }
+                }
+            } else if game.ride.mode.isTest {
+                Text("No estimate. A full, uninterrupted measurement is required.").foregroundStyle(Paint.dim)
+            }
+            HStack {
+                if game.library.history.contains(where: { $0.id == result.id }) {
+                    Button("Strava") { game.exportRide = result }.buttonStyle(Press())
+                    GarminExport(game:game,ride:result)
+                    Button("CSV") { NSWorkspace.shared.activateFileViewerSelecting([Library.csvURL(result)]) }
+                        .buttonStyle(Press())
+                }
+                if game.rewards == nil {
+                    Button("Career") { game.openCareer() }.buttonStyle(Press())
+                }
+                Spacer()
+                Button("New ride") { game.changeRide() }.buttonStyle(Press(accent: true))
+            }
+        }.padding(28).frame(width: 580).glass(22)
+    }
+
+    private func item(_ label: String, _ value: String) -> some View {
+        VStack(spacing: 6) {
+            Text(label).captionStyle()
+            Text(value).digits(21)
+        }.frame(maxWidth: .infinity).padding(.vertical, 14).tile()
+    }
+}
+
+struct ReleaseLabel: View {
+    @ObservedObject var devices: BikeDevices
+    var body: some View {
+        if devices.releasing {
+            HStack {
+                ProgressView().controlSize(.small)
+                Text("Waiting for the trainer to release…")
+            }
+        } else if devices.resetAcknowledged {
+            Label("Trainer acknowledged reset", systemImage: "checkmark.circle.fill")
+                .foregroundStyle(Paint.mint)
+        } else {
+            Label("Trainer reset unconfirmed · " + devices.controlStatus, systemImage: "exclamationmark.triangle")
+                .foregroundStyle(.yellow).lineLimit(2)
+        }
+    }
+}

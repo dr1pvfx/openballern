@@ -1,0 +1,241 @@
+import SwiftUI
+import UniformTypeIdentifiers
+
+enum RealResources {
+    static func url(_ file: String, in directory: String? = nil) -> URL {
+        if let bundled = Bundle.main.url(forResource:file,withExtension:nil,subdirectory:directory) {
+            return bundled
+        }
+        // SwiftPM CLI and tests run without an app bundle. Keep source tree
+        // locations out of distributed executables.
+        #if DEBUG
+        let root = URL(fileURLWithPath:#filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent()
+        #else
+        let root = URL(fileURLWithPath: FileManager.default.currentDirectoryPath, isDirectory:true)
+        #endif
+        return root.appendingPathComponent("Resources", isDirectory:true)
+            .appendingPathComponent(directory ?? "", isDirectory:true).appendingPathComponent(file)
+    }
+
+    static func read(_ url: URL, online: Bool) async throws -> RealTrack {
+        guard url.isFileURL, url.pathExtension.lowercased() == "gpx" else { throw RealTrackError.format }
+        let access = url.startAccessingSecurityScopedResource()
+        defer { if access { url.stopAccessingSecurityScopedResource() } }
+        let values = try url.resourceValues(forKeys:[.fileSizeKey,.isRegularFileKey])
+        guard values.isRegularFile == true, let size = values.fileSize, size <= 32*1024*1024 else { throw RealTrackError.limits }
+        let data = try Data(contentsOf:url,options:.mappedIfSafe)
+        return try await RealTrack.parse(data,name:url == self.url("Hamburg.gpx") ? "Hamburg · Außenalster" : url.deletingPathExtension().lastPathComponent,online:online)
+    }
+}
+
+struct RealLifePane: View {
+    @ObservedObject var game: Game
+    @State private var tracks = [RealTrack]()
+    @State private var selected: RealTrack?
+    @State private var busy = false
+    @State private var importing: Task<Void,Never>?
+    @State private var message: String?
+    @State private var confirm = false
+    @State private var targeted = false
+
+    var body: some View {
+        VStack(spacing:10) {
+            HStack {
+                Label("Real Life",systemImage:"map.fill").font(.system(size:22,weight:.heavy,design:.rounded))
+                Spacer()
+                Button("Worlds") { game.panel = .worlds }.buttonStyle(Press(small:true))
+                Button("Try Hamburg") { read(RealResources.url("Hamburg.gpx")) }.buttonStyle(Press(small:true)).disabled(busy)
+                Button { pick() } label: { Label("Import GPX",systemImage:"square.and.arrow.down") }
+                    .buttonStyle(Press(accent:true,small:true)).disabled(busy)
+            }
+            HStack(alignment:.top,spacing:14) {
+                VStack(alignment:.leading,spacing:8) {
+                    HStack {
+                        Text("ROUTES ON THIS MAC").captionStyle()
+                        Spacer()
+                        if busy { ProgressView().controlSize(.small) }
+                    }
+                    ScrollView {
+                        LazyVStack(spacing:5) {
+                            if tracks.isEmpty {
+                                Text("Drop a GPX here, or try the Hamburg ride. Routes are saved locally for reuse.")
+                                    .font(.system(size:13)).foregroundStyle(Paint.dim).frame(maxWidth:.infinity,alignment:.leading).padding(10).tile()
+                            }
+                            ForEach(tracks) { track in
+                                Button { selected = track; message = nil } label: {
+                                    HStack {
+                                        VStack(alignment:.leading,spacing:3) {
+                                            Text(track.name).fontWeight(.semibold).lineLimit(1)
+                                            Text(RideWorld.real(track).distanceLabel+"  ·  ↑ \(track.ascent) m")
+                                                .foregroundStyle(Paint.dim).digits(12)
+                                        }
+                                        Spacer()
+                                        if selected == track { Image(systemName:"checkmark.circle.fill").foregroundStyle(Paint.orange) }
+                                    }.padding(9).tile(selected == track)
+                                }.buttonStyle(.plain)
+                            }
+                        }
+                    }
+                    Toggle("Live scenery & weather",isOn:$game.liveEarth)
+                        .toggleStyle(.switch).font(.system(size:14,weight:.bold)).disabled(busy)
+                    Text("Online sends nearby tile IDs and approximate weather coordinates. Missing heights use route samples at Open-Meteo on import.")
+                        .font(.system(size:11.5)).foregroundStyle(Paint.dim).fixedSize(horizontal:false,vertical:true)
+                }.frame(width:263)
+                if let t = selected {
+                    VStack(alignment:.leading,spacing:8) {
+                        HStack {
+                            Text(t.name).font(.system(size:17,weight:.bold)).lineLimit(1)
+                            Spacer()
+                            Button("Reverse") { reverse(t) }.buttonStyle(Press(small:true))
+                            IconButton(icon:"trash",label:"Remove local route",size:30) { confirm = true }
+                        }
+                        TrackMapView(track:t,distance:0,overview:true)
+                        HStack {
+                            Text(RideWorld.real(t).distanceLabel+"   ↑ \(t.ascent) m").digits(15)
+                            Spacer()
+                            Text(t.elevationNote).foregroundStyle(Paint.dim).lineLimit(2).font(.system(size:11))
+                        }
+                        ProfileGraph(distance:0,world:.real(t),marker:false).frame(height:44)
+                        HStack {
+                            Text("One pass · Finish at the end of the GPX").font(.system(size:12)).foregroundStyle(Paint.dim)
+                            Spacer()
+                            Button("Use route") { game.chooseWorld(.real(t)) }.buttonStyle(Press(accent:true,small:true)).disabled(busy)
+                        }
+                    }
+                } else {
+                    VStack(spacing:12) {
+                        EarthMap(markers:[])
+                        Text("Bring your own route").font(.system(size:18,weight:.bold))
+                        Text("Ride a saved track in 3D. Live mode adds terrain, buildings, wind and weather. Offline mode follows the GPX alone.")
+                            .foregroundStyle(Paint.dim).multilineTextAlignment(.center).fixedSize(horizontal:false,vertical:true)
+                    }.padding(16).tile(targeted)
+                }
+            }.frame(maxHeight:.infinity)
+            if let message {
+                Text(message).font(.system(size:12,weight:.medium)).foregroundStyle(Paint.gold).lineLimit(2)
+            } else {
+                EarthCredits()
+            }
+        }
+        .overlay(RoundedRectangle(cornerRadius:16).stroke(targeted ? Paint.mint : Color.clear,lineWidth:2))
+        .dropDestination(for:URL.self) { urls,_ in
+            guard let url = urls.first, !busy else { return false }
+            read(url); return true
+        } isTargeted: { targeted = $0 }
+        .task {
+            selected = game.world.track
+            let saved = game.previewOnly ? [] : await Task.detached { RealTrack.saved() }.value
+            guard !Task.isCancelled else { return }
+            for t in saved where !tracks.contains(t) { tracks.append(t) }
+            if let t = selected, !tracks.contains(t) { tracks.insert(t,at:0) }
+            if selected == nil { selected = tracks.first }
+        }
+        .onDisappear { importing?.cancel() }
+        .alert("Remove this route from this Mac?",isPresented:$confirm) {
+            Button("Remove",role:.destructive) {
+                guard let t = selected else { return }
+                do {
+                    if !game.previewOnly { try t.delete() }
+                    game.forgetRoute(t)
+                    tracks.removeAll { $0 == t }
+                    selected = tracks.first
+                } catch { message = error.localizedDescription }
+            }
+            Button("Cancel",role:.cancel) {}
+        } message: { Text("Past ride summaries and FIT files stay on this Mac, including any route maps saved with those rides.") }
+    }
+
+    private func pick() {
+        let picker = NSOpenPanel()
+        picker.allowedContentTypes = [UTType(filenameExtension:"gpx") ?? .xml]
+        picker.canChooseDirectories = false
+        picker.allowsMultipleSelection = false
+        picker.prompt = "Import route"
+        if picker.runModal() == .OK, let url = picker.url { read(url) }
+    }
+
+    private func read(_ url: URL) {
+        let live = game.liveEarth
+        load { try await RealResources.read(url,online:live) }
+    }
+
+    private func reverse(_ t: RealTrack) { load { try t.reversed() } }
+
+    private func load(_ operation: @escaping @Sendable () async throws -> RealTrack) {
+        guard !busy else { return }
+        busy = true
+        message = nil
+        let persist = !game.previewOnly
+        importing = Task {
+            defer { busy = false }
+            do {
+                let task = Task.detached(priority:.userInitiated) {
+                    let route = try await operation()
+                    try Task.checkCancellation()
+                    if persist { try route.save() }
+                    return route
+                }
+                let route = try await withTaskCancellationHandler(operation:{ try await task.value },onCancel:{ task.cancel() })
+                guard !Task.isCancelled else { return }
+                tracks.removeAll { $0.id == route.id }
+                tracks.insert(route,at:0)
+                selected = route
+            } catch { if !Task.isCancelled { message = error.localizedDescription } }
+        }
+    }
+}
+
+struct EarthCredits: View {
+    @Environment(\.openURL) private var openURL
+    private func credit(_ title: String, _ url: String) -> some View {
+        Button(title) { openURL(URL(string:url)!) }.buttonStyle(.plain)
+    }
+
+    var body: some View {
+        HStack(spacing:8) {
+            credit("OpenFreeMap","https://openfreemap.org/")
+            credit("© OpenMapTiles","https://openmaptiles.org/")
+            credit("© OpenStreetMap contributors · ODbL","https://www.openstreetmap.org/copyright")
+            credit("Mapzen terrain","https://github.com/tilezen/joerd/blob/master/docs/attribution.md")
+            credit("Open-Meteo","https://open-meteo.com/")
+            credit("Copernicus","https://doi.org/10.5270/ESA-c5d3d65")
+        }.font(.system(size:10,weight:.medium)).foregroundStyle(Paint.dim).lineLimit(1).minimumScaleFactor(0.75)
+    }
+}
+
+struct EarthSettings: View {
+    @ObservedObject var game: Game
+    @ObservedObject var online: Multiplayer
+    let track: RealTrack
+
+    var body: some View {
+        VStack(alignment:.leading,spacing:10) {
+            HStack {
+                Text(track.name).font(.system(size:17,weight:.bold)).lineLimit(1)
+                Spacer()
+                if game.preview {
+                    Button("Routes") { game.open(.realLife) }.buttonStyle(Press(small:true))
+                }
+            }
+            HStack(spacing:15) {
+                TrackMapView(track:track,distance:0,overview:true).frame(width:171,height:84)
+                VStack(alignment:.leading,spacing:4) {
+                    Text(game.world.distanceLabel+"  ·  ↑ \(track.ascent) m").digits(15)
+                    ProfileGraph(distance:0,world:game.world,marker:false).frame(height:45)
+                    Text("Ends at the last GPX point").foregroundStyle(Paint.dim).font(.system(size:12))
+                }
+            }
+            Toggle("Live scenery & weather",isOn:$game.liveEarth).toggleStyle(.switch)
+                .help("Fetch nearby map and terrain tiles and request weather using approximate virtual coordinates.")
+            if online.enabled && !online.room.isEmpty {
+                Toggle("Share virtual position in \(online.roomLabel)",isOn:$online.shareLocation)
+                    .toggleStyle(.switch).lineLimit(1).help("For this ride only. Maps your route position for other riders sharing in the same room.")
+            } else {
+                Button { game.open(.online) } label: {
+                    Label("Join a private room to share positions",systemImage:"person.2.fill").foregroundStyle(Paint.mint)
+                }.buttonStyle(.plain).disabled(!game.preview)
+            }
+        }.padding(16).tile()
+    }
+}

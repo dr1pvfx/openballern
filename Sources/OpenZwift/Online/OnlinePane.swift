@@ -1,0 +1,323 @@
+import SwiftUI
+
+struct OnlinePane: View {
+    @ObservedObject var game: Game
+    @ObservedObject var online: Multiplayer
+    private var world: RideWorld { game.preview ? game.world : game.ride.world }
+
+    var body: some View {
+        HStack(spacing: 18) {
+            if let identity = online.identity {
+                membership(identity)
+                OnlineRankings(online: online, world: world)
+            } else {
+                invitation
+                OnlineSignIn(online: online)
+            }
+        }.frame(width: 780, height: 365)
+    }
+
+    private var invitation: some View {
+        VStack(alignment: .leading, spacing: 13) {
+            OnlineRoute(world: world)
+            if world.track != nil {
+                summary("person.3.fill", "Ride together", "Choose the same GPX route and room to see nearby riders. Your route ID and progress go online.")
+                summary("map.fill", "Friends on other routes", "Use a private room code and opt in each ride to share your virtual position.")
+            } else {
+                summary("person.3.fill", "Share a room code", "Ride in public or use the same world and room code as your friends.")
+                summary("tshirt.fill", "Race for green", "The fastest rider through the 200 m sprint wears green in your room.")
+            }
+            Spacer(minLength: 0)
+            HStack {
+                Text("SERVER").captionStyle()
+                Spacer()
+                Button("Use default") { online.address = OnlineServer.suggested }
+                    .buttonStyle(.plain).foregroundStyle(Paint.mint)
+                    .disabled(online.connecting || online.address == OnlineServer.suggested)
+            }
+            TextField("https://", text: $online.address)
+                .fieldStyle().disabled(online.connecting)
+                .accessibilityLabel("Multiplayer server")
+            Text("Use the public server or enter a trusted HTTPS address. You stay offline until you join.")
+                .font(.system(size: 12, weight: .medium)).foregroundStyle(Paint.dim)
+                .fixedSize(horizontal: false, vertical: true)
+        }.frame(width: 354)
+    }
+
+    private func summary(_ symbol: String, _ title: String, _ text: String) -> some View {
+        HStack(alignment: .top, spacing: 11) {
+            Image(systemName: symbol).font(.system(size: 15, weight: .bold)).foregroundStyle(Paint.mint)
+                .frame(width: 31, height: 31)
+                .background(Paint.mint.opacity(0.10), in: RoundedRectangle(cornerRadius: 9))
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title).font(.system(size: 14, weight: .bold))
+                Text(text).font(.system(size: 13, weight: .medium)).foregroundStyle(Paint.dim)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    private func membership(_ identity: OnlineIdentity) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            OnlineRoute(world: world)
+            HStack(spacing: 9) {
+                Image(systemName: "person.crop.circle.fill").font(.system(size: 29)).foregroundStyle(Paint.mint)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(identity.name).font(.system(size: 16, weight: .bold)).lineLimit(1)
+                    Text(identity.guest ? "Guest" : "Signed in").font(.system(size: 12)).foregroundStyle(Paint.dim)
+                }
+                Spacer(minLength: 0)
+                Button(identity.guest ? "Leave" : "Sign out") { online.reset() }
+                    .buttonStyle(Press(small: true))
+            }
+            Toggle("Ride online", isOn: $online.participate).disabled(online.riding)
+            VStack(alignment: .leading, spacing: 6) {
+                if online.riding && online.inScheduledRide {
+                    Label("Scheduled ride · Invite only", systemImage: "lock.fill").foregroundStyle(Paint.mint)
+                } else {
+                    Text("ROOM CODE").captionStyle()
+                    TextField("Leave blank for the public room", text: $online.room)
+                        .fieldStyle().accessibilityLabel("Room code")
+                        .onChange(of: online.room) { _, value in
+                            if value.allSatisfy(\.isASCII) { online.room = value.uppercased() }
+                        }
+                }
+                if (game.preview ? game.mode : game.ride.mode).isTest {
+                    Text("Stay together is off for FTP tests.").foregroundStyle(Paint.dim).padding(.top, 6)
+                } else {
+                    Toggle("Stay together", isOn: $online.banded).padding(.top, 6)
+                }
+            }.disabled(!online.participate || online.riding)
+            Group {
+                if !online.validRoom {
+                    Text("Use up to 16 letters and numbers with no spaces.").foregroundStyle(Paint.orange)
+                } else if online.riding {
+                    Text("Leave to go offline now. Choose a new room before your next ride.")
+                } else if !online.participate {
+                    Text("Your next ride will be offline.")
+                } else if !game.preview {
+                    Text("You’ll join this room at the start of your next ride.")
+                } else if world.track != nil {
+                    Text("Nearby riders share the same route. Anyone with your room code can join.")
+                } else {
+                    Text("Stay together adjusts virtual speed for your group and turns off during sprints.")
+                }
+            }.font(.system(size: 12, weight: .medium)).foregroundStyle(Paint.dim)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+        }
+        .toggleStyle(.switch).controlSize(.small)
+        .font(.system(size: 14, weight: .semibold)).frame(width: 354)
+    }
+}
+
+struct OnlineSignIn: View {
+    @ObservedObject var online: Multiplayer
+    let membersOnly: Bool
+    @State private var mode: OnlineAccess
+
+    init(online: Multiplayer, membersOnly: Bool = false) {
+        self.online = online
+        self.membersOnly = membersOnly
+        _mode = State(initialValue: membersOnly ? .login : .guest)
+    }
+
+    @State private var username = ""
+    @State private var password = ""
+    @State private var name = ""
+
+    var body: some View {
+        VStack(spacing: 7) {
+            HStack(spacing: 6) {
+                ForEach(OnlineAccess.allCases.filter { !membersOnly || $0 != .guest }, id: \.self) { tab in
+                    Button { mode = tab; password = "" } label: {
+                        Text(tab.rawValue).font(.system(size: 14, weight: .bold))
+                            .frame(maxWidth: .infinity).frame(height: 34).tile(mode == tab)
+                    }.buttonStyle(.plain)
+                }
+            }.disabled(online.connecting)
+            Spacer(minLength: 0)
+            if mode == .guest {
+                VStack(spacing: 9) {
+                    Image(systemName: "person.2.wave.2.fill").font(.system(size: 35)).foregroundStyle(Paint.mint)
+                    Text("Join as a guest").font(.system(size: 21, weight: .heavy, design: .rounded))
+                    Text("Get a random rider name for this session. Sign up to save stats and enter the rankings.")
+                        .font(.system(size: 14, weight: .medium)).foregroundStyle(Paint.dim)
+                        .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+                }.padding(.horizontal, 12)
+            } else {
+                VStack(alignment: .leading, spacing: 5) {
+                    Text("USERNAME").captionStyle()
+                    TextField("3–24 letters, numbers or underscores", text: $username).fieldStyle()
+                    Text("PASSWORD").captionStyle().padding(.top, 2)
+                    SecureField("8–128 bytes", text: $password).fieldStyle()
+                    if mode == .register {
+                        Text("DISPLAY NAME").captionStyle().padding(.top, 2)
+                        TextField("Optional · assigned at random if blank", text: $name).fieldStyle()
+                    }
+                }.disabled(online.connecting)
+            }
+            Spacer(minLength: 0)
+            if let message = online.error {
+                Text(message).font(.system(size: 13, weight: .semibold)).foregroundStyle(Paint.orange)
+                    .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+            } else {
+                Text("Share your rider name, power, cadence, progress and bike. Multiplayer excludes heart rate and FTP.")
+                    .font(.system(size: 12, weight: .medium)).foregroundStyle(Paint.dim)
+                    .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+            }
+            Button(action: submit) {
+                HStack(spacing: 8) {
+                    if online.connecting { ProgressView().controlSize(.small) }
+                    Text(online.connecting ? "Joining…" : title)
+                }.frame(maxWidth: .infinity)
+            }.buttonStyle(Press(accent: true)).disabled(online.connecting)
+        }.padding(16).frame(maxWidth: .infinity, maxHeight: .infinity).tile()
+            .onSubmit(submit)
+            .onDisappear { password = "" }
+    }
+
+    private var title: String {
+        switch mode {
+        case .guest: return "Join as guest"
+        case .login: return "Sign in and join"
+        case .register: return "Create account and join"
+        }
+    }
+
+    private func submit() {
+        guard !online.connecting else { return }
+        let secret = password
+        password = ""
+        Task { await online.join(mode, username: username, password: secret, name: name) }
+    }
+}
+
+private struct OnlineRankings: View {
+    @ObservedObject var online: Multiplayer
+    let world: RideWorld
+    private enum Board: String, CaseIterable {
+        case sprint = "Sprint", distance = "Distance", profile = "My stats"
+    }
+    @State private var board = Board.sprint
+    private var selected: Board { board == .sprint && world.track != nil ? .distance : board }
+    private var choices: [Board] { world.track == nil ? Board.allCases : [.distance, .profile] }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 13) {
+            HStack(spacing: 6) {
+                ForEach(choices, id: \.self) { choice in
+                    Button { board = choice } label: {
+                        Text(choice.rawValue).font(.system(size: 13, weight: .bold))
+                            .frame(maxWidth: .infinity).frame(height: 34).tile(selected == choice)
+                    }.buttonStyle(.plain)
+                }
+                IconButton(icon: "arrow.clockwise", label: "Refresh rankings", size: 34) {
+                    Task { await online.refresh(world: world) }
+                }.disabled(online.refreshing)
+            }
+            if let message = online.error {
+                empty("wifi.exclamationmark", message)
+            } else if online.refreshing {
+                ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if selected == .profile {
+                if let stats = online.stats { profile(stats) }
+                else { empty("person.crop.circle", "Guest rides are unranked. Sign up to keep online stats.") }
+            } else {
+                standings
+            }
+            Text("Only signed-in trainer rides count. Guest and demo rides are unranked.")
+                .font(.system(size: 12, weight: .medium)).foregroundStyle(Paint.dim)
+                .fixedSize(horizontal: false, vertical: true)
+        }.padding(16).frame(maxWidth: .infinity, maxHeight: .infinity).tile()
+            .task(id: world) { await online.refresh(world: world) }
+    }
+
+    private var standings: some View {
+        let sprint = selected == .sprint
+        let rows = (sprint ? online.leaders?.sprint : online.leaders?.distance) ?? []
+        return VStack(alignment: .leading, spacing: 8) {
+            Label(sprint ? world.name + " · 200 m sprint" : "All worlds · Total distance",
+                  systemImage: sprint ? "tshirt.fill" : "globe")
+                .font(.system(size: 14, weight: .bold)).foregroundStyle(sprint ? Paint.mint : .white)
+            if rows.isEmpty {
+                empty("flag.checkered", sprint ? "No recorded sprints yet. The gate opens at 250 m each lap." : "No ranked rides yet.")
+            } else {
+                ScrollView {
+                    LazyVStack(spacing: 0) {
+                        ForEach(Array(rows.prefix(25).enumerated()), id: \.offset) { index, item in
+                            HStack {
+                                Text("\(index + 1)").digits(13).frame(width: 22)
+                                    .foregroundStyle(index == 0 ? Paint.mint : Paint.dim)
+                                Text(item.name).font(.system(size: 14, weight: .semibold)).lineLimit(1)
+                                Spacer()
+                                Text(sprint ? String(format: "%.2f s", item.value) : String(format: "%.1f km", item.value / 1000))
+                                    .digits(14)
+                            }.frame(height: 32)
+                            Divider()
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func profile(_ stats: OnlineStats) -> some View {
+        let items = [
+            ("DISTANCE", String(format: "%.1f km", stats.meters / 1000)),
+            ("ASCENT", String(format: "%.0f m", stats.ascent)),
+            ("RIDES", String(stats.rides)), ("WINS", String(stats.wins)),
+            ("DISTANCE RANK", rank(stats.distanceRank)),
+            world.track == nil ? ("SPRINT RANK", rank(stats.sprintRank)) : ("RIDE TIME", String(format: "%.1f h", stats.seconds / 3600))
+        ]
+        return LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
+            ForEach(items, id: \.0) { item in
+                VStack(spacing: 4) {
+                    Text(item.0).captionStyle()
+                    Text(item.1).digits(18)
+                }.frame(maxWidth: .infinity).frame(height: 59).tile()
+            }
+        }.frame(maxHeight: .infinity)
+    }
+
+    private func rank(_ value: Int?) -> String {
+        guard let value, value > 0 else { return "–" }
+        return "#\(value)"
+    }
+
+    private func empty(_ icon: String, _ text: String) -> some View {
+        VStack(spacing: 10) {
+            Image(systemName: icon).font(.system(size: 25)).foregroundStyle(Paint.mint)
+            Text(text).font(.system(size: 14, weight: .medium)).foregroundStyle(Paint.dim)
+                .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+        }.padding(.horizontal, 15).frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+/// A compact course banner, drawn locally so opening this pane stays offline.
+private struct OnlineRoute: View {
+    let world: RideWorld
+    var body: some View {
+        let color = RiderKit.color(world.accent)
+        return ZStack(alignment: .leading) {
+            LinearGradient(colors: [Paint.ink, color.opacity(0.68)], startPoint: .leading, endPoint: .trailing)
+            Canvas { context, size in
+                let w = size.width, h = size.height
+                context.fill(Path(ellipseIn: CGRect(x: w - 60, y: 11, width: 31, height: 31)), with: .color(.white.opacity(0.72)))
+                for i in 0..<2 {
+                    let points: [(CGFloat, CGFloat)] = i == 0
+                        ? [(0,1),(0.52,0.68),(0.66,0.19),(0.76,0.54),(0.83,0.35),(1,0.7),(1,1)]
+                        : [(0,1),(0.54,0.62),(0.72,0.84),(0.92,0.43),(1,0.27),(1,1)]
+                    var path = Path()
+                    path.addLines(points.map { CGPoint(x: $0.0*w, y: $0.1*h) })
+                    context.fill(path, with: .color(Paint.ink.opacity(i == 0 ? 0.4 : 0.76)))
+                }
+            }
+            VStack(alignment: .leading, spacing: 4) {
+                Text("MULTIPLAYER").captionStyle(color)
+                Text(world.name).font(.system(size: 21, weight: .heavy, design: .rounded)).lineLimit(1)
+            }.padding(.leading, 14)
+        }.frame(height: 75).clipShape(RoundedRectangle(cornerRadius: 14))
+            .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(Paint.line))
+    }
+}

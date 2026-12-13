@@ -1,0 +1,239 @@
+import Foundation
+
+struct OnlineSocial: Decodable, Equatable {
+    let username: String
+    let friends: [OnlineFriend]
+    let rides: [ScheduledRide]
+
+    var valid: Bool {
+        SocialFields.username(username) && friends.allSatisfy(\.valid) && rides.allSatisfy(\.valid) &&
+        Set(friends.map(\.id)).count == friends.count && Set(rides.map(\.id)).count == rides.count
+    }
+}
+
+struct OnlineFriend: Decodable, Equatable, Identifiable {
+    let username, name, status: String
+    let live: Bool
+    var liveWorld: String?
+    var liveDemo: Bool
+    var id: String { username }
+    var valid: Bool {
+        SocialFields.username(username) && SocialFields.text(name, limit: 30) &&
+        ["incoming", "outgoing", "friend"].contains(status) && (!live || status == "friend") &&
+        (liveWorld == nil || liveWorld == "" || SocialFields.world(liveWorld ?? ""))
+    }
+}
+
+struct ScheduledRide: Decodable, Equatable, Identifiable {
+    let id, title, host, world, routeName: String
+    let startsAt: Date
+    let band: Bool
+    let rsvp: String
+    let guests: [RideGuest]
+    var live: Bool
+
+    var canJoin: Bool { canJoin(at: Date()) }
+    func canJoin(at now: Date) -> Bool {
+        (-900..<43_200).contains(now.timeIntervalSince(startsAt))
+    }
+
+    var valid: Bool {
+        SocialFields.identifier(id) && SocialFields.username(host) && SocialFields.text(title, limit: 60) &&
+        SocialFields.world(world) && (routeName.isEmpty || SocialFields.text(routeName, limit: 80)) &&
+        (0...4_102_444_800).contains(startsAt.timeIntervalSince1970) &&
+        SocialFields.responses.contains(rsvp) && guests.count <= 33 && guests.allSatisfy(\.valid) &&
+        Set(guests.map(\.id)).count == guests.count
+    }
+}
+
+struct RideGuest: Decodable, Equatable, Identifiable {
+    let username, name, rsvp: String
+    var id: String { username }
+    var valid: Bool {
+        SocialFields.username(username) && SocialFields.text(name, limit: 30) && SocialFields.responses.contains(rsvp)
+    }
+}
+
+/// A server can select an existing local route by its ID. It cannot provide
+/// coordinates, a GPX file, a download URL or a path to load.
+struct RideJoin: Equatable {
+    let world: RideWorld
+    let room: String
+    let band: Bool
+    let distance: Double
+    let demo: Bool
+    var generation: UUID?
+
+    static func resolve(_ raw: String, tracks: [RealTrack]?) throws -> RideWorld {
+        if let stock = RideWorld.allCases.first(where: { $0.rawValue == raw }) { return stock }
+        guard SocialFields.world(raw) else { throw OnlineError.badResponse }
+        let id = String(raw.dropFirst(4))
+        let track: RealTrack?
+        if let tracks { track = tracks.first { $0.id == id } }
+        else { track = RealTrack.load(id: id) }
+        guard let track else {
+            throw OnlineError.message("Import the same GPX in Real Life, with the same direction, before joining.")
+        }
+        return .real(track)
+    }
+}
+
+private enum SocialFields {
+    static let responses = ["host", "going", "pending", "declined"]
+    static func username(_ raw: String) -> Bool {
+        (3...24).contains(raw.utf8.count) && raw.utf8.allSatisfy { (97...122).contains($0) || (48...57).contains($0) || $0 == 95 }
+    }
+
+    static func identifier(_ raw: String) -> Bool {
+        (1...128).contains(raw.utf8.count) && raw.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-" || $0 == "_") }
+    }
+
+    static func text(_ raw: String, limit: Int) -> Bool {
+        (1...limit).contains(raw.unicodeScalars.count) && raw.rangeOfCharacter(from: .controlCharacters) == nil &&
+        raw.rangeOfCharacter(from: .newlines) == nil
+    }
+
+    static func world(_ raw: String) -> Bool {
+        if RideWorld.allCases.contains(where: { $0.rawValue == raw }) { return true }
+        return raw.hasPrefix("gpx-") && (5...36).contains(raw.utf8.count) &&
+            raw.utf8.dropFirst(4).allSatisfy { (97...102).contains($0) || (48...57).contains($0) }
+    }
+}
+
+struct SocialClient {
+    let server: OnlineServer
+    let session: URLSession
+    let token: String
+
+    private struct Acknowledgement: Decodable { let ok: Bool }
+    private struct Failure: Decodable { let error: String }
+    private struct Destination: Decodable {
+        let world, room: String
+        let band, demo: Bool
+        let distance: Double
+    }
+
+    private func send<T: Decodable>(_ path: String, body: Data? = nil) async throws -> T {
+        try Task.checkCancellation()
+        var request = server.request(path, token: token)
+        if let body {
+            request.httpMethod = "POST"
+            request.httpBody = body
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        }
+        let (data, response) = try await session.data(for: request)
+        try Task.checkCancellation()
+        guard let http = response as? HTTPURLResponse, data.count <= 1_048_576 else { throw OnlineError.badResponse }
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .secondsSince1970
+        switch http.statusCode {
+        case 200...299:
+            guard let value = try? decoder.decode(T.self, from: data) else { throw OnlineError.badResponse }
+            return value
+        case 401: throw OnlineError.expired
+        case 404 where path == "/v1/social": throw OnlineError.message("Friends are unavailable on this server.")
+        case 429: throw OnlineError.message("Too many requests. Wait a minute before trying again.")
+        case 500...599: throw OnlineError.message("Server unavailable. Try again shortly.")
+        default:
+            if let issue = try? decoder.decode(Failure.self, from: data), SocialFields.text(issue.error, limit: 180) {
+                throw OnlineError.message(issue.error)
+            }
+            throw OnlineError.badResponse
+        }
+    }
+
+    func fetch() async throws -> OnlineSocial {
+        let value: OnlineSocial = try await send("/v1/social")
+        guard value.valid else { throw OnlineError.badResponse }
+        return value
+    }
+
+    private func username(_ input: String) throws -> String {
+        let clean = input.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard SocialFields.username(clean) else {
+            throw OnlineError.message("Enter the account username, using 3–24 letters, numbers or underscores.")
+        }
+        return clean
+    }
+
+    private func post(_ path: String, _ body: some Encodable) async throws {
+        let result: Acknowledgement = try await send(path, body: JSONEncoder().encode(body))
+        guard result.ok else { throw OnlineError.badResponse }
+    }
+
+    func friendship(_ action: String, user: String) async throws {
+        try await post("/v1/friends", ["action": action, "username": try username(user)])
+    }
+
+    /// Only the route ID is automatic. A GPX title is optional and must be
+    /// provided explicitly by the caller, even when the file has a name.
+    struct Invitation: Encodable {
+        let action = "create"
+        let title, world: String
+        let routeName: String?
+        let startsAt: Int64
+        let band: Bool
+        let invitees: [String]
+    }
+
+    func schedule(title: String, world: RideWorld, routeName: String, startsAt: Date,
+                  band: Bool, invitees: [String]) async throws {
+        let title = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        let label = world.track == nil ? "" : routeName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard SocialFields.text(title, limit: 60) else { throw OnlineError.message("Enter a ride title of 1–60 characters.") }
+        guard label.isEmpty || SocialFields.text(label, limit: 80) else {
+            throw OnlineError.message("Use up to 80 characters for the route name.")
+        }
+        guard (0...4_102_444_800).contains(startsAt.timeIntervalSince1970) else {
+            throw OnlineError.message("Choose a valid start date.")
+        }
+        let unique = Set(try invitees.map(username))
+        guard unique.count <= 32 else { throw OnlineError.message("Invite up to 32 friends per ride.") }
+        let invite = Invitation(title: title, world: world.rawValue, routeName: label.isEmpty ? nil : label,
+                                startsAt: Int64(startsAt.timeIntervalSince1970), band: band, invitees: unique.sorted())
+        try await post("/v1/schedule", invite)
+    }
+
+    func respond(_ ride: ScheduledRide, going: Bool) async throws {
+        try await post("/v1/schedule", ["action": "rsvp", "id": ride.id, "rsvp": going ? "going" : "declined"])
+    }
+
+    func cancel(_ ride: ScheduledRide) async throws {
+        try await post("/v1/schedule", ["action": "cancel", "id": ride.id])
+    }
+
+    func destination(user: String?, ride: ScheduledRide?, tracks: [RealTrack]?) async throws -> RideJoin {
+        let body: [String: String]
+        let scheduled: RideWorld?
+        if let ride {
+            // Joining changes RSVP on the server. Check for the GPX first.
+            scheduled = try RideJoin.resolve(ride.world, tracks: tracks)
+            body = ["id": ride.id]
+        } else {
+            scheduled = nil
+            body = ["username": try username(user ?? "")]
+        }
+        let reply: Destination = try await send("/v1/join", body: JSONEncoder().encode(body))
+        guard (0...10_000_000).contains(reply.distance), reply.room.utf8.count <= 16,
+              reply.room.utf8.allSatisfy({ (65...90).contains($0) || (48...57).contains($0) }),
+              scheduled == nil || (!reply.room.isEmpty && scheduled?.rawValue == reply.world)
+        else { throw OnlineError.badResponse }
+        let world = try scheduled ?? RideJoin.resolve(reply.world, tracks: tracks)
+        let distance: Double
+        if world.track == nil { distance = reply.distance.truncatingRemainder(dividingBy: world.length) }
+        else {
+            guard reply.distance < world.length else { throw OnlineError.message("That rider has reached the finish.") }
+            distance = reply.distance
+        }
+        return RideJoin(world: world, room: reply.room, band: reply.band, distance: distance, demo: reply.demo)
+    }
+}
+
+extension URLRequest {
+    func allowingFriendJoin(_ enabled: Bool) -> URLRequest {
+        guard enabled else { return self }
+        var request = self
+        request.url = url?.appending(queryItems: [.init(name: "friends", value: "1")])
+        return request
+    }
+}

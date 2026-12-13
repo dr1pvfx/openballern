@@ -1,0 +1,31 @@
+[Unit]
+Description=openballern alpha multiplayer and downloads
+After=network.target
+
+[Service]
+Type=simple
+DynamicUser=yes
+StateDirectory=openballern
+StateDirectoryMode=0700
+WorkingDirectory=/var/lib/openballern
+ExecStart=/opt/openballern/current/openballernd -listen 127.0.0.1:8787 -trust-proxy -db /var/lib/openballern/global.sqlite -site /opt/openballern/current/Website
+Restart=on-failure
+RestartSec=4
+TimeoutStopSec=20
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+LimitNOFILE=8192
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,121 @@
+import Foundation
+
+struct Library: Codable {
+    var riders: [Rider]
+    var active: UUID
+    var workouts: [Workout] = []
+    var history: [RideSummary] = []
+    private var ghosts: [String: LapGhost]?
+    var ghost: LapGhost? { ghost(for: .azure) }
+    private func key(_ rider: UUID, _ world: RideWorld) -> String {
+        world == .azure ? rider.uuidString : rider.uuidString + "/" + world.rawValue
+    }
+    func ghost(for world: RideWorld) -> LapGhost? {
+        guard let ghost = ghosts?[key(active,world)], ghost.length == world.length else { return nil }
+        return ghost
+    }
+    var rider: Rider { riders.first(where: { $0.id == active }) ?? riders[0] }
+
+    init() {
+        let rider = Rider()
+        riders = [rider]
+        active = rider.id
+    }
+
+    static var folder: URL {
+        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("OpenZwift", isDirectory: true)
+    }
+    static var location: URL { folder.appendingPathComponent("library.json") }
+    static func csvURL(_ summary: RideSummary) -> URL {
+        folder.appendingPathComponent(summary.id.uuidString + ".csv")
+    }
+
+    static func load() throws -> Library {
+        guard FileManager.default.fileExists(atPath: location.path) else { return Library() }
+        var library = try JSONDecoder().decode(Library.self, from: Data(contentsOf: location))
+        guard !library.riders.isEmpty, library.riders.allSatisfy(\.valid),
+              library.workouts.allSatisfy(\.valid) else { throw CocoaError(.fileReadCorruptFile) }
+        // Older local activities have their samples in CSV only. Derive
+        // records in memory and leave the original files untouched.
+        library.restoreRecords { try? Self.decodeCSV(String(contentsOf: Self.csvURL($0), encoding: .utf8)) }
+        return library
+    }
+
+    mutating func restoreRecords(points: (RideSummary) -> [RidePoint]?) {
+        let now = Date()
+        for i in history.indices {
+            let item = history[i]
+            guard item.analytics == nil, item.isEligible(for: item.riderID, now: now),
+                  let data = points(item), data.count == item.duration, data.last?.second == item.duration,
+                  data.allSatisfy({ (0...4000).contains($0.watts) && $0.distance.isFinite && $0.distance >= 0 })
+            else { continue }
+            history[i].analytics = RideAnalytics(points: data, world: item.world, routeOffset: item.routeOffset ?? 0,
+                                                 routeLength: item.routeLength)
+            keepBestLap(item, points: data)
+        }
+    }
+
+    private mutating func keepBestLap(_ item: RideSummary, points: [RidePoint]) {
+        guard item.routeID == nil, (item.mode ?? item.title) == Mode.free.rawValue,
+              item.isEligible(for: item.riderID, now: Date()),
+              item.assisted != true,
+              let lap = LapGhost(points: points, world: item.world, routeOffset: item.routeOffset ?? 0) else { return }
+        let key = key(item.riderID,item.world)
+        guard lap.time < (ghosts?[key]?.time ?? .infinity) else { return }
+        if ghosts == nil { ghosts = [:] }
+        ghosts?[key] = lap
+    }
+
+    mutating func appendRide(_ item: RideSummary, points: [RidePoint]) {
+        history.insert(item, at: 0)
+        keepBestLap(item, points: points)
+    }
+
+    func save() throws {
+        try FileManager.default.createDirectory(at: Self.folder, withIntermediateDirectories: true)
+        try JSONEncoder().encode(self).write(to: Self.location, options: .atomic)
+    }
+
+    mutating func record(_ summary: RideSummary, points: [RidePoint], track: RealTrack? = nil) throws {
+        try FileManager.default.createDirectory(at: Self.folder, withIntermediateDirectories: true)
+        var csv = "time_s,power_W,cadence_rpm,heart_rate_bpm,distance_m,speed_kph,grade_percent,gear,target_W\n"
+        for point in points {
+            func optional(_ n: Int?) -> String { n.map(String.init) ?? "" }
+            csv += "\(point.second),\(point.watts),\(optional(point.cadence)),\(optional(point.heart)),"
+            csv += String(format: "%.2f,%.2f,%.2f,", point.distance, point.speed * 3.6, point.grade)
+            csv += "\(optional(point.gear)),\(optional(point.erg))\n"
+        }
+        try csv.write(to: Self.csvURL(summary), atomically: true, encoding: .utf8)
+        let previousGhosts = ghosts
+        appendRide(summary, points: points)
+        do { try save() }
+        catch {
+            history.removeFirst()
+            ghosts = previousGhosts
+            throw error
+        }
+        try ActivityFiles.local.write(summary, points:points, track:track, kind:summary.exportKind)
+    }
+}
+
+extension Library {
+    static func fitURL(_ ride: RideSummary) -> URL {
+        ActivityFiles.local.url(for:ride,kind:ride.exportKind)
+    }
+
+    static func exportFIT(_ ride: RideSummary, kind: RideExportKind? = nil) throws -> URL {
+        try ActivityFiles.local.export(ride,kind:kind ?? ride.exportKind)
+    }
+
+    static func decodeCSV(_ csv: String) throws -> [RidePoint] {
+        try csv.split(whereSeparator: \.isNewline).dropFirst().map { row in
+            let fields = row.split(separator: ",", omittingEmptySubsequences: false)
+            guard fields.count == 9, let t = Int(fields[0]), let w = Int(fields[1]),
+                  let d = Double(fields[4]), let s = Double(fields[5]), let g = Double(fields[6]),
+                  t > 0, w >= 0, d.isFinite, s.isFinite, g.isFinite else { throw CocoaError(.fileReadCorruptFile) }
+            return RidePoint(second: t, watts: w, cadence: Int(fields[2]), heart: Int(fields[3]),
+                             distance: d, speed: s / 3.6, grade: g, gear: Int(fields[7]), erg: Int(fields[8]))
+        }
+    }
+}

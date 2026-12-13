@@ -1,0 +1,59 @@
+import AppKit
+import XCTest
+@testable import OpenZwift
+
+final class DesktopPanelTests: XCTestCase {
+    @MainActor
+    func testHUDGeometryDoesNotDoubleCountNotchOrMenuBar() async {
+        let display = NSRect(x: -1728, y: 200, width: 1728, height: 1117)
+        let visible = NSRect(x: -1652, y: 250, width: 1652, height: 1040)
+        let safe = NSEdgeInsets(top: 38, left: 0, bottom: 0, right: 0)
+        XCTAssertEqual(DesktopPanel.hudFrame(screen: display, visible: visible, safeArea: safe),
+                       NSRect(x: 76, y: 50, width: 1652, height: 1029))
+
+        let below = NSRect(x: 450, y: -1080, width: 1920, height: 1080)
+        let insets = NSEdgeInsets(top: 0, left: 0, bottom: 0, right: 0)
+        XCTAssertEqual(DesktopPanel.hudFrame(screen: below, visible: below, safeArea: insets),
+                       NSRect(origin: .zero, size: below.size))
+        XCTAssertEqual(DesktopPanel.hudFrame(screen: below, visible: .zero, safeArea: safe),
+                       NSRect(x: 0, y: 0, width: 1920, height: 1042))
+    }
+
+    @MainActor
+    func testHiddenPanelIsTransparentClickThroughAndNeverTakesFocus() async throws {
+        let app = NSApplication.shared
+        guard let screen = NSScreen.screens.first else { throw XCTSkip("No AppKit display available") }
+        let key = app.keyWindow, main = app.mainWindow
+        let panel = DesktopPanel(game: Game(previewOnly: true), settings: DesktopSettings(defaults: nil), screen: screen)
+        defer { panel.close() }
+
+        XCTAssertFalse(panel.isVisible)
+        XCTAssertFalse(panel.canBecomeMain)
+        XCTAssertFalse(panel.canBecomeKey)
+        XCTAssertFalse(panel.hidesOnDeactivate)
+        XCTAssertFalse(panel.styleMask.contains(.titled))
+        XCTAssertTrue(panel.styleMask.contains(.nonactivatingPanel))
+        XCTAssertTrue(panel.ignoresMouseEvents)
+        XCTAssertFalse(panel.acceptsMouseMovedEvents)
+        XCTAssertFalse(panel.isOpaque)
+        XCTAssertFalse(panel.hasShadow)
+        XCTAssertEqual(panel.backgroundColor.alphaComponent, 0)
+        XCTAssertEqual(panel.appearance?.name, .darkAqua)
+        XCTAssertEqual(panel.level, .floating)
+        XCTAssertTrue(panel.collectionBehavior.contains([.canJoinAllSpaces, .fullScreenAuxiliary,
+                                                         .canJoinAllApplications, .ignoresCycle]))
+        for display in NSScreen.screens {
+            panel.position(on: display)
+            XCTAssertEqual(panel.frame, display.frame)
+            let root = try XCTUnwrap(panel.contentView)
+            root.layoutSubtreeIfNeeded()
+            XCTAssertEqual(root.bounds, NSRect(origin: .zero, size: display.frame.size))
+            let hud = try XCTUnwrap(root.subviews.first)
+            XCTAssertEqual(hud.frame, DesktopPanel.hudFrame(screen: display.frame, visible: display.visibleFrame,
+                                                           safeArea: display.safeAreaInsets))
+        }
+        XCTAssertFalse(panel.isVisible)
+        XCTAssertTrue(app.keyWindow === key)
+        XCTAssertTrue(app.mainWindow === main)
+    }
+}

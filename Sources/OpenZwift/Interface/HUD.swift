@@ -1,0 +1,438 @@
+import SwiftUI
+
+struct RideOverlay: View {
+    @ObservedObject var game: Game
+    var body: some View {
+        GeometryReader { proxy in
+            let s = min(1.3, min(proxy.size.width / 1170, proxy.size.height / 715))
+            ZStack {
+                if game.desktopActive { Color.clear }
+                else if game.panel != nil || game.result != nil {
+                    Paint.ink.opacity(0.46)
+                    if game.panel == .career && game.careerTab == .garage {
+                        Garage(game: game, showBikes: game.showBikes)
+                            .id(game.library.active)
+                            .frame(width:min(1220,proxy.size.width-32),height:min(774,proxy.size.height-28))
+                    } else if game.panel == .career { CareerPanel(game: game) }
+                    else if let result = game.result { FinishView(game: game, result: result) }
+                    else { SetupPanel(game: game, devices: game.devices) }
+                } else {
+                    HUD(game: game)
+                        .frame(width: proxy.size.width / s, height: proxy.size.height / s)
+                        .scaleEffect(s)
+                        .frame(width: proxy.size.width, height: proxy.size.height)
+                }
+                if !game.desktopActive && game.usesControl && game.panel == nil {
+                    VStack {
+                        Spacer()
+                        if game.spinningUp && !game.paused {
+                            Text("Easy start  ·  Waiting for steady cadence above 45 rpm")
+                                .font(.system(size: 14, weight: .semibold)).padding(12).glass(14)
+                        }
+                        HStack {
+                            Spacer()
+                            Button { game.finish() } label: {
+                                Label("End & release  ·  Esc", systemImage: "stop.fill")
+                            }.buttonStyle(Press(accent: true, small: true))
+                        }.padding(.trailing, 24 * s)
+                    }.padding(.bottom, (game.minimal ? 32 : 94) * s)
+                }
+                if !game.desktopActive, let feedback = game.feedback {
+                    Text(feedback).font(.system(size: 15, weight: .semibold))
+                        .padding(.horizontal, 18).padding(.vertical, 11).glass(22)
+                        .offset(y: proxy.size.height * 0.32)
+                        .allowsHitTesting(false)
+                }
+                if !game.desktopActive, let issue = game.problem {
+                    HStack {
+                        Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.yellow)
+                        Text(issue).font(.system(size: 14, weight: .medium))
+                        IconButton(icon: "xmark", label: "Dismiss", size: 29) { game.problem = nil }
+                    }.padding(12).glass(14).frame(maxWidth: 540)
+                        .offset(y: -proxy.size.height * 0.25)
+                }
+            }.frame(width: proxy.size.width, height: proxy.size.height)
+        }.foregroundStyle(.white).preferredColorScheme(.dark).tint(Paint.orange)
+        .sheet(item: $game.exportRide) { StravaPane(ride: $0, login: game.strava) }
+    }
+}
+
+private struct HUD: View {
+    @ObservedObject var game: Game
+    var ride: Ride { game.ride }
+    var body: some View {
+        ZStack {
+            if let weather = ride.weather, weather.precipitation > 0, game.active {
+                WeatherParticles(weather:weather,heading:ride.heading,time:ride.elapsed)
+            }
+            if !game.minimal {
+                if game.online.riding {
+                    GeometryReader { geo in
+                        ForEach(game.scene?.tags(in:geo.size,workout:ride.current != nil) ?? []) { tag in
+                            HStack(spacing:5) {
+                                Circle().fill(RiderKit.color(tag.color)).frame(width:8,height:8)
+                                Text(tag.name).font(.system(size:12,weight:.bold)).lineLimit(1).frame(maxWidth:99)
+                            }.padding(.horizontal,8).frame(height:23).background(Paint.ink.opacity(0.82),in:Capsule())
+                             .position(tag.point)
+                        }
+                    }.allowsHitTesting(false)
+                }
+                VStack {
+                    HStack(alignment: .top) {
+                        VStack(alignment:.leading,spacing:10) {
+                            PowerPanel(ride: ride)
+                            if let track = ride.world.track {
+                                EarthHUD(game:game,scenery:game.scenery,conditions:game.conditions,online:game.online,track:track)
+                            } else if !game.preview { SprintHUD(game:game) }
+                        }
+                        Spacer()
+                        VStack(spacing: 8) {
+                            RideStats(ride: ride)
+                            if ride.current != nil { WorkoutPanel(game: game) }
+                        }
+                        Spacer()
+                        VStack(spacing: 10) {
+                            ElevationCard(ride: ride, ghost: game.ghost)
+                            if !game.preview && game.online.enabled {
+                                OnlineHUD(game:game, online:game.online)
+                            }
+                            if let previous = ride.previousLap, ride.lapElapsed < 7 {
+                                HStack {
+                                    Image(systemName: "flag.checkered").foregroundStyle(Paint.mint)
+                                    Text("Lap \(ride.lap) complete").fontWeight(.bold)
+                                    Spacer()
+                                    Text(durationText(Int(previous.rounded()))).digits(16)
+                                }.padding(13).frame(width: 262).glass(15)
+                            } else if let milestone = game.milestones.current, ride.source == .bluetooth {
+                                HStack(spacing: 10) {
+                                    Medal(badge: milestone, size: 37)
+                                    VStack(alignment: .leading, spacing: 3) {
+                                        Text(milestone.period == "Lifetime" ? "BADGE REACHED" : "MISSION REACHED").captionStyle(Paint.gold)
+                                        Text(milestone.name).fontWeight(.semibold)
+                                    }
+                                    Spacer(minLength: 0)
+                                }.padding(13).frame(width: 262).glass(15)
+                            }
+                            if ride.source == .bluetooth, let goal = game.progress.tracked(for: game.library.rider, ride: ride) {
+                                MissionHUD(goal: goal)
+                            }
+                        }
+                    }
+                    Spacer()
+                    HStack(alignment: .bottom, spacing: 0) {
+                        GearPanel(game: game).frame(width: 280, alignment: .leading)
+                        Spacer()
+                        controls
+                        Spacer()
+                        RiderHUD(game: game).frame(width: 280, alignment: .trailing)
+                    }
+                }.padding(24)
+            } else {
+                VStack {
+                    Spacer()
+                    Button { game.minimal = false } label: {
+                        Label("Show HUD", systemImage: "eye").padding(11).glass(12)
+                    }.buttonStyle(.plain)
+                }.padding(22)
+            }
+            if !game.minimal && game.active {
+                HStack {
+                    TrainerHUD(coach: game.coach)
+                    Spacer()
+                }.padding(.horizontal, 24)
+            }
+            if game.active, !game.preview, !game.spinningUp, game.trafficEnabled,
+               let pass = ride.traffic.pass, pass.canReport || pass.showReceipt {
+                TrafficPrompt(game:game,pass:pass)
+                    .padding(.trailing,24)
+                    .padding(.bottom,game.usesControl ? (game.minimal ? 82 : 144) : (game.minimal ? 24 : 107))
+                    .frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.bottomTrailing)
+            }
+            if let track = ride.world.track, game.expandedMap {
+                RideAtlas(game:game,online:game.online,scenery:game.scenery,track:track)
+            } else if ride.world.track != nil && !game.minimal {
+                EarthCredits().padding(.horizontal,8).padding(.vertical,2).background(Paint.ink.opacity(0.86),in:Capsule())
+                    .frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.bottom).padding(.bottom,3)
+            }
+            if game.paused {
+                VStack(spacing: 14) {
+                    Text("Ride paused").font(.system(size: 27, weight: .heavy, design: .rounded))
+                    HStack {
+                        Button("Ride menu") { game.open(.setup) }.buttonStyle(Press())
+                        Button("Resume") { game.pause() }.buttonStyle(Press(accent: true))
+                    }
+                }.padding(24).glass(22)
+            }
+        }
+    }
+
+    var controls: some View {
+        HStack(spacing: 6) {
+            Button { game.open(.setup) } label: {
+                Label("Ride menu", systemImage: "square.grid.2x2.fill")
+            }.buttonStyle(Press(accent: true)).help("Ride menu  ·  M")
+            IconButton(icon: "antenna.radiowaves.left.and.right", label: "Devices  ·  D") { game.open(.devices) }
+            DesktopLauncher(game: game)
+            BikeSoundButton(audio:game.bikeAudio)
+            IconButton(icon: "camera.fill", label: "Change camera  ·  C") { game.nextCamera() }
+            IconButton(icon: game.paused ? "play.fill" : "pause.fill", label: "Pause or resume  ·  Space") { game.pause() }
+            IconButton(icon: "flag.checkered", label: "Finish ride  ·  F") { game.finish() }
+        }.padding(8).glass(18)
+    }
+}
+
+private struct PowerPanel: View {
+    let ride: Ride
+    var zone: Int { Paint.zone(Double(ride.watts) / Double(ride.rider.ftp)) }
+
+    var body: some View {
+        VStack(spacing: 11) {
+            HStack(spacing: 5) {
+                Image(systemName: "bolt.fill").font(.system(size: 16)).foregroundStyle(Paint.orange)
+                Text("POWER").captionStyle(.white)
+                Spacer()
+                Text(String(format: "%.1f W/kg", Double(ride.watts) / ride.rider.weight))
+                    .font(.system(size: 13, weight: .bold, design: .rounded)).foregroundStyle(Paint.dim)
+            }
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Text(String(ride.watts)).digits(64).tracking(-2.2).minimumScaleFactor(0.7)
+                Text("W").digits(22).foregroundStyle(Paint.dim)
+                Spacer(minLength: 0)
+                Text("Z\(zone + 1)").digits(16)
+                    .padding(.horizontal, 9).padding(.vertical, 4)
+                    .foregroundStyle(Paint.zones[zone])
+                    .background(Paint.zones[zone].opacity(0.17), in: Capsule())
+            }.frame(height: 57)
+            HStack(spacing: 4) {
+                ForEach(0..<7, id: \.self) { i in
+                    Capsule().fill(Paint.zones[i].opacity(i <= zone ? 1 : 0.28)).frame(height: i == zone ? 7 : 5)
+                }
+            }.frame(height: 9)
+            HStack(spacing: 0) {
+                sensor("heart.fill", value: ride.heart, unit: "bpm", color: Paint.pink)
+                Spacer()
+                Rectangle().fill(Paint.line).frame(width: 1, height: 25)
+                Spacer()
+                sensor("metronome.fill", value: ride.rpm, unit: "rpm", color: Paint.mint)
+            }.padding(.top, 3)
+        }.padding(18).frame(width: 262).glass()
+    }
+    func sensor(_ icon: String, value: Int?, unit: String, color: Color) -> some View {
+        HStack(spacing: 5) {
+            Image(systemName: icon).foregroundStyle(color).font(.system(size: 16, weight: .bold))
+            Text(value.map(String.init) ?? "–").digits(23)
+            Text(unit).font(.system(size: 12, weight: .medium)).foregroundStyle(Paint.dim)
+        }
+    }
+}
+
+private struct RideStats: View {
+    let ride: Ride
+    @State private var showSpeed = false
+    var body: some View {
+        HStack(spacing: 0) {
+            Button { showSpeed.toggle() } label: {
+                stat("speedometer", ride.assistance == .band ? "GROUP" : "SPEED",
+                     String(format: "%.1f", ride.speed * 3.6), "km/h")
+                    .contentShape(Rectangle())
+            }.buttonStyle(.plain).help("See the live power and road speed breakdown")
+                .popover(isPresented:$showSpeed,arrowEdge:.bottom) { SpeedBreakdown(ride:ride) }
+            line
+            stat("point.topleft.down.to.point.bottomright.curvepath", "DISTANCE", String(format: "%.2f", ride.distance / 1000), "km")
+            line
+            stat("mountain.2.fill", "CLIMB", String(Int(ride.ascent)), "m")
+            line
+            stat("stopwatch.fill", "TIME", durationText(Int(ride.elapsed)), "")
+        }.padding(.horizontal, 9).padding(.vertical, 13).frame(width: 510).glass()
+    }
+
+    var line: some View { Rectangle().fill(Paint.line).frame(width: 1, height: 34) }
+    func stat(_ icon: String, _ title: String, _ value: String, _ unit: String) -> some View {
+        VStack(spacing: 4) {
+            HStack(spacing: 5) {
+                Image(systemName: icon).font(.system(size: 12, weight: .semibold)).foregroundStyle(Paint.mint)
+                Text(title).captionStyle()
+            }
+            HStack(alignment: .firstTextBaseline, spacing: 3) {
+                Text(value).digits(26)
+                if !unit.isEmpty { Text(unit).font(.system(size: 13, weight: .semibold)).foregroundStyle(Paint.dim) }
+            }.lineLimit(1).minimumScaleFactor(0.7)
+        }.frame(maxWidth: .infinity)
+    }
+}
+
+struct ProfileGraph: View {
+    let distance: Double
+    var world: RideWorld = .azure
+    var marker = true
+
+    var body: some View {
+        Canvas { context, size in
+            let w = size.width - 14, h = size.height
+            let loc = (world.track == nil ? distance.truncatingRemainder(dividingBy: world.length) : min(world.length,distance)) / world.length
+            func point(_ f: Double) -> CGPoint {
+                .init(x: 7 + w * f, y: h - 4 - (world.elevation(at: f * world.length) - world.minElevation) / max(1,world.maxElevation - world.minElevation) * (h - 8))
+            }
+            var line = Path()
+            line.move(to: point(0))
+            for i in 1...160 { line.addLine(to: point(Double(i) / 160)) }
+            var area = line
+            area.addLine(to: .init(x: w + 7, y: h))
+            area.addLine(to: .init(x: 7, y: h))
+            area.closeSubpath()
+            let color = RiderKit.color(world.accent)
+            context.fill(area, with: .linearGradient(.init(colors: [color.opacity(0.6), color.opacity(0.02)]),
+                                                     startPoint: .zero, endPoint: .init(x: 0, y: h)))
+            context.stroke(line, with: .color(color), lineWidth: 2)
+            guard marker else { return }
+            let start = 7 + w * world.sprintStart/world.length
+            let end = 7 + w * world.sprintEnd/world.length
+            if world.track == nil { context.fill(Path(CGRect(x:start,y:0,width:max(2,end-start),height:h)),with:.color(.green.opacity(0.45))) }
+            let p = point(loc)
+            context.fill(Path(CGRect(x: p.x - 1, y: p.y, width: 2, height: h - p.y)), with: .color(.white.opacity(0.6)))
+            let pin = Path(ellipseIn: CGRect(x: p.x - 5, y: p.y - 5, width: 10, height: 10))
+            context.fill(pin, with: .color(Paint.orange))
+            context.stroke(pin, with: .color(.white), lineWidth: 2)
+        }
+    }
+}
+
+extension Ride {
+    var courseProgressLabel: String {
+        let remaining = world.length - lapDistance
+        let left = remaining < 1000 ? "\(Int(ceil(remaining))) M" : String(format: "%.2f KM", remaining / 1000)
+        if world.track != nil { return "\(left) TO GO" }
+        if partialLap { return "LAP 1 IN \(left)" }
+        return "LAP \(lap + 1)  /  \(Int(world.length / 1000)) KM"
+    }
+}
+
+private struct ElevationCard: View {
+    let ride: Ride
+    let ghost: LapGhost?
+    var body: some View {
+        VStack(spacing: 4) {
+            HStack {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(ride.world.name).font(.system(size: 17, weight: .bold, design: .rounded))
+                        .lineLimit(ride.world.track == nil ? 1 : 2).minimumScaleFactor(0.8)
+                    Text(ride.courseProgressLabel).captionStyle()
+                }
+                Spacer()
+                HStack(spacing: 4) {
+                    Image(systemName: ride.grade < 0 ? "arrow.down.right" : "arrow.up.right")
+                        .font(.system(size: 14, weight: .bold))
+                    Text(String(format: "%.1f%%", abs(ride.grade))).digits(19)
+                }
+                .foregroundStyle(ride.grade < 0 ? Paint.mint : .white)
+                .padding(.horizontal, 9).padding(.vertical, 6)
+                .background(.white.opacity(0.095), in: RoundedRectangle(cornerRadius: 9))
+            }
+            ProfileGraph(distance: ride.routeDistance, world: ride.world).frame(height: 63)
+            if let ghost {
+                let gap = ghost.delta(distance: ride.lapDistance, elapsed: ride.lapElapsed)
+                HStack {
+                    Label("GHOST", systemImage: "person.2.fill").captionStyle(.cyan)
+                    Text(durationText(Int(ghost.time.rounded()))).digits(14)
+                    Spacer()
+                    Text(abs(gap) < 0.1 ? "Even" : String(format: "%.1f s", abs(gap)) + (gap < 0 ? " ahead" : " behind"))
+                        .digits(13).foregroundStyle(gap <= 0 ? Paint.mint : .white)
+                }.padding(.top, 5)
+            }
+        }.padding(16).frame(width: 262).glass()
+    }
+}
+
+private struct GearPanel: View {
+    @ObservedObject var game: Game
+    var ride: Ride { game.ride }
+    var adjustable: Bool { !game.spinningUp && (ride.target == nil || ride.mode == .workout) }
+
+    var body: some View {
+        VStack(spacing: 10) {
+            HStack(spacing: 0) {
+                if adjustable { IconButton(icon: "minus", label: "Easier  ·  ↓", size: 38) { game.shift(-1) } }
+                Spacer()
+                if let target = ride.target {
+                    Text("ERG").captionStyle(Paint.mint)
+                    Text("\(target) W").digits(23).padding(.leading, 7)
+                } else {
+                    Text("GEAR").captionStyle()
+                    Text(String(ride.gear)).digits(28).padding(.leading, 8)
+                }
+                Spacer()
+                if adjustable { IconButton(icon: "plus", label: "Harder  ·  ↑", size: 38) { game.shift(1) } }
+            }
+            if ride.target == nil {
+                HStack(spacing: 3) {
+                    ForEach(1...24, id: \.self) { i in
+                        let on = i <= ride.gear
+                        Capsule().fill(on ? Paint.orange : .white.opacity(0.18)).frame(height: 7)
+                    }
+                }
+            } else if adjustable {
+                Text("INTENSITY  ·  \(100 + ride.bias)%").captionStyle()
+            }
+        }.padding(14).frame(width: 230).glass()
+    }
+}
+
+private struct WorkoutPanel: View {
+    @ObservedObject var game: Game
+    @State private var scale = WorkoutGraph.Scale.all
+    private var ride: Ride { game.ride }
+
+    var body: some View {
+        if let block = ride.current {
+            // Neutralize the tiny rounding residue from subdividing a ride tick.
+            let seconds = max(0, block.seconds - Int(floor(ride.blockElapsed + 1e-7)))
+            let future = ride.blocks.dropFirst(ride.index + 1)
+            let left = future.reduce(seconds) { $0 + $1.seconds }
+            VStack(spacing: 6) {
+                HStack(spacing: 9) {
+                    Text("\(ride.index + 1)/\(ride.blocks.count)").digits(13)
+                        .padding(.horizontal, 7).frame(height: 22).background(.white.opacity(0.09), in: Capsule())
+                    Text(block.name).font(.system(size: 16, weight: .bold)).truncationMode(.tail)
+                    Spacer(minLength: 0)
+                    if let target = ride.target {
+                        Text("TARGET").captionStyle()
+                        Text("\(target) W").digits(19).foregroundStyle(Paint.mint)
+                    } else { Text("SELF-PACED").captionStyle(Paint.mint) }
+                    Rectangle().fill(Paint.line).frame(width: 1, height: 19)
+                    Text(durationText(seconds)).digits(19).accessibilityLabel("Interval remaining \(durationText(seconds))")
+                    if ride.mode == .workout {
+                        IconButton(icon: "forward.end.fill", label: "Next interval  ·  N", size: 29) { game.skip() }
+                    }
+                }.frame(height: 29)
+                WorkoutGraph(ride: ride, scale: scale).frame(height: 64)
+                HStack(spacing: 6) {
+                    if let next = future.first {
+                        Text("NEXT").captionStyle()
+                        Text(next.name).font(.system(size: 13, weight: .semibold)).truncationMode(.tail)
+                        if next.percent > 0 {
+                            Text("\(next.watts(ftp: ride.rider.ftp, bias: ride.bias)) W").digits(13).foregroundStyle(Paint.mint)
+                        } else { Text("Self-paced").digits(12).foregroundStyle(Paint.mint) }
+                        Text(durationText(next.seconds)).digits(12).foregroundStyle(Paint.dim)
+                    } else { Text("FINAL INTERVAL").captionStyle() }
+                    Spacer(minLength: 0)
+                    Text("\(durationText(left)) left").digits(12).foregroundStyle(Paint.dim)
+                    HStack(spacing: 1) {
+                        ForEach(WorkoutGraph.Scale.allCases, id: \.self) { item in
+                            Button { scale = item } label: {
+                                Text(item.rawValue).digits(12)
+                                    .foregroundStyle(item == scale ? .white : Paint.dim)
+                                    .frame(width: 32, height: 21)
+                                    .background(.white.opacity(item == scale ? 0.16 : 0), in: RoundedRectangle(cornerRadius: 6))
+                                    .contentShape(Rectangle())
+                            }.buttonStyle(.plain).help(item.help)
+                                .accessibilityLabel(item.help)
+                                .accessibilityAddTraits(item == scale ? .isSelected : [])
+                        }
+                    }.padding(2).background(.black.opacity(0.23), in: RoundedRectangle(cornerRadius: 8))
+                }.frame(height: 25)
+            }
+            .lineLimit(1).padding(.horizontal, 15).padding(.vertical, 10)
+            .frame(width: 510).glass(15)
+        }
+    }
+}

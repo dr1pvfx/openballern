@@ -1,0 +1,110 @@
+package main
+
+import (
+	"errors"
+	"io/fs"
+	"net/http"
+	"os"
+	"path"
+	"strings"
+	"time"
+)
+
+const releaseFile = "openballern-macOS-arm64.zip"
+const releaseURL = "https://github.com/dr1pvfx/openballern/releases/download/v0.1.0-alpha.1/" + releaseFile
+const siteCSP = "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; media-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
+
+// Keep the site distinct from the JSON API. No generic directory server,
+// index discovery or fallback to index.html for missing API requests.
+func (a *app) website() {
+	a.HandleFunc("GET /download", a.download)
+	a.HandleFunc("GET /{$}", a.staticPage)
+	a.HandleFunc("GET /assets/{file...}", a.staticPage)
+	for _, file := range []string{"index.html", "style.css", "ride.js", "favicon.svg", "favicon.png", "favicon.ico"} {
+		a.HandleFunc("GET /"+file, a.staticPage)
+	}
+}
+
+// os.Root enforces containment even if a path changes while opening. Also
+// reject links within the site, dotfiles, directories and special files.
+func (a *app) publicFile(name string) (*os.File, os.FileInfo, error) {
+	if a.site == nil || !fs.ValidPath(name) {
+		return nil, nil, fs.ErrNotExist
+	}
+	current := ""
+	for piece := range strings.SplitSeq(name, "/") {
+		if strings.HasPrefix(piece, ".") || strings.Contains(piece, "\\") {
+			return nil, nil, fs.ErrPermission
+		}
+		current = path.Join(current, piece)
+		info, err := a.site.Lstat(current)
+		if err != nil {
+			return nil, nil, err
+		}
+		if (current != name && !info.IsDir()) || (current == name && !info.Mode().IsRegular()) {
+			return nil, nil, fs.ErrPermission
+		}
+	}
+	file, err := a.site.Open(name)
+	if err != nil {
+		return nil, nil, err
+	}
+	info, err := file.Stat()
+	if err != nil || !info.Mode().IsRegular() {
+		file.Close()
+		return nil, nil, fs.ErrPermission
+	}
+	return file, info, nil
+}
+
+func (a *app) staticPage(w http.ResponseWriter, r *http.Request) {
+	name := strings.TrimPrefix(r.URL.Path, "/")
+	if name == "" {
+		name = "index.html"
+	}
+	if name != "index.html" {
+		switch strings.ToLower(path.Ext(name)) {
+		case ".js", ".css", ".svg", ".png", ".ico", ".jpg", ".jpeg", ".webp", ".avif", ".woff2", ".woff", ".ttf", ".mp4", ".webm":
+		default:
+			http.NotFound(w, r)
+			return
+		}
+	}
+	file, info, err := a.publicFile(name)
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	defer file.Close()
+	w.Header().Set("Content-Security-Policy", siteCSP)
+	w.Header().Set("Cache-Control", "public, max-age=300")
+	if name == "index.html" {
+		w.Header().Set("Cache-Control", "no-cache")
+	}
+	http.ServeContent(w, r, name, info.ModTime(), file)
+}
+
+func (a *app) download(w http.ResponseWriter, r *http.Request) {
+	file, info, err := a.publicFile(releaseFile)
+	if errors.Is(err, os.ErrNotExist) {
+		http.Redirect(w, r, releaseURL, http.StatusFound)
+		return
+	}
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	defer file.Close()
+	select {
+	case a.downloads <- struct{}{}:
+		defer func() { <-a.downloads }()
+	default:
+		unavailable(w)
+		return
+	}
+	// Allow slower connections more than the API's 12 s write budget.
+	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(5 * time.Minute))
+	w.Header().Set("Content-Type", "application/zip")
+	w.Header().Set("Content-Disposition", "attachment; filename=\""+releaseFile+"\"")
+	http.ServeContent(w, r, releaseFile, info.ModTime(), file)
+}

@@ -1,0 +1,410 @@
+import SwiftUI
+import MetalKit
+
+@main @MainActor
+enum OpenballernApp {
+    static func main() throws {
+        if CommandLine.arguments.dropFirst().first == "--mcp" {
+            TrainerBridge().serve()
+            return
+        }
+        let application = NSApplication.shared
+        if CommandLine.arguments.count == 3 && CommandLine.arguments[1] == "--desktop-previews" {
+            application.setActivationPolicy(.prohibited)
+            try DesktopPreview.render(to: URL(fileURLWithPath: CommandLine.arguments[2]))
+            return
+        }
+        if CommandLine.arguments.count == 3 && CommandLine.arguments[1] == "--world-previews" {
+            application.setActivationPolicy(.prohibited)
+            try WorldPreview.render(to: URL(fileURLWithPath: CommandLine.arguments[2]))
+            return
+        }
+        if CommandLine.arguments.count == 3 && CommandLine.arguments[1] == "--design-previews" {
+            application.setActivationPolicy(.prohibited)
+            try DesignPreview.render(to:URL(fileURLWithPath:CommandLine.arguments[2]))
+            return
+        }
+        if CommandLine.arguments.count == 3 && ["--snapshots","--traffic-previews","--real-previews"].contains(CommandLine.arguments[1]) {
+            application.setActivationPolicy(.prohibited)
+            try snapshots(at: URL(fileURLWithPath: CommandLine.arguments[2]))
+            return
+        }
+        let delegate = RideApp()
+        application.setActivationPolicy(.regular)
+        application.delegate = delegate
+        withExtendedLifetime(delegate) { application.run() }
+    }
+
+    // Render synthetic data only. Doesn't open a window, access the library or start a scan.
+    private static func snapshots(at directory: URL) throws {
+        var size = CGSize(width: 1440, height: 850)
+        var game = Game(previewOnly: true)
+        let scene = RideSceneView(frame: NSRect(origin: .zero, size: size))
+        game.scene = scene
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        func capture(_ name: String) throws {
+            game.updateScene(moving: true)
+            let background = scene.snapshot()
+            let hud = RideOverlay(game: game).frame(width: size.width, height: size.height)
+            let overlay: NSImage
+            if game.panel != nil || game.result != nil || game.expandedMap {
+                // AppKit text fields, pickers and switches require a native view
+                // hierarchy. SwiftUI ImageRenderer cannot render these controls.
+                let rect = NSRect(origin: .zero, size: size)
+                let host = NSHostingView(rootView: hud)
+                host.sizingOptions = []
+                let window = NSWindow(contentRect: rect, styleMask: [.borderless], backing: .buffered, defer: false)
+                window.isOpaque = false
+                window.backgroundColor = .clear
+                window.appearance = NSAppearance(named: .darkAqua)
+                window.contentView = host
+                host.frame = rect
+                host.layoutSubtreeIfNeeded()
+                RunLoop.main.run(until: Date().addingTimeInterval(game.rewards == nil ? 0.06 : 0.7))
+                host.layoutSubtreeIfNeeded()
+                guard let pixels = host.bitmapImageRepForCachingDisplay(in: rect) else { throw CocoaError(.fileWriteUnknown) }
+                host.cacheDisplay(in: rect, to: pixels)
+                overlay = NSImage(size: size)
+                overlay.addRepresentation(pixels)
+                window.contentView = nil
+            } else {
+                guard let rendered = ImageRenderer(content: hud).nsImage else { throw CocoaError(.fileWriteUnknown) }
+                overlay = rendered
+            }
+            let image = NSImage(size: size, flipped: false) { rect in
+                background.draw(in: rect)
+                overlay.draw(in: rect)
+                return true
+            }
+            guard let raw = image.tiffRepresentation, let rep = NSBitmapImageRep(data: raw),
+                  let data = rep.representation(using: .png, properties: [:]) else { throw CocoaError(.fileWriteUnknown) }
+            try data.write(to: directory.appendingPathComponent(name + ".png"))
+        }
+        if CommandLine.arguments[1] == "--real-previews" {
+            // Only the bundled public Hamburg example may trigger network
+            // requests from this preview. Never load a local rider's tracks.
+            var imported: Result<RealTrack,Error>?
+            Task { @MainActor in
+                do { imported = .success(try await RealResources.read(RealResources.url("Hamburg.gpx"),online:false)) }
+                catch { imported = .failure(error) }
+            }
+            let deadline = Date().addingTimeInterval(35)
+            while imported == nil && Date() < deadline {
+                RunLoop.main.run(until:Date().addingTimeInterval(0.025))
+            }
+            guard let track = try imported?.get() else { throw URLError(.timedOut) }
+            game.chooseWorld(.real(track))
+            game.liveEarth = true
+            game.scenery.update(track:track,distance:1790,online:true)
+            game.conditions.update(track:track,distance:1790)
+            game.open(.realLife)
+            try capture("Real-Routes")
+            game.panel = .setup
+            try capture("Real-Setup")
+            while (game.scenery.snapshot == nil || game.conditions.current == nil) && Date() < deadline {
+                RunLoop.main.run(until:Date().addingTimeInterval(0.1))
+            }
+            var ride = Ride(rider:game.library.rider,source:.demo,mode:.free,world:.real(track))
+            ride.weather = game.conditions.current
+            while ride.distance < 1790 && ride.elapsed < 900 {
+                ride.advance(seconds:0.1,sample:SensorSample())
+            }
+            game.showPreviewRide(ride)
+            try capture("Real-Ride")
+            game.expandedMap = true
+            try capture("Real-Map")
+            game.expandedMap = false
+            game.camera = 2
+            try capture("Real-Cockpit")
+            print("Hamburg",track.length,"m",game.scenery.status,"buildings",game.scenery.snapshot?.buildingCount ?? 0,
+                  "roads",game.scenery.snapshot?.mapRoads.count ?? 0,game.conditions.status,ride.weather?.wind ?? 0,"m/s")
+            return
+        }
+        if CommandLine.arguments[1] == "--traffic-previews" {
+            game.setTraffic(true)
+            game.open(.setup)
+            try capture("Setup")
+            var ride = Ride(rider: game.library.rider, source: .bluetooth, mode: .free)
+            ride.traffic = TrafficFlow(seed: 4)
+            let sample = SensorSample(watts: 185, rpm: 85, bpm: 140)
+            while ride.traffic.pass == nil && ride.elapsed < 245 {
+                ride.advance(seconds: 0.1, sample: sample)
+            }
+            guard let pass = ride.traffic.pass else { throw CocoaError(.fileWriteUnknown) }
+            ride.advance(seconds: TrafficPass.reportOpens + 0.1 - pass.age, sample: sample)
+            game.showPreviewRide(ride)
+            try capture("Traffic")
+            game.camera = 2
+            try capture("Cockpit")
+            game.camera = 0
+            ride.advance(seconds: 0.7, sample: sample)
+            game.showPreviewRide(ride)
+            try capture("Cutin")
+            game.reportCar(pass.id)
+            try capture("Reported")
+            game.finish()
+            try capture("Traffic-Rewards")
+            return
+        }
+        game.advancePreview(seconds: 2)
+        try capture("free")
+        game.camera = 4
+        try capture("side")
+        game.camera = 0
+        game.open(.setup)
+        try capture("setup")
+        game.panel = .speed
+        try capture("speed-model")
+        game.panel = .worlds
+        try capture("worlds")
+        game.panel = .online
+        try capture("online")
+        game.panel = .friends
+        try capture("friends-login")
+        game.panel = .devices
+        try capture("devices")
+        game.panel = .workouts
+        try capture("builder")
+        game.panel = .coach
+        try capture("coach")
+        game.panel = .riders
+        try capture("riders")
+        game.panel = .setup
+        game.source = .bluetooth
+        try capture("bluetooth")
+        game.source = .demo
+        game.mode = .ramp
+        try capture("ramp")
+        game.mode = .workout
+        game.start()
+        game.advancePreview(seconds: 685)
+        try capture("workout")
+        game.finish()
+        try capture("finish")
+        game.changeRide()
+        game.openCareer()
+        try capture("new-career")
+        game.careerTab = .stats
+        try capture("new-stats")
+
+        // Synthetic local profiles exercise scoring, per-rider separation, and
+        // kit changes on the same renderer. No trainer, library file or network.
+        var library = Library()
+        library.riders[0].name = "Alex"
+        library.riders[0].weeklyMinutes = 150
+        library.riders[0].showGhost = true
+        library.riders[0].trackedChallengeID = "week.time"
+        library.riders[0].featuredBadgeID = "km.100"
+        library.riders += [Rider(name: "Mika", kit: RiderKit(jersey: .mint)), Rider(name: "Jamie")]
+        let now = Date()
+        for index in 0..<18 {
+            let rider = library.riders[index < 13 ? 0 : (index % 2 + 1)]
+            var activity = Ride(rider: rider, source: .bluetooth, mode: index % 4 == 2 ? .workout : .free, workout: .endurance)
+            let seconds = 1060 + (index * 401) % 1410
+            let watts = 145 + index * 3
+            for t in stride(from: 0, to: seconds, by: 10) {
+                let extra = (t + 10 * index) % 360 < 30 ? 42 : Int(13 * sin(Double(t) / 30))
+                activity.advance(seconds: Double(min(10, seconds - t)),
+                                 sample: SensorSample(watts: watts + extra, rpm: 87, bpm: 132))
+            }
+            var item = activity.summary
+            item.date = Calendar.current.date(byAdding: .day, value: -2 * index, to: now)!
+            library.appendRide(item, points: activity.points)
+        }
+        game = Game(previewOnly: true, previewLibrary: library)
+        game.scene = scene
+        var kit = RiderKit(jersey: .raspberry, pattern: .sash, helmet: .pearl, shell: .stripe)
+        kit.select(.brff)
+        game.saveKit(kit)
+        game.openCareer()
+        for tab in CareerTab.allCases {
+            game.careerTab = tab
+            try capture(tab.rawValue.lowercased())
+        }
+        game.openCareer(.garage, showBikes: true)
+        try capture("bikes")
+        game.open(.setup)
+        try capture("ghost-setup")
+        var reference = Ride(rider: game.library.rider, source: .bluetooth, mode: .free)
+        reference.advance(seconds: 35, sample: SensorSample(watts: 171, rpm: 89, bpm: 125))
+        game.showPreviewRide(reference)
+        try capture("ghost")
+        var trainerRide = Ride(rider: game.library.rider, source: .bluetooth, mode: .workout,
+                               workout: Workout(name: "Coastal tempo", blocks: [.init("Warm up", 300, 55),
+                                   .init("Tempo", 2700, 85), .init("Cool down", 300, 50)]))
+        trainerRide.advance(seconds: 300, sample: SensorSample(watts: 120, rpm: 85, bpm: 115))
+        trainerRide.advance(seconds: 1680, sample: SensorSample(watts: 195, rpm: 94, bpm: 146))
+        game.showPreviewRide(trainerRide)
+        try capture("tracking")
+        trainerRide.advance(seconds: 1020, sample: SensorSample(watts: 196, rpm: 94, bpm: 146))
+        trainerRide.advance(seconds: 300, sample: SensorSample(watts: 109, rpm: 82, bpm: 136))
+        game.showPreviewRide(trainerRide)
+        game.finish()
+        try capture("rewards")
+        size = CGSize(width: 940, height: 632)
+        try capture("small-rewards")
+        game.openCareer(.garage)
+        try capture("small-garage")
+        game.changeRide()
+        try capture("small-setup")
+    }
+}
+
+@MainActor
+private final class RideApp: NSObject, NSApplicationDelegate {
+    private let game = Game()
+    private var window: NSWindow!
+    private var keyMonitor: Any?
+    private var desktop: DesktopController!
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        let visible = NSScreen.main?.visibleFrame.size ?? .init(width: 1440, height: 900)
+        let size = NSSize(width: min(1512, visible.width * 0.94), height: min(920, visible.height * 0.90))
+        let rect = NSRect(origin: .zero, size: size)
+        window = NSWindow(contentRect: rect, styleMask: [.titled, .closable, .miniaturizable, .resizable],
+                          backing: .buffered, defer: false)
+        window.title = AppIdentity.name
+        window.isReleasedWhenClosed = false
+        window.collectionBehavior = [.fullScreenPrimary]
+        window.contentMinSize = NSSize(width: 940, height: 632)
+        window.appearance = NSAppearance(named: .darkAqua)
+        window.backgroundColor = NSColor(Paint.ink)
+        let root = NSView(frame: rect)
+        root.wantsLayer = true
+        let scene = RideSceneView(frame: rect)
+        game.scene = scene
+        let overlay = NSHostingView(rootView: RideOverlay(game: game))
+        overlay.sizingOptions = []
+        overlay.frame = rect
+        overlay.wantsLayer = true
+        for child in [scene, overlay] as [NSView] {
+            child.autoresizingMask = [.width, .height]
+            root.addSubview(child)
+        }
+        window.contentView = root
+        window.center()
+        desktop = DesktopController(game: game, window: window)
+        setupMenu()
+        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            MainActor.assumeIsolated { self?.key(event) == true } ? nil : event
+        }
+        window.makeKeyAndOrderFront(nil)
+        if !CommandLine.arguments.contains("--background") { NSApp.activate(ignoringOtherApps: true) }
+        game.startClock()
+    }
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        guard game.desktopActive else { return true }
+        desktop.returnToGame()
+        return false
+    }
+
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        if !game.preview && game.result == nil && game.ride.source != .demo { game.finish() }
+        guard game.devices.releasing else { return .terminateNow }
+        Task { @MainActor in
+            let until = ProcessInfo.processInfo.systemUptime + 3.5
+            while game.devices.releasing && ProcessInfo.processInfo.systemUptime < until {
+                try? await Task.sleep(nanoseconds: 50_000_000)
+            }
+            sender.reply(toApplicationShouldTerminate: true)
+        }
+        return .terminateLater
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        desktop.shutDown()
+        game.shutdown()
+        if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
+    }
+
+    private func key(_ event: NSEvent) -> Bool {
+        guard !game.desktopActive, game.exportRide == nil, window.attachedSheet == nil else { return false }
+        guard event.modifierFlags.intersection([.command, .control, .option]).isEmpty else { return false }
+        if event.keyCode == 53 && game.usesControl {
+            game.finish()
+            return true
+        }
+        guard event.window === window else { return false }
+        if event.keyCode == 53 {
+            if game.panel == .career { game.close() }
+            else if game.result != nil { game.changeRide() }
+            else if game.panel != nil { game.close() }
+            else if game.minimal { game.minimal = false }
+            else { game.open(.setup) }
+            return true
+        }
+        guard game.panel == nil && game.result == nil else { return false }
+        if event.keyCode == 126 || event.keyCode == 124 { game.shift(1); return true }
+        if event.keyCode == 125 || event.keyCode == 123 { game.shift(-1); return true }
+        switch event.charactersIgnoringModifiers?.lowercased() {
+        case "+", "=": game.shift(1)
+        case "-": game.shift(-1)
+        case "w": game.adjustDemo(10)
+        case "s": game.adjustDemo(-10)
+        case " ": if !event.isARepeat { game.pause() }
+        case "t":
+            if !event.isARepeat {
+                game.setTraffic(!game.trafficEnabled)
+                game.flash(game.trafficEnabled ? (game.preview ? "Traffic on · Start a ride to play" : "Traffic on") : "Traffic off")
+            }
+        case "a":
+            if !event.isARepeat, let id = game.ride.traffic.pass?.id { game.reportCar(id) }
+        case "p": game.openCareer()
+        case "l": game.open(.online)
+        case "j": game.open(.friends)
+        case "r": if game.preview { game.open(.worlds) }
+        case "i":
+            if !event.isARepeat, game.preview { game.open(.realLife) }
+        case "v":
+            if !event.isARepeat, game.ride.world.track != nil { game.expandedMap.toggle() }
+        case "g": game.openCareer(.garage)
+        case "b": game.openCareer(.garage, showBikes: true)
+        case "o": if !event.isARepeat { desktop.enter() }
+        case "m": game.open(.setup)
+        case "d": game.open(.devices)
+        case "h": if !event.isARepeat { game.minimal.toggle() }
+        case "c": if !event.isARepeat { game.nextCamera() }
+        case "n": if game.active && !event.isARepeat { game.skip() }
+        case "f": if !event.isARepeat { game.finish() }
+        default: return false
+        }
+        return true
+    }
+
+    @objc private func toggleDesktop() {
+        if game.desktopActive { desktop.returnToGame() }
+        else if game.panel != nil || game.result != nil { game.flash("Close the ride menu or results first") }
+        else { desktop.enter() }
+    }
+
+    private func setupMenu() {
+        let bar = NSMenu()
+        func menu(_ name: String) -> NSMenu {
+            let item = NSMenuItem()
+            let menu = NSMenu(title: name)
+            item.submenu = menu
+            bar.addItem(item)
+            return menu
+        }
+        let app = menu(AppIdentity.name)
+        app.addItem(withTitle: "About \(AppIdentity.name)", action: #selector(NSApp.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
+        app.addItem(.separator())
+        app.addItem(withTitle: "Hide \(AppIdentity.name)", action: #selector(NSApp.hide(_:)), keyEquivalent: "h")
+        app.addItem(withTitle: "Quit \(AppIdentity.name)", action: #selector(NSApp.terminate(_:)), keyEquivalent: "q")
+        let edit = menu("Edit")
+        for (label, action, key) in [("Undo", "undo:", "z"), ("Cut", "cut:", "x"), ("Copy", "copy:", "c"),
+                                     ("Paste", "paste:", "v"), ("Select All", "selectAll:", "a")] {
+            edit.addItem(withTitle: label, action: NSSelectorFromString(action), keyEquivalent: key)
+        }
+        let view = menu("View")
+        let hud = view.addItem(withTitle: "Toggle Desktop HUD", action: #selector(toggleDesktop), keyEquivalent: "o")
+        hud.keyEquivalentModifierMask = [.command, .shift]
+        hud.target = self
+        let full = view.addItem(withTitle: "Enter Full Screen", action: #selector(NSWindow.toggleFullScreen(_:)), keyEquivalent: "f")
+        full.keyEquivalentModifierMask = [.command, .control]
+        view.addItem(withTitle: "Close", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+        NSApp.mainMenu = bar
+    }
+}

@@ -1,0 +1,332 @@
+import SwiftUI
+import UniformTypeIdentifiers
+
+/// Keep invitations discoverable while the signed-in rider is in Setup.
+/// This view is absent during a ride, on the Friends page and in the HUD.
+struct FriendsBadge: View {
+    @ObservedObject var online: Multiplayer
+    private var account: String? {
+        guard online.participate, let user = online.identity, !user.guest else { return nil }
+        return user.id
+    }
+
+    var body: some View {
+        ZStack {
+            if let data = online.social, account != nil {
+                if data.friends.contains(where: { $0.status == "incoming" }) ||
+                    data.rides.contains(where: { $0.rsvp == "pending" }) {
+                    Circle().fill(Paint.gold).help("Pending requests or invitations")
+                } else if data.friends.contains(where: \.live) ||
+                            data.rides.contains(where: { $0.canJoin && $0.rsvp != "declined" }) {
+                    Circle().fill(Paint.mint).help("A ride is available")
+                }
+            }
+        }.frame(width: 7, height: 7)
+            .task(id: account) {
+                guard account != nil else { return }
+                while !Task.isCancelled {
+                    await online.refreshSocial()
+                    try? await Task.sleep(for: .seconds(45))
+                }
+            }
+    }
+}
+
+enum SocialPage: Equatable {
+    case overview, plan(String?), friend(String), event(String)
+}
+
+struct FriendsPane: View {
+    @ObservedObject var game: Game
+    @ObservedObject var online: Multiplayer
+    @State private var page = SocialPage.overview
+    @State private var tracks = [RealTrack]()
+    @State private var now = Date()
+
+    var body: some View {
+        Group {
+            if online.identity?.guest == false {
+                VStack(spacing: 8) {
+                    if let data = online.social {
+                        content(data)
+                    } else if online.socialBusy {
+                        ProgressView().frame(maxHeight: .infinity)
+                    } else {
+                        VStack(spacing: 14) {
+                            Text("Friends unavailable").font(.headline)
+                            Button("Try again") { Task { await online.refreshSocial() } }
+                                .buttonStyle(Press(small: true))
+                        }.frame(maxHeight: .infinity)
+                    }
+                    if let message = online.socialError {
+                        Label(message, systemImage: "exclamationmark.triangle.fill")
+                            .foregroundStyle(Paint.gold).lineLimit(2).font(.system(size: 12, weight: .semibold))
+                    }
+                }
+                .task(id: online.identity?.id) {
+                    page = .overview
+                    while online.socialBusy && !Task.isCancelled {
+                        try? await Task.sleep(for: .milliseconds(100))
+                    }
+                    while !Task.isCancelled {
+                        now = Date()
+                        await online.refreshSocial()
+                        try? await Task.sleep(for: .seconds(10))
+                    }
+                }
+                .task {
+                    let preview = game.previewOnly
+                    let saved = await Task.detached { () -> [RealTrack] in
+                        var list = preview ? [] : RealTrack.saved()
+                        if let sample = try? await RealResources.read(RealResources.url("Hamburg.gpx"), online: false),
+                           !list.contains(sample) { list.append(sample) }
+                        return list
+                    }.value
+                    guard !Task.isCancelled else { return }
+                    for t in [game.world.track].compactMap({ $0 }) + saved where !tracks.contains(t) {
+                        tracks.append(t)
+                    }
+                }
+            } else {
+                signIn
+            }
+        }.frame(width: 780, height: 365)
+            .font(.system(size: 14, weight: .medium))
+    }
+
+    @ViewBuilder private func content(_ data: OnlineSocial) -> some View {
+        switch page {
+        case .overview:
+            HStack(spacing: 18) {
+                FriendsList(online: online, data: data, tracks: tracks, page: $page)
+                    .frame(width: 354)
+                RideCalendar(rides: data.rides, tracks: tracks, now: now, page: $page)
+            }
+        case .plan(let username):
+            RidePlanner(online: online, friends: data.friends.filter { $0.status == "friend" },
+                        initial: game.world, username: username, tracks: $tracks,
+                        preview: game.previewOnly, page: $page)
+        case .friend(let username):
+            if let friend = data.friends.first(where: { $0.username == username && $0.status == "friend" }) {
+                SocialRideDetail(game: game, online: online, target: .friend(friend), tracks: $tracks, page: $page)
+            } else { unavailable }
+        case .event(let id):
+            if let event = data.rides.first(where: { $0.id == id }) {
+                SocialRideDetail(game: game, online: online, target: .event(event), tracks: $tracks, page: $page)
+            } else { unavailable }
+        }
+    }
+
+    private var unavailable: some View {
+        VStack(spacing: 15) {
+            Text("This invitation is no longer available.")
+            Button("Back to friends") { page = .overview }.buttonStyle(Press())
+        }.frame(maxHeight: .infinity)
+    }
+
+    private var signIn: some View {
+        HStack(spacing: 18) {
+            VStack(alignment: .leading, spacing: 15) {
+                Image(systemName: "person.2.wave.2.fill").font(.system(size: 37)).foregroundStyle(Paint.mint)
+                Text("Ride with friends").font(.system(size: 25, weight: .heavy, design: .rounded))
+                Text("Add friends by username. Join them on the road or invite them to a private ride in any world or on a GPX route.")
+                    .foregroundStyle(Paint.dim).lineSpacing(3).fixedSize(horizontal: false, vertical: true)
+                Text("Sign in on the same server to find each other. Your local rider stays on this Mac.")
+                    .foregroundStyle(Paint.dim).lineSpacing(3).fixedSize(horizontal: false, vertical: true)
+                HStack {
+                    Text("SERVER").captionStyle()
+                    Spacer()
+                    Button("Multiplayer") { game.panel = .online }.buttonStyle(Press(small: true))
+                }
+                TextField("https://", text: $online.address).fieldStyle()
+                    .disabled(online.connecting || online.identity != nil)
+            }.frame(width: 354)
+            if let account = online.identity, account.guest {
+                VStack(spacing: 14) {
+                    Text("Riding as a guest").font(.title2.bold())
+                    Text("Leave this guest session to sign in or create an account.").foregroundStyle(Paint.dim)
+                        .multilineTextAlignment(.center)
+                    Button("Leave guest session") { online.reset() }.buttonStyle(Press(accent: true))
+                }.padding(24).frame(maxWidth: .infinity, maxHeight: .infinity).tile()
+            } else {
+                OnlineSignIn(online: online, membersOnly: true)
+            }
+        }
+    }
+}
+
+struct SocialRoute {
+    static func find(_ id: String, tracks: [RealTrack]) -> RideWorld? {
+        try? RideJoin.resolve(id, tracks: tracks)
+    }
+
+    static func name(_ id: String, tracks: [RealTrack], label: String = "") -> String {
+        if let route = find(id, tracks: tracks) { return route.name }
+        return label.isEmpty ? "Real Life · GPX" : label
+    }
+
+    static func matching(_ track: RealTrack, id: String?) throws -> RealTrack {
+        if let id, id == "gpx-" + track.reverseID { return try track.reversed() }
+        guard id == nil || id == "gpx-" + track.id else {
+            throw OnlineError.message("Different route. Ask for the original GPX and try again.")
+        }
+        return track
+    }
+}
+
+/// A GPX is resolved on this Mac. Only save the imported file after verifying
+/// its directional fingerprint against the invitation.
+struct ImportSocialRoute: View {
+    var expectedID: String?
+    let preview: Bool
+    var onImport: (RealTrack) -> Void
+    @State private var busy = false
+    @State private var error: String?
+
+    var body: some View {
+        Button {
+            let panel = NSOpenPanel()
+            panel.allowedContentTypes = [UTType(filenameExtension: "gpx") ?? .xml]
+            panel.prompt = "Import GPX"
+            guard panel.runModal() == .OK, let url = panel.url else { return }
+            busy = true
+            let expected = expectedID, persist = !preview
+            Task {
+                defer { busy = false }
+                do {
+                    let track = try await Task.detached(priority: .userInitiated) {
+                        let decoded = try await RealResources.read(url, online: false)
+                        let route = try SocialRoute.matching(decoded, id: expected)
+                        if persist { try route.save() }
+                        return route
+                    }.value
+                    onImport(track)
+                } catch { self.error = error.localizedDescription }
+            }
+        } label: {
+            Label(busy ? "Loading…" : "Import GPX", systemImage: "square.and.arrow.down")
+        }.buttonStyle(Press(small: true)).disabled(busy)
+            .alert("Can’t use this route", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
+                Button("OK") { error = nil }
+            } message: { Text(error ?? "") }
+    }
+}
+
+private struct FriendsList: View {
+    @ObservedObject var online: Multiplayer
+    let data: OnlineSocial
+    let tracks: [RealTrack]
+    @Binding var page: SocialPage
+    @State private var handle = ""
+    @State private var removing: String?
+
+    private var username: String {
+        let text = handle.trimmingCharacters(in: .whitespacesAndNewlines)
+        return text.hasPrefix("@") ? String(text.dropFirst()) : text
+    }
+    private func priority(_ f: OnlineFriend) -> Int {
+        if f.status == "incoming" { return 0 }
+        if f.live { return 1 }
+        return f.status == "friend" ? 2 : 3
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 9) {
+                Text("Friends").font(.system(size: 22, weight: .heavy, design: .rounded))
+                Text("@" + data.username).foregroundStyle(Paint.mint).lineLimit(1).textSelection(.enabled)
+                Spacer(minLength: 0)
+                IconButton(icon: "arrow.clockwise", label: "Refresh friends and rides", size: 31) {
+                    Task { await online.refreshSocial() }
+                }.disabled(online.socialBusy)
+            }
+            HStack {
+                TextField("Friend’s username", text: $handle)
+                    .fieldStyle().onSubmit(request)
+                Button(action: request) { Label("Add", systemImage: "person.badge.plus") }
+                    .buttonStyle(Press(small: true)).disabled(username.isEmpty || online.socialBusy)
+            }
+            if data.friends.isEmpty {
+                VStack(spacing: 8) {
+                    Image(systemName: "person.2.fill").font(.title).foregroundStyle(Paint.mint)
+                    Text("Send your first request").font(.headline)
+                    Text("Once accepted, you can invite each other to rides and share live sessions.")
+                        .font(.system(size: 13)).foregroundStyle(Paint.dim).multilineTextAlignment(.center)
+                }.padding(18).frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                ScrollView {
+                    LazyVStack(spacing: 4) {
+                        ForEach(data.friends.sorted { priority($0) < priority($1) }) { row($0) }
+                    }
+                }
+            }
+            VStack(alignment: .leading, spacing: 4) {
+                Toggle("Let friends join my ride", isOn: $online.allowFriendsToJoin)
+                    .toggleStyle(.switch).controlSize(.small).font(.system(size: 14, weight: .bold))
+                    .disabled(!online.participate || online.inScheduledRide)
+                Text(online.inScheduledRide ? "Only invited riders can join from Group rides." :
+                     online.participate ? "Shares your route ID, progress and room code for one ride. Scheduled rides stay invite-only." :
+                     "Enable Ride online in Multiplayer to share a ride.")
+                    .font(.system(size: 12)).foregroundStyle(Paint.dim).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .alert("Remove @\(removing ?? "")?", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } })) {
+            Button("Remove", role: .destructive) {
+                if let friend = removing { Task { await online.removeFriend(friend) } }
+            }
+            Button("Keep friend", role: .cancel) {}
+        } message: { Text("You’ll also lose access to each other’s scheduled rides.") }
+    }
+
+    private func request() {
+        let name = username
+        guard !name.isEmpty, !online.socialBusy else { return }
+        Task { if await online.requestFriend(name), username == name { handle = "" } }
+    }
+
+    private func row(_ friend: OnlineFriend) -> some View {
+        let live = friend.live
+        let incoming = friend.status == "incoming"
+        let accent = live ? Paint.mint : incoming ? Paint.gold : Paint.dim
+        return HStack(spacing: 9) {
+            Text(String(friend.name.prefix(1)).uppercased()).font(.system(size: 16, weight: .heavy))
+                .foregroundStyle(accent).frame(width: 33, height: 33).background(accent.opacity(0.13), in: Circle())
+                .overlay(alignment: .bottomTrailing) {
+                    if live { Circle().fill(Paint.mint).frame(width: 10, height: 10).overlay(Circle().stroke(Paint.panel)) }
+                }
+            VStack(alignment: .leading, spacing: 3) {
+                Text(incoming ? "@" + friend.username : friend.name).fontWeight(.bold).lineLimit(1)
+                if live, let id = friend.liveWorld {
+                    Text(SocialRoute.name(id, tracks: tracks)).foregroundStyle(Paint.mint).lineLimit(1)
+                } else {
+                    Text(incoming ? "Friend request" : "@" + friend.username).foregroundStyle(accent).lineLimit(1)
+                }
+            }.font(.system(size: 13))
+            Spacer(minLength: 0)
+            if incoming {
+                Button("Accept") { Task { await online.acceptFriend(friend.username) } }
+                    .buttonStyle(Press(accent: true, small: true))
+                IconButton(icon: "xmark", label: "Decline request", size: 28) {
+                    Task { await online.declineFriend(friend.username) }
+                }
+            } else if friend.status == "outgoing" {
+                Text("Sent").foregroundStyle(Paint.dim).font(.caption)
+                IconButton(icon: "xmark", label: "Cancel request", size: 28) {
+                    Task { await online.removeFriend(friend.username) }
+                }
+            } else {
+                if live {
+                    Button("Join") { page = .friend(friend.username) }.buttonStyle(Press(accent: true, small: true))
+                }
+                Menu {
+                    Button("Plan a ride with @\(friend.username)") { page = .plan(friend.username) }
+                    Button("Remove friend", role: .destructive) { removing = friend.username }
+                } label: {
+                    Image(systemName: "ellipsis").frame(width: 25, height: 30).contentShape(Rectangle())
+                }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                    .accessibilityLabel("Options for @\(friend.username)")
+            }
+        }.padding(.horizontal, 8).frame(height: 52).tile()
+            .help(friend.name + " · @" + friend.username)
+    }
+}

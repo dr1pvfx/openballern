@@ -1,0 +1,314 @@
+/// Runtime compilation keeps the same Metal program available to SwiftPM,
+/// the packaged app and headless snapshot tests without a metallib build step.
+enum RideShaders {
+    static let source = """
+    #include <metal_stdlib>
+    using namespace metal;
+
+    struct PackedVertex {
+        packed_float3 p;
+        uint tint;
+        char4 normal;
+    };
+    struct Frame {
+        float4x4 projection;
+        float4x4 light;
+        float4x4 bikeLight;
+        float4x4 bike;
+        float4 eye;
+        float4 sun;
+        float4 across;
+        float4 above;
+        float4 forward;
+        float4 horizon;
+        float4 zenith;
+        uint4 jersey;
+        float4 atmosphere;
+    };
+    struct SceneVertex {
+        float4 position [[position]];
+        float3 world;
+        float3 normal;
+        half3 color;
+        int joint [[flat]];
+        uint material [[flat]];
+    };
+    struct SkyVertex {
+        float4 position [[position]];
+        float3 ray;
+        float2 uv;
+    };
+
+    vertex SkyVertex sky_vertex(uint vid [[vertex_id]], constant Frame& f [[buffer(1)]]) {
+        float2 p = float2(vid == 2 ? 3 : -1, vid == 1 ? 3 : -1);
+        return {float4(p, 0, 1), f.forward.xyz + p.x*f.across.xyz + p.y*f.above.xyz, p};
+    }
+    float sunlight(float4 shadePos, depth2d<float> depth, float bias);
+
+    // Softbox spill on a continuous studio sweep. Keep the floor in bike
+    // coordinates so both contact patches follow the rotating wheelbase.
+    float3 studio(SkyVertex in, constant Frame& f, depth2d<float> bike) {
+        float2 uv = in.uv;
+        float2 edge = (uv-float2(-0.15,0.12))*float2(0.82,0.96);
+        float fill = exp(-1.35*dot(edge,edge));
+        float3 sky = mix(float3(0.118,0.177,0.248),float3(0.68,0.76,0.80),fill);
+        sky += float3(0.058,0.043,0.032) * smoothstep(0.25,1.0,uv.y);
+        if (f.horizon.w > 0 || in.ray.y >= -0.02) return sky;
+        float3 p = f.eye.xyz - in.ray * (f.eye.y / in.ray.y);
+        float r = length(p.xz);
+        float floorMask = 1.0 - smoothstep(0.6,2.8,r);
+        if (floorMask == 0) return sky;
+        float3 floor = mix(float3(0.34,0.43,0.53),float3(0.62,0.69,0.73),smoothstep(-1.4,1.1,-p.z));
+        floor += float3(0.12,0.15,0.15)*(1.0-smoothstep(0.002,0.006,abs(r-1.09)));
+        float4 shadowPoint = f.bikeLight*float4(p,1);
+        float lit = 0;
+        for (int i=0; i<12; ++i) {
+            float t = float(i)*2.399963;
+            float2 o = float2(cos(t),sin(t)) * (0.008*sqrt(float(i)));
+            lit += sunlight(shadowPoint + float4(o,0,0),bike,0.00052);
+        }
+        float3 local = (f.bike*float4(p,1)).xyz;
+        float2 tire = float2(local.x*12.0,(local.z-(local.z > 0 ? f.atmosphere.z : f.atmosphere.w))*5.2);
+        float2 bikeArea = local.xz * float2(2.6,1.15);
+        float occ = 0.26*exp(-dot(bikeArea,bikeArea)) + 0.52*exp(-dot(tire,tire));
+        floor *= (0.66 + lit*(0.34/12.0)) * (1.0-occ);
+        return mix(sky, floor, floorMask);
+    }
+
+    float hashCell(float2 p) {
+        float3 v = fract(float3(p.xyx)*float3(0.1031,0.11369,0.13787));
+        v += dot(v,v.yzx+19.19);
+        return fract((v.x+v.y)*v.z);
+    }
+    float cloudLayer(float2 p) {
+        float2 i = floor(p), t = fract(p);
+        t = t*t*(3.0-2.0*t);
+        return mix(mix(hashCell(i),hashCell(i+float2(1,0)),t.x),
+                   mix(hashCell(i+float2(0,1)),hashCell(i+1.0),t.x),t.y);
+    }
+
+    fragment half4 sky_fragment(SkyVertex in [[stage_in]], constant Frame& f [[buffer(1)]],
+                               depth2d<float> bike [[texture(1)]]) {
+        if (f.eye.w == 0) return half4(half3(studio(in,f,bike)),1);
+        float3 v = normalize(in.ray);
+        float h = saturate(v.y * 1.98);
+        float3 sky = mix(f.horizon.rgb, f.zenith.rgb, sqrt(h));
+        if (f.horizon.w > 0.9 && f.atmosphere.x < 0.7 && h > 0.08) {
+            float2 star = v.xz / (0.25 + v.y) * 112.0;
+            float seed = fract(sin(dot(floor(star),float2(53.76,12.42)))*3527.25);
+            sky += step(0.989,seed)*(1.0-smoothstep(0.02,0.17,length(fract(star)-0.5)))*0.82;
+        }
+        if (f.atmosphere.w > 0) {
+            float2 uv = v.xz / (0.15 + max(v.y,0.0)) + float2(f.sun.w * 0.009,0.0);
+            float band = cloudLayer(uv*1.7)*0.58 + cloudLayer(uv*3.7)*0.29 + cloudLayer(uv*8.1)*0.13;
+            float cloud = smoothstep(0.86,1.08,band + f.atmosphere.x*0.81);
+            float3 veil = f.horizon.rgb * (0.61+band*0.46) + 0.08*(1.0-f.atmosphere.y);
+            sky = mix(sky,veil,cloud*smoothstep(0.0,0.25,h));
+        }
+        float glare = f.atmosphere.y > 0 || f.atmosphere.x > 0.67 ? 0 : saturate(dot(v,normalize(float3(0.56,0.34,-1.0))));
+        sky += float3(0.95,0.63,0.21)*pow(glare,35.0)*0.46;
+        sky = mix(sky, float3(1.0,1.0,0.92), smoothstep(0.99927,0.99939,glare));
+        return half4(half3(sky),1);
+    }
+    // Matching deformation in the depth and colour passes. The closed
+    // position of each upper lid vertex is relative to the open pose.
+    PackedVertex animate(PackedVertex v, constant Frame& f) {
+        if (v.normal.w == 15 && (v.tint & 0x0c000000u) == 0x0c000000u) {
+            v.p.y += float(v.normal.x) * (0.016 / 126.0) * f.above.w;
+            v.p.z += float(v.normal.y) * (0.016 / 126.0) * f.above.w;
+            v.normal.xy = char2(0);
+        }
+        return v;
+    }
+    vertex float4 shadow_vertex(uint vid [[vertex_id]],
+            const device PackedVertex* verts [[buffer(0)]],
+            constant Frame& f [[buffer(1)]],
+            constant float4x4* joints [[buffer(2)]]) {
+        PackedVertex v = animate(verts[vid],f);
+        float4 p = joints[int(v.normal.w)] * float4(v.p,1);
+        return (v.normal.w > 3 ? f.bikeLight : f.light) * p;
+    }
+
+    vertex SceneVertex scene_vertex(uint vid [[vertex_id]],
+            const device PackedVertex* verts [[buffer(0)]],
+            constant Frame& f [[buffer(1)]],
+            constant float4x4* joints [[buffer(2)]]) {
+        PackedVertex v = animate(verts[vid],f);
+        int joint = int(v.normal.w);
+        float4x4 pose = joints[joint];
+        float4 world = pose * float4(v.p,1.0);
+        float3 normal = normalize((pose * float4(float3(v.normal.xyz),0)).xyz);
+        uint rgb = ((v.tint & 0x01000000u) != 0 && f.jersey.x != 0) ? f.jersey.x : v.tint;
+        half3 color = half3((rgb >> 16)&255, (rgb >> 8)&255, rgb&255) / 255.0h;
+        return {f.projection * world, world.xyz, normal, color, joint, v.tint >> 24};
+    }
+
+    float sunlight(float4 shadePos, depth2d<float> depth, float bias) {
+        float3 shade = shadePos.xyz;
+        float edge = max(abs(shade.x),abs(shade.y));
+        if (edge >= 1.0 || shade.z < 0.0 || shade.z > 1.0) return 1.0;
+        constexpr sampler s(coord::normalized, address::clamp_to_edge,
+                            filter::linear, compare_func::greater_equal);
+        float2 uv = shade.xy * float2(0.5,-0.5) + 0.5;
+        float lit = depth.sample_compare(s,uv,shade.z+bias);
+        return mix(lit,1.0,smoothstep(0.71,1.0,edge));
+    }
+
+    float3 ocean(float3 world, float distance, constant Frame& f) {
+        float blue = smoothstep(120.0,590.0,distance);
+        float3 water = mix(float3(0.05,0.78,0.79),float3(0.02,0.49,0.79),blue);
+        float2 coord = world.xz * float2(0.08,0.88);
+        float phase = f.sun.w;
+        float stripe = sin(coord.y*2.7 + sin(coord.x*2.1) + phase)
+                     + sin(coord.y*1.1 + coord.x + phase*0.36)
+                     + cos(coord.y*1.3 + sin(coord.x*2.9) - phase);
+        float roughness = 1.0 - smoothstep(0.21,2.1,fwidth(coord.y));
+        float3 v = normalize(world-f.eye.xyz);
+        float glint = pow(saturate(dot(v,normalize(float3(0.63,-0.27,-1)))),32.0);
+        float foam = smoothstep(1.75,2.35,stripe)*roughness;
+        water += (foam+glint*0.27)*float3(0.56,0.38,0.25);
+        return mix(water,float3(0.70,0.88,0.96),smoothstep(230.0,1400.0,distance));
+    }
+
+    fragment half4 ghost_fragment(SceneVertex v [[stage_in]], constant Frame& f [[buffer(1)]]) {
+        float3 view = f.eye.xyz - v.world;
+        float3 n = normalize(v.normal);
+        float diffuse = dot(n,f.sun.xyz);
+        float band = diffuse > 0.5 ? 1.0 : (diffuse > -0.22 ? 0.76 : 0.51);
+        float pigment = dot(float3(v.color),float3(0.33,0.51,0.16));
+        float highlight = 1.0 - smoothstep(0.10,0.37,abs(dot(n,normalize(view))));
+        float3 tint = mix(float3(0.0,0.54,0.74),float3(0.38,1.0,1.0),saturate(pigment*1.35));
+        float3 ghost = mix(tint*band, float3(0.70,1.0,1.0), highlight);
+        float fade = smoothstep(1.7,3.8,length(view)) * (1.0-smoothstep(86.0,105.0,length(view)));
+        return half4(half3(ghost),half((0.65+0.27*highlight)*fade));
+    }
+
+    // Quantized lighting stays legible at riding distance. In close shots,
+    // reflected key and rim panels reveal the material under the pigment.
+    float3 riderSurface(SceneVertex v, float3 pigment, float3 n, float3 eye,
+                        float3 sun, float lit, float3 diffuse) {
+        float facing = saturate(abs(dot(n,eye)));
+        float daylight = dot(n,sun);
+        float3 refl = reflect(-eye,n);
+        float rim = (1.0-smoothstep(0.08,0.42,facing)) * smoothstep(-0.45,0.65,n.y);
+        float sheen = saturate(dot(refl,sun));
+        float3 ice = float3(0.72,0.89,1.0);
+        float3 white = float3(1.0,0.97,0.90);
+        float key = smoothstep(0.58,0.65,refl.y) - smoothstep(0.86,0.90,refl.y);
+        float3 c = diffuse;
+        float ink = 0.58;
+        if ((v.material & 64u) != 0) {
+            // Warm wrap light softens the transition across the cheeks,
+            // forearms and knees while retaining the main shadow plane.
+            float tone = 0.69 + 0.17*smoothstep(-0.41,-0.23,daylight)
+                              + 0.13*smoothstep(0.13,0.22,daylight)
+                              + 0.065*smoothstep(0.57,0.71,daylight);
+            float3 skin = pigment * tone * mix(float3(0.83,0.69,0.66),white,lit);
+            c = mix(c,skin,0.78) + pigment*float3(0.11,0.045,0.025)*(1.0-facing);
+            c += 0.066 * white * smoothstep(0.84,0.93,sheen)*lit + ice*rim*0.095;
+            ink = 0.36;
+        } else if ((v.material & 32u) != 0) {
+            // A curved sports lens reflects a bright sky above a dark road.
+            float horizon = smoothstep(-0.055,0.04,refl.y);
+            float strip = 1.0-smoothstep(0.016,0.045,abs(refl.y-0.09+0.12*refl.x));
+            c = pigment*(0.32+0.50*horizon) + ice*(0.045+0.14*horizon+0.42*strip);
+            c += ice*key*0.29 + white*smoothstep(0.96,0.99,sheen)*0.46;
+            c = mix(c,ice,0.40*pow(1.0-facing,3.0));
+            ink = 0.22;
+        } else if ((v.material & 16u) != 0 || v.joint >= 27) {
+            float metal = 0.36 + 0.52*smoothstep(-0.24,0.01,refl.y)
+                               - 0.21*smoothstep(0.18,0.27,refl.y) + 0.45*key;
+            float stripe = 1.0-smoothstep(0.035,0.12,abs(refl.x-0.45));
+            c = mix(c, pigment*metal,0.68);
+            c += ice*(0.16*stripe+0.10*key+0.23*rim) + white*0.44*smoothstep(0.87,0.95,sheen);
+            c *= 0.71+0.29*lit;
+            ink = 0.30;
+        } else if (v.joint == 4 || v.joint == 6 || v.joint == 7 || v.joint == 8 || (v.material & 128u) != 0) {
+            bool carbon = v.joint == 6 || v.joint == 7;
+            float lacquer = carbon ? 0.36 : 1.0;
+            float panel = 1.0-smoothstep(0.018,0.085,abs(refl.y-0.54+0.10*refl.x));
+            float3 glint = ice*(0.105*key+0.17*panel) + white*0.34*smoothstep(0.91,0.975,sheen);
+            c += (glint*lacquer + ice*rim*0.14)*(0.48+0.52*lit);
+            ink = 0.49;
+        } else {
+            // Diffuse fabric and matte rubber. Keep the rim light broad to
+            // distinguish a dark bib against the dark side of the saddle.
+            c += (0.023+0.032*smoothstep(0.12,0.75,daylight))*ice*lit;
+            c += ice*rim*0.115 + white*0.028*smoothstep(0.72,0.84,sheen);
+        }
+        return mix(c,float3(0.048,0.063,0.105),ink*(1.0-smoothstep(0.027,0.155,facing)));
+    }
+
+    fragment half4 scene_fragment(SceneVertex v [[stage_in]], constant Frame& f [[buffer(1)]],
+                                  depth2d<float> shadow [[texture(0)]], depth2d<float> bike [[texture(1)]]) {
+        float3 view = f.eye.xyz - v.world;
+        float distance = length(view);
+        float3 n = normalize(v.normal);
+        float3 albedo = float3(v.color);
+        float lambert = dot(n,f.sun.xyz);
+        if (v.joint == 3) return half4(half3(ocean(v.world,distance,f)),1);
+        if (v.joint == 2) {
+            float3 cloud = mix(float3(0.79,0.89,0.97),float3(1.0,1.0,0.96),smoothstep(-0.74,0.24,lambert));
+            return half4(half3(mix(cloud, f.horizon.rgb*0.52, max(f.horizon.w,f.zenith.w))),1);
+        }
+        if (v.joint == 1) {
+            float shade = lambert < -0.3 ? 0.72 : (lambert < 0.24 ? 0.84 : 1.04);
+            float3 rock = albedo*shade;
+            float mist = saturate(0.37+distance*0.00014 + view.y*0.00075);
+            rock *= 1.0 - f.horizon.w * 0.58;
+            return half4(half3(mix(rock,mix(f.horizon.rgb,f.zenith.rgb,0.28),mist)),1);
+        }
+
+        // Quantised diffuse bands, cool shadow fill and an ink edge on the rider.
+        float3 light = lambert > 0.61 ? float3(1.06,1.04,0.99)
+                     : lambert > 0.12 ? float3(0.98,0.96,0.93)
+                     : lambert > -0.42 ? float3(0.82,0.86,0.91)
+                     : float3(0.59,0.70,0.82);
+        float3 nLight = n*sign(lambert);
+        float lit = f.eye.w != 0 && distance < 82.0 ? sunlight(f.light*float4(v.world+nLight*0.05,1),shadow,0.00024) : 1;
+        lit = mix(lit,0.87,f.atmosphere.x*0.68);
+        if (v.joint == 0 && f.eye.w != 0) albedo *= 1.0 - f.atmosphere.z*0.14;
+        float3 local = (f.bike * float4(v.world,1)).xyz;
+        if (dot(local,local) < 10.0) {
+            float riderLight = sunlight(f.bikeLight*float4(v.world+nLight*0.0045,1),bike,0.00054);
+            lit = min(lit, f.eye.w == 0 ? mix(0.45,1.0,riderLight) : riderLight);
+            if (v.joint == 0) {
+                float2 offset = local.xz * float2(3.2,0.93);
+                albedo *= 1.0-0.20*exp(-dot(offset,offset)*1.8);
+            }
+        }
+        float bounce = smoothstep(0.06,0.65,-lambert)*0.33;
+        float3 color = albedo*light*mix(float3(0.61,0.70,0.83),float3(1),max(bounce,lit));
+        if (v.joint > 3) {
+            color = riderSurface(v,albedo,n,view/max(0.001,distance),f.sun.xyz,lit,color);
+        }
+        if (f.eye.w != 0) {
+            float neon = smoothstep(0.60,0.95,max(max(albedo.r,albedo.g),albedo.b));
+            float glow = f.horizon.w * neon;
+            float night = (v.joint > 3 ? 0.22 : 0.53) * f.horizon.w;
+            color *= mix(float3(1),float3(1.13,0.85,0.79),f.zenith.w);
+            color *= 1.0 - night;
+            color += albedo*glow*0.55;
+        }
+        if (v.material == 2) {
+            color = mix(color,float3(1.0,0.79,0.39),f.atmosphere.y*0.91);
+        } else if (v.material == 4) {
+            float2 cell = float2(dot(v.world.xz,float2(n.z,-n.x))/3.2,v.world.y/3.3);
+            float2 delta = abs(fract(cell)-0.5);
+            float pane = 1.0-smoothstep(0.22,0.32,max(delta.x,delta.y));
+            float on = step(0.6,hashCell(floor(cell)));
+            float3 glass = mix(float3(0.19,0.30,0.41),float3(1.0,0.76,0.35),on*f.atmosphere.y);
+            color = mix(color,glass,pane*0.82);
+        } else if (v.material == 8) {
+            float3 lake = ocean(v.world,distance,f)*float3(0.74,0.81,0.91);
+            color = mix(color,lake*(1.0-f.atmosphere.y*0.64),0.66);
+        }
+        if (distance > 12.0) {
+            float fog = smoothstep(12.0,485.0,distance);
+            float3 haze = mix(f.horizon.rgb,f.zenith.rgb,0.16+fog*0.32);
+            color = mix(color,haze,pow(fog,0.84));
+        }
+        return half4(half3(color),1);
+    }
+    """
+}

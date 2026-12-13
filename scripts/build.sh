@@ -1,0 +1,27 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+app="$PWD/dist/openballern.app"
+swift build -c release -j 4 --product openballern \
+    -Xswiftc -file-prefix-map -Xswiftc "$PWD=." \
+    -Xswiftc -debug-prefix-map -Xswiftc "$PWD=."
+bin="$(swift build -c release --show-bin-path)/openballern"
+mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources/Worlds"
+cp -X Resources/Info.plist "$app/Contents/"
+cp -X Resources/Land.json Resources/Hamburg.gpx "$app/Contents/Resources/"
+cp -X Resources/Worlds/*.jpg "$app/Contents/Resources/Worlds/"
+executable="$app/Contents/MacOS/openballern"
+cp -X "$bin" "$executable"
+# Remove linker debug-map paths, including absolute object-file paths added
+# after Swift's prefix remapping. Only strip the copy inside the app.
+xcrun strip -S -x "$executable"
+if LC_ALL=C grep -aEq '/Users/|/var/folders/' "$executable"; then
+    echo "Build machine paths detected in the release binary." >&2
+    exit 1
+fi
+swiftc -parse-as-library Sources/OpenZwift/Interface/BallernMark.swift scripts/icon.swift -o .build/make-icon
+.build/make-icon .build/openballern.iconset
+iconutil -c icns .build/openballern.iconset -o "$app/Contents/Resources/openballern.icns"
+codesign --force --sign - "$app"
+codesign --verify --strict "$app"
+echo "$app"

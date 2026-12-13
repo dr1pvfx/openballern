@@ -1,0 +1,34 @@
+.DS_Store
+.build/
+.swiftpm/
+dist/
+*.xcuserstate
+*.fit
+*.csv
+
+
+# Local multiplayer state
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+*.db
+*.db-wal
+*.db-shm
+Server/openzwiftd
+
+# Local browser captures, signing, deploy state and secrets
+.playwright-mcp/
+.env
+.env.*
+!.env.example
+*.p8
+*.p12
+*.mobileprovision
+*.key
+*.pem
+*.log
+*.sqlite3
+**/node_modules/
+**/.wrangler/
+Server/openballernd
+Website/*.zip

@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 686 224" fill-rule="evenodd">
+  <title>Ride indoors. Roam free.</title>
+  <defs>
+    <path id="R" d="M0 0h38q19 0 19 18v22q0 12-10 15l12 41H37L28 59h-7v37H0zm21 18v24h10q5 0 5-5V23q0-5-5-5z"/>
+    <path id="I" d="M0 0h21v96H0z"/>
+    <path id="D" d="M0 0h37q20 0 20 20v56q0 20-20 20H0zm21 18v60h9q6 0 6-7V25q0-7-6-7z"/>
+    <path id="E" d="M0 0h49v18H21v20h24v18H21v22h28v18H0z"/>
+    <path id="N" d="M0 0h21l20 52-1-52h20v96H39L19 44l1 52H0z"/>
+    <path id="O" d="M21 0h15q21 0 21 21v54q0 21-21 21H21Q0 96 0 75V21Q0 0 21 0zm6 18q-6 0-6 7v46q0 7 6 7h3q6 0 6-7V25q0-7-6-7z"/>
+    <path id="S" d="M0 20Q0 0 21 0h13q20 0 20 20v12H34v-9q0-6-6-6h-1q-6 0-6 6v4q0 5 5 8l17 11q12 7 12 20v10q0 20-20 20H20Q0 96 0 76V63h20v10q0 6 6 6h2q6 0 6-6v-5q0-5-5-8L12 49Q0 42 0 29z"/>
+    <path id="A" d="M0 96 16 0h30l16 96H40l-2-17H23l-2 17zm25-34h11l-5.5-40z"/>
+    <path id="M" d="M0 0h27l10 53L47 0h26v96H54l1-57-11 57H30L18 39l1 57H0z"/>
+    <path id="F" d="M0 0h49v18H21v22h24v18H21v38H0z"/>
+    <path id="stop" d="M0 76h20v20H0z"/>
+  </defs>
+  <g fill="#fbfcff" transform="translate(18 1) skewX(-10)">
+    <use href="#R"/><use href="#I" x="63"/><use href="#D" x="91"/><use href="#E" x="155"/>
+    <use href="#I" x="232"/><use href="#N" x="260"/><use href="#D" x="327"/><use href="#O" x="391"/><use href="#O" x="455"/><use href="#R" x="519"/><use href="#S" x="582"/><use href="#stop" x="644"/>
+  </g>
+  <g fill="#ff7628" transform="translate(22 106) scale(1.195 1.215) skewX(-10)">
+    <use href="#R"/><use href="#O" x="63"/><use href="#A" x="124"/><use href="#M" x="192"/>
+    <use href="#F" x="293"/><use href="#R" x="348"/><use href="#E" x="411"/><use href="#E" x="467"/><use href="#stop" x="522"/>
+  </g>
+</svg>

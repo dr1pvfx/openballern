@@ -1,0 +1,183 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/url"
+	"time"
+
+	"github.com/coder/websocket"
+)
+
+func (a *app) ride(w http.ResponseWriter, r *http.Request, s session) {
+	// URL.Query silently drops malformed parameters. A malformed private
+	// room must never turn into a join of the default public room.
+	q, err := url.ParseQuery(r.URL.RawQuery)
+	if err != nil {
+		fail(w, 400, "Invalid ride options")
+		return
+	}
+	for k, values := range q {
+		switch k {
+		case "world", "room", "friends", "band", "demo":
+			if len(values) == 1 {
+				continue
+			}
+		}
+		fail(w, 400, "Invalid ride options")
+		return
+	}
+	world := readWorld(w, r)
+	if world == "" {
+		return
+	}
+	code := q.Get("room")
+	validFlag := func(s string) bool { return s == "" || s == "0" || s == "1" }
+	if !roomPattern.MatchString(code) || !validFlag(q.Get("band")) || !validFlag(q.Get("demo")) || !validFlag(q.Get("friends")) {
+		fail(w, 400, "Invalid ride options")
+		return
+	}
+	key := roomKey{world, code}
+	friends := q.Get("friends") == "1"
+	if s.Guest && (friends || reservedRoom.MatchString(code)) {
+		fail(w, 403, "Sign in to use friends and scheduled rides.")
+		return
+	}
+	var schedule string
+	if reservedRoom.MatchString(code) {
+		ride, end, err := a.db.authorizeRoom(s.ID, key, time.Now().Unix())
+		if err != nil {
+			socialReply(w, nil, err)
+			return
+		}
+		schedule = ride
+		if end.Before(s.expires) {
+			s.expires = end
+		}
+	}
+	c, err := websocket.Accept(w, r, nil)
+	if err != nil {
+		return
+	}
+	defer c.CloseNow()
+	c.SetReadLimit(8192)
+	// A hijacked connection lives independently of the HTTP request.
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	p := &peer{session: s, key: key, schedule: schedule, friends: friends, demo: q.Get("demo") == "1", band: q.Get("band") == "1", cancel: cancel, frames: make(chan []byte, 1), notices: make(chan []byte, 4)}
+	submit := func(kind string, m message, ack chan bool) bool {
+		select {
+		case a.hub.events <- event{kind: kind, p: p, when: time.Now(), msg: m, ack: ack}:
+			return true
+		case <-ctx.Done():
+		case <-a.hub.done:
+		}
+		return false
+	}
+	if !submit("join", message{}, nil) {
+		return
+	}
+	finished := false
+	defer func() {
+		if finished {
+			return
+		}
+		select {
+		case a.hub.events <- event{kind: "leave", p: p, when: time.Now()}:
+		case <-a.hub.done:
+		}
+	}()
+	// A logout or session eviction could have raced with the HTTP upgrade.
+	// Verify once after queuing the join. Later revocations use the same queue.
+	if s.Guest {
+		a.mu.Lock()
+		_, ok := a.guests[s.digest]
+		a.mu.Unlock()
+		if !ok {
+			return
+		}
+	} else if _, err := a.db.lookup(s.digest, time.Now()); err != nil {
+		return
+	}
+	// Covers cancellation or RSVP changes racing the HTTP upgrade.
+	if schedule != "" {
+		if id, _, err := a.db.authorizeRoom(s.ID, key, time.Now().Unix()); err != nil || id != schedule {
+			return
+		}
+	}
+	go writePump(ctx, c, p, a.hub.done)
+	var budget, designs bucket
+	lastDesign := ""
+	for {
+		typ, raw, err := c.Read(ctx)
+		if err != nil {
+			return
+		}
+		var m message
+		if typ != websocket.MessageText || !budget.take(time.Now(), 24, 12) || json.Unmarshal(raw, &m) != nil || !m.valid() ||
+			(m.Latitude != nil && !p.key.privateTrack()) {
+			c.Close(websocket.StatusPolicyViolation, "Invalid ride message or rate")
+			return
+		}
+		// A full kit fans out to nearby riders. Limit changes separately
+		// from motion, but always allow immediately withdrawing a kit.
+		if m.Type == "tick" && m.Design != nil {
+			if *m.Design != "" && *m.Design != lastDesign && !designs.take(time.Now(), 4, 0.5) {
+				c.Close(websocket.StatusPolicyViolation, "Too many design changes")
+				return
+			}
+			lastDesign = *m.Design
+		}
+		if m.Type == "finish" {
+			ack := make(chan bool, 1)
+			if !submit("finish", m, ack) {
+				return
+			}
+			finished = true
+			select {
+			case ok := <-ack:
+				if ok {
+					c.Close(websocket.StatusNormalClosure, "Ride finished")
+				} else {
+					c.Close(websocket.StatusInternalError, "Storage unavailable")
+				}
+			case <-ctx.Done():
+			case <-a.hub.done:
+			}
+			return
+		}
+		if !submit(m.Type, m, nil) {
+			return
+		}
+	}
+}
+
+func writePump(ctx context.Context, c *websocket.Conn, p *peer, shutdown <-chan struct{}) {
+	defer p.cancel()
+	ping := time.NewTicker(15 * time.Second)
+	defer ping.Stop()
+	for {
+		var data []byte
+		select {
+		case <-ctx.Done():
+			return
+		case <-shutdown:
+			return
+		case data = <-p.frames:
+		case data = <-p.notices:
+		case <-ping.C:
+		}
+		op, cancel := context.WithTimeout(ctx, 4*time.Second)
+		var err error
+		if data == nil {
+			err = c.Ping(op)
+		} else {
+			err = c.Write(op, websocket.MessageText, data)
+		}
+		cancel()
+		if err != nil {
+			return
+		}
+	}
+}

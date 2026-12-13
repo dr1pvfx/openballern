@@ -1,0 +1,662 @@
+import AppKit
+import Combine
+
+enum Panel: String, CaseIterable {
+    case setup = "Ride setup", devices = "Devices", workouts = "Builder", riders = "Riders", friends = "Friends", history = "History", coach = "AI Trainer"
+    case speed = "Speed model"
+    case career = "Career", worlds = "Worlds", online = "Online", realLife = "Real Life"
+    var icon: String {
+        switch self {
+        case .speed: return "speedometer"
+        case .career: return "trophy.fill"
+        case .friends: return "person.2.wave.2.fill"
+        case .online: return "person.2.fill"
+        case .worlds: return "globe.americas.fill"
+        case .realLife: return "map.fill"
+        case .setup: return "bicycle"
+        case .devices: return "antenna.radiowaves.left.and.right"
+        case .workouts: return "slider.horizontal.3"
+        case .riders: return "person.2.fill"
+        case .history: return "clock.arrow.circlepath"
+        case .coach: return "waveform"
+        }
+    }
+}
+
+@MainActor
+final class Game: ObservableObject {
+    let devices = BikeDevices()
+    let online = Multiplayer()
+    @Published var world: RideWorld = .azure
+    let scenery = RealScenery()
+    let conditions = LocalWeather()
+    @Published var expandedMap = false
+    // Opt in for this session. Restoring a local profile must never send a
+    // saved route to online services on app launch.
+    @Published var liveEarth = false {
+        didSet {
+            if !liveEarth { stopEarth() }
+        }
+    }
+
+    private func stopEarth() {
+        conditions.stop()
+        scenery.stop()
+        ride.weather = nil
+        scene?.scenery = nil
+        expandedMap = false
+    }
+
+    private func updateEarth() {
+        guard !previewOnly, let track = ride.world.track, liveEarth, result == nil else { return }
+        if !desktopActive { scenery.update(track:track,distance:ride.routeDistance,online:true) }
+        conditions.update(track:track,distance:ride.routeDistance)
+        ride.weather = conditions.current
+    }
+    private var pack = RiderPack()
+    private(set) var drafting = false
+    private var sprintRecord: Double = .infinity
+    var green: Bool {
+        guard !preview, result == nil else { return false }
+        if online.riding { return online.green }
+        return ride.sprint.best.map { $0 < sprintRecord } ?? false
+    }
+
+    func forgetRoute(_ route: RealTrack) {
+        guard preview else { return }
+        for i in library.riders.indices where library.riders[i].preferredWorld?.track == route {
+            library.riders[i].preferredWorld = .azure
+        }
+        if world.track == route {
+            stopEarth()
+            online.shareLocation = false
+            previewRide()
+        }
+        save()
+    }
+
+    func chooseWorld(_ choice: RideWorld) {
+        guard preview else { return }
+        if world != choice || choice.track != nil {
+            stopEarth()
+            online.shareLocation = false
+        }
+        var rider = library.rider
+        rider.preferredWorld = choice
+        saveRider(rider)
+        ride = Ride(rider: rider, source: .demo, mode: .free, world: choice)
+        pedalClock = PedalClock()
+        panel = .setup
+    }
+    let strava = StravaLogin()
+    let coach: Trainer
+    let bikeAudio: BikeAudio
+    let desktopSettings: DesktopSettings
+    @Published var startOnDesktop = false
+    @Published var desktopActive = false {
+        didSet { if desktopActive { horn.stop() } }
+    }
+    private let horn = TrafficHorn()
+    var trafficEnabled: Bool { library.rider.trafficEnabled == true }
+    var hornMuted: Bool { library.rider.hornMuted == true }
+
+    func setTraffic(_ enabled: Bool) {
+        guard trafficEnabled != enabled else { return }
+        var rider = library.rider
+        rider.trafficEnabled = enabled
+        ride.rider.trafficEnabled = enabled
+        if !enabled {
+            horn.stop()
+            ride.traffic.clear()
+            scene?.traffic = nil
+        }
+        saveRider(rider)
+    }
+
+    func toggleHorn() {
+        var rider = library.rider
+        rider.hornMuted = !hornMuted
+        if rider.hornMuted == true { horn.stop() }
+        saveRider(rider)
+    }
+
+    func reportCar(_ id: Int) {
+        guard active, !desktopActive, !preview, !spinningUp, trafficEnabled,
+              ride.traffic.report(id) else { return }
+        objectWillChange.send()
+    }
+    var requestDesktop: (() -> Void)?
+    @Published var exportRide: RideSummary?
+    private(set) var library: Library
+    private(set) var ride: Ride
+    var trainingPlans: [Workout] { library.workouts + Workout.presets }
+    @Published var panel: Panel? {
+        didSet {
+            guard panel != oldValue else { return }
+            bikeAudio.stop()
+            coach.stopPreview()
+        }
+    }
+    @Published var careerTab = CareerTab.overview
+    @Published var showBikes = false
+    private(set) lazy var progress = Progression(rider: library.rider, history: library.history)
+    private(set) var rewards: RideRewards?
+    let previewOnly: Bool
+    private(set) var milestones = RideMilestones()
+    var ghost: LapGhost? {
+        guard !preview, !ride.partialLap, ride.world.track == nil, ride.mode == .free, library.rider.showGhost == true else { return nil }
+        return library.ghost(for: ride.world)
+    }
+    @Published var source: RideInput = .demo
+    @Published var mode: Mode = .free
+    @Published var selected: Workout = .sweetSpot
+    @Published private(set) var spinningUp = false
+    private var startGate = SpinUp()
+    private(set) var pedalClock = PedalClock()
+    @Published var strength = 1.0
+    @Published var paused = false
+    @Published var camera = 0
+    @Published var minimal = false
+    @Published var result: RideSummary?
+    @Published var problem: String?
+    @Published var clickStatus = "Press + or − to test"
+    @Published var feedback: String?
+    private(set) var preview = true
+    private(set) var usesControl = false
+    private var lastTick = 0.0, lastHUD = 0.0, lastControl = 0.0
+    private var clearFeedback = 0.0
+    private var requestedAt: Double?
+    private var wasPaused = false
+    private var timer: Timer?
+    private var canWrite = true
+    weak var scene: RideSceneView? {
+        didSet { scene?.configure(kit: library.rider.kit ?? .standard, body: library.rider.body) }
+    }
+
+    init(previewOnly: Bool = false, previewLibrary: Library? = nil) {
+        self.previewOnly = previewOnly
+        coach = Trainer(speechAllowed: !previewOnly)
+        bikeAudio = BikeAudio(defaults:previewOnly ? nil : .standard, playable:!previewOnly)
+        desktopSettings = DesktopSettings(defaults: previewOnly ? nil : .standard)
+        canWrite = !previewOnly
+        var error: String?
+        do { library = previewOnly ? (previewLibrary ?? Library()) : try Library.load() }
+        catch let issue {
+            library = Library()
+            canWrite = false
+            error = "Library unavailable. Saves disabled to protect your files. \(issue.localizedDescription)"
+        }
+        let course = library.rider.preferredWorld ?? .azure
+        world = course
+        ride = Ride(rider: library.rider, source: .demo, mode: .free, world: course)
+        problem = error
+        devices.onShift = { [weak self] direction in
+            guard let self else { return }
+            self.clickStatus = direction > 0 ? "+  Harder" : "−  Easier"
+            guard self.ride.source == .bluetooth else { return }
+            self.shift(direction)
+        }
+    }
+
+    var active: Bool { panel == nil && result == nil && !paused }
+    var canStart: Bool {
+        source != .bluetooth || (devices.trainerName != nil && devices.canControl)
+    }
+    var inputLabel: String {
+        switch ride.source {
+        case .demo: return "Demo"
+        case .bluetooth: return spinningUp ? "Spin up gently" : (ride.target == nil ? "Free shifting" : "ERG control")
+        }
+    }
+    func advancePreview(seconds: Double) {
+        guard ride.source == .demo else { return }
+        ride.advance(seconds: seconds, sample: SensorSample(), trafficVisible: !desktopActive && !preview)
+    }
+
+    func startClock() {
+        let timer = Timer(timeInterval: 1.0 / 60, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.tick() }
+        }
+        self.timer = timer
+        RunLoop.main.add(timer, forMode: .common)
+    }
+
+    func openCareer(_ tab: CareerTab = .overview, showBikes: Bool = false) {
+        self.showBikes = showBikes
+        careerTab = tab
+        open(.career)
+    }
+
+    private func refreshProgress(now: Date = Date()) {
+        progress = Progression(rider: library.rider, history: library.history, now: now)
+    }
+
+    func open(_ destination: Panel) {
+        if destination == .career { refreshProgress() }
+        if panel == nil {
+            horn.stop()
+            coach.suspend()
+            if usesControl { devices.pause(); resetGate() }
+            wasPaused = paused
+            if !preview { ride.invalidateInterruptedTest() }
+        }
+        panel = destination
+    }
+
+    func close() {
+        devices.stopScan()
+        if result != nil {
+            panel = nil
+            return
+        }
+        paused = wasPaused
+        panel = nil
+        lastTick = 0
+    }
+
+    private func previewRide() {
+        preview = true
+        rewards = nil
+        wasPaused = false
+        result = nil
+        usesControl = false
+        let course = library.rider.preferredWorld ?? .azure
+        world = course
+        ride = Ride(rider: library.rider, source: .demo, mode: .free, world: course)
+    }
+
+    /// Only start from an explicit confirmation on the Friends tab. A late
+    /// network reply must never take over a ride or request trainer control.
+    func start(join: RideJoin? = nil) {
+        guard preview, canStart, result == nil else { return }
+        if let join {
+            guard panel == .friends, online.identity?.guest == false, !online.riding else { return }
+            stopEarth()
+            guard online.apply(join) else { return }
+            world = join.world
+        }
+        devices.stopScan()
+        preview = false
+        pedalClock = PedalClock()
+        milestones = RideMilestones()
+        refreshProgress()
+        usesControl = source == .bluetooth
+        ride = Ride(rider: library.rider, source: source, mode: mode, workout: selected, world: world,
+                    routeOffset: join?.distance ?? 0)
+        sprintRecord = source == .demo ? .infinity : library.history.filter {
+            $0.riderID == library.active && $0.courseID == world.rawValue && $0.input == RideInput.bluetooth.rawValue
+        }.compactMap(\.bestSprint).min() ?? .infinity
+        pack = RiderPack()
+        drafting = false
+        if !previewOnly && online.enabled { online.start(ride: ride) }
+        requestedAt = nil
+        lastTick = 0
+        lastControl = 0
+        feedback = nil
+        result = nil
+        panel = nil
+        paused = false
+        minimal = false
+        if usesControl {
+            resetGate()
+            devices.shiftStrength = strength
+            requestedAt = ProcessInfo.processInfo.systemUptime
+            devices.requestControl()
+        }
+        if startOnDesktop { requestDesktop?() }
+    }
+
+    private func resetGate() {
+        startGate = SpinUp()
+        ride.gear = 1
+        spinningUp = true
+        lastControl = 0
+    }
+
+    func pause() {
+        guard panel == nil, result == nil else { return }
+        if paused && usesControl && !devices.controlling {
+            if !devices.canControl { flash("Reconnect the trainer in Devices"); return }
+            requestedAt = ProcessInfo.processInfo.systemUptime
+            devices.requestControl()
+        }
+        paused.toggle()
+        if paused {
+            horn.stop()
+            bikeAudio.stop()
+            coach.suspend()
+            ride.invalidateInterruptedTest()
+            if usesControl { devices.pause(); resetGate() }
+        }
+        lastTick = 0
+    }
+
+    func shift(_ direction: Int) {
+        guard active else { return }
+        if usesControl && spinningUp {
+            flash("Hold a steady cadence before shifting")
+            return
+        }
+        let previous = ride.gear
+        ride.shift(direction)
+        if ride.gear != previous { bikeAudio.shift(harder:ride.gear > previous) }
+        if usesControl, !spinningUp, devices.controlling, ride.gear != previous {
+            devices.setSimulation(gradePercent: ride.simulationGrade, gear: ride.gear, shift: true)
+        }
+        if ride.mode.isTest && ride.target != nil { flash("Fixed test target") }
+        lastControl = 0
+        objectWillChange.send()
+    }
+
+    func adjustDemo(_ amount: Int) {
+        guard active, ride.source == .demo, ride.target == nil else { return }
+        ride.effort = min(600, max(-600, ride.effort + amount))
+    }
+
+    func nextCamera() {
+        // Mode 3 is the Garage turntable.
+        let modes = [0, 1, 2, 4]
+        let next = ((modes.firstIndex(of: camera) ?? 0) + 1) % modes.count
+        camera = modes[next]
+        flash(["Chase", "Wide", "First person", "Drive side"][next])
+    }
+
+    func flash(_ text: String) {
+        feedback = text
+        clearFeedback = ProcessInfo.processInfo.systemUptime + 2.2
+    }
+
+    func skip() {
+        ride.skip()
+        if ride.finished { finish() }
+    }
+
+    func finish() {
+        guard result == nil else { return }
+        horn.stop()
+        bikeAudio.stop()
+        scene?.traffic = nil
+        expandedMap = false
+        if usesControl { devices.stop() }
+        coach.enabled = false
+        usesControl = false
+        requestedAt = nil
+        spinningUp = false
+        feedback = nil
+        online.finish()
+        let summary = ride.summary
+        if ride.source != .demo && !ride.points.isEmpty && (canWrite || previewOnly) {
+            // Compare against the same calendar instant even when a ride spans midnight.
+            refreshProgress(now: summary.date)
+            let before = progress
+            do {
+                if previewOnly { library.appendRide(summary, points: ride.points) }
+                else { try library.record(summary, points: ride.points, track:ride.world.track) }
+            }
+            catch {
+                let message = library.history.first?.id == summary.id
+                    ? "Ride saved. Couldn’t write FIT. Retry export from History."
+                    : "Couldn’t save the ride."
+                problem = message + " " + error.localizedDescription
+            }
+            if library.history.first?.id == summary.id {
+                refreshProgress(now: summary.date)
+                if progress.rides > before.rides {
+                    rewards = RideRewards(before: before, after: progress, ride: summary, history: library.history)
+                }
+            }
+        }
+        result = summary
+        panel = nil
+        paused = true
+    }
+
+    func changeRide() {
+        previewRide()
+        spinningUp = false
+        open(.setup)
+        wasPaused = false
+    }
+
+    // Exercise the real scoring and finish paths with a synthetic ride, in memory only.
+    func showPreviewRide(_ simulated: Ride) {
+        guard previewOnly else { return }
+        ride = simulated
+        pedalClock = PedalClock()
+        milestones = RideMilestones()
+        preview = false
+        result = nil
+        panel = nil
+        rewards = nil
+        paused = false
+    }
+
+    @discardableResult
+    func saveKit(_ kit: RiderKit, for profile: Rider? = nil) -> Bool {
+        guard kit.isUnlocked(at: progress.level) else { return false }
+        if let profile {
+            guard profile.id == library.active, profile.valid,
+                  profile.bodyProfile?.ready(weight: profile.weight) ?? true else { return false }
+        }
+        return updateGarage { rider in
+            if let profile {
+                rider.bodyProfile = profile.bodyProfile
+                rider.weight = profile.weight
+            }
+            rider.kit = kit
+        }
+    }
+
+    /// Keep a failed disk write from reporting a successful equip over MCP.
+    @discardableResult
+    func updateGarage(_ change: (inout Rider) -> Void) -> Bool {
+        guard canWrite || previewOnly, let i = library.riders.firstIndex(where: { $0.id == library.active }) else {
+            problem = "Local storage unavailable. Your design is still in the Garage."
+            return false
+        }
+        var next = library
+        change(&next.riders[i])
+        if !previewOnly {
+            do { try next.save() }
+            catch { problem = "Couldn’t save design. " + error.localizedDescription; return false }
+        }
+        objectWillChange.send()
+        library = next
+        // Preserve the starting weight for the duration of a recorded ride.
+        if preview { ride.updatePreviewRider(next.rider) }
+        else {
+            ride.rider.kit = next.rider.kit
+            ride.rider.shareDesign = next.rider.shareDesign
+        }
+        scene?.configure(kit: next.rider.kit ?? .standard, body: next.rider.body)
+        return true
+    }
+
+    func saveRider(_ rider: Rider) {
+        guard rider.valid, preview || rider.id == library.active else { return }
+        if let index = library.riders.firstIndex(where: { $0.id == rider.id }) { library.riders[index] = rider }
+        else { library.riders.append(rider) }
+        if library.active != rider.id {
+            liveEarth = false
+            coach.enabled = false
+            online.reset()
+            pack = RiderPack()
+            sprintRecord = .infinity
+        }
+        library.active = rider.id
+        if preview {
+            world = rider.preferredWorld ?? .azure
+            if ride.world == world { ride.updatePreviewRider(rider) }
+            else { ride = Ride(rider: rider, source: .demo, mode: .free, world: world) }
+        }
+        else { ride.rider.kit = rider.kit }
+        scene?.configure(kit: rider.kit ?? .standard, body: rider.body)
+        refreshProgress()
+        save()
+    }
+
+    func applyFTP() {
+        guard let result, let ftp = result.ftp, (40...600).contains(ftp),
+              var rider = library.riders.first(where: { $0.id == result.riderID }) else { return }
+        rider.ftp = ftp
+        saveRider(rider)
+        flash("FTP updated to \(ftp) W")
+    }
+
+    func saveWorkout(_ workout: Workout) {
+        guard workout.valid else { return }
+        if let i = library.workouts.firstIndex(where: { $0.id == workout.id }) { library.workouts[i] = workout }
+        else { library.workouts.insert(workout, at: 0) }
+        selected = workout
+        mode = .workout
+        save()
+        panel = .setup
+    }
+
+    func garmin(_ item: RideSummary, kind: RideExportKind? = nil) {
+        do {
+            let url = try Library.exportFIT(item, kind:kind)
+            NSWorkspace.shared.activateFileViewerSelecting([url])
+            NSWorkspace.shared.open(URL(string: "https://connect.garmin.com/app/import-data")!)
+        } catch { problem = error.localizedDescription }
+    }
+
+    private func save() {
+        objectWillChange.send()
+        guard canWrite else { return }
+        do { try library.save() } catch { problem = "Couldn't save changes. \(error.localizedDescription)" }
+    }
+
+    func shutdown() {
+        stopEarth()
+        horn.stop()
+        bikeAudio.stop()
+        online.finish()
+        coach.stop()
+        timer?.invalidate()
+        devices.disconnectAll()
+    }
+
+    private func tick() {
+        let now = ProcessInfo.processInfo.systemUptime
+        let gap = lastTick == 0 ? 0 : now - lastTick
+        lastTick = now
+        if feedback != nil && now > clearFeedback { feedback = nil }
+        if !preview && result == nil && online.enabled {
+            online.tick(ride: ride, paused: !active || spinningUp)
+        }
+        updateEarth()
+        if !active { updateScene(moving: false); return }
+        if gap > 2 && !preview { pause(); flash("Ride paused after interruption"); return }
+        let dt = min(1, max(0, gap))
+        var sample = SensorSample()
+        switch ride.source {
+        case .demo: break
+        case .bluetooth:
+            sample = SensorSample(watts: devices.watts, rpm: devices.cadence, bpm: devices.heartRate)
+            if usesControl && devices.controlling && feedback == "Requesting trainer control" { feedback = nil }
+            if usesControl && !devices.controlling {
+                if let start = requestedAt, now - start < 8, devices.requestingControl {
+                    flashIfNeeded("Requesting trainer control")
+                    updateScene(moving: false)
+                    return
+                }
+                requestedAt = nil
+                stall("Control unavailable · \(devices.controlStatus)")
+                return
+            }
+            if usesControl {
+                requestedAt = nil
+                let easing = startGate.update(now: now, cadenceAt: devices.cadenceAt,
+                                              acknowledged: devices.easyAcknowledged, power: sample.watts, rpm: sample.rpm)
+                if easing != spinningUp {
+                    if easing {
+                        ride.gear = 1
+                        if ride.inTest && ride.mode == .ramp && ride.estimate != nil { finish(); return }
+                        ride.invalidateInterruptedTest()
+                    }
+                    spinningUp = easing
+                    lastControl = 0
+                }
+                if easing, sample.watts != nil {
+                    coach.suspend()
+                    if now - lastControl >= 0.4 { devices.ease(); lastControl = now }
+                    ride.watts = sample.watts ?? 0
+                    ride.rpm = sample.rpm
+                    ride.heart = sample.bpm
+                    if ride.mode == .free && ride.elapsed > 0 {
+                        ride.advance(seconds: dt, sample: sample, trafficVisible: false)
+                        if ride.finished { finish(); return }
+                    } else { ride.speed = 0 }
+                    updateScene(moving: true)
+                    if now - lastHUD >= 0.125 { lastHUD = now; objectWillChange.send() }
+                    return
+                }
+            }
+        }
+
+        if sample.watts == nil && ride.source == .bluetooth {
+            coach.suspend()
+            stall("Power lost · Check Devices, then resume")
+        } else {
+            let together = !preview && online.riding && !ride.mode.isTest
+            drafting = together && !online.banded && (ride.world.track != nil || ride.lapDistance < ride.world.sprintStart - 50 ||
+                ride.lapDistance > ride.world.sprintEnd) && ride.watts > 0 && online.riders.contains {
+                    $0.demo == (ride.source == .demo) && $0.speed > 1 && (2...12).contains($0.gap(from: ride.routeDistance, world: ride.world))
+                }
+            let pace = together && online.banded ? online.pace : 0
+            let honks = ride.traffic.honks
+            ride.advance(seconds: dt, sample: sample, groupPace: pace, drafting: drafting,
+                         trafficVisible: !desktopActive && !preview)
+            if ride.traffic.honks != honks && !hornMuted && !previewOnly && !ride.finished { horn.play() }
+            if ride.finished {
+                if preview { previewRide() } else { finish() }
+                return
+            }
+            if usesControl && now - lastControl >= 0.4 {
+                lastControl = now
+                if let w = ride.target { devices.setERG(watts: w) }
+                else { devices.setSimulation(gradePercent: ride.simulationGrade, gear: ride.gear) }
+            }
+            if !preview && coach.enabled { coach.tick(ride: ride, now: now) }
+            updateScene(moving: true)
+        }
+
+        if now - lastHUD >= 0.125 {
+            lastHUD = now
+            if usesControl { milestones.update(ride: ride, progress: progress) }
+            objectWillChange.send()
+        }
+    }
+
+    private func flashIfNeeded(_ text: String) { if feedback != text { flash(text) } }
+
+    private func stall(_ text: String) {
+        pause()
+        problem = text
+    }
+
+    func updateScene(moving: Bool) {
+        let now = ProcessInfo.processInfo.systemUptime
+        let live = ride.source == .bluetooth && !previewOnly
+        pedalClock.update(now: now, rpm: live ? devices.animationRPM : ride.rpm.map(Double.init),
+                          sampledAt: live ? devices.cadenceAt : now, moving: moving)
+        // Free rides still roll downhill with the trainer in its easy gate.
+        if moving, active, !preview, !previewOnly, ride.elapsed > 0 {
+            bikeAudio.update(ride:ride, cadence:pedalClock.rpm, speaking:coach.isSpeaking, desktop:desktopActive)
+        }
+        guard !desktopActive else { return }
+        scene?.world = ride.world
+        scene?.scenery = scenery.snapshot
+        scene?.weather = ride.weather
+        scene?.green = green
+        scene?.traffic = !preview && result == nil && trafficEnabled ? ride.traffic.pass : nil
+        scene?.pack = pack.update(online.enabled && !preview && result == nil ? online.riders : [],
+                                  distance: ride.routeDistance, world: ride.world, now: now)
+        scene?.cameraMode = camera
+        scene?.ghost = ghost?.pose(lap: ride.routeLap, elapsed: ride.lapElapsed)
+        scene?.update(distance: ride.routeDistance, speed: moving ? ride.speed : 0,
+                      cadence: pedalClock.rpm, grade: ride.grade,
+                      phase: pedalClock.phase, effort: Double(ride.watts) / Double(max(1, ride.rider.ftp)))
+    }
+}

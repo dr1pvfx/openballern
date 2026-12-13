@@ -1,0 +1,17 @@
+# BEGIN openballern
+ballern.finn.wtf {
+    header {
+        Strict-Transport-Security "max-age=31536000"
+        Referrer-Policy no-referrer
+        X-Content-Type-Options nosniff
+        Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=()"
+        -Server
+    }
+    encode zstd gzip
+    # Keep ride-room query strings out of access logs. Caddy handles
+    # WebSocket upgrades and sets the client IP for the loopback upstream.
+    reverse_proxy 127.0.0.1:8787 {
+        stream_close_delay 5m
+    }
+}
+# END openballern

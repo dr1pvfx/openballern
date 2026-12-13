@@ -1,0 +1,460 @@
+import Foundation
+
+func durationText(_ seconds: Int) -> String {
+    let n = max(0, seconds)
+    return n >= 3600 ? String(format: "%d:%02d:%02d", n / 3600, n / 60 % 60, n % 60)
+                     : String(format: "%02d:%02d", n / 60, n % 60)
+}
+
+struct Rider: Identifiable, Codable, Equatable {
+    var id = UUID()
+    var name = "Rider"
+    var ftp = 220
+    var weight = 75.0
+    var bodyProfile: BodyProfile? = nil
+    var speedSettings: SpeedSettings? = nil
+    var kit: RiderKit? = nil
+    var looks: [String:RiderKit]? = nil
+    var shareDesign: Bool? = nil
+    var weeklyMinutes: Int? = nil
+    var featuredBadgeID: String? = nil
+    var trackedChallengeID: String? = nil
+    var showGhost: Bool? = nil
+    var trafficEnabled: Bool? = nil
+    var hornMuted: Bool? = nil
+    var preferredWorld: RideWorld? = nil
+
+    var valid: Bool {
+        !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && name.count <= 30
+            && (40...600).contains(ftp) && (25...250).contains(weight) && (bodyProfile?.valid ?? true)
+            && (speedSettings?.valid ?? true)
+    }
+}
+
+struct Interval: Identifiable, Codable, Equatable {
+    var id = UUID()
+    var name: String
+    var seconds: Int
+    var percent: Int
+    var absolute = false
+    init(_ name: String, _ seconds: Int, _ percent: Int, absolute: Bool = false) {
+        self.name = name
+        self.seconds = seconds
+        self.percent = percent
+        self.absolute = absolute
+    }
+
+    var valid: Bool {
+        (5...10800).contains(seconds) && (absolute ? 30...800 : 20...250).contains(percent)
+            && !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && name.count <= 28
+    }
+
+    func watts(ftp: Int, bias: Int = 0) -> Int {
+        let w = absolute ? Double(percent) : Double(ftp * percent) / 100
+        return min(800, max(30, Int((w * Double(100 + bias) / 100).rounded())))
+    }
+}
+
+struct Workout: Identifiable, Codable, Equatable {
+    var id = UUID()
+    var name: String
+    var blocks: [Interval]
+    var duration: Int { blocks.reduce(0) { $0 + min(10800, max(0, $1.seconds)) } }
+    var valid: Bool {
+        (1...100).contains(blocks.count) && blocks.allSatisfy(\.valid)
+            && !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && name.count <= 40
+    }
+    static let sweetSpot = Workout(name: "Sweet spot · 3 × 6", blocks: [
+        .init("Warm up", 300, 55), .init("Build", 180, 75),
+        .init("Effort 1", 360, 90), .init("Recover", 120, 55),
+        .init("Effort 2", 360, 90), .init("Recover", 120, 55),
+        .init("Effort 3", 360, 90), .init("Cool down", 240, 50)
+    ])
+    static let endurance = Workout(name: "Steady endurance", blocks: [
+        .init("Warm up", 300, 50), .init("Endurance", 1200, 68), .init("Cool down", 300, 45)
+    ])
+    static let openers = Workout(name: "Quick spins · 5 × 30s", blocks:
+        [.init("Warm up", 180, 55)] + (1...5).flatMap { i in
+            [Interval("Spin \(i)", 30, 115), Interval("Recover", 60, 55)]
+        } + [.init("Cool down", 90, 45)])
+    static let presets = [sweetSpot, endurance, openers]
+}
+
+enum RideInput: String, CaseIterable {
+    case demo = "Demo", bluetooth = "Bluetooth"
+}
+
+enum Mode: String, CaseIterable {
+    case free = "Free ride", workout = "ERG workout", ramp = "Ramp test", twenty = "20 min test"
+    var isTest: Bool { self == .ramp || self == .twenty }
+
+    func plan(_ workout: Workout) -> [Interval] {
+        switch self {
+        case .free: return []
+        case .workout: return workout.blocks
+        case .ramp: return [Interval("Warm up", 300, 45)] + (0..<26).map { Interval("Ramp \($0 + 1)", 60, 50 + $0 * 6) }
+        case .twenty: return [
+            Interval("Warm up", 480, 55), Interval("Build", 120, 80),
+            Interval("Hard effort", 300, 108), Interval("Recover", 300, 50),
+            Interval("20 min effort", 1200, 0), Interval("Cool down", 300, 45)
+        ]
+        }
+    }
+}
+
+struct RidePoint: Codable {
+    let second: Int
+    let watts: Int
+    let cadence: Int?
+    let heart: Int?
+    let distance: Double
+    let speed: Double
+    let grade: Double
+    let gear: Int?
+    let erg: Int?
+}
+
+struct RideSummary: Identifiable, Codable {
+    var id = UUID()
+    var date = Date()
+    let riderID: UUID
+    let title: String
+    let duration: Int
+    let distance: Double
+    let ascent: Double
+    let average: Int
+    let peak: Int
+    let kilojoules: Int
+    let ftp: Int?
+    let input: String
+    var mode: String? = nil
+    var workoutCompleted: Bool? = nil
+    var customWorkout: Bool? = nil
+    var analytics: RideAnalytics? = nil
+    // History stays readable after a route is removed. Only the mapped FIT
+    // carries the ridden geometry. No track points enter the summary.
+    var routeID: String? = nil
+    var routeName: String? = nil
+    var routeLength: Double? = nil
+    // Samples always start at zero. Retain the course position separately
+    // so history can recover true start-line crossings from those samples.
+    var routeOffset: Double? = nil
+    var course: RideWorld? = nil
+    var courseName: String { routeName ?? world.name }
+    var courseID: String { routeID.map { "gpx-" + $0 } ?? world.rawValue }
+    var bestSprint: Double? = nil
+    var assisted: Bool? = nil
+    var trafficReports: Int? = nil
+    var trafficXP: Int {
+        guard input == RideInput.bluetooth.rawValue else { return 0 }
+        let maxReports = max(0, duration) / Int(TrafficFlow.interval.lowerBound)
+        return min(maxReports, max(0,trafficReports ?? 0)) * TrafficFlow.reportXP
+    }
+    var world: RideWorld { course ?? .azure }
+
+    func isEligible(for riderID: UUID, now: Date) -> Bool {
+        self.riderID == riderID && input == RideInput.bluetooth.rawValue &&
+        date <= now && duration > 0 && distance.isFinite && ascent.isFinite &&
+        distance >= 0 && ascent >= 0 && (average > 0 || distance > 0 || kilojoules > 0)
+    }
+}
+
+struct Ride {
+    var rider: Rider
+    let world: RideWorld
+    let routeOffset: Double
+    private(set) var sprint = SprintClock()
+    var traffic = TrafficFlow()
+    var weather: RideWeather?
+    private(set) var assisted = false
+    private(set) var physics: SpeedModel
+    enum Assistance { case none, draft, band }
+    private(set) var assistance = Assistance.none
+    private var bends = RoadBends()
+    private(set) var brakeWatts = 0.0
+    private var soloSpeed: Double?
+    var unassistedSpeed: Double { soloSpeed ?? speed }
+    var source: RideInput
+    var mode: Mode
+    var title: String
+    var blocks: [Interval]
+    var elapsed = 0.0
+    /// Odometer for this activity only. Exports, rewards and records use it.
+    var distance = 0.0
+    /// Course position for rendering, physics and nearby riders. A GPX is
+    /// one-way, while a built-in course runs on through successive laps.
+    var routeDistance: Double { routeComplete ? world.length : routeOffset + distance }
+    var ascent = 0.0
+    private var lapStart = 0.0
+    private(set) var previousLap: Double?
+    var routeLap: Int { world.track == nil ? Int(routeDistance / world.length) : 0 }
+    var partialLap: Bool { world.track == nil && routeOffset > 0 && routeLap == 0 }
+    /// A jump-in rider must first cross the start before a lap can count.
+    var lap: Int { max(0, routeLap - (routeOffset > 0 ? 1 : 0)) }
+    var lapDistance: Double { world.track == nil ? routeDistance.truncatingRemainder(dividingBy: world.length) : routeDistance }
+    var lapElapsed: Double { elapsed - lapStart }
+    var speed = 0.0
+    var gear = 12
+    var effort = 0
+    var bias = 0
+    var watts = 0
+    var rpm: Int?
+    var heart: Int?
+    var joules = 0.0
+    var peak = 0
+    var index = 0
+    var blockElapsed = 0.0
+    var points = [RidePoint]()
+    private var window: [Int] = []
+    private var windowSum = 0
+    private var bestMinute = 0
+    private var twentyTotal = 0
+    private var twentySamples = 0
+    private var customWorkout = false
+    private var skipped = false
+    private var invalidTest = false
+    private var simulatedHeart = 108.0
+    var current: Interval? { blocks.indices.contains(index) ? blocks[index] : nil }
+    var target: Int? {
+        guard let block = current, block.percent > 0 else { return nil }
+        return block.watts(ftp: rider.ftp, bias: bias)
+    }
+    var routeComplete: Bool { world.track != nil && distance >= world.length - routeOffset }
+    var finished: Bool { routeComplete || (!blocks.isEmpty && index >= blocks.count) }
+    var grade: Double { world.roadProfile(at: routeDistance).grade }
+    var meanPower: Int { elapsed > 0 ? Int((joules / elapsed).rounded()) : 0 }
+    var inTest: Bool { (mode == .twenty && current?.percent == 0) || (mode == .ramp && index > 0 && !finished) }
+
+    init(rider: Rider, source: RideInput, mode: Mode, workout: Workout = .sweetSpot,
+         world: RideWorld = .azure, routeOffset: Double = 0) {
+        self.world = world
+        let start = routeOffset.isFinite ? max(0,routeOffset) : 0
+        self.routeOffset = world.track == nil ? start.truncatingRemainder(dividingBy: world.length) : min(world.length,start)
+        self.rider = rider
+        self.source = source
+        self.mode = mode
+        title = mode == .workout ? workout.name : mode.rawValue
+        blocks = mode.plan(workout)
+        customWorkout = mode == .workout && !Workout.presets.contains { $0.id == workout.id }
+        physics = SpeedModel(rider:rider,source:source)
+    }
+
+    mutating func updatePreviewRider(_ next: Rider) {
+        rider = next
+        physics = SpeedModel(rider:next,source:source)
+    }
+
+    mutating func shift(_ direction: Int) {
+        if target != nil {
+            if mode == .workout { bias = min(30, max(-30, bias + 5 * direction)) }
+        } else {
+            gear = min(24, max(1, gear + direction))
+        }
+    }
+
+    mutating func skip() {
+        guard mode == .workout, !finished else { return }
+        skipped = true
+        index += 1
+        blockElapsed = 0
+    }
+
+    mutating func invalidateInterruptedTest() {
+        sprint.interrupt()
+        if inTest { invalidTest = true }
+    }
+
+    var estimate: Int? {
+        guard source == .bluetooth, !invalidTest else { return nil }
+        if mode == .ramp, window.count == 60 { return Int((Double(bestMinute) / 60 * 0.75).rounded()) }
+        if mode == .twenty, twentySamples == 1200 { return Int((Double(twentyTotal) / 1200 * 0.95).rounded()) }
+        return nil
+    }
+
+    private mutating func record() {
+        points.append(RidePoint(second: Int(elapsed.rounded()), watts: watts, cadence: rpm, heart: heart, distance: distance,
+                                speed: speed, grade: grade, gear: target == nil ? gear : nil, erg: target))
+        guard inTest else { return }
+        if mode == .ramp {
+            window.append(watts)
+            windowSum += watts
+            if window.count > 60 { windowSum -= window.removeFirst() }
+            if window.count == 60 { bestMinute = max(bestMinute, windowSum) }
+        } else {
+            twentySamples += 1
+            twentyTotal += watts
+        }
+    }
+
+    func roadLoad(at position: Double, drafting: Bool = false) -> RoadLoad {
+        let road = world.roadProfile(at:position)
+        let conditions = world.track == nil ? nil : weather
+        let air = RoadAir(elevation:road.elevation, weather:conditions,
+                          heading:conditions == nil ? 0 : heading(at:position))
+        return physics.load(grade:road.grade, air:air, drafting:drafting)
+    }
+
+    /// Keep a second, unaided solution while assistance is active so that a
+    /// tow cannot carry into a competitive sprint. The group speed target
+    /// applies only in an explicitly banded ride.
+    private mutating func move(seconds dt: inout Double, groupPace: Double, drafting: Bool) -> Double {
+        let racing = world.track == nil && (world.sprintStart - 50 ... world.sprintEnd).contains(lapDistance)
+        let eligible = !mode.isTest && !racing && watts > 0 && (rpm ?? 0) > 0
+        let banded = eligible && groupPace.isFinite && groupPace > 0
+        let draft = eligible && !banded && drafting
+        // Preserve momentum when leaving a physical draft, including while
+        // coasting. Drop a virtual tow or assistance at a sprint boundary.
+        let carry = assistance == .draft && !draft && !banded && !racing && !mode.isTest
+        let solo = carry ? speed : unassistedSpeed
+        let initial = speed
+        let wheel = Double(watts) * physics.efficiency
+        let start = routeDistance
+        let remaining = world.length - routeOffset - distance
+
+        if let track = world.track {
+            bends.update(track:track, at:start, surface:physics.surface, wet:weather?.wetRollingResistance ?? 0)
+        }
+
+        func integrate(_ road: RoadLoad, from speed: Double, for duration: Double) -> RoadLoad.Step {
+            let path = road.step(speed:speed,wheelWatts:wheel,seconds:duration)
+            return bends.apply(path,from:speed,at:start,seconds:duration,inertia:road.inertialMass)
+        }
+
+        func solution(_ duration: Double) -> (path: RoadLoad.Step, solo: Double) {
+            let at = start + (banded || draft ? initial : solo) * duration * 0.5
+            let road = roadLoad(at:at)
+            let free = integrate(road,from:solo,for:duration)
+            if banded {
+                let delta = min(30,groupPace) - initial
+                let v = max(0, initial + min(4,max(-4,delta*1.6)) * duration)
+                return (RoadLoad.Step(speed:v,meters:0.5*(initial+v)*duration),free.speed)
+            }
+            if draft {
+                let path = integrate(roadLoad(at:at,drafting:true),from:initial,for:duration)
+                return (path,free.speed)
+            }
+            return (free,free.speed)
+        }
+
+        var result = solution(dt)
+        var meters = result.path.meters
+        if world.track != nil && meters >= remaining {
+            // End a GPX at the crossing instant. A full timestep of extra
+            // acceleration or training work would skew short finishes.
+            var lo = 0.0, hi = dt
+            for _ in 0..<28 {
+                let mid = (lo+hi)*0.5
+                if solution(mid).path.meters < remaining { lo = mid } else { hi = mid }
+            }
+            dt = hi
+            result = solution(dt)
+            meters = remaining
+        }
+        speed = result.path.speed
+        brakeWatts = result.path.brakeWatts
+        assistance = banded ? .band : draft ? .draft : .none
+        if assistance != .none {
+            assisted = true
+            soloSpeed = result.solo
+        } else {
+            soloSpeed = nil
+        }
+        return meters
+    }
+
+    mutating func advance(seconds: Double, sample: SensorSample, groupPace: Double = 0, drafting: Bool = false, trafficVisible: Bool = true) {
+        var dt = seconds
+        // GPX bends and short elevation changes can span just a few metres.
+        let stepLimit = world.track == nil ? 0.1 : 1.0/30.0
+        while dt > 1e-8 && !finished {
+            let remaining = current.map { Double($0.seconds) - blockElapsed } ?? .infinity
+            var slice = min(dt, stepLimit, floor(elapsed) + 1 - elapsed, remaining)
+            if source == .demo {
+                let base = Double(rider.ftp) * 0.84 + Double((gear - 12) * 10 + effort)
+                let wobble = 6 * sin(elapsed * 0.87) + 8 * sin(elapsed * 0.13)
+                let power = target.map { Double($0) + wobble * 0.35 } ?? (base + wobble + grade * 2)
+                watts = Int(min(1200, max(0, power.rounded())))
+                rpm = watts > 0 ? Int(88 + 3 * sin(elapsed / 6)) : 0
+                simulatedHeart += (min(199, 78 + Double(watts) / Double(rider.ftp) * 77) - simulatedHeart) * slice * 0.17
+                heart = Int(simulatedHeart)
+            } else {
+                watts = min(4000, max(0, sample.watts ?? 0))
+                heart = sample.bpm
+                rpm = sample.rpm
+            }
+
+            let old = routeDistance
+            let boundary = Double(routeLap + 1) * world.length
+            let timingLap = !partialLap
+            let toFinish = world.length - routeOffset - distance
+            let movement = move(seconds:&slice, groupPace:groupPace, drafting:drafting)
+            if world.track != nil && movement >= toFinish {
+                distance = world.length - routeOffset
+            } else {
+                distance += movement
+            }
+            if world.track == nil {
+                sprint.advance(world: world, from: old, to: routeDistance, at: elapsed, duration: slice)
+                if routeDistance >= boundary && movement > 0 {
+                    let crossing = elapsed + slice * (boundary-old) / movement
+                    if timingLap { previousLap = crossing - lapStart }
+                    lapStart = crossing
+                }
+            }
+            if trafficVisible && rider.trafficEnabled == true {
+                traffic.advance(slice, demo:source == .demo, moving:speed > 0.5 && watts > 0)
+            }
+            ascent += max(0, world.elevation(at: routeDistance) - world.elevation(at: old))
+            joules += Double(watts) * slice
+            peak = max(peak, watts)
+            elapsed += slice
+            blockElapsed += slice
+            if abs(elapsed - elapsed.rounded()) < 1e-8 {
+                elapsed = elapsed.rounded()
+                if points.count < Int(elapsed) { record() }
+            }
+            if let block = current, blockElapsed + 1e-8 >= Double(block.seconds) {
+                blockElapsed = 0
+                index += 1
+            }
+            dt -= slice
+        }
+    }
+
+    var summary: RideSummary {
+        RideSummary(riderID: rider.id, title: title, duration: Int(elapsed), distance: distance, ascent: ascent,
+                    average: meanPower, peak: peak, kilojoules: Int((joules / 1000).rounded()), ftp: estimate, input: source.rawValue,
+                    mode: mode.rawValue, workoutCompleted: mode == .workout && index >= blocks.count && !skipped,
+                    customWorkout: customWorkout, analytics: RideAnalytics(points: points, world: world, routeOffset: routeOffset),
+                    routeID: world.track?.id, routeName: world.track?.name, routeLength: world.track?.length,
+                    routeOffset: routeOffset > 0 ? routeOffset : nil,
+                    course: world.track == nil ? world : nil, bestSprint: sprint.best, assisted: assisted,
+                    trafficReports: traffic.reports > 0 ? traffic.reports : nil)
+    }
+}
+
+// Keep the trainer at its lowest command while accelerating from rest,
+// during a pause, or if cadence collapses. Never chase ERG power at low rpm.
+struct SpinUp {
+    private(set) var easing = true
+    private var start: TimeInterval?
+    private var lastPacket = -Double.infinity
+    private var samples = 0
+
+    mutating func update(now: TimeInterval, cadenceAt: TimeInterval, acknowledged: Bool,
+                         power: Int?, rpm: Int?) -> Bool {
+        guard power != nil, let rpm, rpm >= (easing ? 45 : 35), (0...2.2).contains(now - cadenceAt) else {
+            self = SpinUp()
+            return true
+        }
+        guard easing else { return false }
+        guard acknowledged else { self = SpinUp(); return true }
+        if cadenceAt > lastPacket {
+            lastPacket = cadenceAt
+            if start == nil { start = now }
+            samples += 1
+            if samples >= 3, cadenceAt - (start ?? now) >= 1.8 { easing = false }
+        }
+        return easing
+    }
+}

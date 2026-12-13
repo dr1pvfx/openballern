@@ -1,0 +1,25 @@
+*{box-sizing:border-box}
+body{margin:0;background:#091322;color:#f6fafc;font-family:ui-rounded,-apple-system,system-ui,sans-serif}
+main{width:min(1120px,92vw);margin:auto}
+header,.status,.logo,.address,footer{display:flex;align-items:center}
+header,footer,.address{justify-content:space-between}
+header{height:92px} .logo{gap:10px;font-size:21px;font-weight:950;letter-spacing:-.06em}
+.status,.kicker,footer{font-size:12px;letter-spacing:.1em;font-weight:800;text-transform:uppercase}
+.status{gap:10px;letter-spacing:.04em}
+.dot{width:9px;height:9px;border-radius:50%;background:#ff8745}
+.good .dot{background:#45eac8;box-shadow:0 0 16px #36e9cf88}
+.hero{background:#12233b;display:grid;grid-template-columns:42% 58%;overflow:hidden;border-radius:24px;border:1px solid #293b53}
+article{padding:clamp(26px,4vw,51px) 0 clamp(26px,4vw,51px) clamp(24px,4vw,51px);z-index:1}
+.kicker{color:#4ce1c4}
+h1{font-size:clamp(48px,6.1vw,81px);line-height:.98;letter-spacing:-.05em;margin:19px 0;font-weight:900}
+p{font-size:16px;line-height:1.55;color:#bacce0;margin:0}
+figure{margin:0;background:linear-gradient(90deg,#12233b,transparent 23%),url(/status/pack.png) center 52% / cover;min-height:320px}
+.address{background:#081528;border:1px solid #38516d;border-radius:12px;padding:12px 14px;gap:12px;margin:26px 0 0}
+input{width:100%;font-size:14px;background:none;border:0;color:white;min-width:0}
+button{color:white;background:#ef511a;padding:11px 17px;font:inherit;font-weight:700;font-size:14px;border:none;border-radius:9px;cursor:pointer}
+button:hover{background:#ff692d}
+ol{display:grid;grid-template-columns:repeat(3,1fr);gap:38px;list-style:none;padding:0;margin:42px 12px}
+h2{font-size:19px;margin:0 0 10px;letter-spacing:-.025em}
+h2 span{color:#ff713d;font-size:14px;margin-right:10px;font-variant-numeric:tabular-nums}
+footer{padding:23px 0;border-top:1px solid #263648;color:#92acc6;letter-spacing:.04em;flex-wrap:wrap;gap:12px}
+@media(max-width:850px){header{height:76px}.logo{font-size:17px}.status{font-size:10px}.hero,ol{grid-template-columns:1fr}article{padding:25px}figure{min-height:220px;background:linear-gradient(#12233b,transparent 20%),url(/status/pack.png) center center /cover}ol{gap:26px;margin:28px 12px}h1{font-size:49px}.address{padding:8px}}

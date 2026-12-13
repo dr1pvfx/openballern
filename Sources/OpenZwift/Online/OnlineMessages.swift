@@ -1,0 +1,146 @@
+import Foundation
+
+struct OnlineIdentity: Decodable {
+    let token, id, name: String
+    let guest: Bool
+
+    var valid: Bool {
+        !id.isEmpty && !name.isEmpty && name.count <= 30 && (1...1024).contains(token.utf8.count)
+        && token.utf8.allSatisfy { (33...126).contains($0) }
+    }
+}
+
+struct OnlineStats: Decodable {
+    let name: String
+    let meters, ascent, seconds: Double
+    let rides, wins: Int
+    let distanceRank, sprintRank: Int?
+}
+
+struct OnlineLeaders: Decodable {
+    struct Entry: Decodable {
+        let name: String
+        let value: Double
+    }
+    let distance, sprint: [Entry]?
+}
+
+struct RealLocation: Decodable, Identifiable, Equatable {
+    let id, name: String
+    let latitude, longitude: Double
+    let trackID: String
+
+    var valid: Bool {
+        (1...128).contains(id.utf8.count) && (1...30).contains(name.count) &&
+        (-90...90).contains(latitude) && (-180...180).contains(longitude) &&
+        (1...32).contains(trackID.utf8.count) &&
+        trackID.utf8.allSatisfy { (48...57).contains($0) || (97...102).contains($0) }
+    }
+}
+
+struct OnlineRider: Decodable, Identifiable {
+    let id, name: String
+    let distance, speed: Double
+    let watts, rpm: Int
+    let bike: String
+    let color: UInt32
+    let green, demo: Bool
+    var design: String?
+    var sharedKit: RiderKit?
+
+    enum CodingKeys: String, CodingKey {
+        case id, name, distance, speed, watts, rpm, bike, color, green, demo, design
+    }
+
+    mutating func resolveDesign(previous: RiderKit?) {
+        if let design {
+            sharedKit = SharedDesign.decode(design,bike:bike)
+        } else if previous?.model.rawValue == bike {
+            sharedKit = previous
+        }
+    }
+
+    var valid: Bool {
+        (1...128).contains(id.utf8.count) && (1...30).contains(name.count) &&
+        (0...10_000_000).contains(distance) && (0...100).contains(speed) &&
+        (0...5000).contains(watts) && (0...300).contains(rpm) &&
+        bike.utf8.count <= 48 && color <= 0xffffff
+    }
+
+    /// Nearest signed gap, including riders on a different lap at the seam.
+    func gap(from distance: Double, length: Double) -> Double {
+        (self.distance - distance).remainder(dividingBy: length)
+    }
+
+    func gap(from distance: Double, world: RideWorld) -> Double {
+        world.track == nil ? gap(from: distance, length: world.length) : self.distance - distance
+    }
+}
+
+struct OnlineState: Decodable {
+    let count: Int
+    let riders: [OnlineRider]?
+    let green: Bool
+    let pace: Double
+    let leader: String
+    let best, last: Double
+    var designs: Bool?
+    var mapAvailable: Bool?
+    var locations: [RealLocation]?
+
+    var valid: Bool {
+        count >= 1 && (0...24).contains(pace) && leader.count <= 30 &&
+        (0...86_400).contains(best) && (0...86_400).contains(last)
+    }
+}
+
+/// Whitelist the only fields that leave this Mac during a ride. Never encode
+/// a Rider, sensor sample, workout, or library as a socket message.
+struct OnlineTick: Encodable {
+    let type = "tick"
+    let distance, speed, soloSpeed, ascent: Double
+    let watts, rpm: Int
+    let bike: String
+    let color: UInt32
+    let paused: Bool
+    var design: String?
+    var latitude, longitude: Double?
+    var friends: Bool?
+
+    init(ride: Ride, paused: Bool) {
+        let kit = ride.rider.kit ?? .standard
+        self.paused = paused
+        // Peer position includes the join offset. The server treats the
+        // first packet as a baseline, crediting only subsequent movement.
+        distance = ride.routeDistance
+        ascent = ride.ascent
+        speed = paused ? 0 : min(45, ride.speed)
+        soloSpeed = paused ? 0 : min(45, ride.unassistedSpeed)
+        watts = paused ? 0 : min(4000, ride.watts)
+        rpm = paused ? 0 : min(255, ride.rpm ?? 0)
+        bike = kit.model.rawValue
+        color = kit.jerseyRGB
+    }
+}
+
+enum OnlineEvent {
+    case state(OnlineState), cheer(String)
+    static func decode(_ data: Data) throws -> OnlineEvent {
+        struct Header: Decodable {
+            let type: String
+            let name: String?
+        }
+        let decoder = JSONDecoder()
+        let header = try decoder.decode(Header.self, from: data)
+        switch header.type {
+        case "state":
+            let state = try decoder.decode(OnlineState.self, from: data)
+            guard state.valid else { throw OnlineError.badResponse }
+            return .state(state)
+        case "cheer":
+            guard let name = header.name, (1...30).contains(name.count) else { throw OnlineError.badResponse }
+            return .cheer(name)
+        default: throw OnlineError.badResponse
+        }
+    }
+}

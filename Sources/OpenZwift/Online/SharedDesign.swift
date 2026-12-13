@@ -1,0 +1,34 @@
+import Foundation
+
+/// Only explicitly selected cosmetics travel online. No profile names, local
+/// look names, photos or files. The wire value is bounded and treated as
+/// untrusted even when it comes from our own server.
+enum SharedDesign {
+    static func encode(_ kit: RiderKit) -> String? {
+        let values = DesignCatalog.values(kit)
+        guard (try? DesignCatalog.applying(values,to:.standard)) != nil else { return nil }
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys,.withoutEscapingSlashes]
+        guard let data = try? encoder.encode(values), data.count <= 4608 else { return nil }
+        return data.base64EncodedString()
+    }
+
+    static func decode(_ text: String, bike: String) -> RiderKit? {
+        guard !text.isEmpty, text.utf8.count <= 6144, let data = Data(base64Encoded:text),
+              let values = try? JSONDecoder().decode([String:String].self,from:data),
+              values["clubBike"] == bike, values.count <= DesignCatalog.fields.count else { return nil }
+        return try? DesignCatalog.applying(values,to:.standard)
+    }
+}
+
+/// A missing design is unchanged. An empty string explicitly withdraws
+/// the last one. WebSocket ordering preserves deltas within a connection.
+struct DesignSender {
+    private var sent: RiderKit?
+    mutating func update(_ rider: Rider) -> String? {
+        let next: RiderKit? = rider.shareDesign == true ? (rider.kit ?? .standard) : nil
+        guard next != sent else { return nil }
+        sent = next
+        return next.flatMap(SharedDesign.encode) ?? ""
+    }
+}
