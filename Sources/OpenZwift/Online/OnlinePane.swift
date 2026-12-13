@@ -21,11 +21,11 @@ struct OnlinePane: View {
         VStack(alignment: .leading, spacing: 13) {
             OnlineRoute(world: world)
             if world.track?.isRoaming == true {
-                summary("map.fill", "Ride on the same map", "Share a room code and opt in to show your virtual position to friends.")
+                summary("map.fill", "Ride on the same map", "Online rides share your virtual position with riders in your room.")
                 summary("location.north.fill", "Steer independently", "Open the map with V. Group pacing and drafting require a shared route.")
             } else if world.track != nil {
                 summary("person.3.fill", "Ride together", "Choose the same GPX route and room to see nearby riders. Your route ID and progress go online.")
-                summary("map.fill", "Friends on other routes", "Use a private room code and opt in each ride to share your virtual position.")
+                summary("map.fill", "Riders on other routes", "The live map shows Real Life riders across routes in your room.")
             } else {
                 summary("person.3.fill", "Share a room code", "Ride in public or use the same world and room code as your friends.")
                 summary("tshirt.fill", "Race for green", "The fastest rider through the 200 m sprint wears green in your room.")
@@ -73,7 +73,7 @@ struct OnlinePane: View {
                 Button(identity.guest ? "Leave" : "Sign out") { online.reset() }
                     .buttonStyle(Press(small: true))
             }
-            Toggle("Ride online", isOn: $online.participate).disabled(online.riding)
+            Toggle("Ride online", isOn: $online.participate)
             VStack(alignment: .leading, spacing: 6) {
                 if online.riding && online.inScheduledRide {
                     Label("Scheduled ride · Invite only", systemImage: "lock.fill").foregroundStyle(Paint.mint)
@@ -97,15 +97,14 @@ struct OnlinePane: View {
                 if !online.validRoom {
                     Text("Use up to 16 letters and numbers with no spaces.").foregroundStyle(Paint.orange)
                 } else if online.riding {
-                    Text("Leave to go offline now. Choose a new room before your next ride.")
+                    Text("Turn off Ride online to stop sharing your position.")
                 } else if !online.participate {
                     Text("Your next ride will be offline.")
                 } else if !game.preview {
                     Text("You’ll join this room at the start of your next ride.")
-                } else if world.track?.isRoaming == true {
-                    Text("Opt in to map sharing during setup. Anyone with the room code can join.")
                 } else if world.track != nil {
-                    Text("Nearby riders share the same route. Anyone with your room code can join.")
+                    Text(online.room.isEmpty ? "Your virtual position is visible on the public live map."
+                         : "Your virtual position is visible to riders in this room.")
                 } else {
                     Text("Stay together adjusts virtual speed for your group and turns off during sprints.")
                 }

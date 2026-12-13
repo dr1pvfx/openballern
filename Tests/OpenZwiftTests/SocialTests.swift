@@ -69,12 +69,10 @@ final class SocialTests: XCTestCase {
         XCTAssertEqual(target.distance, 123.5)
         XCTAssertTrue(client.room.isEmpty)
         client.allowFriendsToJoin = true
-        client.shareLocation = true
         XCTAssertTrue(client.apply(target))
         XCTAssertEqual(client.room, "GROUP")
         XCTAssertTrue(client.banded)
         XCTAssertFalse(client.allowFriendsToJoin)
-        XCTAssertFalse(client.shareLocation)
         var ride = Ride(rider: Rider(), source: .demo, mode: .free, world: target.world, routeOffset: target.distance)
         ride.distance = 6.5
         XCTAssertEqual(OnlineTick(ride: ride, paused: false).distance, 130)
@@ -307,7 +305,6 @@ final class SocialTests: XCTestCase {
         XCTAssertFalse(entry.room.isEmpty)
         XCTAssertTrue(a.apply(entry))
         XCTAssertTrue(a.inScheduledRide)
-        a.shareLocation = true
         var first = Ride(rider: Rider(), source: .demo, mode: .free, world: entry.world)
         first.distance = 82
         first.watts = 160
@@ -327,8 +324,6 @@ final class SocialTests: XCTestCase {
         XCTAssertEqual(late.distance, 82)
         XCTAssertEqual(late.room, entry.room)
         XCTAssertTrue(b.apply(late))
-        XCTAssertFalse(b.shareLocation)
-        b.shareLocation = true
         var second = Ride(rider: Rider(), source: .demo, mode: .free, world: late.world, routeOffset: late.distance)
         second.distance = 3
         second.watts = 150
