@@ -37,7 +37,7 @@ CREATE TABLE IF NOT EXISTS calendar_feeds (
  account TEXT PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE,
  digest BLOB NOT NULL UNIQUE
 );
-`
+` + mapSchema
 
 type problem struct {
 	status int

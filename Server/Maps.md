@@ -1,0 +1,46 @@
+# Community maps
+
+A rider can submit a single region for review. Each Web Mercator zoom 14 tile has one public version per style. Every new version enters a private queue, including the first proposal for a region. An operator compares it with the current version and decides whether to publish.
+
+## Enable review
+
+Set `OPENBALLERN_MAP_REVIEW_TOKEN` in the server process environment before startup. Use a separate, randomly generated secret such as 32 random bytes encoded as hexadecimal. Give the same value only to the reviewer through a private environment or secret manager. Keep it out of clients, command arguments, chat and logs. A missing or malformed credential disables new submissions and operator access. Existing approvals remain readable. Replace the secret on both sides and restart the server to rotate it.
+
+The multiplayer service creates its SQLite tables and indexes on startup. Allow a 2 MiB request body through the reverse proxy. Keep paths, authorization headers and bodies out of logs. Both uploads and reads identify a region, so a sequence can reveal a route. The pending queue links an account ID to each submission for quota enforcement. The review response excludes that ID. Rejection removes the proposal. Approval drops the account link and replaces the previous public tile in one transaction. Protect database snapshots and backups, which may contain older rows.
+
+## Compare tiles on your machine
+
+Use Python 3.9 or newer. Run a trusted local model with a chat completions endpoint at `http://127.0.0.1:11434/v1/chat/completions`. Run the reviewer from the repository root with the secret in its environment.
+
+```sh
+python3 scripts/review-maps.py --model "$LOCAL_MODEL" --server "$MAP_SERVER"
+```
+
+Set `MAP_SERVER` to the trusted HTTPS origin of your multiplayer server. Omitting `--server` selects `http://127.0.0.1:8787`. Use `--port` to change the loopback model port. The script follows no redirects. The map credential goes only to the map server.
+
+The reviewer pulls one candidate and its current counterpart at a time. If no approved version exists, it uses matching local scenery from `Resources/RSVE/Maps` when available. Realistic comparisons require the companion JPEG. This local reference appears as `current` with `bundled` set to true in saved comparisons. The server still sees baseline ID 0. Use `--no-bundle` to skip this fallback.
+
+For each pair, it sends a terrain grid, elevation jumps, object counts, spatial coverage and photo statistics to the local model. Use `--full` to include all heights and vertices when the model has sufficient context. Add `--vision` for a vision model to see the actual orthophotos. Attribution is shown to you and excluded from the prompt. Verify sources, redistribution terms, geography and privacy before publishing. To inspect the exact data, use `--save` with an existing private directory. It creates a new file per pair and stops if the file already exists.
+
+Type `approve` to make the candidate public or `reject` to discard it. Type `skip` to revisit it in a later pass. Press Enter to stop without changes. A changed baseline or an already decided proposal returns HTTP 409. Run the reviewer again to compare fresh data.
+
+## HTTP endpoints
+
+| Request | Access | Result |
+| --- | --- | --- |
+| `POST /v1/maps` | Signed-in member | One version 1 tile as JSON. HTTP 202 for a queued submission or an identical pending or approved tile. |
+| `GET /v1/maps/{style}/{x}/{y}` | Public | Approved tile JSON or HTTP 404. Use `game`, `realistic` or `auto`. Automatic selection prefers game, then realistic. |
+| `GET /v1/map-reviews?after=0` | Operator bearer token | Oldest pending ID above the cursor with `id`, `candidate`, `currentID` and `current`. An empty baseline has ID 0 and a null tile. HTTP 204 ends the pass. |
+| `POST /v1/map-reviews` | Operator bearer token | Send `id`, `currentID` and `decision` set to `approve` or `reject`. The two IDs must still match. |
+
+The server caps a submission at 2 MiB and processes at most three uploads concurrently. Existing account rate limits apply. Keep uploads sequential and below four per second. The pending queue holds up to 128 submissions per account and 1,024 total. HTTP 429 can indicate a full queue. Public map reads allow a burst of 40 per source and refill at eight per second. They share the 24 concurrent download slots with release archives.
+
+## Version 1 tile
+
+- `version` is 1. `style` is `game` or `realistic`. `x` and `y` are integer slippy-map indices from 0 to 16383 at zoom 14. `credit` is a trimmed, single-line source and license credit of 1–240 UTF-8 bytes.
+- `heights` contains 4,225 numbers in metres from −600 through 9,200. Use a 65 × 65 grid including the edges. Start at the northwest corner, proceed east, then south.
+- `objects` is an array of up to 4,000 features with at most 32,000 points total. Each object has a `kind` and up to 256 `points` as `[u,v]` pairs in the unit square measured east and south from the northwest corner. Avoid consecutive duplicates.
+- A `tree` has one point. A `road`, `cycleway`, `path` or `river` has at least two. A `building`, `water`, `forest`, `grass`, `farm` or `park` is a nondegenerate polygon of at least three points. Omit a repeated closing vertex. Buildings require a `height` in metres from 1 through 1,000 and may specify `color` as `#RRGGBB`.
+- Only realistic tiles include `photo`. It must be standard base64 of exactly 196,608 bytes, a 256 × 256 north-up RGB8 image in row order without headers or metadata.
+
+Submit only data suitable for public redistribution. The service accepts no GPX attachments, external asset references or executable content. The server validates structure and limits. It cannot establish the truth of attribution or the accuracy of scenery.

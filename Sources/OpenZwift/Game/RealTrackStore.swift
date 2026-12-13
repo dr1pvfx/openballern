@@ -6,7 +6,9 @@ extension RealTrack {
         FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("OpenZwift/Tracks", isDirectory: true))
 
-    static func load(id: String) -> RealTrack? { store.load(id: id) }
+    static func load(id: String) -> RealTrack? {
+        store.load(id: id) ?? premade().first { $0.id == id }
+    }
     static func saved() -> [RealTrack] { store.saved() }
     func save() throws { try Self.store.save(self) }
     func delete() throws { try Self.delete(id: id) }
