@@ -311,6 +311,7 @@ final class ShiftingCalibration: ObservableObject, Identifiable {
             window.add(now: now, since: settledAt ?? now, watts: watts, rpm: rpm,
                        powerAt: devices.powerAt, cadenceAt: devices.cadenceAt)
         }
+        let wasMeasuring = pending != nil
         if var trial = pending {
             if let settledAt, (0...15).contains(settledAt - shiftedAt) {
                 if trial.fromLoad != trial.toLoad { trial.ackMS = Int((settledAt - shiftedAt) * 1000) }
@@ -329,7 +330,7 @@ final class ShiftingCalibration: ObservableObject, Identifiable {
         let ready = readyBefore != nil
         if canShift != ready {
             canShift = ready
-            if ready && !status.hasPrefix("Rate that shift") {
+            if ready && !wasMeasuring {
                 status = "Ready. Shift one gear, then hold your cadence."
             }
         }
