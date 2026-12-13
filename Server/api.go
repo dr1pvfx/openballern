@@ -66,6 +66,14 @@ func newApp(db *store) *app {
 			fail(w, 503, "Storage unavailable")
 			return
 		}
+		if a.db.postgres {
+			ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
+			defer cancel()
+			if err := a.db.PingContext(ctx); err != nil {
+				fail(w, 503, "Storage unavailable")
+				return
+			}
+		}
 		reply(w, 200, map[string]any{"ok": true, "online": a.hub.online.Load()})
 	})
 	a.HandleFunc("POST /v1/register", a.account)
@@ -114,9 +122,9 @@ func (a *app) maintenance(ctx context.Context) {
 				}
 			}
 			a.mu.Unlock()
-			a.db.Exec("DELETE FROM auth_challenges WHERE expires<=?", now.Unix())
-			a.db.Exec("DELETE FROM sessions WHERE expires<=?", now.Unix())
-			a.db.Exec("DELETE FROM planned WHERE starts_at<=?", now.Unix()-rideWindow)
+			a.db.Exec("DELETE FROM auth_challenges WHERE expires<=$1", now.Unix())
+			a.db.Exec("DELETE FROM sessions WHERE expires<=$1", now.Unix())
+			a.db.Exec("DELETE FROM planned WHERE starts_at<=$1", now.Unix()-rideWindow)
 		}
 	}
 }
@@ -288,7 +296,7 @@ func (a *app) logout(w http.ResponseWriter, r *http.Request, s session) {
 		a.mu.Lock()
 		delete(a.guests, s.digest)
 		a.mu.Unlock()
-	} else if _, err := a.db.Exec("DELETE FROM sessions WHERE digest=?", s.digest[:]); err != nil {
+	} else if _, err := a.db.Exec("DELETE FROM sessions WHERE digest=$1", s.digest[:]); err != nil {
 		unavailable(w)
 		return
 	}

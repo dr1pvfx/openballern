@@ -15,9 +15,13 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-// A single WAL connection keeps write ordering deterministic. The live room
-// loop has no SQL in its tick path. Only aggregate deltas cross this boundary.
-type store struct{ *sql.DB }
+// The live room loop has no SQL in its tick path. Only aggregate deltas
+// cross this boundary. SQLite serializes through one WAL connection.
+type store struct {
+	*sql.DB
+	postgres bool
+	files    *privateFiles
+}
 
 const schema = `
 CREATE TABLE IF NOT EXISTS accounts (
@@ -73,7 +77,32 @@ func openStore(path string) (*store, error) {
 		db.Close()
 		return nil, err
 	}
-	return &store{db}, nil
+	if err = ensureCompanionColumns(db); err != nil {
+		db.Close()
+		return nil, err
+	}
+	return &store{DB: db}, nil
+}
+
+// Keep callbacks replayable. PostgreSQL may abort an overlapping write at
+// SERIALIZABLE isolation. Publish effects outside the database after commit.
+func (s *store) transaction(fn func(*sql.Tx) error) error {
+	if s.postgres {
+		return s.postgresTransaction(sql.LevelSerializable, fn)
+	}
+	tx, err := s.Begin()
+	if err != nil {
+		return err
+	}
+	return runTransaction(tx, fn)
+}
+
+func runTransaction(tx *sql.Tx, fn func(*sql.Tx) error) error {
+	defer tx.Rollback()
+	if err := fn(tx); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 type identity struct {
@@ -122,7 +151,7 @@ func issueIn(tx *sql.Tx, t *ticket, user accountRecord, create bool, now time.Ti
 	*t = ticket{identity: user.identity, Username: user.username, Email: user.email, Token: randomID(32)}
 	digest := sha256.Sum256([]byte(t.Token))
 	if create {
-		res, err := tx.Exec("INSERT INTO accounts(id,username,name,salt,password_hash) VALUES(?,?,?,?,?) ON CONFLICT(username) DO NOTHING", user.ID, user.username, user.Name, user.salt, user.hash)
+		res, err := tx.Exec("INSERT INTO accounts(id,username,name,salt,password_hash) VALUES($1,$2,$3,$4,$5) ON CONFLICT(username) DO NOTHING", user.ID, user.username, user.Name, user.salt, user.hash)
 		if err != nil {
 			return err
 		}
@@ -138,23 +167,23 @@ func issueIn(tx *sql.Tx, t *ticket, user accountRecord, create bool, now time.Ti
 		// A reset or legacy migration may have completed during password hashing.
 		var ok bool
 		if err := tx.QueryRow(`SELECT EXISTS (SELECT 1 FROM accounts a LEFT JOIN account_emails e ON e.account=a.id
-				WHERE a.id=? AND a.password_hash=? AND coalesce(e.email,'')=?)`, user.ID, user.hash, user.email).Scan(&ok); err != nil {
+				WHERE a.id=$1 AND a.password_hash=$2 AND coalesce(e.email,'')=$3)`, user.ID, user.hash, user.email).Scan(&ok); err != nil {
 			return err
 		}
 		if !ok {
 			return errCredentials
 		}
 	}
-	err := tx.QueryRow("DELETE FROM sessions WHERE account=? AND digest NOT IN (SELECT digest FROM sessions WHERE account=? ORDER BY expires DESC, rowid DESC LIMIT 7) RETURNING digest", user.ID, user.ID).Scan(&t.evicted)
+	err := tx.QueryRow("DELETE FROM sessions WHERE account=$1 AND digest NOT IN (SELECT digest FROM sessions WHERE account=$2 ORDER BY expires DESC, rowid DESC LIMIT 7) RETURNING digest", user.ID, user.ID).Scan(&t.evicted)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return err
 	}
-	_, err = tx.Exec("INSERT INTO sessions(digest,account,expires) VALUES(?,?,?)", digest[:], user.ID, now.Add(30*24*time.Hour).Unix())
+	_, err = tx.Exec("INSERT INTO sessions(digest,account,expires) VALUES($1,$2,$3)", digest[:], user.ID, now.Add(30*24*time.Hour).Unix())
 	return err
 }
 
 func attachEmail(tx *sql.Tx, id, email string) error {
-	res, err := tx.Exec("INSERT INTO account_emails(account,email) VALUES(?,?) ON CONFLICT DO NOTHING", id, email)
+	res, err := tx.Exec("INSERT INTO account_emails(account,email) VALUES($1,$2) ON CONFLICT DO NOTHING", id, email)
 	if err != nil {
 		return err
 	}
@@ -166,7 +195,7 @@ func attachEmail(tx *sql.Tx, id, email string) error {
 
 // Disconnect live rides only after the account change commits.
 func revokeSessionsIn(tx *sql.Tx, account string) ([][32]byte, error) {
-	rows, err := tx.Query("DELETE FROM sessions WHERE account=? RETURNING digest", account)
+	rows, err := tx.Query("DELETE FROM sessions WHERE account=$1 RETURNING digest", account)
 	if err != nil {
 		return nil, err
 	}
@@ -185,7 +214,7 @@ func revokeSessionsIn(tx *sql.Tx, account string) ([][32]byte, error) {
 func (s *store) lookup(digest [32]byte, now time.Time) (session, error) {
 	v := session{digest: digest}
 	var expires int64
-	err := s.QueryRow(`SELECT a.id,a.name,s.expires FROM sessions s JOIN accounts a ON s.account=a.id WHERE s.digest=? AND s.expires>?`, digest[:], now.Unix()).Scan(&v.ID, &v.Name, &expires)
+	err := s.QueryRow(`SELECT a.id,a.name,s.expires FROM sessions s JOIN accounts a ON s.account=a.id WHERE s.digest=$1 AND s.expires>$2`, digest[:], now.Unix()).Scan(&v.ID, &v.Name, &expires)
 	v.expires = time.Unix(expires, 0)
 	return v, err
 }
@@ -210,11 +239,15 @@ func (s *store) stats(user identity, world string) (stats, error) {
 	if user.Guest {
 		return v, nil
 	}
-	err := s.QueryRow(`SELECT a.username,coalesce(e.email,''),a.meters,a.ascent,CAST(a.seconds AS INTEGER),a.rides,a.wins,
+	// PostgreSQL rounds on a float-to-integer cast. Report whole elapsed
+	// seconds consistently across databases.
+	var seconds float64
+	err := s.QueryRow(`SELECT a.username,coalesce(e.email,''),a.meters,a.ascent,a.seconds,a.rides,a.wins,
 	CASE WHEN a.meters>0 THEN 1+(SELECT count(*) FROM accounts b WHERE b.meters>a.meters) ELSE 0 END,
 	CASE WHEN r.best>0 THEN 1+(SELECT count(*) FROM sprints t WHERE t.world=r.world AND t.best<r.best) ELSE 0 END
-	FROM accounts a LEFT JOIN account_emails e ON e.account=a.id LEFT JOIN sprints r ON r.account=a.id AND r.world=? WHERE a.id=?`, world, user.ID).
-		Scan(&v.Username, &v.Email, &v.Meters, &v.Ascent, &v.Seconds, &v.Rides, &v.Wins, &v.DistanceRank, &v.SprintRank)
+	FROM accounts a LEFT JOIN account_emails e ON e.account=a.id LEFT JOIN sprints r ON r.account=a.id AND r.world=$1 WHERE a.id=$2`, world, user.ID).
+		Scan(&v.Username, &v.Email, &v.Meters, &v.Ascent, &seconds, &v.Rides, &v.Wins, &v.DistanceRank, &v.SprintRank)
+	v.Seconds = int(seconds)
 	return v, err
 }
 
@@ -225,8 +258,8 @@ type rank struct {
 
 func (s *store) leaders(world string) (map[string][]rank, error) {
 	results := map[string][]rank{"distance": {}, "sprint": {}}
-	rows, err := s.Query(`SELECT * FROM (SELECT 'distance',name,meters FROM accounts WHERE meters>0 ORDER BY meters DESC,id LIMIT 25)
-	UNION ALL SELECT * FROM (SELECT 'sprint',a.name,best FROM sprints r JOIN accounts a ON r.account=a.id WHERE r.world=? ORDER BY best,account LIMIT 25)`, world)
+	rows, err := s.Query(`SELECT * FROM (SELECT 'distance',name,meters FROM accounts WHERE meters>0 ORDER BY meters DESC,id LIMIT 25) d
+	UNION ALL SELECT * FROM (SELECT 'sprint',a.name,best FROM sprints r JOIN accounts a ON r.account=a.id WHERE r.world=$1 ORDER BY best,account LIMIT 25) s`, world)
 	if err != nil {
 		return nil, err
 	}
@@ -249,22 +282,25 @@ type credit struct {
 }
 
 func (s *store) save(batch []credit) error {
-	tx, err := s.Begin()
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	for _, c := range batch {
-		_, err = tx.Exec(`UPDATE accounts SET meters=meters+?,ascent=ascent+?,seconds=seconds+?,rides=rides+?,wins=wins+? WHERE id=?`, c.meters, c.ascent, c.seconds, c.rides, c.wins, c.id)
-		if err != nil {
-			return err
-		}
-		if c.best > 0 {
-			_, err = tx.Exec(`INSERT INTO sprints(account,world,best) VALUES(?,?,?) ON CONFLICT(account,world) DO UPDATE SET best=min(best,excluded.best)`, c.id, c.world, c.best)
+	// Every change is an atomic increment or conditional upsert.
+	apply := func(tx *sql.Tx) error {
+		for _, c := range batch {
+			_, err := tx.Exec(`UPDATE accounts SET meters=meters+$1,ascent=ascent+$2,seconds=seconds+$3,rides=rides+$4,wins=wins+$5 WHERE id=$6`, c.meters, c.ascent, c.seconds, c.rides, c.wins, c.id)
 			if err != nil {
 				return err
 			}
+			if c.best > 0 {
+				_, err = tx.Exec(`INSERT INTO sprints(account,world,best) VALUES($1,$2,$3)
+				ON CONFLICT(account,world) DO UPDATE SET best=excluded.best WHERE excluded.best<sprints.best`, c.id, c.world, c.best)
+				if err != nil {
+					return err
+				}
+			}
 		}
+		return nil
 	}
-	return tx.Commit()
+	if s.postgres {
+		return s.postgresTransaction(sql.LevelReadCommitted, apply)
+	}
+	return s.transaction(apply)
 }

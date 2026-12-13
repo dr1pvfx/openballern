@@ -49,8 +49,8 @@ func verificationRequired(w http.ResponseWriter, email string) {
 
 func (a *app) beginVerification(w http.ResponseWriter, r *http.Request, c challenge) {
 	var exists bool
-	if err := a.db.QueryRow(`SELECT EXISTS(SELECT 1 FROM account_emails WHERE email=? OR account=?)
-		OR EXISTS(SELECT 1 FROM accounts WHERE username=? AND id<>?)`, c.email, c.ID, c.username, c.ID).Scan(&exists); err != nil {
+	if err := a.db.QueryRow(`SELECT EXISTS(SELECT 1 FROM account_emails WHERE email=$1 OR account=$2)
+		OR EXISTS(SELECT 1 FROM accounts WHERE username=$3 AND id<>$4)`, c.email, c.ID, c.username, c.ID).Scan(&exists); err != nil {
 		unavailable(w)
 		return
 	}
@@ -117,12 +117,12 @@ func (a *app) deliver(c challenge, resend bool) bool {
 				return err
 			}
 		} else {
-			if _, err := tx.Exec("DELETE FROM auth_challenges WHERE email=? AND action=?", c.email, c.action); err != nil {
+			if _, err := tx.Exec("DELETE FROM auth_challenges WHERE email=$1 AND action=$2", c.email, c.action); err != nil {
 				return err
 			}
 		}
 		_, err := tx.Exec(`INSERT INTO auth_challenges(digest,email,action,created,expires,code_hash,owner,username,name,salt,password_hash,session)
-			VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`, digest[:], c.email, c.action, now.Unix(), now.Add(ttl).Unix(), a.codeDigest(digest[:], code), c.ID, c.username, c.Name, c.salt, c.hash, c.session)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`, digest[:], c.email, c.action, now.Unix(), now.Add(ttl).Unix(), a.codeDigest(digest[:], code), c.ID, c.username, c.Name, c.salt, c.hash, c.session)
 		return err
 	})
 	if err != nil {
@@ -130,7 +130,7 @@ func (a *app) deliver(c challenge, resend bool) bool {
 	}
 	if err = a.sendCode(c.email, c.action, token, code); err != nil {
 		log.Print("Account email delivery failed")
-		a.db.Exec("DELETE FROM auth_challenges WHERE digest=?", digest[:])
+		a.db.Exec("DELETE FROM auth_challenges WHERE digest=$1", digest[:])
 		return false
 	}
 	return true
@@ -166,10 +166,10 @@ func (a *app) requestCode(w http.ResponseWriter, r *http.Request) {
 		var err error
 		if resend {
 			err = a.db.QueryRow(`SELECT digest,action,owner,username,name,salt,password_hash,session
-				FROM auth_challenges WHERE email=? AND action<>'reset' AND expires>? ORDER BY rowid DESC LIMIT 1`,
+				FROM auth_challenges WHERE email=$1 AND action<>'reset' AND expires>$2 ORDER BY rowid DESC LIMIT 1`,
 				email, time.Now().Unix()).Scan(&c.digest, &c.action, &c.ID, &c.username, &c.Name, &c.salt, &c.hash, &c.session)
 		} else {
-			err = a.db.QueryRow("SELECT account FROM account_emails WHERE email=?", email).Scan(&c.ID)
+			err = a.db.QueryRow("SELECT account FROM account_emails WHERE email=$1", email).Scan(&c.ID)
 		}
 		if err == nil {
 			a.deliver(c, resend)
@@ -181,18 +181,18 @@ func (a *app) requestCode(w http.ResponseWriter, r *http.Request) {
 func (a *app) findChallenge(w http.ResponseWriter, r *http.Request, req confirmation, reset bool) (challenge, bool) {
 	var c challenge
 	const query = `SELECT digest,email,action,owner,username,name,salt,password_hash,session,code_hash
-		FROM auth_challenges WHERE (action='reset')=? AND expires>? AND `
+		FROM auth_challenges WHERE (action='reset')=$1 AND expires>$2 AND `
 	var row *sql.Row
 	var codeHash []byte
 	now := time.Now().Unix()
 	if len(req.Token) == 43 && req.Code == "" && req.Email == "" {
 		digest := sha256.Sum256([]byte(req.Token))
-		row = a.db.QueryRow(query+"digest=?", reset, now, digest[:])
+		row = a.db.QueryRow(query+"digest=$3", reset, now, digest[:])
 	} else if email := normalizeEmail(req.Email); email != "" && len(req.Code) == 6 && req.Token == "" {
 		if !a.allow(w, "code:"+email, 8, 1.0/60) {
 			return c, false
 		}
-		row = a.db.QueryRow(query+`email=? AND created>? ORDER BY rowid DESC LIMIT 1`, reset, now, email, now-900)
+		row = a.db.QueryRow(query+`email=$3 AND created>$4 ORDER BY rowid DESC LIMIT 1`, reset, now, email, now-900)
 	} else {
 		fail(w, 400, errCode.Error())
 		return c, false
@@ -201,7 +201,7 @@ func (a *app) findChallenge(w http.ResponseWriter, r *http.Request, req confirma
 	// Reserve an attempt before comparing either the code or the password.
 	// A confirmation link and its corresponding code share this budget.
 	if err == nil && (req.Code != "" || !reset) {
-		res, updateErr := a.db.Exec("UPDATE auth_challenges SET attempts=attempts+1 WHERE digest=? AND attempts<5", c.digest)
+		res, updateErr := a.db.Exec("UPDATE auth_challenges SET attempts=attempts+1 WHERE digest=$1 AND attempts<5", c.digest)
 		if updateErr != nil {
 			unavailable(w)
 			return c, false
@@ -223,7 +223,7 @@ func (a *app) findChallenge(w http.ResponseWriter, r *http.Request, req confirma
 
 func validChallenge(tx *sql.Tx, digest []byte) error {
 	var ok bool
-	err := tx.QueryRow("SELECT EXISTS(SELECT 1 FROM auth_challenges WHERE digest=? AND expires>?)", digest, time.Now().Unix()).Scan(&ok)
+	err := tx.QueryRow("SELECT EXISTS(SELECT 1 FROM auth_challenges WHERE digest=$1 AND expires>$2)", digest, time.Now().Unix()).Scan(&ok)
 	if err != nil {
 		return err
 	}
@@ -240,7 +240,7 @@ func (c challenge) consume(tx *sql.Tx) error {
 			return err
 		}
 	}
-	_, err := tx.Exec("DELETE FROM auth_challenges WHERE email=?", c.email)
+	_, err := tx.Exec("DELETE FROM auth_challenges WHERE email=$1", c.email)
 	return err
 }
 
@@ -253,7 +253,7 @@ func (a *app) confirmRegistration(w http.ResponseWriter, r *http.Request, c chal
 		}
 		// Link challenges refer to the existing rider. Keep their password
 		// hash in accounts and read it just before the comparison.
-		if err := a.db.QueryRow("SELECT salt,password_hash FROM accounts WHERE id=?", c.ID).Scan(&c.salt, &c.hash); err != nil {
+		if err := a.db.QueryRow("SELECT salt,password_hash FROM accounts WHERE id=$1", c.ID).Scan(&c.salt, &c.hash); err != nil {
 			unavailable(w)
 			return
 		}
@@ -283,7 +283,7 @@ func (a *app) completeRegistration(c challenge) (ticket, error) {
 		}
 		if c.action == "link" {
 			var ok bool
-			if err := tx.QueryRow("SELECT EXISTS(SELECT 1 FROM sessions WHERE account=? AND digest=? AND expires>?)", c.ID, c.session, time.Now().Unix()).Scan(&ok); err != nil {
+			if err := tx.QueryRow("SELECT EXISTS(SELECT 1 FROM sessions WHERE account=$1 AND digest=$2 AND expires>$3)", c.ID, c.session, time.Now().Unix()).Scan(&ok); err != nil {
 				return err
 			}
 			if !ok {
@@ -338,7 +338,7 @@ func (a *app) reset(w http.ResponseWriter, r *http.Request) {
 		if err := c.consume(tx); err != nil {
 			return err
 		}
-		if _, err := tx.Exec("UPDATE accounts SET salt=?,password_hash=? WHERE id=?", salt, hash, c.ID); err != nil {
+		if _, err := tx.Exec("UPDATE accounts SET salt=$1,password_hash=$2 WHERE id=$3", salt, hash, c.ID); err != nil {
 			return err
 		}
 		var err error

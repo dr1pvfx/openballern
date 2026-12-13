@@ -121,7 +121,9 @@ func (h *hub) persist(done chan struct{}) {
 			waiters = append(waiters, next.ack)
 		}
 		err := h.db.save(batch)
-		for retry := 1; err != nil && retry <= 3; retry++ {
+		// PostgreSQL retries proven aborts inside the transaction. Replaying a
+		// lost commit acknowledgement could credit the same distance twice.
+		for retry := 1; err != nil && !h.db.postgres && retry <= 3; retry++ {
 			time.Sleep(time.Duration(retry) * 100 * time.Millisecond)
 			err = h.db.save(batch)
 		}

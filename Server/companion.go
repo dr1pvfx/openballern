@@ -19,6 +19,7 @@ CREATE TABLE IF NOT EXISTS companion (
  kind TEXT NOT NULL, id TEXT NOT NULL COLLATE NOCASE,
  version TEXT NOT NULL, record TEXT NOT NULL, file_bytes INTEGER NOT NULL,
  gpx TEXT, fit BLOB, csv TEXT,
+ gpx_key TEXT, fit_key TEXT, csv_key TEXT,
  PRIMARY KEY(account,kind,id)
 );
 `
@@ -36,7 +37,11 @@ var (
 func (a *app) companion() {
 	// Limit concurrent large JSON bodies independently of the small API
 	// request budget, including slow uploads and downloads.
-	transfers := make(chan struct{}, 2)
+	slots := 2
+	if a.db.postgres || a.db.files != nil {
+		slots = 4
+	}
+	transfers := make(chan struct{}, slots)
 	transfer := func(fn func(http.ResponseWriter, *http.Request, session)) http.HandlerFunc {
 		return a.member(func(w http.ResponseWriter, r *http.Request, s session) {
 			select {
@@ -91,7 +96,7 @@ func (a *app) library(w http.ResponseWriter, r *http.Request, s session) {
 		Versions: make(map[string]string),
 	}
 	rows, err := a.db.QueryContext(r.Context(), `SELECT kind,id,version,record FROM companion
-		WHERE account=? ORDER BY rowid DESC`, s.ID)
+		WHERE account=$1 ORDER BY rowid DESC`, s.ID)
 	if err != nil {
 		unavailable(w)
 		return
@@ -161,8 +166,8 @@ func (a *app) saveItem(w http.ResponseWriter, r *http.Request, s session, kind s
 		return
 	}
 	revision := randomID(12)
-	err = a.db.transaction(func(tx *sql.Tx) error {
-		return item.save(tx, s.ID, kind, r.URL.Query().Get("version"), revision)
+	err = a.db.writeAttachments(r.Context(), s.ID, item, func(tx *sql.Tx, keys fileKeys) error {
+		return item.save(tx, s.ID, kind, r.URL.Query().Get("version"), revision, keys)
 	})
 	if err == nil {
 		w.Header().Set("ETag", `"`+revision+`"`)
@@ -173,9 +178,9 @@ func (a *app) saveItem(w http.ResponseWriter, r *http.Request, s session, kind s
 // One revision per editable item: saving a workout won't invalidate an
 // unrelated profile form. IDs are case-insensitive to interoperate with
 // UUIDs from both web crypto and Foundation.
-func (item libraryItem) save(tx *sql.Tx, account, kind, expected, next string) error {
+func (item libraryItem) save(tx *sql.Tx, account, kind, expected, next string, keys fileKeys) error {
 	var current string
-	err := tx.QueryRow("SELECT version FROM companion WHERE account=? AND kind=? AND id=?",
+	err := tx.QueryRow("SELECT version FROM companion WHERE account=$1 AND kind=$2 AND lower(id)=lower($3)",
 		account, kind, item.id).Scan(&current)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return err
@@ -191,10 +196,10 @@ func (item libraryItem) save(tx *sql.Tx, account, kind, expected, next string) e
 	if err != nil {
 		return err
 	}
-	fileBytes := len(item.gpx) + len(item.csv) + len(item.fit)
+	fileBytes := item.byteCount()
 	var count, size, files int
-	err = tx.QueryRow(`SELECT count(*) FILTER(WHERE kind=?), coalesce(sum(octet_length(record)),0), coalesce(sum(file_bytes),0)
-		FROM companion WHERE account=? AND NOT (kind=? AND id=?)`,
+	err = tx.QueryRow(`SELECT count(*) FILTER(WHERE kind=$1), coalesce(sum(octet_length(record)),0), coalesce(sum(file_bytes),0)
+		FROM companion WHERE account=$2 AND NOT (kind=$3 AND lower(id)=lower($4))`,
 		kind, account, kind, item.id).Scan(&count, &size, &files)
 	if err != nil {
 		return err
@@ -211,7 +216,7 @@ func (item libraryItem) save(tx *sql.Tx, account, kind, expected, next string) e
 	case riderProfile:
 		// Only the display name is public. Keep it in sync with future
 		// logins, rankings and social cards, never changing the handle.
-		if _, err := tx.Exec("UPDATE accounts SET name=? WHERE id=?", value.Name, account); err != nil {
+		if _, err := tx.Exec("UPDATE accounts SET name=$1 WHERE id=$2", value.Name, account); err != nil {
 			return err
 		}
 	case workoutPlan:
@@ -219,18 +224,56 @@ func (item libraryItem) save(tx *sql.Tx, account, kind, expected, next string) e
 			return err
 		}
 	}
-	_, err = tx.Exec(`INSERT INTO companion(account,kind,id,version,record,file_bytes,gpx,fit,csv)
-		VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(account,kind,id) DO UPDATE SET
-		id=excluded.id, version=excluded.version, record=excluded.record`,
-		account, kind, item.id, next, string(record), fileBytes, item.gpx, item.fit, item.csv)
+	var result sql.Result
+	if current != "" {
+		result, err = tx.Exec(`UPDATE companion SET id=$1,version=$2,record=$3
+			WHERE account=$4 AND kind=$5 AND lower(id)=lower($6) AND version=$7`,
+			item.id, next, string(record), account, kind, item.id, expected)
+	} else {
+		if keys != (fileKeys{}) {
+			item.gpx, item.fit, item.csv = "", nil, ""
+		}
+		result, err = tx.Exec(`INSERT INTO companion(account,kind,id,version,record,file_bytes,gpx,fit,csv,gpx_key,fit_key,csv_key)
+			VALUES($1,$2,$3,$4,$5,$6,NULLIF($7,''),$8,NULLIF($9,''),NULLIF($10,''),NULLIF($11,''),NULLIF($12,'')) ON CONFLICT DO NOTHING`,
+			account, kind, item.id, next, string(record), fileBytes, item.gpx, item.fit, item.csv, keys.gpx, keys.fit, keys.csv)
+	}
+	if err == nil {
+		if n, _ := result.RowsAffected(); n != 1 {
+			return staleItem
+		}
+	}
 	return err
+}
+
+func checkPlanUse(tx *sql.Tx, account, kind, id string) error {
+	rows, err := tx.Query("SELECT record FROM companion WHERE account=$1 AND kind='plans'", account)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var raw []byte
+		if err := rows.Scan(&raw); err != nil {
+			return err
+		}
+		var plan workoutPlan
+		if err := json.Unmarshal(raw, &plan); err != nil {
+			return err
+		}
+		for _, entry := range plan.Sessions {
+			if kind == "workouts" && strings.EqualFold(entry.WorkoutID, id) || kind == "routes" && strings.EqualFold(entry.World, "gpx-"+id) {
+				return problem{409, "Edit or remove the training plan that uses this item first."}
+			}
+		}
+	}
+	return rows.Err()
 }
 
 func (a *app) removeItem(w http.ResponseWriter, r *http.Request, s session, kind string) {
 	id := r.PathValue("id")
-	err := a.db.transaction(func(tx *sql.Tx) error {
+	err := a.db.libraryTransaction(s.ID, func(tx *sql.Tx) error {
 		var revision string
-		err := tx.QueryRow("SELECT version FROM companion WHERE account=? AND kind=? AND id=?", s.ID, kind, id).Scan(&revision)
+		err := tx.QueryRow("SELECT version FROM companion WHERE account=$1 AND kind=$2 AND lower(id)=lower($3)", s.ID, kind, id).Scan(&revision)
 		if errors.Is(err, sql.ErrNoRows) {
 			return missingItem
 		}
@@ -241,37 +284,36 @@ func (a *app) removeItem(w http.ResponseWriter, r *http.Request, s session, kind
 			return staleItem
 		}
 		if kind == "workouts" || kind == "routes" {
-			// A referenced item must remain available to every session.
-			match, key := id, "$.workoutID"
-			if kind == "routes" {
-				match, key = "gpx-"+id, "$.world"
-			}
-			var inUse bool
-			err = tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM companion AS c, json_each(c.record,'$.sessions') AS session
-				WHERE c.account=? AND c.kind='plans' AND json_extract(session.value,?)=? COLLATE NOCASE)`, s.ID, key, match).Scan(&inUse)
-			if err != nil {
+			if err := checkPlanUse(tx, s.ID, kind, id); err != nil {
 				return err
 			}
-			if inUse {
-				return problem{409, "Edit or remove the training plan that uses this item first."}
-			}
 		}
-		_, err = tx.Exec("DELETE FROM companion WHERE account=? AND kind=? AND id=?", s.ID, kind, id)
+		_, err = tx.Exec("DELETE FROM companion WHERE account=$1 AND kind=$2 AND lower(id)=lower($3)", s.ID, kind, id)
 		return err
 	})
 	socialReply(w, nil, err)
 }
 
 func (a *app) routeFile(w http.ResponseWriter, r *http.Request, s session) {
-	var record []byte
+	var record, inline []byte
 	var route savedRoute
-	err := a.db.QueryRowContext(r.Context(), `SELECT record,gpx FROM companion WHERE account=? AND kind='routes' AND id=?`,
-		s.ID, r.PathValue("id")).Scan(&record, &route.GPX)
+	var key string
+	id := r.PathValue("id")
+	err := a.db.QueryRowContext(r.Context(), `SELECT record,gpx,coalesce(gpx_key,'') FROM companion
+		WHERE account=$1 AND kind='routes' AND lower(id)=lower($2)`, s.ID, id).Scan(&record, &inline, &key)
 	if errors.Is(err, sql.ErrNoRows) {
 		err = missingItem
 	}
 	if err == nil {
 		err = json.Unmarshal(record, &route)
+	}
+	if err == nil {
+		var data []byte
+		data, err = a.db.readAttachment(r.Context(), s.ID, id, "gpx", key, inline)
+		if len(data) == 0 {
+			err = errObject
+		}
+		route.GPX = string(data)
 	}
 	socialReply(w, route, err)
 }
@@ -283,8 +325,16 @@ func (a *app) rideFile(w http.ResponseWriter, r *http.Request, s session) {
 		return
 	}
 	var data []byte
-	err := a.db.QueryRowContext(r.Context(), `SELECT CASE WHEN ?='fit' THEN fit ELSE csv END FROM companion
-		WHERE account=? AND kind='rides' AND id=?`, ext, s.ID, id).Scan(&data)
+	var key string
+	query := "SELECT fit,coalesce(fit_key,'')"
+	if ext == "csv" {
+		query = "SELECT csv,coalesce(csv_key,'')"
+	}
+	err := a.db.QueryRowContext(r.Context(), query+` FROM companion
+		WHERE account=$1 AND kind='rides' AND lower(id)=lower($2)`, s.ID, id).Scan(&data, &key)
+	if err == nil {
+		data, err = a.db.readAttachment(r.Context(), s.ID, id, ext, key, data)
+	}
 	if errors.Is(err, sql.ErrNoRows) || (err == nil && len(data) == 0) {
 		socialReply(w, nil, missingItem)
 		return
