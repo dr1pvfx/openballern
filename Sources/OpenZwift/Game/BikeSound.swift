@@ -55,7 +55,7 @@ struct BikeSoundFrame: Sendable {
         let engaged = ride.watts > 3 && (rpm > 0 || ride.rpm == nil)
         let ratchet = engaged ? 0 : max(0,wheelRPS - rpm/60 * Double(BikeRunningGear.ratio(model)))
         let torque = Double(ride.watts) * 30 / (.pi * max(30,rpm))
-        let water = air.wetCrr > 0 ? min(1,0.35 + (ride.weather?.precipitation ?? 0)*0.4) : 0
+        let water = air.wetCrr > 0 ? 0.35 + (ride.weather?.precipitationIntensity ?? 0)*0.65 : 0
         return Self(speed:speed, airSpeed:apparent, tread:tread, wet:water,
                     rpm:rpm, load:min(1,torque/45), brake:speed > 0 ? min(1,ride.brakeWatts/500) : 0,
                     teeth:Double(BikeRunningGear.toothCount(model)), surface:ride.physics.surface,
