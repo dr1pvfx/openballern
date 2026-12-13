@@ -1,0 +1,79 @@
+:root {
+  font: 600 16px/1.2 "Helvetica Neue", Arial, sans-serif;
+  color: #fff;
+  --ink: #0c1121;
+  --orange: #ff7628;
+  --panel: rgba(9, 15, 31, .92);
+  --edge: clamp(12px, 2.2vw, 36px);
+  background: #98dcff;
+  font-variant-numeric: tabular-nums;
+}
+* { box-sizing: border-box }
+body, p { margin: 0 }
+[hidden] { display: none }
+canvas {
+  position: fixed; width: 100%; height: 100%;
+  background: linear-gradient(#348adc, #86d4ff 23%, #edfaff 43%);
+}
+header, aside, section, footer, p, noscript { position: fixed; left: var(--edge) }
+header, footer, .brand, .controls, button, aside, #power:not([hidden]) {
+  display: flex; align-items: center;
+}
+header, footer { right: var(--edge); justify-content: space-between }
+header { top: var(--edge) }
+section, .brand, .course, .controls, #power, p, noscript, aside {
+  background: var(--panel); border-radius: 12px; box-shadow: 0 5px 16px #0e17241f;
+}
+.brand {
+  font-size: clamp(18px, 2vw, 28px); letter-spacing: -.075em; font-weight: 900;
+  font-style: italic; gap: .22em; padding: 12px 19px 12px 13px;
+}
+.brand img { width: 1.28em }
+.course { padding: 10px 18px; text-align: right }
+.course strong { font-size: 19px; letter-spacing: -.04em }
+small, #mode, label {
+  display: block; font-size: 11px; font-weight: 750; text-transform: uppercase; letter-spacing: .1em;
+}
+#mode { color: #ffc294; margin-top: 4px }
+section {
+  top: calc(var(--edge) + 76px); display: grid; grid-template-columns: repeat(2, 1fr);
+  padding: 16px 19px; gap: 16px 22px; color: #c4cfdf; font-size: 13px;
+}
+small { margin-bottom: 4px }
+b { font-size: clamp(24px, 2.2vw, 38px); letter-spacing: -.05em; color: white; line-height: 1 }
+#watts { color: var(--orange) }
+aside { right: var(--edge); left: auto; top: calc(var(--edge) + 76px); padding: 12px 17px; gap: 13px; font-size: 14px }
+aside b { font-size: 19px }
+progress { accent-color: var(--orange); width: clamp(62px, 8vw, 135px); height: 10px }
+footer { bottom: var(--edge); gap: 8px; justify-content: center }
+.controls { padding: 5px; gap: 4px }
+button {
+  background: transparent; padding: 0 12px; height: 42px; border: 0; gap: 8px;
+  font: inherit; color: inherit; cursor: pointer; border-radius: 8px; justify-content: center;
+}
+button:hover { background: #303b50 }
+button:focus-visible, input:focus-visible { outline: 3px solid #21d8ff }
+#play { background: var(--orange); color: var(--ink); width: 92px }
+#play:hover { background: #ff9959 }
+#camera { width: 120px }
+svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linejoin: round }
+#power { padding: 0 17px; height: 52px; gap: 12px }
+input { accent-color: var(--orange); margin: 0; width: clamp(110px, 15vw, 260px) }
+p, noscript { left: 50%; top: 50%; transform: translate(-50%, -50%); padding: 18px 22px; width: min(390px, 90vw); text-align: center }
+@media (max-width: 740px), (max-height: 500px) {
+  .course { padding: 7px 10px }
+  .course strong { font-size: 15px }
+  .brand { padding: 10px }
+  section, aside { top: calc(var(--edge) + 58px); padding: 10px; font-size: 11px; gap: 10px }
+  section { grid-template-columns: 1fr }
+  #mode, small, label { font-size: 9px }
+  small { margin-bottom: 1px }
+  b { font-size: 20px }
+  footer { flex-direction: column }
+  #power { height: 40px }
+  button { height: 36px; font-size: 14px }
+}
+@media (max-height: 500px) {
+  section { grid-template-columns: repeat(2, 1fr) }
+  footer { flex-direction: row }
+}
