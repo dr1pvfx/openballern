@@ -1,5 +1,32 @@
 import SwiftUI
 
+struct GraphicsPicker: View {
+    let mode: GraphicsMode
+    let select: (GraphicsMode) -> Void
+
+    var body: some View {
+        HStack(spacing: 5) {
+            Text("GRAPHICS").captionStyle().padding(.trailing, 3)
+            ForEach(GraphicsMode.allCases, id: \.self) { choice in
+                Button { select(choice) } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: choice == .real ? "globe.europe.africa.fill" : "cube.fill")
+                            .foregroundStyle(choice == mode ? Paint.orange : Paint.dim)
+                        Text(choice.rawValue)
+                    }
+                    .font(.system(size: 13, weight: .bold)).frame(width: 74, height: 30)
+                    .tile(choice == mode)
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(choice == mode ? .isSelected : [])
+                .help(choice == .real
+                      ? "Stream this virtual area from Apple Maps. 3D terrain and buildings depend on coverage."
+                      : "Ride in the game’s 3D scene with your bike and rider.")
+            }
+        }.fixedSize()
+    }
+}
+
 struct EarthHUD: View {
     @ObservedObject var game: Game
     @ObservedObject var scenery: RealScenery
@@ -44,13 +71,19 @@ struct EarthHUD: View {
                 Text(conditions.status).foregroundStyle(Paint.dim).font(.system(size:12))
             }
             HStack(spacing:5) {
-                Circle().fill(scenery.snapshot == nil ? Paint.gold : Paint.mint).frame(width:6,height:6)
-                Text(scenery.status).lineLimit(1).minimumScaleFactor(0.75)
+                if game.graphicsMode == .real {
+                    Image(systemName: "camera.fill").foregroundStyle(Paint.mint)
+                    Text("Apple Maps · " + game.mapAngle.rawValue)
+                } else {
+                    Circle().fill(scenery.snapshot == nil ? Paint.gold : Paint.mint).frame(width:6,height:6)
+                    Text(scenery.status).lineLimit(1).minimumScaleFactor(0.75)
+                }
                 Spacer()
                 if ride.roam?.ready != false {
                     Text(String(format:"%.0f m",ride.roam?.pose.elevation ?? track.elevation(at:ride.routeDistance)))
                 }
             }.font(.system(size:11,weight:.medium)).foregroundStyle(Paint.dim)
+            GraphicsPicker(mode: game.graphicsMode, select: game.setGraphics)
         }.padding(13).frame(width:262).glass(15)
     }
 }

@@ -47,6 +47,7 @@ struct RoamDraft {
 struct RoamLaunch: View {
     @ObservedObject var game: Game
     let route: RealTrack?
+    @Binding var graphics: GraphicsMode
     @State private var draft = RoamDraft()
     @State private var consent = false
     @State private var fromRoute = false
@@ -129,6 +130,9 @@ struct RoamLaunch: View {
                     .font(.system(size: 18, weight: .bold, design: .rounded))
                 RoamControlsGuide(controls: game.roamControls)
                 Divider()
+                GraphicsPicker(mode: graphics) { graphics = $0 }
+                Text("Real streams the area from Apple Maps. 3D coverage varies.")
+                    .font(.system(size: 12)).foregroundStyle(Paint.dim)
                 Toggle("Allow live scenery and weather", isOn: $consent)
                     .toggleStyle(.switch).font(.system(size: 14, weight: .semibold))
                 Text("Required for free roam. Map and terrain providers receive nearby tile IDs. Open-Meteo receives approximate virtual coordinates.")
@@ -139,6 +143,7 @@ struct RoamLaunch: View {
                     Button("Use free roam") {
                         guard consent, let start = draft.start else { return }
                         game.chooseRoam(start)
+                        game.setGraphics(graphics)
                     }.buttonStyle(Press(accent: true, small: true))
                         .disabled(!consent || draft.start == nil || !game.preview)
                 }
