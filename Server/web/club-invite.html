@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>Club invitation · openballern</title>
+  <link rel="icon" href="/status/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/club-invite.css">
+  <script defer src="/club-invite.js"></script>
+</head>
+<body>
+  <main>
+    <a class="brand" href="/"><img src="/status/icon.svg" width="32" height="32" alt="">openballern</a>
+    <h1>Club invitation</h1>
+    <p id="status" role="status">Checking your invitation…</p>
+    <form id="join" method="post" hidden>
+      <label for="username">Username</label>
+      <input id="username" name="username" required autocomplete="username" minlength="3" maxlength="24" pattern="[A-Za-z0-9_]{3,24}">
+      <label for="password">Password</label>
+      <input id="password" name="password" required type="password" autocomplete="current-password" maxlength="128">
+      <button id="submit" type="submit">Sign in and join</button>
+      <button id="mode" class="secondary" type="button">Create an account</button>
+    </form>
+    <button id="copy" class="secondary" type="button" hidden>Copy link for the Mac app</button>
+    <p id="copy-status" role="status"></p>
+    <noscript>To accept in openballern, copy this page’s address and paste it into Friends → Clubs.</noscript>
+  </main>
+</body>
+</html>
