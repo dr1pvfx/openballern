@@ -168,14 +168,19 @@ struct ShiftingCalibrationPane: View {
             }
             if !inputMessage.isEmpty { Text(inputMessage).font(.callout).foregroundStyle(Paint.gold) }
             ForEach(fields) { field in
+                let range = "\(field.range.lowerBound.formatted()) to \(field.range.upperBound.formatted())"
                 let value = Binding(get: { session.draft[field.id] }, set: {
-                    inputMessage = session.patch([field.id: $0]) ? "" : "The first shift interval must be at most the subsequent interval."
+                    if !field.range.contains($0) {
+                        inputMessage = "Enter a value for \(field.label) from \(range)."
+                    } else {
+                        inputMessage = session.patch([field.id: $0]) ? "" : "The first shift interval must be at most the subsequent interval."
+                    }
                 })
                 HStack(spacing: 12) {
                     Text(field.label)
                     Spacer()
                     TextField(field.label, value: value, format: .number.precision(.fractionLength(0...3)))
-                        .labelsHidden().multilineTextAlignment(.trailing).frame(width: 76)
+                        .labelsHidden().multilineTextAlignment(.trailing).frame(width: 76).help(range)
                     Slider(value: value, in: field.range, step: field.step)
                         .accessibilityLabel(field.label).frame(width: 175).tint(Paint.mint)
                 }.padding(.horizontal, 10).frame(height: 34).tile()
