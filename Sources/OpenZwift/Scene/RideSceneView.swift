@@ -548,6 +548,7 @@ private final class RideRenderer {
     private let samples: Int
     private var terrain: [Int: Batch] = [:]
     private var activeBlock: Int?
+    private var surveyedRoad = false
     private var contextBatch: Batch?
     private var surfaces = [SurveyBatch]()
     private var revision: Int?
@@ -633,9 +634,13 @@ private final class RideRenderer {
         }
         let snapshot = state.scenery?.trackID == world.track?.id ? state.scenery : nil
         if drawWorld && revision != snapshot?.revision {
-            if (revision == nil) != (snapshot == nil) {
+            // Road treatment follows the source of the scenery, even if a
+            // photo upload failed. Retain the blocks across like pages.
+            let surveyed = snapshot?.context.photogrammetry.isEmpty == false
+            if (revision == nil) != (snapshot == nil) || surveyed != surveyedRoad {
                 activeBlock = nil
                 terrain.removeAll()
+                surveyedRoad = surveyed
             }
             surfaces = SurveyBatch.page(snapshot?.context.photogrammetry ?? [],reusing:surfaces,gpu:gpu,command:cmd)
             if surfaces.isEmpty, let snapshot, !snapshot.context.vertices.isEmpty {

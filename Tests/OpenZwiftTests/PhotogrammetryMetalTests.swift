@@ -141,6 +141,10 @@ final class PhotogrammetryMetalTests: XCTestCase {
         XCTAssertEqual(obscured,82*124)
         let restored = try render(view,[rear],fallback:true)
         XCTAssertTrue(behind == restored)
+        view.aerialPreview = true
+        let aerial = try render(view,[rear])
+        XCTAssertTrue(matches(aerial[192*size+192],pink))
+        view.aerialPreview = false
         let rejected = try render(view,Array(repeating:rear,count:33),fallback:true)
         let ordinary = try render(view,[],fallback:true)
         XCTAssertTrue(rejected == ordinary)
