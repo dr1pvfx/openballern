@@ -58,11 +58,10 @@ struct SpeedModel {
         bikeKg = settings.bikeKg ?? equipment.mass
         mass = rider.weight + bikeKg
         rotatingMass = equipment.rotatingMass
-        // Du Bois area proportions as a bounded size proxy. A measured CdA
-        // already includes the bicycle, clothing, position and rider size.
-        let height = Double(rider.bodyProfile?.height ?? 178)
-        let scale = pow(rider.weight / 75, 0.425) * pow(height / 178, 0.725)
-        cda = settings.cda ?? (0.04 + (position.reference - 0.04) * min(1.85, max(0.55, scale)))
+        // A measured CdA already includes the bicycle, position and rider.
+        // Only the rider portion of an automatic estimate scales with shape.
+        let bicycleArea = 0.04
+        cda = settings.cda ?? (bicycleArea + (position.reference - bicycleArea) * position.riderAreaScale(rider))
         crr = settings.crr ?? equipment.rolling(on:surface)
         // The demo generates pedal power. A KICKR measures downstream of
         // the chain, so its reported watts must not lose chain power again.
