@@ -72,7 +72,7 @@ struct MapStudio: View {
                     .help("Prefer local tiles, then approved community maps in either style.")
                 Spacer()
                 Button("Use \(style.title)") { finish(style) }.buttonStyle(Press(accent: true, small: true))
-                    .help("Use this look where available in Game graphics.")
+                    .help("Use this look where map data is available.")
             }.disabled(busy)
         }
         .font(.system(size: 13)).padding(22).frame(width: 635, height: 553)

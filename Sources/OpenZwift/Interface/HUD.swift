@@ -17,15 +17,6 @@ struct RideOverlay: View {
                     else if let result = game.result { FinishView(game: game, result: result) }
                     else { SetupPanel(game: game, devices: game.devices) }
                 } else {
-                    if game.showsRealMap {
-                        RealRideMap(game: game)
-                            .frame(width: proxy.size.width, height: proxy.size.height)
-                        if game.realMap?.ready != true {
-                            Label("Loading Apple Maps…", systemImage: "globe.europe.africa")
-                                .font(.system(size: 14, weight: .semibold)).padding(12).glass(14)
-                                .offset(y: proxy.size.height * 0.26)
-                        }
-                    }
                     HUD(game: game)
                         .frame(width: proxy.size.width / s, height: proxy.size.height / s)
                         .scaleEffect(s)
@@ -71,11 +62,11 @@ private struct HUD: View {
     var ride: Ride { game.ride }
     var body: some View {
         ZStack {
-            if game.graphicsMode == .game, let weather = ride.weather, weather.precipitation > 0, game.active {
+            if let weather = ride.weather, weather.precipitation > 0, game.active {
                 WeatherParticles(weather:weather,heading:ride.heading,time:ride.elapsed)
             }
             if !game.minimal {
-                if game.online.riding && game.graphicsMode == .game {
+                if game.online.riding {
                     RiderTags(game: game, voice: game.online.voice)
                 }
                 VStack {
@@ -131,7 +122,7 @@ private struct HUD: View {
                         Spacer()
                         RiderHUD(game: game).frame(width: 280, alignment: .trailing)
                     }
-                }.padding(24).padding(.bottom, game.showsRealMap ? 14 : 0)
+                }.padding(24)
             } else {
                 VStack {
                     Spacer()
@@ -147,7 +138,7 @@ private struct HUD: View {
                     Spacer()
                 }.padding(.horizontal, 24)
             }
-            if game.active, !game.preview, !game.spinningUp, game.trafficEnabled, game.graphicsMode == .game,
+            if game.active, !game.preview, !game.spinningUp, game.trafficEnabled,
                let pass = ride.traffic.pass, pass.canReport || pass.showReceipt {
                 TrafficPrompt(game:game,pass:pass)
                     .padding(.trailing,24)
@@ -186,9 +177,7 @@ private struct HUD: View {
             }
             DesktopLauncher(game: game)
             BikeSoundButton(audio:game.bikeAudio)
-            if game.graphicsMode == .game {
-                IconButton(icon: "camera.fill", label: "Change camera  ·  C") { game.nextCamera() }
-            }
+            IconButton(icon: "camera.fill", label: "Change camera  ·  C") { game.nextCamera() }
             IconButton(icon: game.paused ? "play.fill" : "pause.fill", label: "Pause or resume  ·  Space") { game.pause() }
             IconButton(icon: "flag.checkered", label: "Finish ride  ·  F") { game.finish() }
         }.padding(8).glass(18)
