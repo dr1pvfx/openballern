@@ -60,7 +60,7 @@ enum PhotoMapError: LocalizedError {
 
 /// Surveyed offsets are in WGS84 metres. Apply the local east and north
 /// scales to the route's spherical projection, including across ±180°.
-private struct PhotoMapFrame {
+struct PhotoMapFrame {
     let map: TrackMap
     let scale: SIMD2<Double>
 
