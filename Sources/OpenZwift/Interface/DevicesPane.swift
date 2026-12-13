@@ -3,6 +3,7 @@ import SwiftUI
 struct DevicesPane: View {
     @ObservedObject var game: Game
     @ObservedObject var devices: BikeDevices
+    @State private var calibration: ShiftingCalibration?
     var body: some View {
         VStack(spacing: 12) {
             HStack {
@@ -55,9 +56,23 @@ struct DevicesPane: View {
                     }
                 }
             }
-            Text("Pairing reads sensors only. Starting a Bluetooth ride activates shifting or ERG. Close other trainer apps first.")
-                .foregroundStyle(Paint.dim).font(.system(size: 13))
+            HStack(spacing: 12) {
+                Text("Pairing reads sensors only. Close other trainer apps before riding or testing.")
+                    .foregroundStyle(Paint.dim).font(.system(size: 13))
+                Spacer()
+                Button("Fine-tune shifting") {
+                    if let id = devices.trainerID {
+                        calibration = ShiftingCalibration(devices: devices, device: id, ftp: game.library.rider.ftp)
+                    }
+                }.buttonStyle(Press(small: true))
+                    .disabled(devices.trainerID == nil || !game.preview)
+                    .help("Pair a trainer and finish any active ride to calibrate virtual shifting.")
+            }
         }.font(.system(size: 14))
+            .sheet(item: $calibration) { session in
+                ShiftingCalibrationPane(session: session, devices: devices)
+                    .preferredColorScheme(.dark)
+            }
     }
 
     private func metric(_ value: Int?, _ unit: String) -> String { value.map { String($0) + unit } ?? "–" }

@@ -6,6 +6,18 @@ struct TrainerControl {
     enum Target: Equatable {
         case erg(Int)
         case simulation(Int) // hundredths of one percent
+        case tunedSimulation(Int, rolling: UInt8, drag: UInt8)
+
+        var simulationGrade: Int? {
+            switch self {
+            case .simulation(let grade), .tunedSimulation(let grade, _, _): return grade
+            case .erg: return nil
+            }
+        }
+
+        static func simulation(_ grade: Int, rolling: UInt8, drag: UInt8) -> Self {
+            rolling == 40 && drag == 20 ? .simulation(grade) : .tunedSimulation(grade, rolling: rolling, drag: drag)
+        }
 
         // Fixed minimum independent of course, FTP and gear range.
         static let easy: Self = .simulation(-400)
@@ -14,36 +26,25 @@ struct TrainerControl {
             .erg(max(0, min(watts, 1200)))
         }
 
-        static func road(gradePercent: Double, gear: Int, strength: Double = 1) -> Self {
-            // Software gears for a fixed cog. Vary load with both gear and
-            // incline. The course physics use the unmodified road grade.
-            guard gear > 1 else { return .easy }
-            let step = Double(min(24, gear) - 12)
-            // A small fixed cog needs more load than a conventional cassette.
-            // Gear 12 adds 0.9%, gear 24 adds 11.47% at the standard setting.
-            let slope = gradePercent.isFinite ? gradePercent : 0
-            let terrain = slope > 0 ? 0.55 * slope * pow(1.032, step) : 0.25 * slope
-            let offset = 0.9 + 3.65 * (pow(1.12, step) - 1)
-            // Taper road resistance in the lowest gears. A lighter range
-            // should never make a recovery gear harder.
-            let low = min(1.0, Double(gear - 1) / 8)
-            let factor = offset > 0 ? min(1.25, max(0.65, strength)) : 1
-            let load = min(14, max(-3.9, terrain * low + offset * factor - (1 - low) * 2))
-            return .simulation(Int((load * 20).rounded()) * 5)
+        static func road(gradePercent: Double, gear: Int, strength: Double = 1,
+                         tuning: ShiftingTuning? = nil) -> Self {
+            let profile = tuning ?? .standard
+            let grade = profile.grade(gradePercent, gear: gear, strength: tuning == nil ? strength : nil)
+            guard grade != -400 else { return .easy }
+            return .simulation(grade, rolling: UInt8(profile["rolling"]), drag: UInt8(profile["windDrag"]))
         }
 
-        func approached(from previous: Self, shift: Bool) -> Self {
+        func approached(from previous: Self, shift: Bool, tuning: ShiftingTuning) -> Self {
             switch self {
             case .erg(let watts):
                 let before: Int
                 if case .erg(let last) = previous { before = last } else { before = 35 }
                 return .erg(min(watts, before + 20))
             case .simulation(let grade):
-                let before: Int
-                if case .simulation(let last) = previous { before = last } else { before = -400 }
-                // A manual shift buys one fast step. Recovery and terrain
-                // changes always approach higher loads gradually.
-                return .simulation(min(grade, before + (shift ? 200 : 50)))
+                return .simulation(min(grade, (previous.simulationGrade ?? -400) + (shift ? tuning.shiftRise : tuning.rampRise)))
+            case .tunedSimulation(let grade, let rolling, let drag):
+                let limited = min(grade, (previous.simulationGrade ?? -400) + (shift ? tuning.shiftRise : tuning.rampRise))
+                return .simulation(limited, rolling: rolling, drag: drag)
             }
         }
     }
@@ -60,6 +61,9 @@ struct TrainerControl {
             case .pause: return Data([0x08, 0x02])
             case .set(.erg(let watts)):
                 return Data([0x05, UInt8(truncatingIfNeeded: watts), UInt8(truncatingIfNeeded: watts >> 8)])
+            case .set(.tunedSimulation(let grade, let rolling, let drag)):
+                return Data([0x11, 0, 0, UInt8(truncatingIfNeeded: grade),
+                             UInt8(truncatingIfNeeded: grade >> 8), rolling, drag])
             case .set(.simulation(let grade)):
                 if grade == -400 {
                     // Coasting with no simulated rolling drag or wind.
@@ -80,6 +84,7 @@ struct TrainerControl {
     private var requestedAt = -Double.infinity
     private var lastLoadAt = -Double.infinity
     private var target: Target?
+    private var tuning = ShiftingTuning.standard
     private(set) var resetAcknowledged = false
     private(set) var applied: Target?
     private enum Run { case stopped, active, paused }
@@ -100,7 +105,7 @@ struct TrainerControl {
         message = "Requesting trainer control…"
     }
 
-    mutating func set(_ target: Target, now: TimeInterval, shift: Bool = false) {
+    mutating func set(_ target: Target, now: TimeInterval, shift: Bool = false, tuning: ShiftingTuning = .standard) {
         guard state == .ready else { return }
         // Never queue a higher target across Start, Resume, or a pending
         // unload. A fresh request must follow the trainer's acknowledgement.
@@ -108,6 +113,7 @@ struct TrainerControl {
         let desired: Target = starting ? .easy : target
         manualShift = desired != .easy && (shift || (manualShift && self.target == desired))
         self.target = desired
+        self.tuning = tuning
         attemptedUnload = false
         requestedAt = now
     }
@@ -198,9 +204,10 @@ struct TrainerControl {
                     command = .set(.easy)
                     lastLoadAt = now
                 } else {
-                    guard let applied, applied != target,
-                          now - lastLoadAt >= (manualShift ? 0.075 : 0.4) else { return nil }
-                    command = .set(target.approached(from: applied, shift: manualShift))
+                    let isSimulation = target.simulationGrade != nil
+                    let interval = isSimulation ? (manualShift ? tuning.shiftInterval : tuning.rampInterval) : 0.4
+                    guard let applied, applied != target, now - lastLoadAt >= interval else { return nil }
+                    command = .set(target.approached(from: applied, shift: manualShift, tuning: tuning))
                     manualShift = false
                     lastLoadAt = now
                 }
@@ -263,7 +270,7 @@ struct TrainerControl {
             guard state == .ready else { return }
             switch target {
             case .erg(let watts): message = "ERG · \(watts) W"
-            case .simulation: message = "Simulation · 24 gears"
+            case .simulation, .tunedSimulation: message = "Simulation · 24 gears"
             }
         }
     }
