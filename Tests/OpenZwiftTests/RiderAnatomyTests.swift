@@ -71,6 +71,49 @@ final class RiderAnatomyTests: XCTestCase {
         XCTAssertGreaterThan(RiderMesh(kit:broadKit,body:b).shape.chest,soft.shape.chest)
     }
 
+    func testSkinDoesNotFoldBackAcrossKneesOrElbows() throws {
+        // A connected ring can still turn inside out. Project the two
+        // adjacent rows onto each moving joint's bisector and check that
+        // they stay on opposite sides, even at the top of the stroke.
+        for model: ClubBike in [.terraRace, .kubikes, .muellrad] {
+            var kit = RiderKit.standard
+            kit.select(model)
+            for body in extremes + [.standard] {
+                let rider = RiderMesh(kit:kit,body:body)
+                var mesh = WorldMesh()
+                rider.arm(&mesh,0)
+                rider.leg(&mesh,0)
+                for (seam,upper) in [(22,9),(24,16)] {
+                    var edges = [Set<V3>(),Set<V3>()]
+                    for i in stride(from:0,to:mesh.vertices.count,by:3) {
+                        let tri = mesh.vertices[i...i+2]
+                        guard tri.contains(where: { $0.normal.w == seam }) else { continue }
+                        for v in tri where v.normal.w != seam {
+                            let side = Int(v.normal.w)-upper
+                            guard edges.indices.contains(side) else { return XCTFail("Unexpected joint") }
+                            edges[side].insert(V3(v.x,v.y,v.z))
+                        }
+                    }
+                    XCTAssertGreaterThanOrEqual(edges[0].count,16)
+                    XCTAssertEqual(edges[0].count,edges[1].count)
+                    for step in 0..<24 {
+                        let joints = Cyclist.skeleton(matrix_identity_float4x4, phase:Float(step) * .pi / 12,
+                                                       roll:0, activity:1.25, model:model, effort:1.6, body:body)
+                        let joint = joints[seam-4]
+                        let axis = point(joint,up)-point(joint)
+                        for side in edges.indices {
+                            let bone = joints[upper-4+side]
+                            let direction = side == 0 ? -axis : axis
+                            let margin = edges[side].map { dot(point(bone,$0)-point(joint),direction) }
+                            XCTAssertGreaterThan(try XCTUnwrap(margin.min()),0.001,
+                                                 "\(model), joint \(seam), phase \(step)")
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     func testShoesMeetCliplessAndPlatformPedals() throws {
         let flat = try DesignCatalog.applying(["clubBike":"muellrad"],to:.standard)
         let pedals = ["Look Keo","Shimano SPD-SL","Shimano SPD","Wahoo Speedplay","Race Face Chester"]
@@ -93,6 +136,34 @@ final class RiderAnatomyTests: XCTestCase {
                     XCTAssertTrue(sole.contains { abs($0.x) > 0.04 })
                 }
             }
+        }
+    }
+
+    func testEachExposedFingerIsClosedAtTheTip() throws {
+        for model in ["terraRace","muellrad"] {
+            let kit = try DesignCatalog.applying(["clubBike":model,"gloveStyle":"Half"],to:.standard)
+            let rider = RiderMesh(kit:kit)
+            var mesh = WorldMesh()
+            rider.hand(&mesh,0)
+            let skin = mesh.vertices.filter { $0.rgb == rider.skin }
+            // Each finger is a disk with one boundary at the glove. An
+            // uncapped tube instead has Euler characteristic zero.
+            var points = [V3:Int]()
+            var edges = Set<SIMD2<Int>>()
+            for i in stride(from:0,to:skin.count,by:3) {
+                let triangle = skin[i...i+2].map { v -> Int in
+                    let p = V3(v.x,v.y,v.z)
+                    if let id = points[p] { return id }
+                    let id = points.count
+                    points[p] = id
+                    return id
+                }
+                for j in 0..<3 {
+                    let a = triangle[j], b = triangle[(j+1)%3]
+                    edges.insert(SIMD2(min(a,b),max(a,b)))
+                }
+            }
+            XCTAssertEqual(points.count - edges.count + skin.count/3,5)
         }
     }
 

@@ -180,7 +180,9 @@ extension RiderMesh {
             let along = normalize(centers[min(i+1,centers.count-1)] - centers[max(0,i-1)])
             let normal = normalize(cross(along,axis))
             let across = cross(normal,along)
-            let r = radius * [1.13,1.05,0.99,0.88,0.74,0.12][i]
+            // End at a single point so the fingertip stays closed even
+            // when the rider is seen from underneath the bar.
+            let r = radius * [1.12,1.04,1.01,0.91,0.76,0][i]
             var ring = [V3]()
             for j in 0..<8 {
                 let angle = Float(j) * .pi/4
@@ -208,8 +210,8 @@ extension RiderMesh {
         let wrist = Cyclist.wrist(side)
         let end = flat ? p(0,19,-28) : p(19,22,-26)
         m.solid(wrist+p(0,5,11),end,glove,[
-            V3(0,0.025,0.021), V3(0.21,0.030,0.024), V3(0.51,0.037,0.022),
-            V3(0.78,0.040,0.021), V3(0.94,0.036,0.018), V3(1,0.024,0.011),
+            V3(0,0.025,0.021), V3(0.18,0.030,0.024), V3(0.47,0.035,0.023),
+            V3(0.72,0.040,0.022), V3(0.90,0.038,0.018), V3(1,0.026,0.012),
             V3(1.05,0,0)
         ],n:14)
         if !bare {
@@ -225,8 +227,10 @@ extension RiderMesh {
                       p(-37,-24,5),p(-35,-25,-2)],radius:0.011,base:grip,tip:tips,axis:east)
             for j in 0...3 {
                 let x = Float(j)*19-28, y = abs(Float(j)-1)*2
+                let reach: Float = [0,5,2,-9][j]
                 digit(&m,[p(x,29-y,-9),p(x,17,-23),p(x,1,-29),p(x,-18,-21),
-                          p(x,-25,-7),p(x,-26,1)],radius:j == 3 ? 0.0088 : 0.0098,base:grip,tip:tips,axis:east)
+                          p(x,-25,-7+reach*0.6),p(x,-26,1+reach)],
+                      radius:j == 3 ? 0.0088 : 0.0098,base:grip,tip:tips,axis:east)
             }
         } else {
             digit(&m,[p(-10,33,41),p(-20,25,26),p(-26,12,13),p(-29,4,-3),
@@ -238,8 +242,9 @@ extension RiderMesh {
             for j in 0...2 {
                 let z = Float(j)*19-13
                 let delta = Float(j)*3
+                let tip: Float = [5,9,20][j]
                 digit(&m,[p(36,29,z+4),p(43-delta,15,z),p(39-delta,-4,z-1),
-                          p(31-delta,-19,z-2),p(18-delta,-27,z-4),p(10-delta,-26,z-4)],
+                          p(31-delta,-19,z-2),p(tip+8,-27,z-4),p(tip,-26,z-4)],
                       radius:j == 2 ? 0.009 : 0.010,base:grip,tip:tips,axis:south)
             }
         }

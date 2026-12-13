@@ -5,7 +5,9 @@ import Foundation
 /// Every position is resolved in bike coordinates, then transformed into the
 /// world. A lean moves the frame, both hands and both cleats together.
 enum Cyclist {
-    static let shoulderHeight: Float = 0.549
+    // The humeral head sits below the crest of the shoulder. The sleeve
+    // covers the joint and rises toward the base of the neck.
+    static let shoulderHeight: Float = 0.538
     static let shoulderWidth: Float = 0.169
     static let ankle = V3(0,0.101,0.094)
     static let upperArm: Float = 0.307
@@ -48,7 +50,9 @@ enum Cyclist {
         let target = grip + wrist(1) - hips
         let reach = simd_length(SIMD2(target.y,target.z))
         let spine = shoulderHeight * size.torso
-        let span = (upperArm + forearm) * size.arm * (0.945 - 0.066 * load)
+        // A relaxed reach leaves roughly 33° flexion at idle. Under
+        // load the forearms drop and the chest moves closer to the bars.
+        let span = (upperArm + forearm) * size.arm * (0.959 - 0.058 * load)
         let dx = target.x - size.shoulder
         let cosine = (spine*spine + reach*reach + dx*dx - span*span) / (2*spine*reach)
         return atan2(target.y,-target.z) + acos(min(1,max(-1,cosine)))
@@ -128,7 +132,7 @@ enum Cyclist {
             let grip = fit.grip * V3(side,1,1)
             let arm = Hinge(start: shoulder, end: grip+wrist(side),
                             a: upperArm*size.arm, b: forearm*size.arm,
-                            direction: V3(side*(0.17+0.067*load),-0.5,1))
+                            direction: V3(side*(0.135+0.056*load),-0.5,1))
             joints[12+i*3] = bike * arm.proximal
             joints[13+i*3] = bike * arm.distal
             joints[14+i*3] = bike * pose(grip)

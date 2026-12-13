@@ -72,4 +72,21 @@ final class CyclistTests: XCTestCase {
             }
         }
     }
+
+    func testEffortLowersTheChestAndFlexesTheElbowsOnEachFrame() {
+        for model in ClubBike.allCases {
+            func pose(_ effort: Float) -> (chest: Float, bend: Float) {
+                let joints = Cyclist.skeleton(matrix_identity_float4x4, phase:0, roll:0,
+                                               activity:0, model:model, effort:effort)
+                let arm = point(joints[12],up)-point(joints[12])
+                let forearm = point(joints[13],up)-point(joints[13])
+                let flexion = acos(dot(arm,forearm)) * 180 / Float.pi
+                return (point(joints[1],up * 0.45).y, flexion)
+            }
+            let relaxed = pose(0), loaded = pose(1.6)
+            XCTAssertTrue((25...40).contains(relaxed.bend), "\(model)")
+            XCTAssertTrue((50...70).contains(loaded.bend), "\(model)")
+            XCTAssertLessThan(loaded.chest,relaxed.chest)
+        }
+    }
 }
