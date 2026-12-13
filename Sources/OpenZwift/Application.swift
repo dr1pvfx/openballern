@@ -428,13 +428,16 @@ private final class RideApp: NSObject, NSApplicationDelegate {
 
     @objc private func inputFocusChanged(_ note: Notification) {
         game.roamControls.focused = window.isKeyWindow && NSApp.isActive &&
-            note.name != NSMenu.didBeginTrackingNotification
+            note.name != NSMenu.didBeginTrackingNotification && note.name != NSWindow.didResignKeyNotification &&
+            note.name != NSApplication.didResignActiveNotification
+        if !game.roamControls.focused { game.online.voice.release() }
     }
 
     private func key(_ event: NSEvent) -> Bool {
         // Always release by physical key code, even when modifiers, sheets
         // or the active panel changed since the corresponding press.
         if event.type == .keyUp {
+            game.online.voice.input(.keyboard(event.keyCode), down: false)
             return game.roamControls.keyUp(code: event.keyCode) && game.canSteer && event.window === window
         }
         guard !game.desktopActive, game.exportRide == nil, window.attachedSheet == nil else { return false }
@@ -462,6 +465,9 @@ private final class RideApp: NSObject, NSApplicationDelegate {
             return true
         }
         switch event.charactersIgnoringModifiers?.lowercased() {
+        case "k":
+            guard game.canTalk else { return false }
+            if !event.isARepeat { game.online.voice.input(.keyboard(event.keyCode), down: true) }
         case "w": game.adjustDemo(10)
         case "s": game.adjustDemo(-10)
         case " ": if !event.isARepeat { game.pause() }

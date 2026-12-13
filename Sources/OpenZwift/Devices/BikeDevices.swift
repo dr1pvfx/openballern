@@ -55,6 +55,8 @@ final class BikeDevices: NSObject, ObservableObject {
     private var shiftSent: (when: Double, target: TrainerControl.Target)?
     var onShift: ((Int) -> Void)?
     var onSteer: ((Int) -> Void)?
+    var talkEnabled: (() -> Bool)?
+    var onTalk: ((Bool) -> Void)?
 
     private var central: CBCentralManager?
     private var peripherals: [UUID: CBPeripheral] = [:]
@@ -449,9 +451,13 @@ extension BikeDevices: @preconcurrency CBPeripheralDelegate {
                 status = "No dedicated Click service found."
                 return
             }
-            click = ClickSession(peripheral: peripheral, model: models[peripheral.identifier] ?? .unknown,
+            click?.stop()
+            let input = ClickInput(model: models[peripheral.identifier] ?? .unknown,
                 onShift: { [weak self] in self?.onShift?($0) },
                 onSteer: { [weak self] in self?.onSteer?($0) },
+                talkEnabled: { [weak self] in self?.talkEnabled?() == true },
+                onTalk: { [weak self] in self?.onTalk?($0) })
+            click = ClickSession(peripheral: peripheral, input: input,
                 onStatus: { [weak self] in self?.status = $0 })
         }
         for service in services {
@@ -497,6 +503,7 @@ extension BikeDevices: @preconcurrency CBPeripheralDelegate {
         if let error { status = error.localizedDescription }
         if role == .click {
             if error == nil { click?.didUpdateNotificationState(char) }
+            else { click?.interrupted() }
         } else if role == .trainer {
             if char.uuid == BLE.bikeData { bikeDataReady = char.isNotifying }
             if char.uuid == BLE.control && (error != nil || !char.isNotifying) {
@@ -522,6 +529,7 @@ extension BikeDevices: @preconcurrency CBPeripheralDelegate {
 
     func peripheral(_ peripheral: CBPeripheral, didUpdateValueFor char: CBCharacteristic, error: Error?) {
         guard let role = role(of: peripheral) else { return }
+        if role == .click && (error != nil || char.value == nil) { click?.interrupted() }
         if let error { status = error.localizedDescription; return }
         guard let data = char.value else { return }
         switch role {

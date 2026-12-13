@@ -9,7 +9,7 @@ struct OnlineHUD: View {
         if online.riding {
             VStack(alignment: .leading, spacing: 7) {
                 HStack(spacing: 7) {
-                    Image(systemName: online.banded && !ride.mode.isTest && ride.roam == nil ? "link" : "person.2.fill").foregroundStyle(Paint.mint)
+                    riderMenu
                     Text(online.inScheduledRide ? "GROUP RIDE" : online.roomLabel.uppercased()).captionStyle(.white).lineLimit(1)
                     Spacer(minLength: 0)
                     if ride.roam != nil {
@@ -20,6 +20,9 @@ struct OnlineHUD: View {
                     }
                 }
                 if let state = online.state {
+                    if ride.roam == nil {
+                        VoiceStatus(voice: online.voice, available: state.voiceAvailable == true)
+                    }
                     if let cheer = online.cheerMessage {
                         Label(cheer, systemImage: "hands.clap.fill")
                             .font(.system(size: 13, weight: .bold)).foregroundStyle(Paint.orange).lineLimit(1)
@@ -50,7 +53,39 @@ struct OnlineHUD: View {
                         .font(.system(size: 13, weight: .semibold)).foregroundStyle(Paint.dim)
                 }
             }.padding(13).frame(width: 262).glass(15)
+            .alert(item: $online.blockCandidate) { target in
+                Alert(title: Text("Block \(target.name)?"),
+                      message: Text("This hides the rider and stops voice and video in both directions. You can unblock them under L → Blocked."),
+                      primaryButton: .destructive(Text("Block")) {
+                          if online.block(target) {
+                              game.scene?.pack.removeAll { $0.id == target.id }
+                          }
+                      },
+                      secondaryButton: .cancel())
+            }
         }
+    }
+
+    /// Includes riders outside the three closest rows and map-only participants.
+    private var riderMenu: some View {
+        Menu {
+            ForEach(online.riders) { peer in
+                Button("Block \(peer.name)…  \(String(format: "%+.0f m", gap(peer)))") {
+                    online.requestBlock(peer.id)
+                }
+            }
+            ForEach(online.locations.filter { marker in
+                !online.riders.contains { $0.id == marker.id }
+            }) { marker in
+                Button("Block \(marker.name)…  Map") { online.requestBlock(marker.id) }
+            }
+        } label: {
+            Image(systemName: online.banded && !ride.mode.isTest && ride.roam == nil ? "link" : "person.2.fill")
+                .foregroundStyle(Paint.mint).frame(width: 24, height: 22)
+        }
+        .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+        .disabled(online.riders.isEmpty && online.locations.isEmpty)
+        .help("Block a rider in this room").accessibilityLabel("Block a rider")
     }
 
     private func sprint(_ state: OnlineState) -> some View {
@@ -87,15 +122,19 @@ struct OnlineHUD: View {
 
     private func row(_ rider: OnlineRider) -> some View {
         HStack(spacing: 5) {
-            Image(systemName: "tshirt.fill").font(.system(size: 11))
-                .foregroundStyle(rider.green ? Paint.mint : RiderKit.color(rider.color))
-            Text(rider.name).font(.system(size: 12, weight: .semibold)).lineLimit(1)
-            if rider.demo {
-                Image(systemName: "play.circle").font(.system(size: 11)).foregroundStyle(Paint.dim).help("Demo rider")
-            }
-            Spacer(minLength: 0)
-            Text("\(rider.watts) W").digits(11).foregroundStyle(Paint.dim)
-            Text(String(format: "%+.0f m", gap(rider))).digits(11)
+            Button { online.requestBlock(rider.id) } label: {
+                HStack(spacing: 5) {
+                    Image(systemName: "tshirt.fill").font(.system(size: 11))
+                        .foregroundStyle(rider.green ? Paint.mint : RiderKit.color(rider.color))
+                    Text(rider.name).font(.system(size: 12, weight: .semibold)).lineLimit(1)
+                    if rider.demo {
+                        Image(systemName: "play.circle").font(.system(size: 11)).foregroundStyle(Paint.dim).help("Demo rider")
+                    }
+                    Spacer(minLength: 0)
+                    Text("\(rider.watts) W").digits(11).foregroundStyle(Paint.dim)
+                    Text(String(format: "%+.0f m", gap(rider))).digits(11)
+                }.frame(height: 24).contentShape(Rectangle())
+            }.buttonStyle(.plain).help("Block \(rider.name)").accessibilityLabel("Block \(rider.name)")
             Button { online.cheer(rider) } label: {
                 Image(systemName: "hands.clap.fill").font(.system(size: 13))
                     .foregroundStyle(Paint.orange).frame(width: 26, height: 24)
