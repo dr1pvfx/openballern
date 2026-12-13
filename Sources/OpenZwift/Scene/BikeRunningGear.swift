@@ -179,14 +179,15 @@ enum BikeRunningGear {
             m.tube(valve * (seat - 0.018), valve * (seat+scallop), 0.003, tint ?? steel, n: 5)
             m.tube(valve * (seat - 0.022), valve * (seat - 0.013), 0.0035, tint ?? rubber, n: 5, caps: true)
         }
-        if design != nil || kit.designValue("rimName") != nil || kit.designRGB("rimDecalColor") != nil || kit.designValue("rimGraphics") != nil {
-            rimMarkings(&m,kit:kit,design:design,depth:depth,bead:bead,width:w,rim:rim)
+        let rimName = kit.designValue(rear ? "rearRimName" : "frontRimName") ?? kit.designValue("rimName")
+        if design != nil || rimName != nil || kit.designRGB("rimDecalColor") != nil || kit.designValue("rimGraphics") != nil {
+            rimMarkings(&m,kit:kit,design:design,name:rimName,depth:depth,bead:bead,width:w,rim:rim)
         } else {
             decals(&m, kit:kit, depth:depth, bead:bead, width:w, alloy:alloy)
         }
-        if let tyre {
-            let color = customWall == tyre.wall ? tyre.logo : BikeMesh.contrast(wall)
-            wheelText(&m,text:tyre.word,marks:2,slant:0.14,radius:r-h*1.04,
+        if let name = kit.designValue("tyreName") ?? tyre?.word {
+            let color = tyre.flatMap { $0.wall == wall ? $0.logo : nil } ?? BikeMesh.contrast(wall)
+            wheelText(&m,text:name,marks:2,slant:0.14,radius:r-h*1.04,
                       offset:h+0.0007,size:0.60*h,width:0.156,color:color,rotation:0.73)
         }
         if (!indoor && model != .kubikes) || brakes != nil || kit.designRGB("brakeColor") != nil {
@@ -224,7 +225,7 @@ enum BikeRunningGear {
         }
     }
 
-    private static func rimMarkings(_ m: inout WorldMesh,kit: RiderKit,design: BikeRim?,
+    private static func rimMarkings(_ m: inout WorldMesh,kit: RiderKit,design: BikeRim?,name: String?,
                                     depth: Float,bead: Float,width: Float,rim: UInt32) {
         let style = kit.designValue("rimGraphics")
         guard style != "Blank" else { return }
@@ -234,7 +235,7 @@ enum BikeRunningGear {
         let tint = kit.designRGB("rimDecalColor") ?? BikeMesh.contrast(rim)
         let color = style == "Stealth" ? BikeMesh.mix(rim,tint,0.27) : tint
         let available = radius*tau/Float(marks)*0.77
-        wheelText(&m,text:kit.designValue("rimName") ?? design?.word ?? "AZURE",marks:marks,slant:design?.slant ?? 0.14,
+        wheelText(&m,text:name ?? design?.word ?? "AZURE",marks:marks,slant:design?.slant ?? 0.14,
                   radius:radius,offset:width+0.0009,size:size,width:available,color:color)
         if style == "Twin rings" {
             for side in sides {
@@ -256,16 +257,16 @@ enum BikeRunningGear {
         let width: Float = rear ? 0.072 : 0.058
         let left: Float = discBrakes ? -0.030 : -0.036
         let right: Float = rear ? 0.019 : 0.036
-        let hub = kit.designValue("hubs")
+        let hub = kit.hubVoice
         let shellColor: UInt32
         let barrel, shoulder: Float
         switch hub {
-        case "Chris King": (shellColor,barrel,shoulder) = (0xc52c3b,0.018,0.026)
-        case "DT Swiss 240": (shellColor,barrel,shoulder) = (0x252f41,0.013,0.022)
-        case "Hope Pro 5": (shellColor,barrel,shoulder) = (0x9940b4,0.017,0.028)
-        case "Onyx Vesper": (shellColor,barrel,shoulder) = (0x2d99ca,0.020,0.025)
-        case "Phil Wood": (shellColor,barrel,shoulder) = (nickel,0.015,0.032)
-        default: (shellColor,barrel,shoulder) = (alloy ? nickel : carbon,0.014,0.023)
+        case .chrisKing: (shellColor,barrel,shoulder) = (0xc52c3b,0.018,0.026)
+        case .dtSwiss: (shellColor,barrel,shoulder) = (0x252f41,0.013,0.022)
+        case .hope: (shellColor,barrel,shoulder) = (0x9940b4,0.017,0.028)
+        case .onyx: (shellColor,barrel,shoulder) = (0x2d99ca,0.020,0.025)
+        case .philWood: (shellColor,barrel,shoulder) = (nickel,0.015,0.032)
+        case .stock: (shellColor,barrel,shoulder) = (alloy ? nickel : carbon,0.014,0.023)
         }
         let shell = kit.designRGB("hubColor") ?? shellColor
         let spoke = kit.designRGB("spokeColor") ?? (alloy ? nickel : 0x475465)
@@ -275,11 +276,21 @@ enum BikeRunningGear {
             V3(0.76,barrel,barrel), V3(1,shoulder,shoulder), V3(1.06,0.011,0.011)
         ], n: 12)
         for x in [left,right] {
-            let lip = hub == nil && kit.designRGB("hubColor") == nil ? (alloy ? steel : graphite) : shell
+            let lip = hub == .stock && kit.designRGB("hubColor") == nil ? (alloy ? steel : graphite) : shell
             m.tube(east*(x-0.002),east*(x+0.002),shoulder+0.001,lip,n:16,caps:true)
         }
-        if hub != nil {
-            let center = (left+right)*0.5
+        let center = (left+right)*0.5
+        if let name = kit.designValue("hubName") {
+            let decal = KitDecal.text(name)
+            for i in 0..<4 {
+                let angle = Float(i)*tau/4
+                let normal = radial(angle)
+                decal.draw(&m,color:BikeMesh.contrast(shell),maxWidth:(right-left)*0.49,
+                           maxHeight:0.010,normal:normal) { x,y in
+                    east*(center+x)+radial(angle-y/barrel)*(barrel+0.0008)
+                }
+            }
+        } else if hub != .stock {
             m.tube(east*(center-0.006),east*(center+0.006),barrel+0.0007,BikeMesh.contrast(shell),n:12)
         }
         for i in 0..<count {
@@ -513,11 +524,11 @@ enum BikeRunningGear {
             let toe = q - (q-p)*0.11 + axis*0.006
             let ridge = BikeMesh.mix(arm,ivory,silver ? 0.33 : 0.20)
             m.quad(heel+south*0.013,heel+south*0.018,toe+south*0.011,toe+south*0.009,ridge,axis)
-            if let group {
+            if let name = kit.designValue("crankName") ?? kit.designValue("groupsetName") ?? group?.word {
                 let center = p+(q-p)*0.52+axis*0.0106
                 let along = normalize(q-p)*side
                 let above = cross(axis,along)
-                let decal = KitDecal.text(group.word)
+                let decal = KitDecal.text(name)
                 decal.draw(&m,color:BikeMesh.contrast(arm),maxWidth:0.108,maxHeight:0.017,normal:axis) { x,y in
                     center+along*(x+0.17*y)+above*y
                 }
@@ -534,16 +545,16 @@ enum BikeRunningGear {
         let pedal = kit.designValue("pedals")
         let paint = kit.designRGB("pedalColor")
         m.tube(-east*0.024,east*0.024,0.009,graphite,n:8,caps:true)
-        if pedal == "Wahoo Speedplay" {
+        if pedal == "Nimvale Round Clip" {
             m.tube(-up*0.009,up*0.008,0.025,paint ?? 0xe9de28,n:14,caps:true)
             m.tube(up*0.008,up*0.010,0.021,nickel,n:12,caps:true)
-        } else if pedal == "Shimano SPD" {
+        } else if pedal == "Baniyes Trail Clip" {
             for sign in sides {
                 let center = south*sign*0.019
                 m.box(center,V3(0.044,0.018,0.023),paint ?? graphite)
                 m.tube(center-east*0.019,center+east*0.019,0.011,nickel,n:8,caps:true)
             }
-        } else if pedal == "Race Face Chester" {
+        } else if pedal == "Ridgeform Flat" {
             let color = paint ?? 0xe6482b
             for sign in sides {
                 let a = east*sign*0.041
@@ -562,8 +573,8 @@ enum BikeRunningGear {
                 m.box(south*(s*0.042), V3(0.044,0.006,0.002), 0xfaaa25)
             }
         } else {
-            let size: Float = pedal == "Shimano SPD-SL" ? 0.036 : 0.029
-            m.solid(-up*0.009, up*0.007, paint ?? (pedal == "Look Keo" ? 0xdf2937 : rubber),
+            let size: Float = pedal == "Baniyes Wide Clip" ? 0.036 : 0.029
+            m.solid(-up*0.009, up*0.007, paint ?? (pedal == "Pavero Road Clip" ? 0xdf2937 : rubber),
                     [V3(0,0.019,0.024), V3(0.5,size,0.037), V3(1,size-0.002,0.033)], n: 8)
             m.box(south*0.024, V3(0.035,0.014,0.009), steel)
             m.tube(east*(side*0.022), east*(side*0.028), 0.005, nickel, n: 6, caps: true)

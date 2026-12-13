@@ -60,20 +60,20 @@ enum BikeTransmission {
                        color: UInt32, arms: Int, wide: Bool, silver: Bool) {
         // Half-width at the waist, spread at the rim, sweep and angular offset.
         let profile: (waist: Float, end: Float, sweep: Float, pair: Float)
-        switch group?.word {
-        case "DURA-ACE":    profile = (0.016,0.026, 0.18,0.23)
-        case "ULTEGRA":     profile = (0.014,0.022, 0.12,0.20)
-        case "105":         profile = (0.010,0.016, 0.06,0.16)
-        case "GRX":         profile = (0.011,0.019, 0.20,0.21)
-        case "RED":         profile = (0.005,0.014, 0.42,0.08)
-        case "FORCE":       profile = (0.008,0.011, 0.29,0.04)
-        case "RIVAL":       profile = (0.009,0.013, 0.17,0)
-        case "XPLR":        profile = (0.006,0.010, 0.35,0)
-        case "SUPER RECORD": profile = (0.010,0.021,-0.16,0.14)
-        case "RECORD":      profile = (0.010,0.014,-0.11,0)
-        case "EKAR":        profile = (0.009,0.017,-0.23,0.11)
-        case "K-FORCE":     profile = (0.013,0.020, 0.28,0)
-        case "SUGINO":      profile = (0.007,0.010, 0,0)
+        switch group?.model {
+        case .pura:            profile = (0.016,0.026, 0.18,0.23)
+        case .strata:          profile = (0.014,0.022, 0.12,0.20)
+        case .tempo:           profile = (0.010,0.016, 0.06,0.16)
+        case .gravel:          profile = (0.011,0.019, 0.20,0.21)
+        case .blue:            profile = (0.005,0.014, 0.42,0.08)
+        case .pulse:           profile = (0.008,0.011, 0.29,0.04)
+        case .current:         profile = (0.009,0.013, 0.17,0)
+        case .range:           profile = (0.006,0.010, 0.35,0)
+        case .canto:           profile = (0.010,0.021,-0.16,0.14)
+        case .aria:            profile = (0.010,0.014,-0.11,0)
+        case .terra:           profile = (0.009,0.017,-0.23,0.11)
+        case .five:            profile = (0.013,0.020, 0.28,0)
+        case .track:           profile = (0.007,0.010, 0,0)
         default: profile = wide ? (0.015,0.022,0.20,0.18) :
             (silver ? (0.007,0.011,0,0) : (0.010,0.016,0.13,0.10))
         }
@@ -143,7 +143,7 @@ enum BikeTransmission {
                 let group = kit.designerGroupset
                 count = group?.cogs ?? 10
                 low = (group?.single ?? (kit.model.tyre > 0.035)) ? 44 : 34
-                high = group?.name.hasPrefix("SRAM") == true ? 10 : 11
+                high = group?.shift == .wireless ? 10 : 11
             }
         }
 
@@ -168,7 +168,7 @@ enum BikeTransmission {
         let paint = kit.designRGB("cassetteColor")
         let broad = stack.low > 40
         let n = stack.engagedIndex(active:active)
-        let carrier: UInt32 = kit.designerGroupset?.name.hasPrefix("SRAM") == true ? black : slate
+        let carrier: UInt32 = kit.designerGroupset?.shift == .wireless ? black : slate
         for i in 0..<stack.count {
             let pitchX: Float = i < n ? 0.024/Float(n) : 0.0124/Float(stack.count-1-n)
             let x = Float(i-n)*pitchX
@@ -235,11 +235,9 @@ enum BikeTransmission {
     /// between the two cheeks, with a window over each jockey wheel.
     static func rear(_ m: inout WorldMesh, _ kit: RiderKit, axle: V3, guide: V3, tension: V3) {
         let group = kit.drivePart("derailleur")
-        let style = group?.name ?? ""
-        let axs = style.hasPrefix("SRAM")
-        let ergo = style.hasPrefix("Campagnolo")
-        let di2 = style.hasSuffix("Di2")
-        let vintage = kit.model == .retro || style == "Sugino 75"
+        let wireless = group?.shift == .wireless
+        let ergo = group?.shift.hasThumbPaddle == true
+        let vintage = kit.model == .retro || group?.model == .track
         let clutch = group?.single ?? (kit.model.tyre > 0.035)
         let body = group?.color ?? (vintage ? nickel : 0x242c38)
         let trim = group?.spider ?? (vintage ? alloy : 0x525f71)
@@ -251,10 +249,10 @@ enum BikeTransmission {
         // The motor and battery sit behind the hanger. Cable-actuated
         // versions instead expose the barrel adjuster and a loop of housing.
         let back = pivot + V3(0,-0.021,0.032)
-        if axs || di2 || style == "Campagnolo Super Record" {
-            let t = axs ? V3(0,0.024,0.014) : V3(0,0.014,-0.013)
+        if group?.shift.hasMotor == true {
+            let t = wireless ? V3(0,0.024,0.014) : V3(0,0.014,-0.013)
             let p = back + t, q = back - t
-            let w: Float = axs ? 0.016 : 0.012
+            let w: Float = wireless ? 0.016 : 0.012
             m.solid(p,q,black,[.zero,V3(0,w*0.8,0.009),V3(0.12,w,0.015),V3(0.80,w,0.015),
                                 V3(1,w*0.72,0.012),V3(1,0,0)],n:8)
             m.solid(p,q,trim,[V3(0.16,w+0.001,0.016),V3(0.23,w+0.001,0.016)],n:8)
@@ -276,8 +274,7 @@ enum BikeTransmission {
         let face = (pivot+lower)*0.5 + east*0.0238
         let tab = ergo ? V3(0,0.002,0.016) : V3(0,0.005,0.017)
         m.quad(face+tab,face-tab,face-tab-up*0.004,face+tab-up*0.004,trim,east)
-        if let group {
-            let name = di2 ? "Di2" : axs && !clutch ? "AXS" : group.word
+        if let name = kit.designValue("derailleurName") ?? kit.designValue("groupsetName") ?? group?.word {
             KitDecal.text(name).draw(&m,color:BikeMesh.contrast(body),maxWidth:0.034,maxHeight:0.010,normal:east) { x,y in
                 face-south*x+up*(y+0.007-x*0.19)
             }
@@ -317,7 +314,7 @@ enum BikeTransmission {
         m.solid(clamp+east*0.01,point+south*0.02,color,
                 [V3(0,0.011,0.009),V3(0.56,0.014,0.015),V3(1,0.010,0.013)],n:8,right:south)
         let motor = clamp + east*0.037
-        if group?.name.hasSuffix("Di2") == true || group?.name.hasPrefix("SRAM") == true {
+        if group?.shift == .wired || group?.shift == .wireless {
             let top = motor+axis*0.022
             m.solid(motor-axis*0.016,top,color,[.zero,V3(0.14,0.012,0.016),V3(0.68,0.013,0.021),
                                                V3(0.94,0.010,0.013),V3(1,0,0)],n:8)

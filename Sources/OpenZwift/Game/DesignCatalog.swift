@@ -118,6 +118,7 @@ enum DesignCatalog {
 
     static func values(_ kit: RiderKit) -> [String:String] {
         var result = kit.design ?? [:]
+        for (key, value) in result { result[key] = bikeOption(value, for:key) }
         for field in base.joined() { result[field.key] = field.read?(kit) }
         return result
     }
@@ -138,7 +139,7 @@ enum DesignCatalog {
         for (key, raw) in changes {
             guard let f = byKey[key] else { throw DesignError.invalid(key) }
             guard f.write == nil else { continue }
-            let value = try f.validated(raw)
+            let value = try f.validated(bikeOption(raw, for:key))
             values[key] = value.isEmpty ? nil : value
         }
         kit.design = values.isEmpty ? nil : values
@@ -148,7 +149,9 @@ enum DesignCatalog {
 
 extension RiderKit {
     var jerseyRGB: UInt32 { designRGB("jerseyColor") ?? jersey.rgb }
-    func designValue(_ key: String) -> String? { design?[key] }
+    func designValue(_ key: String) -> String? {
+        design?[key].map { DesignCatalog.bikeOption($0, for:key) }
+    }
     func designRGB(_ key: String) -> UInt32? {
         guard let value = design?[key], value.utf8.count == 7, value.first == "#" else { return nil }
         return UInt32(value.dropFirst(), radix:16)
@@ -161,17 +164,17 @@ extension DesignCatalog {
         "Apex": ["jerseyColor":"#172436","graphicColor":"#FF5B28","accentColor":"#FFEFA8","jerseyPattern":"Prism",
                  "sleeveColor":"#FF5B28","cuffColor":"#152030","cuffStyle":"Twin","jerseyLogo":"Peak",
                  "helmetColor":"#FF5B28","frameColor":"#151A26","frameAccent":"#FF5B28","framePattern":"Dash",
-                 "groupset":"SRAM RED AXS","frontWheel":"Zipp 404","rearWheel":"Zipp 858","bars":"Aero",
+                 "groupset":"Larm Blue","frontWheel":"Kivaro D58","rearWheel":"Kivaro Wave 85","bars":"Aero",
                  "frameLogo":"Peak","logoColor":"#FF5B28","rimDecalColor":"#FFF4E6","hubColor":"#FF5B28"],
         "Aurora": ["jerseyColor":"#4833A9","graphicColor":"#1FE1CC","accentColor":"#B4FE42","jerseyPattern":"Pulse",
                    "sleeveColor":"#312366","cuffColor":"#1FE1CC","cuffStyle":"Tricolor","jerseyLogo":"Bolt",
                    "helmetColor":"#1FE1CC","frameColor":"#5837AF","frameAccent":"#22E2C6","framePattern":"Fade",
-                   "groupset":"Shimano Dura-Ace Di2","frontWheel":"ENVE SES 4.5","rearWheel":"ENVE SES 6.7",
+                   "groupset":"Baniyes Pura-Base","frontWheel":"Velune Arc 50/56","rearWheel":"Velune Arc 60/67",
                    "bars":"Gravel flare","frameLogo":"Bolt","logoColor":"#B4FE42","hubColor":"#1FE1CC","rimDecalColor":"#76FFDE"],
         "Sunset": ["jerseyColor":"#862644","graphicColor":"#FF7449","accentColor":"#FFCF67","jerseyPattern":"Sunrise",
                    "sleeveColor":"#862644","cuffColor":"#FFCF67","cuffStyle":"Plain","jerseyLogo":"Sun",
                    "helmetColor":"#FFCF67","frameColor":"#FFCF67","frameAccent":"#D83455","framePattern":"Split",
-                   "groupset":"Campagnolo Super Record","frontWheel":"Campagnolo Bora Ultra","rearWheel":"Campagnolo Bora Ultra",
+                   "groupset":"Montelume Canto E","frontWheel":"Montelume Gale 55","rearWheel":"Montelume Gale 55",
                    "bars":"Compact","frameLogo":"Sun","logoColor":"#862644","hubColor":"#B73349","rimDecalColor":"#FFE8C5"]
     ]
 }

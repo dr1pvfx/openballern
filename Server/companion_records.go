@@ -38,6 +38,88 @@ var (
 	}()
 )
 
+// Stored garages and older clients used component display names as values.
+var legacyBikeOptions = map[string]string{
+	"Zipp 303":                "Kivaro D40",
+	"Zipp 404":                "Kivaro D58",
+	"Zipp 858":                "Kivaro Wave 85",
+	"Zipp Super-9":            "Kivaro Solid",
+	"ENVE SES 3.4":            "Velune Arc 39/43",
+	"ENVE SES 4.5":            "Velune Arc 50/56",
+	"ENVE SES 6.7":            "Velune Arc 60/67",
+	"Roval Rapide CLX II":     "Orivane Sprint 51/60",
+	"Roval Alpinist":          "Orivane Ascent 34",
+	"DT Swiss ARC 1100":       "Tervik Aero 62/80",
+	"DT Swiss ERC 1400":       "Tervik Enduro 45",
+	"Campagnolo Bora Ultra":   "Montelume Gale 55",
+	"Campagnolo Shamal":       "Montelume Drift 35/40",
+	"HED Jet":                 "Halvik Deep 60/90",
+	"HED H3":                  "Halvik Tri 55",
+	"HED Jet Disc":            "Halvik Solid 77",
+	"Shimano Dura-Ace C50":    "Baniyes Aero 50",
+	"Vision Metron 60":        "Solvane Pace 60",
+	"Mavic Cosmic":            "Auvren Orbit 45",
+	"Mavic Ellipse":           "Auvren Track 30",
+	"Lightweight Meilenstein": "Neralith Carbon 48",
+	"Cadex Aero":              "Cerivon Aero 65",
+	"FFWD Five":               "Veyrik Five 60",
+	"Princeton Wake":          "Islemere Tide 58/64",
+	"Reserve 52/63":           "Talvero Flux 52/63",
+	"Hunt 48":                 "Brinken Road 48",
+	"Continental GP 5000":     "Veldran Road 28",
+	"Vittoria Corsa":          "Cervelle Race 30",
+	"Pirelli P Zero":          "Pavero Sprint 26",
+	"Schwalbe Pro One":        "Torven Road 32",
+	"Michelin Power":          "Mirevan Grip 28",
+	"Specialized Turbo":       "Serevik Speed 30",
+	"Panaracer GravelKing":    "Ravelle Gravel 38",
+	"Schwalbe G-One":          "Torven Gravel 42",
+	"WTB Riddler":             "Durvek Ridge 45",
+	"Maxxis Rambler":          "Tanvyr Trail 47",
+	"Shimano Dura-Ace Di2":    "Baniyes Pura-Base",
+	"Shimano Ultegra Di2":     "Baniyes Strata",
+	"Shimano 105":             "Baniyes Tempo 11",
+	"Shimano GRX":             "Baniyes Gravel 12",
+	"SRAM RED AXS":            "Larm Blue",
+	"SRAM Force AXS":          "Larm Pulse",
+	"SRAM Rival AXS":          "Larm Current",
+	"SRAM XPLR":               "Larm Range",
+	"Campagnolo Super Record": "Montelume Canto E",
+	"Campagnolo Record":       "Montelume Aria",
+	"Campagnolo Ekar":         "Montelume Terra 13",
+	"FSA K-Force":             "Asterfold Five",
+	"Sugino 75":               "Norigra Track",
+	"Chris King":              "Crownline 72",
+	"DT Swiss 240":            "Tervik Star 36",
+	"Hope Pro 5":              "Echoforge 108",
+	"Onyx Vesper":             "Nightglass Silent",
+	"Phil Wood":               "Ironbark 40",
+	"Look Keo":                "Pavero Road Clip",
+	"Shimano SPD-SL":          "Baniyes Wide Clip",
+	"Shimano SPD":             "Baniyes Trail Clip",
+	"Wahoo Speedplay":         "Nimvale Round Clip",
+	"Race Face Chester":       "Ridgeform Flat",
+	"Fizik Argo":              "Faron Short",
+	"Selle Italia SLR":        "Cervelle Slim",
+	"Specialized Power":       "Serevik Wide",
+	"Brooks B17":              "Bracken Leather",
+	"Prologo Dimension":       "Solvane Compact",
+	"Garmin Edge":             "Navirun Tour",
+	"Wahoo ELEMNT":            "Nimvale Mono",
+	"Hammerhead Karoo":        "Cartovale Color",
+}
+
+func canonicalGarageOption(key, value string) string {
+	switch key {
+	case "frontWheel", "rearWheel", "tyres", "groupset", "crankset", "derailleur",
+		"hubs", "pedals", "saddle", "computer":
+		if replacement, ok := legacyBikeOptions[value]; ok {
+			return replacement
+		}
+	}
+	return value
+}
+
 func (f designField) valid(value string) bool {
 	// Empty values clear overrides on the Mac.
 	if f.Key == "" || value == "" {
@@ -213,7 +295,8 @@ func readItem(kind string, decoder *json.Decoder) (libraryItem, error) {
 			return item, badRequest
 		}
 		for key, value := range kit {
-			if !designFields[key].valid(value) {
+			kit[key] = canonicalGarageOption(key, value)
+			if !designFields[key].valid(kit[key]) {
 				return item, problem{400, "Choose a valid option from the garage catalog."}
 			}
 		}
