@@ -474,7 +474,6 @@ private final class RideApp: NSObject, NSApplicationDelegate {
         case "t":
             if !event.isARepeat {
                 if game.ride.roam != nil { game.flash("Traffic requires a fixed route"); return true }
-                if game.graphicsMode == .real { game.flash("Traffic is available in Game graphics"); return true }
                 game.setTraffic(!game.trafficEnabled)
                 game.flash(game.trafficEnabled ? (game.preview ? "Traffic on · Start a ride to play" : "Traffic on") : "Traffic off")
             }
