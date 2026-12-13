@@ -74,6 +74,9 @@ struct RealMapFeature: Sendable {
     let paths: [[SIMD2<Double>]]
     let lo, hi: SIMD2<Double>
     var category: String { tags["class"] ?? "" }
+    var isMappedTree: Bool {
+        layer == "poi" && kind == 1 && (category == "tree" || tags["subclass"] == "tree")
+    }
 
     init(layer: String, kind: Int, tags: [String:String], paths: [[SIMD2<Double>]]) {
         self.layer = layer
@@ -194,10 +197,12 @@ private struct TileReader {
 
 enum RealVectorTile {
     private static let layers: Set<String> = [
-        "building","transportation","transportation_name","water","waterway","landcover","landuse","park","place","poi"
+        "building","transportation","transportation_name","water","waterway","landcover","landuse","park","place","poi",
+        "vegetation","barrier"
     ]
     private static let keys: Set<String> = [
-        "render_height","render_min_height","colour","hide_3d","class","subclass","name","brunnel","surface","indoor"
+        "render_height","render_min_height","colour","hide_3d","class","subclass","name","brunnel","surface","indoor",
+        "leaf_type","leaf_cycle","height","diameter_crown"
     ]
     private static let streetObjects: Set<String> = [
         "tree","bench","bicycle_parking","bus_stop","waste_basket","post_box","subway_entrance","bollard"
@@ -249,9 +254,18 @@ enum RealVectorTile {
                     }
                 }
                 guard (1...3).contains(kind),tags["brunnel"] != "tunnel" else { continue }
-                if name == "poi" {
-                    guard kind == 1, tags["indoor"] != "1", tags["indoor"] != "true",
-                          streetObjects.contains(tags["subclass"] ?? tags["class"] ?? "") else { continue }
+                var output = name
+                let category = tags["subclass"] ?? tags["class"] ?? ""
+                if name == "poi" || name == "vegetation" || name == "barrier" ||
+                    ((name == "landcover" || name == "landuse") && kind != 3) {
+                    guard tags["indoor"] != "1", tags["indoor"] != "true" else { continue }
+                    if kind == 2 && (category == "tree_row" || category == "hedge") {
+                        output = "vegetation"
+                        tags["class"] = category
+                    } else if kind == 1 && (category == "tree" || tags["class"] == "tree" ||
+                                             (name == "poi" && streetObjects.contains(category))) {
+                        output = "poi"
+                    } else { continue }
                     tags.removeValue(forKey:"name")
                 }
                 if name == "transportation_name" && (kind != 2 || tags["name"] == nil) { continue }
@@ -280,7 +294,7 @@ enum RealVectorTile {
                     }
                 } else {
                     for line in paths {
-                        result.append(RealMapFeature(layer:name,kind:kind,tags:tags,paths:[line]))
+                        result.append(RealMapFeature(layer:output,kind:kind,tags:tags,paths:[line]))
                     }
                 }
                 guard result.count < 90_000 else { throw RealTileError.malformed }
