@@ -108,13 +108,16 @@ struct RealSceneryTerrain: Sendable {
     private typealias GroundCover = SIMD16<UInt8>
     private var cover = [GroundCover](repeating:.zero,count:cells*cells)
     private let rider: SceneryPoint
+    private(set) var hasVines = false
     // At riding speed a six-metre grid would put the apparent shore several
     // metres from the collision boundary. One 8 × 8 mask per cell gives a
     // sub-metre outline without tessellating the whole lake at that density.
     private var water = [UInt64]()
 
     enum Cover: UInt8, Sendable {
-        case open, city, farm, sand, rock, grass, park, garden, scrub, flowers, woodland, pitch, water
+        // Later covers win where an exact area overlaps a coarser one.
+        case open, city, farm, sand, rock, grass, park, woodland, garden
+        case meadow, scrub, flowers, wetland, orchard, vineyard, pitch, water
         var rgb: UInt32 {
             switch self {
             case .open: return 0x98b472
@@ -128,6 +131,10 @@ struct RealSceneryTerrain: Sendable {
             case .scrub: return 0x54894b
             case .flowers: return 0x929852
             case .woodland: return 0x417850
+            case .meadow: return 0x98b956
+            case .wetland: return 0x659681
+            case .orchard: return 0x9dbc62
+            case .vineyard: return 0xb9a069
             case .pitch: return 0x6da875
             case .water: return 0x08249ac0
             }
@@ -146,7 +153,10 @@ struct RealSceneryTerrain: Sendable {
         let grid = center/Self.step
         origin = (SceneryPoint(floor(grid.x),floor(grid.y))-Double(Self.cells/2))*Self.step
         for shape in areas where shape.kind == 3 {
-            if let material = Self.land(shape) { rasterize(shape,material) }
+            if let material = Self.land(shape) {
+                if material == .vineyard { hasVines = true }
+                rasterize(shape,material)
+            }
         }
         heights.reserveCapacity((Self.cells+1)*(Self.cells+1))
         for j in 0...Self.cells {
@@ -181,29 +191,33 @@ struct RealSceneryTerrain: Sendable {
     }
 
     private static func land(_ shape: RealMapFeature) -> Cover? {
-        switch shape.layer {
-        case "water": return .water
-        case "park": return .park
-        case "landuse","landcover":
-            switch shape.tags["subclass"] {
-            case "garden","village_green": return .garden
-            case "shrubbery","scrub": return .scrub
+        if shape.layer == "water" { return .water }
+        guard shape.layer == "landuse" || shape.layer == "landcover" || shape.layer == "park" else { return nil }
+        // OpenMapTiles can use a broad class (e.g. grass) and a specific
+        // subclass. Offline features can instead give the specific class.
+        func cover(_ value: String) -> Cover? {
+            switch value {
+            case "garden","village_green","allotments": return .garden
+            case "shrubbery","scrub","heath": return .scrub
             case "flowerbed": return .flowers
-            default: break
-            }
-            switch shape.category {
-            case "wood","forest","orchard": return .woodland
+            case "wood","forest": return .woodland
+            case "orchard": return .orchard
+            case "vineyard": return .vineyard
             case "pitch": return .pitch
-            case "wetland","grass","grassland","meadow","cemetery","park":
-                return shape.tags["subclass"] == "park" || shape.category == "park" ? .park : .grass
+            case "wetland","reedbed","marsh","bog","swamp": return .wetland
+            case "meadow","grassland": return .meadow
+            case "grass","cemetery": return .grass
+            case "park": return .park
             case "sand","beach": return .sand
             case "rock","bare_rock","scree": return .rock
-            case "farmland","vineyard","farm": return .farm
+            case "farmland","farm": return .farm
             case "residential","industrial","commercial","retail","school","university","hospital","railway": return .city
             default: return nil
             }
-        default: return nil
         }
+        if shape.category == "pitch" { return .pitch }
+        if let value = shape.tags["subclass"], let kind = cover(value) { return kind }
+        return cover(shape.category) ?? (shape.layer == "park" ? .park : nil)
     }
 
     private mutating func rasterize(_ feature: RealMapFeature,_ kind: Cover) {
