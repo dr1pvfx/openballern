@@ -65,6 +65,11 @@ struct HardwareSupportBridge {
             ["device": "Supported Zwift Click controllers", "service": "FC82 or 00000001-19CA-4651-86E5-FA29DCDD09D1",
              "use": "Shifting. A matching UUID alone does not identify a compatible controller."]
         ],
+        "characteristic_property_flags": [
+            "broadcast": 1, "read": 2, "write_without_response": 4, "write": 8, "notify": 16,
+            "indicate": 32, "authenticated_signed_writes": 64, "extended_properties": 128,
+            "notify_encryption_required": 256, "indicate_encryption_required": 512
+        ],
         "pairing": [
             "Turn on Bluetooth and allow openballern in macOS Bluetooth privacy settings.",
             "Wake the device. Pedal a trainer, wear a heart-rate strap, or press a controller button.",
