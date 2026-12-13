@@ -3,12 +3,32 @@ from pathlib import Path
 import runpy
 import tempfile
 import unittest
+from unittest.mock import MagicMock
 
 
 builder = runpy.run_path(str(Path(__file__).parents[1] / "map-tiles.py"))
 
 
 class MapTilesTests(unittest.TestCase):
+    def test_explicit_download_stops_before_budget_and_bounds_unknown_lengths(self):
+        session = MagicMock()
+        response = session.get.return_value.__enter__.return_value
+        response.status_code = 200
+        response.headers = {}
+        response.iter_content.return_value = [b"a", b"b"]
+        budget = builder["DownloadBudget"]()
+        budget.available = 3
+        self.assertEqual(budget.get(session, "tile", 2), b"ab")
+        self.assertEqual(budget.remaining, 2999)
+        with self.assertRaises(SystemExit):
+            budget.get(session, "tile", 2)
+        budget.remaining = 0
+        with self.assertRaises(SystemExit):
+            budget.get(session, "tile", 1)
+        self.assertEqual(session.get.call_count, 1)
+        with self.assertRaises(ValueError):
+            builder["DownloadBudget"]().get(session, "tile", 1)
+
     def test_kit_input_is_only_valid_tile_numbers(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp, "tiles.json")

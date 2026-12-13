@@ -284,6 +284,7 @@ final class MapStudioTests: XCTestCase {
         for track in tracks {
             let scene = await source.load(track: track, distance: 0, revision: 1, online: false)
             XCTAssertEqual(scene?.partial, false)
+            XCTAssertEqual(scene?.description, "Premade · Game look")
             XCTAssertFalse(scene?.mapRoads.isEmpty ?? true)
             XCTAssertFalse(scene?.mapCredits.isEmpty ?? true)
         }
@@ -317,6 +318,18 @@ final class MapStudioTests: XCTestCase {
             try savePreview(aerial, name: style.rawValue + "-aerial")
         }
         XCTAssertNotEqual(pictures.first, pictures.last)
+        if ProcessInfo.processInfo.environment["OPENBALLERN_MAP_PREVIEWS"] != nil {
+            let city = try XCTUnwrap(RealTrack.premade().first { $0.name == "Hamburg · Außenalster" })
+            view.world = .real(city)
+            for meters in [350, 1300, 2620, 4410, 5990, 7220] {
+                let distance = Double(meters)
+                let frame = await source.load(track: city, distance: distance, revision: meters, online: false)
+                view.scenery = try XCTUnwrap(frame)
+                view.aerialPreview = false
+                view.update(distance: distance, speed: 9, cadence: 80, grade: city.grade(at: distance))
+                try savePreview(XCTUnwrap(view.snapshot().tiffRepresentation), name: "hamburg-\(meters)")
+            }
+        }
     }
 
     private func savePreview(_ tiff: Data, name: String) throws {
@@ -335,8 +348,20 @@ final class MapStudioTests: XCTestCase {
         game.chooseWorld(.real(track))
         game.panel = .realLife
         let studio = MapStudio(track: track, online: game.online, premade: true, apply: { _ in }, style: .realistic)
+        let personal = try RealTrack(name: "Berlin morning ride", coordinates: [
+            GeoPoint(latitude: 52.516999, longitude: 13.386507, elevation: 35),
+            GeoPoint(latitude: 52.51714, longitude: 13.3894, elevation: 35),
+            GeoPoint(latitude: 52.51732, longitude: 13.3896, elevation: 35),
+            GeoPoint(latitude: 52.51892, longitude: 13.3891, elevation: 36)
+        ])
+        let imported = Game(previewOnly: true)
+        imported.chooseWorld(.real(personal))
+        imported.panel = .realLife
+        let offline = OfflineMapSheet(track: personal, store: OfflineMaps(directory: directory), preview: {})
         for (name, panel, size) in [
             ("routes", AnyView(SetupPanel(game: game, devices: game.devices)), CGSize(width: 828, height: 610)),
+            ("imports", AnyView(SetupPanel(game: imported, devices: imported.devices)), CGSize(width: 828, height: 610)),
+            ("offline", AnyView(offline), CGSize(width: 528, height: 427)),
             ("studio", AnyView(studio), CGSize(width: 635, height: 553))
         ] {
             let rect = NSRect(origin: .zero, size: size)

@@ -120,19 +120,25 @@ struct MapRecord: Identifiable, Sendable {
 /// Imported maps remain private and usable offline. Public downloads are
 /// held separately in memory and never become shareable local submissions.
 actor MapLibrary {
-    static let shared = MapLibrary(directory: FileManager.default.urls(for: .applicationSupportDirectory,
-        in: .userDomainMask)[0].appendingPathComponent("OpenZwift/MapTiles", isDirectory: true))
+    private static let root = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        .appendingPathComponent("OpenZwift", isDirectory: true)
+    static let shared = MapLibrary(directory: root.appendingPathComponent("MapTiles", isDirectory: true),
+                                   detailsDirectory: root.appendingPathComponent("Vegetation", isDirectory: true))
 
     let directory: URL
     private let cache = NSCache<NSString, Entry>()
+    private let detailsDirectory: URL?
+    private let details = NSCache<NSString, MappedDetails>()
     private final class Entry {
         let tile: MapTile
         init(_ tile: MapTile) { self.tile = tile }
     }
 
-    init(directory: URL) {
+    init(directory: URL, detailsDirectory: URL? = nil) {
         self.directory = directory
+        self.detailsDirectory = detailsDirectory
         cache.countLimit = 8
+        details.countLimit = 6
     }
 
     private func url(_ id: RealTileID, _ style: MapStyle) -> URL {
@@ -194,7 +200,7 @@ actor MapLibrary {
         return tile
     }
 
-    /// The prebuilt RSVE pack is a read-only fallback for all rides crossing
+    /// The prebuilt pack is a read-only fallback for all rides crossing
     /// its footprint. Keep its objects out of the user's publishable library.
     func bundled(_ id: RealTileID, style: MapStyle = .game) -> MapTile? {
         if style == .realistic {
@@ -208,7 +214,39 @@ actor MapLibrary {
         let name = "\(id.x)-\(id.y).map"
         if let hit = cache.object(forKey: name as NSString) { return hit.tile }
         let url = RealResources.url(name, in: "RSVE/Maps")
-        guard let source = try? Data(contentsOf: url), !source.isEmpty, source.count <= 2_097_152 else { return nil }
+        guard let data = unpack(url), let tile = try? MapTile.decode(data),
+              tile.id == id, tile.style == .game else { return nil }
+        cache.setObject(Entry(tile), forKey: name as NSString)
+        return tile
+    }
+
+    func vegetation(_ id: RealTileID) -> MappedDetails? {
+        let name = "\(id.x)-\(id.y).veg"
+        // A custom regional extract can extend or update the bundled survey.
+        // A missing or unreadable local file must not hide a built-in area.
+        if let url = detailsDirectory?.appendingPathComponent(name),
+           let info = try? FileManager.default.attributesOfItem(atPath: url.path),
+           info[.type] as? FileAttributeType == .typeRegular,
+           let date = info[.modificationDate] as? Date, let size = info[.size] as? Int,
+           (1...524_288).contains(size) {
+            let key = "\(name)-\(date.timeIntervalSinceReferenceDate.bitPattern)-\(size)" as NSString
+            if let hit = details.object(forKey: key) { return hit }
+            if let data = unpack(url), let tile = try? MappedDetails.decode(data, for: id) {
+                details.setObject(tile, forKey: key)
+                return tile
+            }
+        }
+        if let hit = details.object(forKey: name as NSString) { return hit }
+        guard let data = unpack(RealResources.url(name, in: "Vegetation")),
+              let tile = try? MappedDetails.decode(data, for: id) else { return nil }
+        details.setObject(tile, forKey: name as NSString)
+        return tile
+    }
+
+    private func unpack(_ url: URL) -> Data? {
+        guard let handle = try? FileHandle(forReadingFrom: url) else { return nil }
+        defer { try? handle.close() }
+        guard let source = try? handle.read(upToCount: 2_097_153), !source.isEmpty, source.count <= 2_097_152 else { return nil }
         var result = Data(count: 2_097_153)
         let size = result.withUnsafeMutableBytes { destination in
             source.withUnsafeBytes { input in
@@ -218,9 +256,7 @@ actor MapLibrary {
         }
         guard size > 0, size <= 2_097_152 else { return nil }
         result.count = size
-        guard let tile = try? MapTile.decode(result), tile.id == id, tile.style == .game else { return nil }
-        cache.setObject(Entry(tile), forKey: name as NSString)
-        return tile
+        return result
     }
 
     func records(in region: MapRegion, style: MapStyle) -> [MapRecord] {

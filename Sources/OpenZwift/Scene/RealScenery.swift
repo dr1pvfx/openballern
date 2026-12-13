@@ -161,13 +161,16 @@ struct RealScenerySnapshot: Sendable {
 }
 
 /// Public, attribution-required OpenFreeMap/OpenMapTiles data derived from
-/// OpenStreetMap, and Mapzen terrain on AWS. Cache tiles in memory only.
-/// One serial request stream, no prefetch for an entire route.
+/// OpenStreetMap, and Mapzen terrain on AWS. Live requests are transient.
+/// Only an explicit offline download writes tiles to persistent storage.
 actor RealScenerySource {
     private struct Metadata: Decodable { let tiles: [String] }
     private let session: URLSession
     private let library: MapLibrary
     private let community: CommunityMaps
+    private let offline: OfflineMaps
+    private var preparedVectors = [RealTileID:(track: String, data: Data, features: [RealMapFeature])]()
+    private var preparedHeights = [RealTileID:(Data,RealHeightTile)]()
     private var template: String?
     private var templateDate = Date.distantPast
     private var mapID: String?
@@ -178,9 +181,11 @@ actor RealScenerySource {
     private var unavailable = [RealTileID:Date]()
     private var hostRetry = [String:Date]()
 
-    init(library: MapLibrary = .shared, community: CommunityMaps = CommunityMaps()) {
+    init(library: MapLibrary = .shared, community: CommunityMaps = CommunityMaps(),
+         offline: OfflineMaps = .shared) {
         self.library = library
         self.community = community
+        self.offline = offline
         let config = URLSessionConfiguration.ephemeral
         config.urlCache = nil
         config.httpShouldSetCookies = false
@@ -255,6 +260,24 @@ actor RealScenerySource {
         return result
     }
 
+    // Reuse a projection only while its matching file is still installed.
+    // A previous live request must never count as a saved offline map.
+    private func savedFeatures(_ id: RealTileID, track: RealTrack) async -> [RealMapFeature]? {
+        guard let data = await offline.data(id) else { return nil }
+        if let saved = preparedVectors[id], saved.track == track.id, saved.data == data { return saved.features }
+        guard let result = try? RealVectorTile.decode(data, tile: id, track: track) else { return nil }
+        preparedVectors[id] = (track.id, data, result)
+        return result
+    }
+
+    private func savedHeight(_ id: RealTileID) async -> RealHeightTile? {
+        guard let data = await offline.data(id) else { return nil }
+        if let (bytes, result) = preparedHeights[id], bytes == data { return result }
+        guard let result = try? RealHeightTile(data: data) else { return nil }
+        preparedHeights[id] = (data, result)
+        return result
+    }
+
     func load(track: RealTrack,distance: Double,revision: Int,roam: RoamPose? = nil,
               online: Bool = true, style: MapStyle? = nil,
               server: OnlineServer = .defaultMaps) async -> RealScenerySnapshot? {
@@ -267,18 +290,28 @@ actor RealScenerySource {
         guard abs(point.latitude) <= 85.051128 else { return nil }
         let maps = RealTileID.nearby(point,zoom:14,meters:495)
         let terrain = RealTileID.nearby(point,zoom:12,meters:770)
+        preparedVectors = preparedVectors.filter { maps.contains($0.key) }
+        preparedHeights = preparedHeights.filter { terrain.contains($0.key) }
         var tiles = [RealTileID:RealHeightTile]()
         var features = [RealMapFeature]()
         var coverage = Set<RealTileID>()
         var hasMap = false, partial = false
         unavailable = unavailable.filter { $0.value > Date() }
         var enhancements = [RealTileID:MapTile]()
+        var bundled = 0, downloaded = false, surveyed = false
         for id in maps {
             guard !Task.isCancelled else { return nil }
             var tile = await library.local(id, style: style ?? .game)
             if tile == nil && style == nil { tile = await library.local(id, style: .realistic) }
             if tile == nil && online { tile = await community.approved(id, style: style, server: server) }
-            if tile == nil { tile = await library.bundled(id, style: style ?? .game) }
+            if tile == nil {
+                tile = await library.bundled(id, style: style ?? .game)
+                if tile != nil { bundled += 1 }
+                if let survey = await library.vegetation(id) {
+                    features += survey.features(track: track)
+                    surveyed = true
+                }
+            }
             guard let tile else { continue }
             enhancements[id] = tile
             // Keep the entire live street and collision layer in free roam.
@@ -292,11 +325,25 @@ actor RealScenerySource {
         }
         let missing = maps.filter { !coverage.contains($0) }
         let ground = enhancements.count == maps.count ? [] : terrain
-        let order = online ? Array(missing.prefix(1))+ground+Array(missing.dropFirst()) : []
-        if !online { partial = !missing.isEmpty }
+        let order = Array(missing.prefix(1))+ground+Array(missing.dropFirst())
         for tile in order {
             if Task.isCancelled { return nil }
-            if unavailable[tile] != nil { partial = true; continue }
+            // In free roam always obtain the current live street network.
+            if !track.isRoaming {
+                if tile.z == 14, let saved = await savedFeatures(tile, track: track) {
+                    features += saved
+                    coverage.insert(tile)
+                    hasMap = true
+                    downloaded = true
+                    continue
+                }
+                if tile.z == 12, let saved = await savedHeight(tile) {
+                    tiles[tile] = saved
+                    downloaded = true
+                    continue
+                }
+            }
+            guard online, unavailable[tile] == nil else { partial = true; continue }
             do {
                 if tile.z == 14 {
                     features += try await vector(tile,track:track)
@@ -322,10 +369,24 @@ actor RealScenerySource {
         if track.isRoaming {
             guard let center = maps.first, coverage.contains(center) else { return nil }
         }
+        let source: RealSceneryMesh.MapSource
+        if bundled > 0 && bundled == enhancements.count {
+            source = .premade
+        } else if downloaded && enhancements.isEmpty && !online {
+            source = .downloaded
+        } else {
+            source = .custom
+        }
         var scene = RealSceneryMesh.build(track:track,distance:distance,features:features,tiles:tiles,
                                           mapped:hasMap,partial:partial,revision:revision,roam:roam,
-                                          coverage:coverage,enhancements:enhancements)
-        scene?.mapCredits = Set(enhancements.values.map(\.credit)).sorted()
+                                          coverage:coverage,enhancements:enhancements,mapSource:source)
+        var credits = Set(enhancements.values.map(\.credit))
+        if downloaded {
+            credits.insert("OpenFreeMap · © OpenMapTiles · © OpenStreetMap contributors (ODbL) · Mapzen terrain on AWS")
+        } else if surveyed && bundled == 0 {
+            credits.insert("© OpenStreetMap contributors (ODbL) · https://osm.org/copyright")
+        }
+        scene?.mapCredits = credits.sorted()
         return scene
     }
 }

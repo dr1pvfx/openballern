@@ -61,17 +61,41 @@ def terrain_keys(x, y):
             for i in (x * 64 - 1, x * 64 + 64) for j in (y * 64 - 1, y * 64 + 64)}
 
 
+class DownloadBudget:
+    """Keep one explicit invocation within the same limits as Download map."""
+    def __init__(self):
+        self.remaining = 3000
+        self.available = 50_000_000
+
+    def get(self, session, url, limit):
+        if self.remaining == 0 or self.available < limit:
+            raise SystemExit("Download paused at the offline limit. Run --download again to resume from cache.")
+        self.remaining -= 1
+        with session.get(url, timeout=30, stream=True, allow_redirects=False) as response:
+            response.raise_for_status()
+            if response.status_code != 200 or int(response.headers.get("Content-Length", 0)) > limit:
+                raise ValueError("unexpected map response")
+            data = bytearray()
+            for block in response.iter_content(chunk_size=16384):
+                if len(data) + len(block) > limit:
+                    raise ValueError("map response too large")
+                data.extend(block)
+            if not data:
+                raise ValueError("empty map response")
+            self.available -= max(len(data), int(response.headers.get("Content-Length", 0)))
+            return data
+
+
 def fetch(keys, directory):
     import requests
 
     directory.mkdir(parents=True, exist_ok=True)
     session = requests.Session()
-    session.headers["User-Agent"] = "openballern regional map builder"
+    session.headers["User-Agent"] = "openballern regional map builder (+https://github.com/dr1pvfx/openballern)"
+    budget = DownloadBudget()
     catalog = directory / "planet.json"
     if not catalog.exists():
-        response = session.get("https://tiles.openfreemap.org/planet", timeout=15)
-        response.raise_for_status()
-        catalog.write_bytes(response.content)
+        catalog.write_bytes(budget.get(session, "https://tiles.openfreemap.org/planet", 512_000))
     template = json.loads(catalog.read_bytes())["tiles"][0]
     if not template.startswith("https://tiles.openfreemap.org/planet/"):
         raise ValueError("unexpected tile host")
@@ -84,13 +108,8 @@ def fetch(keys, directory):
             continue
         if i % 20 == 0:
             print(f"Downloading {i + 1}/{len(urls)}", flush=True)
-        for attempt in range(3):
-            response = session.get(url, timeout=30)
-            if response.status_code < 500 or attempt == 2:
-                break
-            time.sleep(2 ** attempt)
-        response.raise_for_status()
-        (directory / filename).write_bytes(response.content)
+        limit = 1_000_000 if filename.endswith(".png") else 6_000_000
+        (directory / filename).write_bytes(budget.get(session, url, limit))
         time.sleep(0.35)
 
 

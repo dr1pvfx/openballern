@@ -1,11 +1,21 @@
 import Foundation
 
 extension RealTrack {
-    /// Club courses live in the app bundle, separate from the rider's
+    /// Premade courses live in the app bundle, separate from the rider's
     /// deletable library. The source GPX files already contain every height.
     static func premade() -> [RealTrack] {
         PremadeCourse.courses.compactMap { $0.track() }
     }
+
+    static func premade(id: String) -> RealTrack? {
+        for track in premade() {
+            if track.id == id { return track }
+            if track.reverseID == id { return try? track.reversed() }
+        }
+        return nil
+    }
+
+    func covers(_ route: RealTrack) -> Bool { id == route.id || reverseID == route.id }
 }
 
 private struct PremadeCourse {
@@ -16,7 +26,8 @@ private struct PremadeCourse {
         .init(file: "Hausrunde", name: "Norden Hausrunde", note: "Club plan · GPX elevation"),
         .init(file: "Deichrundfahrt", name: "Deichrundfahrt", note: "Club plan · GPX elevation"),
         .init(file: "Sonntagsrunde50", name: "Sonntagsrunde · 50 km", note: "Recorded · Mapzen elevation"),
-        .init(file: "Sonntagsrunde100", name: "Sonntagsrunde · 100 km", note: "Recorded · Mapzen elevation")
+        .init(file: "Sonntagsrunde100", name: "Sonntagsrunde · 100 km", note: "Recorded · Mapzen elevation"),
+        .init(file: "Hamburg", name: "Hamburg · Außenalster", note: "City loop · GPX elevation")
     ]
 
     // Keep only successful loads. A cancelled GPX parse must not hide a
@@ -26,11 +37,12 @@ private struct PremadeCourse {
     func track() -> RealTrack? {
         let key = file as NSString
         if let track = Self.cache.object(forKey: key) { return track }
-        let url = RealResources.url(file + ".gpx", in: "RSVE/Tracks")
+        let url = RealResources.url(file + ".gpx", in: file == "Hamburg" ? nil : "RSVE/Tracks")
         guard let data = try? Data(contentsOf: url),
               let segment = try? GPXReader.read(data), !segment.partial,
               let line = try? TrackLine(segment.points), !line.missing,
-              let track = try? line.makeTrack(name: name, heights: line.heightAnchors, note: note)
+              let track = try? line.makeTrack(name: name, heights: line.heightAnchors,
+                                              note: file == "Hamburg" ? note : "RSVE · " + note)
         else { return nil }
         Self.cache.setObject(track, forKey: key)
         return track
