@@ -12,6 +12,124 @@ enum BikeTransmission {
 
     private static func radial(_ a: Float) -> V3 { V3(0,cos(a),sin(a)) }
 
+    /// Chainring profiles are visual approximations. The shared pitch circle
+    /// stays put so a custom crank never pulls the chain away from its path.
+    static func chainring(_ m: inout WorldMesh, center: V3, pitch: Float, teeth: Int,
+                          inner: Float, color: UInt32, arms: Int = 0, innerRing: Bool = false) {
+        let dx = east * Float(innerRing ? 0.0015 : 0.002)
+        let root = pitch - 0.0032
+        let lip = pitch - 0.0056
+        let step = turn / Float(teeth)
+        let inset = BikeMesh.mix(color,black,0.44)
+        let relief: Float = innerRing ? 0 : (lip-inner)*0.20
+        func scallop(_ t: Float) -> Float {
+            // Wider shoulders where each spoke joins the ring.
+            inner + relief*cos(t*Float(arms))
+        }
+        for i in 0..<teeth {
+            let t = step * Float(i)
+            let a = radial(t), b = radial(t + step)
+            let left = center + a*root, right = center + b*root
+            // Softer shift ramps at intervals around the outer ring.
+            let ramp = !innerRing && i % 7 == 0
+            let height = pitch + (ramp ? 0.001 : 0.0028)
+            let tipA = center + radial(t + step*0.27)*height
+            let tipB = center + radial(t + step*0.67)*height
+            m.quad(left,tipA,tipB,right,ramp ? alloy : nickel,east)
+            m.quad(left-dx,right-dx,right+dx,left+dx,slate,a+b)
+            let p = center + a*scallop(t), q = center + b*scallop(t+step)
+            m.quad(p-dx,q-dx,right-dx,left-dx,innerRing ? slate : inset,-east)
+            m.quad(p-dx,p+dx,q+dx,q-dx,slate,-a-b)
+            let s = center + a*lip + dx, e = center + b*lip + dx
+            m.quad(s,e,right+dx,left+dx,innerRing ? alloy : nickel,east)
+            if innerRing {
+                m.quad(p+dx,q+dx,e,s,color,east)
+            } else {
+                let c = center + dx*1.35
+                let u = c + a*(scallop(t)+relief)
+                let v = c + b*(scallop(t+step)+relief)
+                m.quad(p+dx,q+dx,v,u,inset,east)
+                m.quad(u,v,e,s,color,east)
+            }
+        }
+    }
+
+    /// A hollow forged blade tapers from its spindle shoulder to a bolt
+    /// boss. Sweep and arm pairing give each crank family its own windows.
+    static func spider(_ m: inout WorldMesh, group: BikeGroupset?, center: V3, inner: Float,
+                       color: UInt32, arms: Int, wide: Bool, silver: Bool) {
+        // Half-width at the waist, spread at the rim, sweep and angular offset.
+        let profile: (waist: Float, end: Float, sweep: Float, pair: Float)
+        switch group?.word {
+        case "DURA-ACE":    profile = (0.016,0.026, 0.18,0.23)
+        case "ULTEGRA":     profile = (0.014,0.022, 0.12,0.20)
+        case "105":         profile = (0.010,0.016, 0.06,0.16)
+        case "GRX":         profile = (0.011,0.019, 0.20,0.21)
+        case "RED":         profile = (0.005,0.014, 0.42,0.08)
+        case "FORCE":       profile = (0.008,0.011, 0.29,0.04)
+        case "RIVAL":       profile = (0.009,0.013, 0.17,0)
+        case "XPLR":        profile = (0.006,0.010, 0.35,0)
+        case "SUPER RECORD": profile = (0.010,0.021,-0.16,0.14)
+        case "RECORD":      profile = (0.010,0.014,-0.11,0)
+        case "EKAR":        profile = (0.009,0.017,-0.23,0.11)
+        case "K-FORCE":     profile = (0.013,0.020, 0.28,0)
+        case "SUGINO":      profile = (0.007,0.010, 0,0)
+        default: profile = wide ? (0.015,0.022,0.20,0.18) :
+            (silver ? (0.007,0.011,0,0) : (0.010,0.016,0.13,0.10))
+        }
+        let direct = arms == 8
+        let light = BikeMesh.mix(color,0xf6faff,silver ? 0.45 : 0.24)
+        let dark = BikeMesh.mix(color,black,0.61)
+        let socket = center + east*0.005
+        if direct {
+            // Recessed direct-mount hardware replaces the outer bolt circle.
+            m.tube(center-east*0.003,socket,0.034,black,n:24,caps:true)
+        }
+        for i in 0..<arms {
+            let offset = i.isMultiple(of:2) ? profile.pair : -profile.pair
+            let angle = (Float(i) + 0.5) * turn / Float(arms) + offset
+            let outer = inner + 0.004
+            let root: Float = direct ? 0.031 : 0.016
+            let stations: [(Float,Float,Float,Float)] = [
+                (root, angle - profile.sweep, direct ? 0.013 : 0.016, 0.008),
+                (outer*0.69, angle - profile.sweep*0.39, profile.waist, 0.006),
+                (outer, angle, profile.end, 0.004)
+            ]
+            var last: [V3] = []
+            for (r,t,w,h) in stations {
+                let d = radial(t), along = cross(east,d)
+                let base = center + d*r
+                let top = base + east*h
+                let edge = along*w
+                let back = base-east*0.006
+                let ring: [V3] = [base-edge,top-edge*0.69,top+edge*0.82,base+edge,
+                                  back+edge*0.74,back-edge*0.74]
+                if !last.isEmpty {
+                    let faces = [light,color,dark,dark,color,dark]
+                    for j in ring.indices {
+                        let k = (j+1) % ring.count
+                        let hint = ring[j]+ring[k]-base*2
+                        m.quad(last[j],ring[j],ring[k],last[k],faces[j],hint)
+                    }
+                }
+                last = ring
+            }
+            m.quad(last[0],last[1],last[2],last[3],color,radial(angle))
+            m.quad(last[3],last[4],last[5],last[0],dark,radial(angle))
+            // Countersunk fastener with a dark six-sided drive socket.
+            let bolt = direct ? socket + radial(angle)*0.027 : center + radial(angle)*outer
+            let face = bolt + east * (direct ? 0.004 : 0.005)
+            let radius: Float = direct ? 0.0033 : 0.005
+            m.tube(bolt,face,radius,silver ? slate : nickel,n:6)
+            for j in 0..<6 {
+                let d = radial(turn*Float(j)/6), e = radial(turn*Float(j+1)/6)
+                let p = face + d*(radius*0.56), q = face + e*(radius*0.56)
+                m.quad(p,q,face+e*radius,face+d*radius,silver ? alloy : nickel,east)
+                m.face(face,p,q,black,east)
+            }
+        }
+    }
+
     struct Stack {
         let count, low, high: Int
 
@@ -60,16 +178,21 @@ enum BikeTransmission {
             let pitch = turn/Float(teeth)
             let root = r-0.0025
             let inner = max(0.012,r-(i == 0 ? 0.013 : 0.010))
-            let metal = paint ?? (i == 0 && broad ? slate : i.isMultiple(of:2) ? alloy : nickel)
+            let metal = paint ?? (i == 0 && broad ? slate : alloy)
             let edge: UInt32 = paint.map { BikeMesh.mix($0,black,0.44) } ?? carrier
+            let polished: UInt32 = paint.map { BikeMesh.mix($0,nickel,0.31) } ?? nickel
+            let recess = BikeMesh.mix(metal,black,0.25)
             for j in 0..<teeth {
                 let angle = (Float(j) + Float(i)*0.21)*pitch
                 let a = radial(angle), b = radial(angle+pitch)
                 let l = hub + a*root, h = hub + b*root
-                let rise = hub + radial(angle+pitch*0.26)*(r+0.0022)
+                // Stagger the short shift ramps across the cassette. The
+                // tooth tips catch the light above the dark stamped web.
+                let ramp = (j+i)%6 == 0
+                let rise = hub + radial(angle+pitch*0.26)*(r+(ramp ? 0 : 0.0022))
                 let fall = hub + radial(angle+pitch*0.69)*(r+0.0022)
-                m.quad(hub+a*inner,l,h,hub+b*inner,metal,east)
-                m.quad(l,rise,fall,h,j.isMultiple(of:5) ? edge : metal,east)
+                m.quad(hub+a*inner,l,h,hub+b*inner,ramp ? recess : metal,east)
+                m.quad(l,rise,fall,h,polished,east)
                 let lip = east*0.0019
                 m.quad(l,h,h-lip,l-lip,edge,a+b)
             }

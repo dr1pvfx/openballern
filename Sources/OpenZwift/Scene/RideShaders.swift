@@ -117,12 +117,18 @@ enum RideShaders {
             float seed = fract(sin(dot(floor(star),float2(53.76,12.42)))*3527.25);
             sky += step(0.989,seed)*(1.0-smoothstep(0.02,0.17,length(fract(star)-0.5)))*0.82;
         }
-        if (f.atmosphere.w > 0) {
-            float2 uv = v.xz / (0.15 + max(v.y,0.0)) + float2(f.sun.w * 0.009,0.0);
+        // A low bank breaks up bare horizons between mapped buildings.
+        // Live conditions control the cover. The clear default leaves a
+        // few high streaks above the modeled cloud layer on virtual routes.
+        if (h > 0.0 && (f.atmosphere.w > 0 || f.horizon.w < 0.9)) {
+            float cover = f.atmosphere.w > 0 ? f.atmosphere.x : 0.26;
+            float2 uv = v.xz / (0.12 + max(v.y,0.0)) + float2(f.sun.w * 0.009,0.0);
             float band = cloudLayer(uv*1.7)*0.58 + cloudLayer(uv*3.7)*0.29 + cloudLayer(uv*8.1)*0.13;
-            float cloud = smoothstep(0.86,1.08,band + f.atmosphere.x*0.81);
-            float3 veil = f.horizon.rgb * (0.61+band*0.46) + 0.08*(1.0-f.atmosphere.y);
-            sky = mix(sky,veil,cloud*smoothstep(0.0,0.25,h));
+            float cloud = smoothstep(0.84,0.99,band + cover*0.77);
+            float edge = smoothstep(0.78,0.86,band+cover*0.77) - cloud;
+            float3 veil = f.horizon.rgb * (0.63+band*0.45) + 0.082*(1.0-f.atmosphere.y);
+            float weight = smoothstep(0.0,0.23,h)*(0.36+0.64*cover);
+            sky = mix(sky,veil,(cloud+0.29*edge)*weight);
         }
         float glare = f.atmosphere.y > 0 || f.atmosphere.x > 0.67 ? 0 : saturate(dot(v,normalize(float3(0.56,0.34,-1.0))));
         sky += float3(0.95,0.63,0.21)*pow(glare,35.0)*0.46;
@@ -217,15 +223,18 @@ enum RideShaders {
         float3 c = diffuse;
         float ink = 0.58;
         if ((v.material & 64u) != 0) {
-            // Warm wrap light softens the transition across the cheeks,
-            // forearms and knees while retaining the main shadow plane.
-            float tone = 0.69 + 0.17*smoothstep(-0.41,-0.23,daylight)
-                              + 0.13*smoothstep(0.13,0.22,daylight)
-                              + 0.065*smoothstep(0.57,0.71,daylight);
-            float3 skin = pigment * tone * mix(float3(0.83,0.69,0.66),white,lit);
-            c = mix(c,skin,0.78) + pigment*float3(0.11,0.045,0.025)*(1.0-facing);
-            c += 0.066 * white * smoothstep(0.84,0.93,sheen)*lit + ice*rim*0.095;
-            ink = 0.36;
+            // Soft fill from the sky under the helmet, warm bounced light
+            // under the jaw. Keep two broad cel steps over a curved base so
+            // smaller features (eye socket, lips, nose) still read in shade.
+            float wrap = saturate((daylight+0.52)*0.66);
+            float tone = 0.72 + 0.19*wrap + 0.085*smoothstep(-0.19,0.02,daylight)
+                              + 0.075*smoothstep(0.47,0.63,daylight);
+            float3 ambient = mix(float3(0.76,0.58,0.55),float3(0.91,0.84,0.88),0.5+0.5*n.y);
+            float3 skin = pigment * tone * mix(ambient,white,lit);
+            float edge = (1.0-facing)*(1.0-facing);
+            c = skin + pigment*float3(0.105,0.055,0.032)*edge;
+            c += white*(0.05*smoothstep(0.78,0.96,sheen)*lit) + ice*rim*0.095;
+            ink = 0.29;
         } else if ((v.material & 32u) != 0) {
             // A curved sports lens reflects a bright sky above a dark road.
             float horizon = smoothstep(-0.055,0.04,refl.y);
@@ -247,7 +256,12 @@ enum RideShaders {
             float lacquer = carbon ? 0.36 : 1.0;
             float panel = 1.0-smoothstep(0.018,0.085,abs(refl.y-0.54+0.10*refl.x));
             float3 glint = ice*(0.105*key+0.17*panel) + white*0.34*smoothstep(0.91,0.975,sheen);
+            // A narrow skylight follows the curvature of enameled tubes
+            // even as they turn away from the specular highlight.
+            float edge = (1.0-facing)*(1.0-facing);
+            float sky = smoothstep(-0.14,0.5,refl.y);
             c += (glint*lacquer + ice*rim*0.14)*(0.48+0.52*lit);
+            c = mix(c,ice,edge*(0.055+sky*0.18)*lacquer);
             ink = 0.49;
         } else {
             // Diffuse fabric and matte rubber. Keep the rim light broad to
@@ -273,7 +287,7 @@ enum RideShaders {
         if (v.joint == 1) {
             float shade = lambert < -0.3 ? 0.72 : (lambert < 0.24 ? 0.84 : 1.04);
             float3 rock = albedo*shade;
-            float mist = saturate(0.37+distance*0.00014 + view.y*0.00075);
+            float mist = saturate(0.26+distance*0.00027 + view.y*0.00090);
             rock *= 1.0 - f.horizon.w * 0.58;
             return half4(half3(mix(rock,mix(f.horizon.rgb,f.zenith.rgb,0.28),mist)),1);
         }
@@ -285,19 +299,45 @@ enum RideShaders {
                      : float3(0.59,0.70,0.82);
         float3 nLight = n*sign(lambert);
         float lit = f.eye.w > 0 && distance < 82.0 ? sunlight(f.light*float4(v.world+nLight*0.05,1),shadow,0.00024) : 1;
-        lit = mix(lit,0.87,f.atmosphere.x*0.68);
-        if (v.joint == 0 && f.eye.w != 0) albedo *= 1.0 - f.atmosphere.z*0.14;
+        float overcast = f.atmosphere.x*0.68;
+        lit = mix(lit,0.87,overcast);
+        light = mix(light,float3(0.86,0.90,0.96),overcast);
+        // World-space grain gives a cue to speed without a texture fetch.
+        // Fade fine detail before the view foreshortens it into shimmer.
+        float wet = 0.0;
+        if (v.joint == 0 && f.eye.w != 0) {
+            albedo *= 1.0 - f.atmosphere.z*0.14;
+            if (n.y > 0.80 && distance < 65.0 && v.material == 0) {
+                float2 p = v.world.xz;
+                float patch = cloudLayer(p*0.48);
+                float detail = 1.0-smoothstep(0.008,0.035,max(fwidth(p.x),fwidth(p.y)));
+                float2 skew = float2(p.x+0.65*p.y,p.y-0.65*p.x);
+                float grain = (cloudLayer(skew*26.0)-0.5)*detail;
+                float fade = 1.0-smoothstep(26.0,65.0,distance);
+                albedo *= 1.0 + ((patch-0.5)*0.063 + grain*0.048)*fade;
+                wet = f.atmosphere.z*fade*smoothstep(0.32,0.73,patch);
+            }
+        }
         float3 local = (f.bike * float4(v.world,1)).xyz;
         if (dot(local,local) < 10.0) {
             float riderLight = sunlight(f.bikeLight*float4(v.world+nLight*0.0045,1),bike,0.00054);
-            lit = min(lit, f.eye.w == 0 ? mix(0.45,1.0,riderLight) : riderLight);
+            float ambient = f.eye.w == 0 ? 0.45 : overcast*0.78;
+            lit = min(lit, mix(ambient,1.0,riderLight));
             if (v.joint == 0) {
                 float2 offset = local.xz * float2(3.2,0.93);
-                albedo *= 1.0-0.20*exp(-dot(offset,offset)*1.8);
+                // Concentrate occlusion at the tire patches. The ground
+                // moves away from the bike on bridges and steep slopes.
+                float2 patch = float2(local.x*14.0,(abs(local.z)-0.50)*6.8);
+                float occlusion = 0.22*exp(-dot(offset,offset)*1.8) + 0.45*exp(-dot(patch,patch));
+                albedo *= 1.0 - occlusion*(1.0-smoothstep(0.06,0.32,abs(local.y)));
             }
         }
         float bounce = smoothstep(0.06,0.65,-lambert)*0.33;
         float3 color = albedo*light*mix(float3(0.61,0.70,0.83),float3(1),max(bounce,lit));
+        if (wet > 0) {
+            float angle = 1.0-saturate(dot(n,view/max(0.001,distance)));
+            color = mix(color,f.horizon.rgb,wet*angle*angle*(0.14+0.25*lit));
+        }
         if (v.joint > 3) {
             color = riderSurface(v,albedo,n,view/max(0.001,distance),f.sun.xyz,lit,color);
         }
@@ -309,23 +349,43 @@ enum RideShaders {
             color *= 1.0 - night;
             color += albedo*glow*0.55;
         }
-        if (v.material == 2) {
-            color = mix(color,float3(1.0,0.79,0.39),f.atmosphere.y*0.91);
-        } else if (v.material == 4) {
-            float2 cell = float2(dot(v.world.xz,float2(n.z,-n.x))/3.2,v.world.y/3.3);
-            float2 delta = abs(fract(cell)-0.5);
-            float pane = 1.0-smoothstep(0.22,0.32,max(delta.x,delta.y));
-            float on = step(0.6,hashCell(floor(cell)));
-            float3 glass = mix(float3(0.19,0.30,0.41),float3(1.0,0.76,0.35),on*f.atmosphere.y);
-            color = mix(color,glass,pane*0.82);
+        // Street windows share the sky palette. Grazing angles see more
+        // reflected light, upper stories clear the opposite roof line and
+        // a subset of the panes switch to warm interiors after dark.
+        if (v.joint == 0 && (v.material == 2 || v.material == 6 || v.material == 4)) {
+            float3 ray = -view/max(0.001,distance);
+            float3 reflection = reflect(ray,n);
+            float sky = smoothstep(0.04,0.40,reflection.y);
+            float fresnel = 1.0-saturate(abs(dot(ray,n)));
+            float3 tint = mix(f.horizon.rgb,f.zenith.rgb,saturate(0.20+0.74*reflection.y));
+            float3 glass = mix(float3(0.12,0.18,0.27)*(1.0-f.horizon.w*0.68),tint,
+                               0.06+0.46*sky+0.24*fresnel*fresnel);
+            float on = v.material == 2 ? 1.0 : 0.0;
+            float pane = 1.0;
+            if (v.material == 4) {
+                float2 cell = float2(dot(v.world.xz,float2(n.z,-n.x))/3.2,v.world.y/3.3);
+                float2 delta = abs(fract(cell)-0.5);
+                float width = clamp(max(fwidth(cell.x),fwidth(cell.y)),0.055,0.25);
+                pane = 1.0-smoothstep(0.27-width,0.27+width,max(delta.x,delta.y));
+                on = step(0.6,hashCell(floor(cell)));
+            } else {
+                glass = mix(color,glass,0.57+0.19*fresnel);
+            }
+            glass = mix(glass,float3(1.0,0.78,0.41),on*f.atmosphere.y*0.90);
+            color = mix(color,glass,pane);
         } else if (v.material == 8) {
             float3 lake = ocean(v.world,distance,f)*float3(0.74,0.81,0.91);
             color = mix(color,lake*(1.0-f.atmosphere.y*0.64),0.66);
         }
         if (distance > 12.0) {
-            float fog = smoothstep(12.0,485.0,distance);
-            float3 haze = mix(f.horizon.rgb,f.zenith.rgb,0.16+fog*0.32);
-            color = mix(color,haze,pow(fog,0.84));
+            // First separate successive blocks with a thin blue veil,
+            // then merge distant silhouettes into the horizon. Rain and
+            // low cloud shorten visibility without whitening the foreground.
+            float depth = (distance-12.0)*(1.0+f.atmosphere.z*0.87+f.atmosphere.x*0.16);
+            float fog = smoothstep(0.0,473.0,depth);
+            float veil = 0.19*smoothstep(0.0,118.0,depth);
+            float3 haze = mix(f.horizon.rgb,f.zenith.rgb,0.32-fog*0.12);
+            color = mix(color,haze,mix(veil,1.0,fog));
         }
         return half4(half3(color),1);
     }
