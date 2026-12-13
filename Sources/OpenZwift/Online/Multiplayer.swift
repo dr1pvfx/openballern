@@ -13,19 +13,21 @@ final class Multiplayer: ObservableObject {
     @Published var room = "" {
         didSet {
             if room.uppercased() != oldValue.uppercased() {
-                shareLocation = false
                 allowFriendsToJoin = false
             }
         }
     }
     @Published var banded = false
     @Published var participate = false {
-        didSet { if !participate { shareLocation = false; allowFriendsToJoin = false; voice.stop() } }
-    }
-    @Published var shareLocation = false {
-        didSet { if !shareLocation && !locations.isEmpty { locations = [] } }
+        didSet {
+            if !participate {
+                allowFriendsToJoin = false
+                if riding { finish() } else { voice.stop() }
+            }
+        }
     }
     @Published private(set) var locations: [RealLocation] = []
+    @Published private(set) var courseLocations: [CourseLocation] = []
     @Published private(set) var identity: OnlineIdentity?
     @Published private(set) var connecting = false
     @Published private(set) var error: String?
@@ -80,12 +82,9 @@ final class Multiplayer: ObservableObject {
     private var lastPacket = 0.0, lastSent = -Double.infinity, retryAt = 0.0, retryDelay = 1.0
     private var cheerUntil = 0.0, nextCheer = 0.0
     private var inactive = true, sending = false
-    private var mapRoom = "", mapTrackID: String?
+    private var mapRoom = "", mapWorld: RideWorld?
     private var previousLobby: (room: String, banded: Bool, participate: Bool)?
-    private var sharing: Bool {
-        shareLocation && !inactive && riding && enabled && mapTrackID != nil &&
-        !room.isEmpty && room.uppercased() == mapRoom
-    }
+    private var lastMapPacket = 0.0
     private var now: Double { ProcessInfo.processInfo.systemUptime }
 
     init(session: URLSession = .multiplayerSession()) { self.session = session }
@@ -100,7 +99,8 @@ final class Multiplayer: ObservableObject {
     func requestBlock(_ id: String) {
         guard riding, id != identity?.id, blocks.allows(id),
               let name = riders.first(where: { $0.id == id })?.name ??
-                locations.first(where: { $0.id == id })?.name else { return }
+                locations.first(where: { $0.id == id })?.name ??
+                courseLocations.first(where: { $0.id == id })?.name else { return }
         voice.release()
         blockCandidate = BlockTarget(id: id, name: name, session: generation)
     }
@@ -113,6 +113,7 @@ final class Multiplayer: ObservableObject {
         voice.exclude(target.id)
         riders.removeAll { $0.id == target.id }
         locations.removeAll { $0.id == target.id }
+        courseLocations.removeAll { $0.id == target.id }
         if var current = state {
             blocks.filter(&current)
             state = current
@@ -214,14 +215,10 @@ final class Multiplayer: ObservableObject {
 
     func start(ride: Ride) {
         guard !riding else { return }
-        guard enabled, let server, let identity else {
-            shareLocation = false
-            return
-        }
+        guard enabled, let server, let identity else { return }
         roaming = ride.roam != nil
         mapRoom = room.uppercased()
-        mapTrackID = mapRoom.isEmpty ? nil : ride.world.track?.id
-        if mapTrackID == nil { shareLocation = false }
+        mapWorld = ride.world
         endpoint = server.rideRequest(ride, token: identity.token, room: room, banded: banded)
         riding = true
         retryDelay = 1
@@ -233,7 +230,8 @@ final class Multiplayer: ObservableObject {
         // Build this opt-in at every upgrade, including a reconnect after
         // the rider changed visibility during a network interruption.
         let channel = session.webSocketTask(with: endpoint.allowingFriendJoin(friendAccess == true))
-        channel.maximumMessageSize = 128 * 1024
+        // A shared map snapshot can contain the server's full rider limit.
+        channel.maximumMessageSize = 4 * 1024 * 1024
         socket = channel
         lastPacket = now
         lastSent = -.infinity
@@ -267,6 +265,20 @@ final class Multiplayer: ObservableObject {
             cheerRiderID = id
             cheerMessage = name + " cheered you!"
             cheerUntil = now + 3
+        case .map(let snapshot):
+            guard riding, enabled, state?.liveMap == true, let world = mapWorld else { return }
+            lastMapPacket = now
+            if world.track == nil {
+                var seen = Set<String>()
+                let visible = (snapshot.course ?? []).filter {
+                    $0.id != identity?.id && (1...128).contains($0.id.utf8.count) &&
+                    (1...30).contains($0.name.count) && (0..<world.length).contains($0.distance) &&
+                    blocks.allows($0.id) && seen.insert($0.id).inserted
+                }
+                if courseLocations != visible { courseLocations = visible }
+            } else {
+                updateLocations(snapshot.locations ?? [])
+            }
         case .state(var value):
             blocks.filter(&value)
             lastPacket = now
@@ -280,15 +292,23 @@ final class Multiplayer: ObservableObject {
                 next.resolveDesign(previous:previous.first { $0.id == peer.id }?.sharedKit)
                 return next
             }
-            var seen = Set<String>()
-            let markers = sharing && value.mapAvailable == true ? value.locations ?? [] : []
-            let visible = markers.prefix(64).filter {
-                $0.valid && $0.id != identity?.id && seen.insert($0.id).inserted
+            if value.liveMap != true {
+                lastMapPacket = now
+                let markers = enabled && !inactive && mapWorld?.track != nil && value.mapAvailable == true
+                    ? value.locations ?? [] : []
+                updateLocations(markers)
             }
-            if locations != visible { locations = visible }
             value.locations = nil
             state = value
         }
+    }
+
+    private func updateLocations(_ markers: [RealLocation]) {
+        var seen = Set<String>()
+        let visible = markers.filter {
+            $0.valid && $0.id != identity?.id && blocks.allows($0.id) && seen.insert($0.id).inserted
+        }
+        if locations != visible { locations = visible }
     }
 
     private func lost(_ channel: URLSessionWebSocketTask) {
@@ -316,7 +336,7 @@ final class Multiplayer: ObservableObject {
     }
 
     func tick(ride: Ride, paused: Bool, desktop: Bool = false) {
-        guard riding else { return }
+        guard riding, enabled else { return }
         let time = now
         if cheerMessage != nil && time >= cheerUntil { cheerMessage = nil }
         guard let channel = socket else {
@@ -326,10 +346,13 @@ final class Multiplayer: ObservableObject {
         if time - lastPacket > 7 { lost(channel); return }
         let changed = inactive != paused
         inactive = paused
-        let canChat = !paused && !desktop && !roaming && enabled && voice.preferences.enabled &&
+        let canChat = !paused && !desktop && !roaming && voice.preferences.enabled &&
             state?.voiceAvailable == true && time - lastPacket < 3
         if !canChat { voice.stop() }
-        if (paused || time - lastPacket >= 3) && !locations.isEmpty { locations = [] }
+        if time - lastMapPacket >= 3 || (paused && state?.liveMap != true) {
+            if !locations.isEmpty { locations = [] }
+            if !courseLocations.isEmpty { courseLocations = [] }
+        }
         guard !sending, changed || time - lastSent >= 0.25 else { return }
         lastSent = time
         sending = true
@@ -337,14 +360,15 @@ final class Multiplayer: ObservableObject {
         if canChat { voice.prepare(&tick, ride: ride, riders: riders, now: time) }
         tick.friends = friendAccess
         if state?.designs == true { tick.design = designSender.update(ride.rider) }
-        if sharing, state?.mapAvailable == true, let track = ride.world.track, track.id == mapTrackID,
-           let point = ride.location {
-            if (-90...90).contains(point.latitude), (-180...180).contains(point.longitude) {
-                tick.latitude = point.latitude
-                tick.longitude = point.longitude
-            }
+        let liveMap = state?.liveMap == true
+        if liveMap { tick.liveMap = true }
+        if liveMap || (!paused && state?.mapAvailable == true),
+           let track = ride.world.track, track.id == mapWorld?.track?.id, let point = ride.location,
+           (-90...90).contains(point.latitude), (-180...180).contains(point.longitude) {
+            tick.latitude = point.latitude
+            tick.longitude = point.longitude
         }
-        send(tick, on: channel, tick: true, containsLocation: tick.latitude != nil, sharesRide: tick.friends == true)
+        send(tick, on: channel, tick: true, sharesRide: tick.friends == true)
     }
 
     func cheer(_ peer: OnlineRider) {
@@ -357,14 +381,14 @@ final class Multiplayer: ObservableObject {
     }
 
     private func send<T: Encodable>(_ value: T, on channel: URLSessionWebSocketTask, tick: Bool = false,
-                                    containsLocation: Bool = false, sharesRide: Bool = false) {
+                                    sharesRide: Bool = false) {
         guard let data = try? JSONEncoder().encode(value) else {
             if tick { sending = false }
             return
         }
         Task { [weak self] in
             guard self?.socket === channel else { return }
-            if (containsLocation && self?.sharing != true) || (sharesRide && self?.friendAccess != true) {
+            if (tick && self?.enabled != true) || (sharesRide && self?.friendAccess != true) {
                 self?.sending = false
                 return
             }
@@ -377,23 +401,23 @@ final class Multiplayer: ObservableObject {
 
     func finish() {
         allowFriendsToJoin = false
-        if let previous = previousLobby {
-            room = previous.room
-            banded = previous.banded
-            participate = previous.participate
-            previousLobby = nil
+        if riding {
+            riding = false
+            reconnecting = false
+            endpoint = nil
+            cheerMessage = nil
+            nextCheer = 0
+            close(finished: true)
         }
-        shareLocation = false
         mapRoom = ""
         roaming = false
-        mapTrackID = nil
-        guard riding else { return }
-        riding = false
-        reconnecting = false
-        endpoint = nil
-        cheerMessage = nil
-        nextCheer = 0
-        close(finished: true)
+        mapWorld = nil
+        if let previous = previousLobby {
+            previousLobby = nil
+            room = previous.room
+            banded = previous.banded
+            if participate { participate = previous.participate }
+        }
     }
 
     private func close(finished: Bool) {
@@ -405,6 +429,8 @@ final class Multiplayer: ObservableObject {
         receiver = nil
         state = nil
         locations = []
+        courseLocations = []
+        lastMapPacket = 0
         designSender = DesignSender()
         riders = []
         inactive = true
@@ -570,13 +596,12 @@ extension Multiplayer {
     }
 
     /// Apply a join only when the game is ready to start. A private room
-    /// granted for one ride is cleared on finish. Map consent is independent.
+    /// granted for one ride is cleared on finish.
     @discardableResult
     func apply(_ join: RideJoin) -> Bool {
         guard !riding, identity?.guest == false, join.generation == generation else { return false }
         if previousLobby == nil { previousLobby = (room, banded, participate) }
         allowFriendsToJoin = false
-        shareLocation = false
         room = join.room
         banded = join.band
         participate = true
