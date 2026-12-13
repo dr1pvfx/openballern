@@ -32,7 +32,7 @@ func request(a *app, method, path, byteRange string) *httptest.ResponseRecorder 
 
 func TestSiteBoundaryAndHeaders(t *testing.T) {
 	a, dir := siteFixture(t)
-	for _, name := range []string{"index.html", "style.css", "ride.js", "assets/photo.png", "assets/font.woff2",
+	for _, name := range []string{"index.html", "connections.html", "style.css", "ride.js", "assets/photo.png", "assets/font.woff2",
 		".env", "assets/.hidden/key.js", "assets/db.sqlite", "private.js", "v1/me", "health", "status"} {
 		file := filepath.Join(dir, name)
 		if err := os.MkdirAll(filepath.Dir(file), 0700); err != nil {
@@ -47,7 +47,7 @@ func TestSiteBoundaryAndHeaders(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	for _, path := range []string{"/", "/index.html", "/style.css", "/ride.js", "/assets/photo.png", "/assets/font.woff2"} {
+	for _, path := range []string{"/", "/index.html", "/connections", "/style.css", "/ride.js", "/assets/photo.png", "/assets/font.woff2"} {
 		w := request(a, "GET", path, "")
 		if w.Code != 200 || !strings.HasPrefix(w.Body.String(), "fixture:") ||
 			!strings.Contains(w.Header().Get("Content-Security-Policy"), "script-src 'self'") ||
@@ -55,7 +55,7 @@ func TestSiteBoundaryAndHeaders(t *testing.T) {
 			t.Fatalf("unsafe or missing site response %s (HTTP %d)", path, w.Code)
 		}
 	}
-	for _, path := range []string{"/.env", "/assets/", "/assets/.hidden/key.js", "/assets/%2ehidden/key.js", "/assets/db.sqlite",
+	for _, path := range []string{"/.env", "/connections.html", "/assets/", "/assets/.hidden/key.js", "/assets/%2ehidden/key.js", "/assets/db.sqlite",
 		"/assets/../private.js", "/assets/%2e%2e/private.js", "/assets/%2e%2e%2fprivate.js", "/private.js", "/assets/in.js",
 		"/assets/out.js", "/assets/hidden/key.js", "/v1/unknown", "/" + releaseFile} {
 		if got := request(a, "GET", path, ""); got.Code != 404 {

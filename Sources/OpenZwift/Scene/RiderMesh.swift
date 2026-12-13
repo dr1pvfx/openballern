@@ -27,12 +27,13 @@ struct RiderMesh {
     var skin: UInt32 { (kit.designRGB("skinColor") ?? kit.skin.rgb) | 0x40000000 }
 
     struct Ring {
-        var y, w, d, z, tilt, x, front, back: Float
+        var y, w, d, z, tilt, x, front, back, roll: Float
         var fabric: UInt32?
         init(_ y: Float, _ w: Float, _ d: Float, _ z: Float = 0, _ fabric: UInt32? = nil,
-             tilt: Float = 0, x: Float = 0, front: Float = 0, back: Float = 0) {
+            tilt: Float = 0, x: Float = 0, front: Float = 0, back: Float = 0, roll: Float = 0) {
             (self.y,self.w,self.d,self.z,self.fabric) = (y,w,d,z,fabric)
             (self.tilt,self.x,self.front,self.back) = (tilt,x,front,back)
+            self.roll = roll
         }
 
         // Separate the scapulae, calf heads etc. with broad lobes on either
@@ -40,19 +41,20 @@ struct RiderMesh {
         func surface(_ u: Float, _ f: Float) -> V3 {
             let contour = (f < 0 ? front : back) * u*u*f*f
             let depth = d*f + (f < 0 ? -contour : contour)
-            return V3(x+u*w,y+tilt*f,z+depth)*0.001
+            return V3(x+u*w,y+tilt*f+roll*u,z+depth)*0.001
         }
 
         func normalTangent(_ u: Float, _ f: Float) -> V3 {
             let derivative = 2*u*f*(u*u-f*f)
             let slope = derivative * (f < 0 ? -front : back)
-            return V3(-w*f,tilt*u,d*u+slope)
+            return V3(-w*f,tilt*u-roll*f,d*u+slope)
         }
 
         func scaled(_ factor: Float) -> Ring {
             var row = self
             row.y *= factor
             row.tilt *= factor
+            row.roll *= factor
             return row
         }
 
@@ -61,7 +63,7 @@ struct RiderMesh {
             func lerp(_ a: Float, _ b: Float) -> Float { a + (b-a)*f }
             return Ring(height,lerp(w,other.w),lerp(d,other.d),lerp(z,other.z),fabric,
                         tilt:lerp(tilt,other.tilt),x:lerp(x,other.x),
-                        front:lerp(front,other.front),back:lerp(back,other.back))
+                        front:lerp(front,other.front),back:lerp(back,other.back),roll:lerp(roll,other.roll))
         }
     }
 
@@ -160,10 +162,10 @@ struct RiderMesh {
             Ring(-94,114*p,95*rear,21,tilt:5,back:19),
             Ring(-81,132*p,111*rear,19,tilt:12,back:24),
             Ring(-67,149*p,123*rear,17,tilt:22,back:29),
-            Ring(-51,158*p,129*rear,15,tilt:36,back:32),
-            Ring(-34,164*p,130*rear,11,tilt:50,back:33),
-            Ring(-15,166*p,119*rear,8,tilt:65,back:31),
-            Ring(3,167*p,102*rear,3,tilt:75,back:26)
+            Ring(-51,158*p,129*rear,15,tilt:36,back:37),
+            Ring(-34,163*p,130*rear,11,tilt:50,back:42),
+            Ring(-15,166*p,120*rear,8,tilt:65,back:40),
+            Ring(3,167*p,106*rear,3,tilt:75,back:34)
         ]
         let w = shape.waist, a = shape.abdomen
         let c = shape.chest, d = shape.depth, neck = shape.neck
@@ -172,35 +174,41 @@ struct RiderMesh {
         let mid = 0.57*p + 0.43*w
         let ribs = 0.5*(w+c)
         let inward = (a > 1 ? 51 : 18) * (a - 1)
-        let scapula = 24 * shape.definition
+        // A broad curve from the rear pockets into the rib cage, then
+        // two shoulder blades rolling forward on either side of the spine.
+        let scapula = 22 + 24 * shape.definition
         var rows = [
-            Ring(35,166*p,117*rear,11,tilt:-18,back:18),
-            Ring(55,164*p,113*rear,14,tilt:-6,back:14),
-            Ring(79,161*p,111*rear,14,kit.designRGB("hemColor") ?? ink,tilt:1,back:10),
-            Ring(93,158*p,110*rear,14-inward*0.19,jersey,tilt:3,back:8),
-            Ring(120,151*mid,108*(a+rear)*0.5,16-inward*0.5,tilt:4,back:6),
-            Ring(153,144*(mid+w)*0.5,109*a,16-inward,back:6),
-            Ring(186,139*w,111*a,18-inward,back:8),
-            Ring(226,136*w,111*a,24-inward,back:10),
-            Ring(275,140*w,113*a,30-inward,back:11),
-            Ring(325,150*ribs,112*(a+d)*0.5,43-inward*0.5,back:13),
-            Ring(376,161*c,115*d,49,front:9,back:16),
-            Ring(414,171*c,118*d,48,front:18,back:scapula),
-            Ring(453,177*c,120*d,40,front:22,back:scapula),
-            Ring(490,184*c,117*d,28,front:22,back:scapula),
-            Ring(521,189*c,110*d,17,front:15,back:scapula),
-            Ring(548,186*c,99*d,9,front:8,back:18),
-            Ring(568,172*c,88*d,2,back:14),
-            Ring(583,152*c,77*d,-1,style == "Crew" ? collar : nil,back:8),
-            Ring(597,115*c,68*neck,-2), Ring(611,82*neck,63*neck,3),
-            Ring(616,76*neck,61*neck,5,collar), Ring(629,73*neck,60*neck,8)
+            Ring(35,166*p,119*rear,13,tilt:-18,back:25),
+            Ring(55,164*p,116*rear,16,tilt:-6,back:20),
+            Ring(79,161*p,113*rear,20,kit.designRGB("hemColor") ?? ink,tilt:1,back:14),
+            Ring(93,158*p,112*rear,22-inward*0.19,jersey,tilt:3,back:11),
+            Ring(120,151*mid,111*(a+rear)*0.5,26-inward*0.5,tilt:4,back:8),
+            Ring(153,144*(mid+w)*0.5,111*a,30-inward,back:7),
+            Ring(186,139*w,111*a,35-inward,back:8),
+            Ring(226,136*w,111*a,41-inward,back:10),
+            Ring(275,140*w,113*a,46-inward,back:12),
+            Ring(325,150*ribs,114*(a+d)*0.5,49-inward*0.5,back:16),
+            Ring(376,161*c,116*d,49,front:10,back:20),
+            Ring(414,171*c,118*d,46,front:19,back:scapula*0.68),
+            Ring(453,177*c,120*d,39,front:27,back:scapula),
+            Ring(490,183*c,118*d,31,front:27,back:scapula),
+            Ring(521,187*c,113*d,23,front:20,back:scapula),
+            Ring(548,183*c,104*d,17,tilt:2,front:13,back:scapula*0.89),
+            Ring(568,174*c,95*d,11,tilt:5,front:6,back:33),
+            Ring(583,158*c,85*d,7,style == "Crew" ? collar : nil,tilt:7,back:26),
+            Ring(597,130*c,73*neck,6,tilt:9,back:17),
+            Ring(611,92*neck,65*neck,7,tilt:9,back:8),
+            Ring(616,76*neck,62*neck,8,collar,tilt:9),
+            Ring(629,73*neck,60*neck,9,tilt:8)
         ]
-        if style == "High" { rows += [Ring(644,70*neck,61*neck,14), Ring(655,69*neck,60*neck,17)] }
+        if style == "High" {
+            rows += [Ring(644,70*neck,61*neck,14,tilt:6), Ring(655,69*neck,60*neck,17,tilt:4)]
+        }
         sweep(&m,shorts,rows.map { $0.scaled(size.torso) },n:32,pelvis:pelvis)
         let base = 610*size.torso
         sweep(&m,skin,[
-            Ring(base-12,71*neck,60*neck), Ring(base+16,66*neck,56*neck,8),
-            Ring(base+43,60*neck,54*neck,17), Ring(base+85,60*neck,55*neck,23),
+            Ring(base-12,71*neck,60*neck,6), Ring(base+16,67*neck,56*neck,10,front:8),
+            Ring(base+43,59*neck,53*neck,17,front:13), Ring(base+85,58*neck,54*neck,23,front:7),
             Ring(base+118,59*neck,59*neck,30), Ring(base+136,28,32,34)
         ],n:18)
         jerseyArt(&m,rows)

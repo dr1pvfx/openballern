@@ -1,0 +1,72 @@
+:root { --max: 1140px; --night: #090b17; --accent: var(--hot, #ff7628) }
+.wrap { width: min(var(--max), 100% - 2 * var(--gutter, var(--edge))); margin-inline: auto }
+header, footer { color: white; background-color: var(--night) }
+.light { color: var(--ink); background: var(--paper); color-scheme: light }
+header {
+  background:
+    linear-gradient(90deg, var(--night) 34%, #090b17e8 42%, transparent 76%),
+    linear-gradient(#090b17eb, #090b170d 65%, #090b17a6),
+    var(--night) url(midnight.png) right 57% / max(66vw, 940px) auto no-repeat;
+}
+.headline { padding-block: 1.6rem 3.2rem }
+h1 { margin-block: .9rem; font-size: clamp(2.6rem, 9.5vw, 5.7rem); font-style: italic; line-height: 1; letter-spacing: -.065em }
+.headline p { font-size: 1.15rem; max-width: 28rem; text-wrap: balance; color: #e0e1e9 }
+.columns { display: grid; grid-template-columns: minmax(0, 1.18fr) minmax(0, 1fr); gap: 8%; padding-block: clamp(2.5rem, 5vw, 5rem) }
+section { scroll-margin-block: 1.5rem }
+h2 { font-size: clamp(2rem, 3.8vw, 2.8rem); margin: 0; font-style: italic; line-height: 1; letter-spacing: -.055em }
+.light p { font-size: 1rem; margin-top: .75rem }
+#calendar, #upload { border-bottom: 1px solid var(--line); padding-bottom: 2rem; margin-bottom: 2rem }
+#upload { border: 0; margin: 2rem 0 0; padding: 0 }
+.row, .controls { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem 1.2rem }
+.row { justify-content: space-between }
+.controls { margin-top: 1.25rem }
+#member > .row:first-child { margin-bottom: 1.25rem }
+#identity { overflow-wrap: anywhere; font: bold .98rem var(--mono) }
+#providers { margin-top: 1.2rem }
+#providers .row { padding-block: .9rem; border-top: 1px solid var(--line) }
+#providers .row:last-child { border-bottom: 1px solid var(--line) }
+#providers strong, #manual li a { display: block; font-size: 1.12rem; font-weight: 700; color: var(--ink); letter-spacing: -.025em }
+#providers span, #manual li, small { color: #505568; font-size: .93rem; font-weight: 400 }
+#providers span { display: block; max-width: 36ch; overflow-wrap: anywhere }
+#providers .connected { color: #106442 }
+#manual ul { list-style: none; padding: 0; margin-block: 1.25rem; border-bottom: 1px solid var(--line) }
+#manual li { border-top: 1px solid var(--line); padding-block: .7rem }
+#manual li a { text-decoration: none }
+#manual li a::after { content: "↗"; float: right; color: #a63c00 }
+#manual a:hover { color: #a63c00; text-decoration: underline }
+label { display: block; font-weight: 600; margin-top: 1.1rem }
+input, select { margin-top: .35rem; padding: .67rem .8rem; width: 100%; display: block; font: inherit; font-weight: 400; color: inherit; background: white; border-radius: 5px; border: 1px solid #838894 }
+input[type=file] { font-size: .94rem }
+input::file-selector-button { font: inherit; cursor: pointer; margin-right: .5rem }
+:focus-visible { outline-color: #0478b8 }
+button { min-height: 44px; font-size: 1rem; font-weight: 600 }
+button:disabled { opacity: .6; cursor: wait }
+.cta { padding: .68rem 1.4rem; min-height: 3rem }
+.secondary { padding: .5rem 1rem; border: 1px solid var(--ink); border-radius: 6px }
+.secondary:hover { background: var(--ink); color: white }
+.link { text-decoration: underline; text-underline-offset: .23em; text-decoration-thickness: 1px }
+.link:hover { color: #a63c00 }
+.light .warning { font-size: .93rem; background: #ffe9d9; color: #342926; border-left: 4px solid var(--accent); margin: 1.2rem 0; padding: .85rem 1rem }
+.light [role=status] { color: #106442; overflow-wrap: anywhere; font-weight: 500 }
+.light [role=status]:empty { margin: 0 }
+.light [role=status].error { color: #a22711 }
+
+@media (max-width: 1130px) {
+  header { background-position: center, center, calc(50% + 20vw) 57% }
+}
+@media (max-width: 800px) {
+  .headline p { max-width: 65%; font-size: 1rem }
+  .columns { grid-template-columns: minmax(0, 1fr); gap: 2.4rem }
+  #manual, #calendar { padding-top: 2rem; border-top: 1px solid var(--line) }
+  #calendar { border-bottom: 0; padding-bottom: 0 }
+}
+@media (max-width: 540px) {
+  .headline { padding-block: 1rem 2rem }
+  .headline p { max-width: 100% }
+  header {
+    background-position: 55% 60%;
+    background-size: cover;
+    background-image: linear-gradient(90deg, var(--night), #090b1770), linear-gradient(#090b1799, #090b17b3), url(midnight.png);
+  }
+  .top .text-link { font-size: .86rem }
+}

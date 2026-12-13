@@ -9,6 +9,7 @@ import (
 var assets embed.FS
 
 func (a *app) statusPage() {
+	a.mapRoutes()
 	for path, mime := range map[string]string{
 		"index.html": "text/html; charset=utf-8", "status.js": "text/javascript; charset=utf-8",
 		"status.css": "text/css; charset=utf-8", "pack.png": "image/png", "icon.svg": "image/svg+xml",
