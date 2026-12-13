@@ -1,0 +1,35 @@
+from pathlib import Path
+import runpy
+import tempfile
+import unittest
+
+
+builder = runpy.run_path(str(Path(__file__).parents[1] / "map-tiles.py"))
+
+
+class MapTilesTests(unittest.TestCase):
+    def regions(self, points):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp, "test.gpx")
+            track = "".join(f'<trkpt lat="{lat}" lon="{lon}"/>' for lat, lon in points)
+            path.write_text(f'<gpx xmlns="urn:example"><trk><trkseg>{track}</trkseg></trk></gpx>')
+            return builder["regions"]([path])
+
+    def test_intermediate_tiles_and_wrapping(self):
+        points = [(53.558, 10), (53.62, 10)]
+        tiles = self.regions(points)
+        self.assertIn((8647, 5292), tiles)
+        self.assertEqual(self.regions(points[::-1]), tiles)
+        self.assertEqual({x for x, y in self.regions([(0, 179.999), (0, -179.999)])}, {0, 16383})
+
+    def test_dem_uses_neighbor_pixels_for_shared_edges(self):
+        self.assertEqual(builder["terrain_keys"](0, 0), {(4095, 0), (0, 0)})
+        self.assertEqual(builder["terrain_keys"](5, 6), {(1, 1)})
+        self.assertEqual(builder["terrain_keys"](4, 4), {(0, 0), (0, 1), (1, 0), (1, 1)})
+
+    def test_only_mapped_features(self):
+        kind = builder["category"]
+        self.assertEqual(kind("transportation", {"class": "cycleway"}), "cycleway")
+        self.assertIsNone(kind("transportation", {"class": "minor", "brunnel": "tunnel"}))
+        self.assertIsNone(kind("poi", {"class": "shop", "name": "unrelated"}))
+        self.assertEqual(kind("landcover", {"class": "wood"}), "forest")
