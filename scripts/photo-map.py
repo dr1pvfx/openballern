@@ -19,7 +19,7 @@ import zlib
 URL = ('https://www.daten-hamburg.de/opendata/fernerkundung_hoehenmodelle/'
        '3d-mesh/3D-Mesh_HH_2022.zip')
 CREDIT = ('Freie und Hansestadt Hamburg, Landesbetrieb Geoinformation und Vermessung (LGV) · '
-          '3D-Mesh Hamburg 2022 (cropped, coordinates converted, textures repacked) · '
+          '3D-Mesh Hamburg 2022 (cropped, geometry processed, textures repacked) · '
           'https://www.govdata.de/suche/daten/oberflachenmodelle-hamburg-3d-mesh · '
           'dl-de/by-2-0 https://www.govdata.de/dl-de/by-2-0')
 ROOT = '3Dtiles_reduziert-aufgeloest/tileset_reduziert-aufgeloest.json'
@@ -346,7 +346,39 @@ def decode(data, origin, rotation):
     return xyz, uv, indices, image.convert('RGB')
 
 
-def pack(parts, folder, index):
+def remove_fragments(vertices, triangles):
+    """Discard tiny disconnected scan islands while retaining the largest surface."""
+    import numpy as np
+    # Weld only in the connectivity graph. Keeping the original vertices in the
+    # exported mesh preserves discontinuous UVs across texture seams.
+    xyz = vertices[:, :3]
+    snapped = np.rint(xyz * 1000).astype(np.int32)
+    positions, welded = np.unique(snapped, axis=0, return_inverse=True)
+    faces = welded.ravel()[triangles]
+    parents = list(range(len(positions)))
+
+    def root(index):
+        while parents[index] != index:
+            parents[index] = parents[parents[index]]
+            index = parents[index]
+        return index
+
+    for a, b, c in faces.tolist():
+        first = root(a)
+        parents[root(b)] = first
+        parents[root(c)] = first
+    groups = np.array([root(i) for i in faces[:, 0].tolist()])
+    a, b, c = xyz[triangles].transpose(1, 0, 2)
+    areas = np.linalg.norm(np.cross(b - a, c - a), axis=1) * .5
+    totals = np.bincount(groups, weights=areas)
+    keep = (np.bincount(groups) > 16) | (totals >= 160)
+    keep[totals.argmax()] = True
+    kept = triangles[keep[groups]]
+    used, remapped = np.unique(kept, return_inverse=True)
+    return vertices[used], remapped.reshape(-1, 3).astype('<u4')
+
+
+def pack(parts, folder, index, keep_fragments):
     """Combine small neighbouring meshes into one atlas without rescaling UV islands."""
     import numpy as np
     from PIL import Image
@@ -373,6 +405,8 @@ def pack(parts, folder, index):
     triangles = np.concatenate(triangles).astype('<u4')
     if not (1 <= len(vertices) <= 350000 and 1 <= len(triangles) <= 500000):
         raise ValueError('Invalid mesh size')
+    if not keep_fragments:
+        vertices, triangles = remove_fragments(vertices, triangles)
     mesh = folder / f'{index}.mesh'
     jpeg = folder / f'{index}.jpg'
     with mesh.open('wb') as out:
@@ -385,7 +419,7 @@ def pack(parts, folder, index):
     return mesh.stat().st_size + jpeg.stat().st_size
 
 
-def write_pack(entries, output, name):
+def write_pack(entries, output, name, keep_fragments=False):
     """Install only after the whole pack succeeds. Never replace user files."""
     groups = defaultdict(list)
     for (x, y), members in entries.items():
@@ -398,7 +432,7 @@ def write_pack(entries, output, name):
         for key in sorted(groups):
             tile, origin, rotation = frame(key[0] * 2 + 1, key[1] * 2 + 1)
             parts = [decode(a.member(info), origin, rotation) for a, info in groups[key]]
-            size += pack(parts, folder, len(tiles))
+            size += pack(parts, folder, len(tiles), keep_fragments)
             tiles.append(tile)
             if size > 8191 * MIB or len(tiles) > 8192:
                 raise ValueError('Pack too large. Try a shorter course.')
@@ -416,6 +450,7 @@ def main():
     source.add_argument('--gpx', type=Path, help='Local Hamburg GPX track or route')
     source.add_argument('--tiles', type=Path, help='JSON array of [x,y] pairs at zoom 14')
     parser.add_argument('--radius', type=int, default=350, help='GPX buffer in metres (default 350)')
+    parser.add_argument('--keep-fragments', action='store_true', help='Retain isolated scan fragments')
     parser.add_argument('--name', default='Hamburg 3D')
     parser.add_argument('--cache', type=Path, default=Path.home() / '.cache/openballern/photo-map')
     parser.add_argument('--output', type=Path, required=True, help='New photo pack directory')
@@ -444,7 +479,7 @@ def main():
             print(f'Found {len(entries)} of {len(cells)} requested cells', flush=True)
             fetch(source, entries)
             print('Converting geometry and textures…', flush=True)
-            write_pack(entries, args.output, args.name.strip())
+            write_pack(entries, args.output, args.name.strip(), args.keep_fragments)
     except (ValueError, KeyError, IndexError, OSError, requests.RequestException, ET.ParseError,
             zipfile.BadZipFile, struct.error, zlib.error) as error:
         parser.error(str(error))
