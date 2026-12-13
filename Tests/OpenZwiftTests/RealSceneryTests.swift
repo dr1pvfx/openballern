@@ -89,6 +89,99 @@ final class RealSceneryTests: XCTestCase {
         XCTAssertTrue(v.allSatisfy { $0.y == 35 && $0.normal.y > 0 })
     }
 
+    func testEnvelopeColourGlazingAndFacadeBudget() throws {
+        let track = try route()
+        let land = RealSceneryTerrain(track:track,distance:0,at:.zero,tiles:[:],areas:[])
+        let home = RealMapFeature(layer:"building",kind:3,tags:["render_height":"10","colour":"#B94338"],
+                                  paths:[ring(18,18,14)])
+        let base = land.ground((home.lo+home.hi)*0.5)
+        var detailed = WorldMesh(), distant = WorldMesh()
+        var budget = 118_000
+        XCTAssertTrue(RealSceneryMesh.extrude(home,near:25,rider:.zero,on:land,detail:&budget,into:&detailed))
+        let v = detailed.vertices
+        XCTAssertGreaterThan(budget,0)
+        XCTAssertLessThan(budget,118_000)
+        XCTAssertTrue(v.contains { $0.rgb == 0xb94338 })
+        XCTAssertTrue(v.contains { $0.rgb >> 24 == 6 })
+        XCTAssertTrue(v.contains { $0.rgb >> 24 == 2 })
+        XCTAssertTrue(v.contains { (80..<126).contains($0.normal.y) })
+        XCTAssertEqual(try XCTUnwrap(v.map(\.y).max()),Float(base+10),accuracy:0.001)
+        budget = 0
+        XCTAssertTrue(RealSceneryMesh.extrude(home,near:25,rider:.zero,on:land,detail:&budget,into:&distant))
+        XCTAssertLessThan(distant.vertices.count,v.count)
+        XCTAssertTrue(distant.vertices.contains { $0.rgb == 0x04b94338 })
+        XCTAssertEqual(budget,0)
+    }
+
+    func testStreetDecorationsUseTheRealWaysAndDoNotDuplicateMapRoads() throws {
+        let track = try route()
+        let road = [SceneryPoint(15,10),SceneryPoint(15,70)]
+        let cycle = [SceneryPoint(28,0),SceneryPoint(28,70)]
+        let bridge = [SceneryPoint(0,0),SceneryPoint(0,40)]
+        let features = [
+            RealMapFeature(layer:"transportation",kind:2,tags:["class":"minor"],paths:[road]),
+            RealMapFeature(layer:"transportation_name",kind:2,tags:["class":"minor","name":"Alsterweg"],paths:[road]),
+            RealMapFeature(layer:"transportation",kind:2,tags:["class":"path","subclass":"cycleway"],paths:[cycle]),
+            RealMapFeature(layer:"transportation",kind:2,tags:["class":"path","brunnel":"bridge"],paths:[bridge]),
+            RealMapFeature(layer:"poi",kind:1,tags:["subclass":"bus_stop"],paths:[[SceneryPoint(22,15)]])
+        ]
+        let scene = try XCTUnwrap(RealSceneryMesh.build(track:track,distance:0,features:features,tiles:[:],
+                                                       mapped:true,partial:false,revision:0))
+        XCTAssertEqual(scene.mapRoads.count,3)
+        XCTAssertTrue(scene.context.vertices.prefix(scene.shadowStart).contains { $0.rgb == 0xb66553 })
+        let objects = scene.context.vertices.dropFirst(scene.shadowStart)
+        XCTAssertTrue(objects.contains { $0.rgb == 0xf4cb40 })
+        XCTAssertTrue(objects.contains { $0.rgb == 0x194677 })
+        XCTAssertTrue(objects.contains { $0.rgb == 0xfffaeb })
+        XCTAssertTrue(objects.contains { $0.rgb == 0x7f9a99 })
+        XCTAssertTrue(objects.allSatisfy { abs($0.x)>3.8 })
+    }
+
+    func testGroundCoverKeepsItsPositionWhenTerrainRecenters() throws {
+        let track = try route()
+        let garden = RealMapFeature(layer:"landcover",kind:3,tags:["class":"grass","subclass":"garden"],
+                                    paths:[ring(20,30,40)])
+        func vegetation(_ center: SceneryPoint, _ areas: [RealMapFeature]) -> [V3] {
+            let land = RealSceneryTerrain(track:track,distance:0,at:center,tiles:[:],areas:areas)
+            var mesh = WorldMesh()
+            RealSceneryDetails(rider:.zero,land:land).vegetation(areas,into:&mesh)
+            return mesh.vertices.map { V3($0.x,$0.y,$0.z) }
+        }
+        let plants = vegetation(.zero,[garden])
+        XCTAssertFalse(plants.isEmpty)
+        XCTAssertEqual(plants,vegetation(SceneryPoint(6.5,6.5),[garden]))
+        XCTAssertTrue(vegetation(.zero,[]).isEmpty)
+        let pitch = RealMapFeature(layer:"landuse",kind:3,tags:["class":"pitch"],paths:garden.paths)
+        XCTAssertTrue(vegetation(.zero,[garden,pitch]).isEmpty)
+    }
+
+    func testFineGPXShorelineAndNarrowVergeSkipInteriorSeams() throws {
+        let track = try route()
+        let west = RealMapFeature(layer:"water",kind:3,tags:[:],paths:[ring(16,16,20)])
+        let east = RealMapFeature(layer:"water",kind:3,tags:[:],paths:[ring(36,16,20)])
+        let bed = RealMapFeature(layer:"landcover",kind:3,tags:["subclass":"flowerbed"],paths:[ring(13,19.5,2)])
+        let land = RealSceneryTerrain(track:track,distance:0,at:.zero,tiles:[:],areas:[west,east,bed])
+        XCTAssertEqual(land.material(SceneryPoint(14,20)),.flowers)
+        XCTAssertEqual(land.material(SceneryPoint(15.4,20)),.open)
+        XCTAssertEqual(land.material(SceneryPoint(16.7,20)),.water)
+        var mesh = WorldMesh()
+        RealSceneryDetails(rider:.zero,land:land).edges([west,east],into:&mesh)
+        XCTAssertFalse(mesh.vertices.isEmpty)
+        XCTAssertFalse(mesh.vertices.contains { abs($0.x-36)<1 && abs($0.z+26)<8 })
+    }
+
+    func testPavementStopsAtTheCrossingButContinuesOverItsOwnSegments() throws {
+        let track = try route()
+        let land = RealSceneryTerrain(track:track,distance:0,at:.zero,tiles:[:],areas:[])
+        let points = [SceneryPoint(0,-3),SceneryPoint(0,3)]
+        let feature = RealMapFeature(layer:"transportation",kind:2,tags:["class":"path"],paths:[points])
+        let path = try XCTUnwrap(RealSceneryMesh.Way(feature))
+        var street = RealSceneryDetails(rider:.zero,land:land)
+        street.record(points[0],points[1],way:path,wayID:0,lamp:false)
+        XCTAssertEqual(street.exposed(-east*2,east*2,ignoring:0),[0...1])
+        XCTAssertEqual(street.exposed(-east*2,east*2,ignoring:1),[0...0.25,0.75...1])
+    }
+
     func testSceneFitsGPXHeightAndUsesOnlyMappedFeatures() throws {
         let track = try route()
         let street = [SceneryPoint(-45,20),SceneryPoint(45,20)]
