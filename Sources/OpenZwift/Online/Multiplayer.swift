@@ -45,6 +45,14 @@ final class Multiplayer: ObservableObject {
     @Published private(set) var socialError: String?
 
     var enabled: Bool { participate && identity != nil && validRoom }
+    // Route setup can clear an offline preview. Ride participation controls the live map.
+    var shareLocation: Bool {
+        get { riding && enabled }
+        set {
+            if !newValue && !riding { clearMap() }
+        }
+    }
+
     var inScheduledRide: Bool {
         let code = riding ? mapRoom : room.uppercased()
         return code.utf8.count == 16 && code.hasPrefix("OZE") &&
@@ -350,8 +358,7 @@ final class Multiplayer: ObservableObject {
             state?.voiceAvailable == true && time - lastPacket < 3
         if !canChat { voice.stop() }
         if time - lastMapPacket >= 3 || (paused && state?.liveMap != true) {
-            if !locations.isEmpty { locations = [] }
-            if !courseLocations.isEmpty { courseLocations = [] }
+            clearMap()
         }
         guard !sending, changed || time - lastSent >= 0.25 else { return }
         lastSent = time
@@ -428,9 +435,7 @@ final class Multiplayer: ObservableObject {
         socket = nil
         receiver = nil
         state = nil
-        locations = []
-        courseLocations = []
-        lastMapPacket = 0
+        clearMap()
         designSender = DesignSender()
         riders = []
         inactive = true
@@ -453,6 +458,12 @@ final class Multiplayer: ObservableObject {
             channel.cancel(with: .goingAway, reason: nil)
             reader?.cancel()
         }
+    }
+
+    private func clearMap() {
+        if !locations.isEmpty { locations = [] }
+        if !courseLocations.isEmpty { courseLocations = [] }
+        lastMapPacket = 0
     }
 
     func reset() {
