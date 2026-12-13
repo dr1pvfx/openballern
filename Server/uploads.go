@@ -30,7 +30,7 @@ type rideFile struct {
 
 // Check the FIT envelope and CRC before forwarding any bytes. Leave activity
 // decoding to the destination. Read parts directly so files never spill to disk.
-func validFIT(data []byte) bool {
+func validUploadFIT(data []byte) bool {
 	if len(data) < 15 || (data[0] != 12 && data[0] != 14) || string(data[8:12]) != ".FIT" {
 		return false
 	}
@@ -80,7 +80,7 @@ func readFIT(w http.ResponseWriter, r *http.Request) (rideFile, error) {
 			if len(fit.data) > maxFIT {
 				return fit, problem{413, "Choose a FIT file up to 8 MiB."}
 			}
-			if err != nil || !validFIT(fit.data) {
+			if err != nil || !validUploadFIT(fit.data) {
 				return fit, invalid
 			}
 		case "name", "account":

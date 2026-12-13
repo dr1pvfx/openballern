@@ -42,6 +42,13 @@ func TestConnectionWebsite(t *testing.T) {
 	defer site.Close()
 	f.app.site = site
 	f.app.links.origin = f.URL
+	// A server with the companion session API uses its existing sign-in flow.
+	// Seed a fixture so the test never needs an email or a verification code.
+	member := f.member(t, "companion_rider")
+	salt := make([]byte, 16)
+	if _, err := f.app.db.Exec("UPDATE accounts SET salt=?,password_hash=? WHERE id=?", salt, passwordHash("example login", salt), member.ID); err != nil {
+		t.Fatal(err)
+	}
 	cmd := exec.CommandContext(t.Context(), "node", "../scripts/tests/connection-flow.cjs", f.URL, fmt.Sprintf("%x", sampleFIT()))
 	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
 	if err := cmd.Run(); err != nil {

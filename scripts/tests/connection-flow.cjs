@@ -22,11 +22,23 @@ async function flow(browser) {
 
   const page = await context.newPage();
   page.on("dialog", dialog => dialog.accept());
+  const headers = {"X-Companion": "web"};
+  const session = await context.request.get(site + "/v1/session", {headers});
+  if (session.ok()) {
+    const signIn = await context.request.post(site + "/v1/login", {
+      headers, data: {username: "companion_rider", password: "example login"}
+    });
+    assert.equal(signIn.status(), 200);
+  } else {
+    assert.equal(session.status(), 404);
+  }
   await page.goto(site + "/connections");
-  await page.click("#switch-mode");
-  await page.fill("#username", "test_rider");
-  await page.fill("#password", "example login");
-  await page.click("#submit-auth");
+  if (!session.ok()) {
+    await page.click("#switch-mode");
+    await page.fill("#username", "test_rider");
+    await page.fill("#password", "example login");
+    await page.click("#submit-auth");
+  }
 
   const popup = page.waitForEvent("popup");
   await page.click('[aria-label="Connect Strava"]');
@@ -52,7 +64,7 @@ async function flow(browser) {
   await page.click('[aria-label="Disconnect Strava"]');
   await page.getByText("Strava disconnected.").waitFor();
   await page.click("#logout");
-  await page.waitForSelector("#auth");
+  await page.waitForSelector("#member", {state: "hidden"});
 }
 
 (async () => {
