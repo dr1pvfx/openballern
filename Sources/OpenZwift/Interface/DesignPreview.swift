@@ -15,7 +15,6 @@ import SwiftUI
             let paint = DesignCatalog.presets[name] ?? [:]
             let kit = try DesignCatalog.applying(paint.merging([
                 "frameName":"openballern","topTubeName":"A. KIM","decalColor":"#FFFCF1",
-                "jerseyName":"KIM","jerseyNumber":"27","printPanel":"Dark","printColor":"#FFFCF1",
                 "hair":"Curls","beard":"Stubble","glasses":"Shield","lensColor":"#1DE8D2",
                 "expression":"Smile","sleeveLogo":"Bolt","tape":"Chevron","cuffStyle":"Twin",
                 "hubs":"Chris King","computer":"Garmin Edge","tapeColor":"#262034"
@@ -26,6 +25,7 @@ import SwiftUI
             }
             if name == "Aurora" {
                 try panel(game,.jersey,"Colors",directory,"Garage")
+                try panel(game,.jersey,"Details",directory,"Jersey-Details")
                 try panel(game,.bike,"Wheels",directory,"Wheels")
                 try panel(game,.bike,"Drive",directory,"Drive")
                 try panel(game,.bike,"Hubs",directory,"Freehubs")
