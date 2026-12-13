@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Camera-relative precipitation for either Real Life renderer. Each drop
+/// Camera-relative precipitation for GPX and free-roam rides. Each drop
 /// has its own short flight, so turning after an hour of riding only changes
 /// the drift within that flight. No particle history survives a dry spell.
 struct PrecipitationField {
@@ -72,7 +72,7 @@ struct PrecipitationField {
 extension Game {
     var visiblePrecipitation: PrecipitationField? {
         guard active, !desktopActive, liveEarth, ride.roam?.ready != false else { return nil }
-        return PrecipitationField(ride:ride, sideView:graphicsMode == .game && camera == 4)
+        return PrecipitationField(ride:ride, sideView:camera == 4)
     }
 }
 

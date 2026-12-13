@@ -63,6 +63,34 @@ final class LiveRainTests: XCTestCase {
         XCTAssertEqual(ride.target,target)
     }
 
+    func testClearingShowerRestoresDrySpeedAndSoundDuringARide() throws {
+        var ride = Ride(rider:Rider(),source:.bluetooth,mode:.free,world:.real(try route()))
+        let input = SensorSample(watts:200,rpm:85)
+        func wetSound() -> Double {
+            BikeSoundFrame.riding(ride,cadence:85,speaking:false,mix:BikeMix()).wet
+        }
+        ride.weather = conditions(0)
+        let drySpeed = ride.physics.steadySpeed(watts:200,grade:0,air:ride.roadLoad(at:0).air)
+        ride.speed = drySpeed
+        XCTAssertEqual(wetSound(),0)
+        ride.weather = conditions(0.1)
+        let light = wetSound()
+        XCTAssertGreaterThan(light,0)
+        ride.weather = conditions(3)
+        XCTAssertGreaterThan(wetSound(),light)
+        for _ in 0..<90 { ride.advance(seconds:1,sample:input) }
+        XCTAssertLessThan(ride.speed,drySpeed)
+        ride.weather = conditions(0)
+        XCTAssertEqual(wetSound(),0)
+        XCTAssertNil(PrecipitationField(ride:ride,sideView:false))
+        let beforeRecovery = ride.speed
+        ride.advance(seconds:1,sample:input)
+        XCTAssertGreaterThan(ride.speed,beforeRecovery)
+        XCTAssertLessThan(ride.speed,drySpeed)
+        for _ in 0..<120 { ride.advance(seconds:1,sample:input) }
+        XCTAssertEqual(ride.speed,drySpeed,accuracy:0.001)
+    }
+
     func testCurrentIntervalTraceRainAndSnow() throws {
         let now = Date(timeIntervalSince1970:1_797_183_000)
         func decoded(_ mm: Double, _ interval: Int) throws -> RideWeather {
@@ -111,7 +139,7 @@ final class LiveRainTests: XCTestCase {
     }
 
     @MainActor
-    func testMapAndGameShareOneEffectAndOptOutClearsBothEffects() throws {
+    func testOptOutClearsBothEffectsWithoutCoveringDesktop() throws {
         let track = try route()
         let game = Game(previewOnly:true)
         game.chooseWorld(.real(track))
@@ -120,8 +148,6 @@ final class LiveRainTests: XCTestCase {
         ride.weather = conditions(0,code:61)
         game.showPreviewRide(ride)
         game.minimal = true
-        XCTAssertNotNil(game.visiblePrecipitation)
-        game.setGraphics(.real)
         XCTAssertNotNil(game.visiblePrecipitation)
         game.desktopActive = true
         XCTAssertNil(game.visiblePrecipitation)
