@@ -11,7 +11,7 @@ struct RealSceneryDetails {
     private struct Edge {
         let start, line: SceneryPoint
         let radius: Double
-        let bridge: Bool
+        let bridge, water: Bool
         let wayID: Int
 
         func clearance(_ p: SceneryPoint) -> Double {
@@ -34,7 +34,7 @@ struct RealSceneryDetails {
 
     mutating func record(_ a: SceneryPoint,_ b: SceneryPoint,way: RealSceneryMesh.Way,wayID: Int,lamp: Bool) {
         guard length_squared(b-a) < 64*64 else { return }
-        let edge = Edge(start:a,line:b-a,radius:way.width/2,bridge:way.bridge,wayID:wayID)
+        let edge = Edge(start:a,line:b-a,radius:way.width/2,bridge:way.bridge,water:way.water,wayID:wayID)
         let lo = key(simd_min(a,b)-10), hi = key(simd_max(a,b)+10)
         for j in lo.y...hi.y {
             for i in lo.x...hi.x { bins[SIMD2(i,j),default:[]].append(edge) }
@@ -57,7 +57,7 @@ struct RealSceneryDetails {
         // Skip paint in pathological knots instead of comparing every
         // segment with thousands of others in the same tiny bin.
         guard edges.count <= 192 else { return [] }
-        let others = edges.filter { $0.wayID != wayID && $0.clearance(mid) < half }
+        let others = edges.filter { !$0.water && $0.wayID != wayID && $0.clearance(mid) < half }
         guard !others.isEmpty else { return [0...1] }
         var result = [ClosedRange<Float>]()
         var start: Int?
@@ -71,7 +71,7 @@ struct RealSceneryDetails {
         return result
     }
 
-    private func clear(_ p: SceneryPoint,_ margin: Double) -> Bool {
+    func clear(_ p: SceneryPoint,_ margin: Double) -> Bool {
         guard land.material(p) != .water, occupied?.insideBuilding(p) != true else { return false }
         if !land.track.isRoaming && land.road.nearest(p).distance < 4.65+margin { return false }
         return bins[key(p)]?.contains { $0.clearance(p) < margin } != true
@@ -177,7 +177,7 @@ struct RealSceneryDetails {
             m.box(arm,V3(0.88,0.12,0.41),0x40525d,right:vector(side))
             m.box(arm-up*0.08,V3(0.75,0.05,0.32),0xffedbd,right:vector(side))
         }
-        for item in local where item.layer == "poi" && item.kind == 1 {
+        for item in local where item.layer == "poi" && item.kind == 1 && !item.isMappedTree {
             if m.vertices.count >= limit { break }
             let p = item.lo
             guard length_squared(p-rider) < 96*96, clear(p,0.16) else { continue }
@@ -276,77 +276,6 @@ struct RealSceneryDetails {
             }
             posts.append(p)
             if posts.count >= 4 || m.vertices.count >= limit { break }
-        }
-    }
-
-    /// Populate mapped green space, keeping the seed and lattice fixed as
-    /// tiles recenter. Ground cover is stylised. Only a tree POI supplies
-    /// an individual tree position, and bare terrain stays bare.
-    func vegetation(_ items: [RealMapFeature],into m: inout WorldMesh) {
-        var trees = [SceneryPoint](), shrubs = [SceneryPoint]()
-        for item in items where item.layer == "poi" && (item.tags["subclass"] ?? item.category) == "tree" {
-            trees.append(item.lo)
-        }
-        let step = RealSceneryTerrain.step
-        let cx = Int(floor(rider.x/step)), cy = Int(floor(rider.y/step))
-        for y in (cy-43)...(cy+43) {
-            for x in (cx-43)...(cx+43) {
-                var rng = LandscapeRandom(x*2521+y*8759)
-                let offset = SceneryPoint(Double(rng.between(0.1,0.9)),Double(rng.between(0.1,0.9)))
-                let p = (SceneryPoint(Double(x),Double(y))+offset)*step
-                let d = length_squared(rider-p)
-                guard d <= 275*275 else { continue }
-                let value = rng.between(0,1)
-                switch land.material(p) {
-                case .woodland: if value < 0.67 { trees.append(p) }
-                case .park,.garden:
-                    if value < 0.35 { trees.append(p) }
-                    else if d < 145*145 { shrubs.append(p) }
-                case .grass:
-                    if value < 0.15 { trees.append(p) }
-                    else if value < 0.36 && d < 120*120 { shrubs.append(p) }
-                case .scrub,.flowers: if d < 145*145 { shrubs.append(p) }
-                default: break
-                }
-            }
-        }
-        let budget = m.vertices.count+95_000
-        for p in trees.sorted(by:{ length_squared($0-rider) < length_squared($1-rider) }) {
-            if m.vertices.count >= budget { break }
-            let d = length_squared(p-rider)
-            guard d < 280*280, clear(p,1.15) else { continue }
-            var rng = LandscapeRandom(Int(p.x)*37+Int(p.y)*47)
-            let h = rng.between(6.7,14.4), width = rng.between(0.21,0.33)*h
-            let base = land.point(p,-0.23)
-            let crown = base+up*(h*0.68)
-            let tint = rng.pick([0x4a9b50,0x307554,0x69a23b,0x3e9766,0x488b43])
-            m.tube(base,base+up*(h*0.62),0.21,0x785442,n:5)
-            if d < 115*115 {
-                let bough = V3(rng.between(-1,1),0,rng.between(-1,1))*width
-                let heart = crown+bough*0.42
-                m.tube(base+up*(h*0.32),heart,0.12,0x664737,n:4)
-                m.ball(heart,V3(width*0.83,h*0.28,width*0.84),tint,n:7,rings:4)
-                m.ball(crown-bough*0.60,V3(width*0.78,h*0.23,width*0.72),tint-0x0d0e08,n:6,rings:3)
-                let cap = crown+up*(h*0.17)
-                m.ball(cap,V3(width*0.76,h*0.21,width*0.69),tint+0x1e1702,n:6,rings:3)
-            } else {
-                m.ball(crown,V3(width,h*0.36,width),tint,n:6,rings:3)
-            }
-        }
-        let undergrowth = m.vertices.count+24_000
-        for p in shrubs.sorted(by:{ length_squared($0-rider) < length_squared($1-rider) }) {
-            if m.vertices.count >= undergrowth { break }
-            guard clear(p,0.85) else { continue }
-            var rng = LandscapeRandom(Int(p.x)*53+Int(p.y)*71)
-            let base = land.point(p), color = rng.pick([0x548944,0x528358,0x76a745,0x498957])
-            let h = rng.between(0.42,1.15)
-            m.ball(base+up*h*0.18,V3(1.35,h,0.88),color,n:6,rings:3)
-            if land.material(p) == .flowers {
-                for j in -2...2 {
-                    let bloom = base+east*(Float(j)*0.34)+up*(h*1.12)
-                    m.ball(bloom,V3(0.25,0.16,0.21),rng.pick([0xfac156,0xfc6f79,0xffddb4]),n:4,rings:2)
-                }
-            }
         }
     }
 }
