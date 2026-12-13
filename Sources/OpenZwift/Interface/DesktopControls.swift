@@ -94,6 +94,7 @@ struct DesktopControls: View {
     @ViewBuilder private var footer: some View {
         if running {
             if game.result == nil {
+                if game.ride.mode == .free && !game.preview { freeRideControls }
                 HStack(spacing: 8) {
                     Button(game.paused ? "Resume" : "Pause") { game.pause() }.buttonStyle(Press(small: true))
                     if !game.preview {
@@ -124,6 +125,23 @@ struct DesktopControls: View {
                 Label("Show over desktop", systemImage: "rectangle.on.rectangle").frame(maxWidth: .infinity)
             }.buttonStyle(Press(accent: true))
         }
+    }
+
+    private var freeRideControls: some View {
+        HStack(spacing: 10) {
+            FreeERGSwitch(game: game, showsKey: false)
+            Spacer(minLength: 0)
+            if let watts = game.ride.target, let percentage = game.ride.freeERGFTPLabel {
+                HStack(spacing: 9) {
+                    IconButton(icon: "minus", label: "Lower target by 5 W", size: 32) { game.shift(-1) }
+                    Text("\(watts) W").digits(17)
+                    Text(percentage).digits(12).foregroundStyle(Paint.mint)
+                    IconButton(icon: "plus", label: "Raise target by 5 W", size: 32) { game.shift(1) }
+                }.disabled(!game.canToggleFreeERG || game.spinningUp)
+            } else {
+                Text("Gear \(game.ride.gear)").digits(14).foregroundStyle(Paint.gold)
+            }
+        }.lineLimit(1)
     }
 
     private func checklist(_ fields: [DesktopItem]) -> some View {

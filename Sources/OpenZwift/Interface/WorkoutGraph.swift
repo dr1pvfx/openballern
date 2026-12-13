@@ -17,13 +17,15 @@ struct WorkoutGraph: View {
     let scale: Scale
 
     var body: some View {
-        Canvas { context, size in
+        let current = ride.current?.powerLabel(ftp: ride.rider.ftp, bias: ride.bias, wattsOnly: ride.mode == .ramp) ?? "–"
+        let target = ride.mode == .ramp ? current : "\(current) at \(ride.rider.ftp) W FTP"
+        return Canvas { context, size in
             let timeline = Timeline(ride: ride, scale: scale, columns: Int(size.width - 40))
             timeline.draw(in: &context, size: size)
         }
         .accessibilityLabel("Workout power. White line shows actual power, colored blocks show targets.")
-        .accessibilityValue("\(ride.watts) watts")
-        .help("White line shows measured power. Colored blocks show interval targets.")
+        .accessibilityValue("\(ride.watts) watts. Target \(target).")
+        .help("Target \(target). White shows measured power, colors show targets.")
     }
 
     private struct Timeline {
@@ -31,6 +33,7 @@ struct WorkoutGraph: View {
             let from: Double
             var to: Double
             let watts: Int?
+            let label: String?
         }
 
         let start, end, now, completion: Double
@@ -78,14 +81,15 @@ struct WorkoutGraph: View {
             for (i, block) in ride.blocks.enumerated().dropFirst(ride.index) where cursor < end {
                 let duration = Double(block.seconds) - (i == ride.index ? ride.blockElapsed : 0)
                 let target = block.percent == 0 ? nil : block.watts(ftp: ftp, bias: ride.bias)
-                add(from: cursor, to: min(end, cursor + duration), watts: target)
+                add(from: cursor, to: min(end, cursor + duration), watts: target,
+                    label: block.powerLabel(ftp: ftp, bias: ride.bias, wattsOnly: ride.mode == .ramp))
                 cursor += duration
             }
             ceiling = ((ceiling + 49) / 50) * 50
         }
 
-        private mutating func add(from: Double, to: Double, watts: Int?) {
-            blocks.append(.init(from: from, to: to, watts: watts))
+        private mutating func add(from: Double, to: Double, watts: Int?, label: String? = nil) {
+            blocks.append(.init(from: from, to: to, watts: watts, label: label))
             ceiling = max(ceiling, watts ?? 0)
         }
 
@@ -106,6 +110,7 @@ struct WorkoutGraph: View {
                 context.draw(text, at: CGPoint(x: left - 6, y: y(tick)), anchor: .trailing)
                 context.stroke(horizontal(tick, left, right), with: .color(Paint.line), lineWidth: 0.75)
             }
+            var labels = [(text: String, point: CGPoint)]()
             for b in blocks {
                 let x0 = x(b.from), x1 = x(b.to)
                 let target = b.watts ?? ftp
@@ -118,6 +123,12 @@ struct WorkoutGraph: View {
                                                   startPoint: .init(x: x0, y: bar.minY), endPoint: .init(x: x0, y: base)))
                 if b.watts != nil {
                     context.stroke(horizontal(target, x0, x0+width), with: .color(color), lineWidth: 1.6)
+                    // Label only the unrecorded portion. Leave the measured
+                    // trace and narrow sprint bars unobstructed.
+                    if let label = b.label, width >= 50, bar.height >= 14 {
+                        let text = width >= 103 || !label.contains("%") ? label : String(label.prefix(while: { $0 != " " }))
+                        labels.append((text, CGPoint(x: bar.midX, y: bar.maxY - min(13, bar.height / 2))))
+                    }
                 } else if width > 45 {
                     context.draw(Text("OPEN").font(.system(size: 10, weight: .bold)).foregroundColor(Paint.dim),
                                  at: CGPoint(x: bar.midX, y: bar.midY))
@@ -126,6 +137,12 @@ struct WorkoutGraph: View {
             if ftp < ceiling - 15 {
                 context.stroke(horizontal(ftp, left, right), with: .color(.white.opacity(0.32)),
                                style: .init(lineWidth: 1, dash: [4, 4]))
+            }
+            for label in labels {
+                let text = Text(label.text).font(.system(size: 11, weight: .bold, design: .rounded)).foregroundColor(.white)
+                var layer = context
+                layer.addFilter(.shadow(color: .black.opacity(0.9), radius: 1.5, y: 1))
+                layer.draw(text, at: label.point)
             }
 
             let here = x(now)

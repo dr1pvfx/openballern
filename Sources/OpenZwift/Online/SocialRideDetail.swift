@@ -247,6 +247,7 @@ private struct JoinControl: View {
     private var title: String {
         if !game.canStart { return "Pair devices" }
         if game.source == .demo { return "Join & start demo" }
+        if game.mode == .free && game.startFreeERG { return "Join with ERG · \(game.freeERGStartWatts) W" }
         return game.mode == .free ? "Join & start free shifting" : "Join & start ERG"
     }
 }

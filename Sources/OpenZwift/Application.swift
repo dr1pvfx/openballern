@@ -24,7 +24,7 @@ enum OpenballernApp {
             try DesignPreview.render(to:URL(fileURLWithPath:CommandLine.arguments[2]))
             return
         }
-        if CommandLine.arguments.count == 3 && ["--snapshots","--traffic-previews","--real-previews"].contains(CommandLine.arguments[1]) {
+        if CommandLine.arguments.count == 3 && ["--snapshots","--traffic-previews","--real-previews","--training-previews"].contains(CommandLine.arguments[1]) {
             application.setActivationPolicy(.prohibited)
             try snapshots(at: URL(fileURLWithPath: CommandLine.arguments[2]))
             return
@@ -118,6 +118,40 @@ enum OpenballernApp {
             try capture("Real-Cockpit")
             print("Hamburg",track.length,"m",game.scenery.status,"buildings",game.scenery.snapshot?.buildingCount ?? 0,
                   "roads",game.scenery.snapshot?.mapRoads.count ?? 0,game.conditions.status,ride.weather?.wind ?? 0,"m/s")
+            return
+        }
+        if CommandLine.arguments[1] == "--training-previews" {
+            game.advancePreview(seconds: 5)
+            game.open(.setup)
+            game.source = .bluetooth
+            game.startFreeERG = true
+            try capture("Free-Setup")
+            game.mode = .workout
+            try capture("Workouts")
+            game.mode = .ramp
+            try capture("Ramp")
+            game.rampProtocol = .lite
+            try capture("Lite")
+            game.panel = .workouts
+            try capture("Builder")
+            var ramp = Ride(rider: game.library.rider, source: .bluetooth, mode: .ramp)
+            for watts in stride(from: 80, through: 320, by: 20) {
+                ramp.advance(seconds: watts == 80 ? 300 : 60, sample: .init(watts: watts, rpm: 88, bpm: 145))
+            }
+            game.showPreviewRide(ramp)
+            try capture("Ramp-Effort")
+            game.finish()
+            try capture("FTP-Result")
+            game.applyFTP()
+            game.changeRide()
+            game.mode = .free
+            game.startFreeERG = true
+            game.source = .demo
+            game.start()
+            game.advancePreview(seconds: 90)
+            try capture("Free-ERG")
+            game.toggleFreeERG()
+            try capture("Free-Gears")
             return
         }
         if CommandLine.arguments[1] == "--traffic-previews" {
@@ -250,6 +284,33 @@ enum OpenballernApp {
     }
 }
 
+/// The local key monitor filters out other windows, menus and shortcuts
+/// before these controls run. Repeating adjustments are intentional.
+enum DriveShortcut: Equatable {
+    case shift(Int), toggleERG
+
+    init?(keyCode: UInt16, characters: String?, repeating: Bool) {
+        switch keyCode {
+        case 126, 124: self = .shift(1)
+        case 125, 123: self = .shift(-1)
+        default:
+            switch characters?.lowercased() {
+            case "+", "=": self = .shift(1)
+            case "-": self = .shift(-1)
+            case "e" where !repeating: self = .toggleERG
+            default: return nil
+            }
+        }
+    }
+
+    @MainActor func perform(in game: Game) {
+        switch self {
+        case .shift(let direction): game.shift(direction)
+        case .toggleERG: if game.canToggleFreeERG { game.toggleFreeERG() }
+        }
+    }
+}
+
 @MainActor
 private final class RideApp: NSObject, NSApplicationDelegate {
     private let game = Game()
@@ -336,11 +397,12 @@ private final class RideApp: NSObject, NSApplicationDelegate {
             return true
         }
         guard game.panel == nil && game.result == nil else { return false }
-        if event.keyCode == 126 || event.keyCode == 124 { game.shift(1); return true }
-        if event.keyCode == 125 || event.keyCode == 123 { game.shift(-1); return true }
+        if let shortcut = DriveShortcut(keyCode: event.keyCode, characters: event.charactersIgnoringModifiers,
+                                        repeating: event.isARepeat) {
+            shortcut.perform(in: game)
+            return true
+        }
         switch event.charactersIgnoringModifiers?.lowercased() {
-        case "+", "=": game.shift(1)
-        case "-": game.shift(-1)
         case "w": game.adjustDemo(10)
         case "s": game.adjustDemo(-10)
         case " ": if !event.isARepeat { game.pause() }

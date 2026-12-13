@@ -31,6 +31,50 @@ struct IntervalSet: Equatable {
 }
 
 extension Interval {
+    /// Converting units is a power-preserving edit to the draft. The workout
+    /// format stores whole percentages, so use the closest representable target.
+    func converted(absolute fixed: Bool, ftp: Int) -> Interval? {
+        guard valid, Rider.ftpRange.contains(ftp) else { return nil }
+        guard fixed != absolute else { return self }
+        var result = self
+        result.absolute = fixed
+        if fixed {
+            result.percent = watts(ftp: ftp)
+        } else {
+            let nearest = Int((Double(percent * 100) / Double(ftp)).rounded())
+            guard (20...250).contains(nearest) else { return nil }
+            result.percent = nearest
+            // Near the 800 W ceiling a neighbouring percentage can resolve
+            // closer to the original target than the nearest raw percentage.
+            if nearest < 250 {
+                var higher = result
+                higher.percent += 1
+                if abs(higher.watts(ftp: ftp) - percent) < abs(result.watts(ftp: ftp) - percent) {
+                    result = higher
+                }
+            }
+        }
+        return result
+    }
+
+    func isPowerLimited(ftp: Int, bias: Int = 0) -> Bool {
+        guard valid, Rider.ftpRange.contains(ftp), (-30...30).contains(bias) else { return false }
+        let watts = absolute ? Double(percent) : Double(ftp * percent) / 100
+        return !(30...800).contains((watts * Double(100 + bias) / 100).rounded())
+    }
+
+    /// Retain the prescribed percentage through whole-watt rounding, except
+    /// when a trainer limit changes the actual target.
+    func powerLabel(ftp: Int, bias: Int = 0, wattsOnly: Bool = false) -> String {
+        if percent == 0 { return "Self-paced" }
+        guard valid, Rider.ftpRange.contains(ftp), (-30...30).contains(bias) else { return "–" }
+        let target = watts(ftp: ftp, bias: bias)
+        if wattsOnly { return "\(target) W" }
+        let relative = Double(percent * (100 + bias)) / 100
+        let ratio = absolute || isPowerLimited(ftp: ftp, bias: bias) ? Double(target * 100) / Double(ftp) : relative
+        return "\(Int(ratio.rounded()))% · \(target) W"
+    }
+
     /// Vertical movement represents watts. A relative interval stays relative
     /// so the same workout still scales to another rider's FTP.
     func adjustedTarget(by delta: Double, ftp: Int) -> Int {
@@ -42,35 +86,57 @@ extension Interval {
     }
 }
 
+struct FTPConversion {
+    let blocks: [Interval]
+    private(set) var converted = 0
+    private(set) var skipped = 0
+    private(set) var maxChange = 0
+
+    init(_ source: [Interval], ftp: Int) {
+        var updated = source
+        for (i, block) in source.enumerated() where block.absolute {
+            guard let next = block.converted(absolute: false, ftp: ftp) else {
+                skipped += 1
+                continue
+            }
+            converted += 1
+            maxChange = max(maxChange, abs(next.watts(ftp: ftp) - block.percent))
+            updated[i] = next
+        }
+        blocks = updated
+    }
+}
+
 struct Builder: View {
     @ObservedObject var game: Game
-    @State private var draft = Workout(name: "New workout", blocks: [
-        .init("Warm up", 180, 55), .init("Tempo", 300, 85), .init("Cool down", 120, 45)
-    ])
+    @State private var draft: Workout
     @State private var baseline: Workout?
     @State private var pending: Workout?
     @State private var selection = IntervalSet(first: 2, last: 2)
     private var ftp: Int { game.library.rider.ftp }
     private var full: Bool { draft.blocks.count >= 100 }
 
+    init(game: Game, initial: Workout = Workout(name: "New workout", blocks: [
+        .init("Warm up", 180, 55), .init("Tempo", 300, 85), .init("Cool down", 120, 45)
+    ])) {
+        self.game = game
+        _draft = State(initialValue: initial)
+    }
+
     var body: some View {
         ScrollViewReader { reader in
-            VStack(spacing: 8) {
+            VStack(spacing: 7) {
                 toolbar
-                HStack {
-                    Text(hint).foregroundStyle(draft.valid ? Paint.dim : .yellow)
-                    Spacer()
-                    Text("\(draft.blocks.count) / 100").digits(13).foregroundStyle(Paint.dim)
-                }.font(.system(size: 13))
+                targetInfo
                 PowerEditor(blocks: $draft.blocks, ftp: ftp, selection: selection) {
                     focus($0, reader)
-                }.frame(height: 110)
+                }.frame(height: 92)
                 HStack(spacing: 8) {
                     Text("#").frame(width: 32)
-                    Text("INTERVAL").frame(width: 160, alignment: .leading)
-                    Text("SECONDS").frame(width: 88)
+                    Text("INTERVAL").frame(width: 146, alignment: .leading)
+                    Text("SECONDS").frame(width: 84)
                     Text("TARGET").frame(width: 168)
-                    Text("WATTS").frame(width: 65)
+                    Text("AT \(ftp) W FTP").frame(width: 136)
                     Spacer()
                 }.captionStyle()
                 ScrollView {
@@ -92,12 +158,38 @@ struct Builder: View {
         }
     }
 
-    private var hint: String {
-        if let i = draft.blocks.firstIndex(where: { !$0.valid }) {
-            return "Check interval \(i+1). Use a name up to 28 characters, 5–10,800 s and 20–250% FTP or 30–800 W."
-        }
-        if !draft.valid { return "Use a workout name of 1–40 characters." }
-        return "Drag a bar up or down to change power. Targets are capped at 800 W."
+    private var targetInfo: some View {
+        let conversion = FTPConversion(draft.blocks, ftp: ftp)
+        return HStack(spacing: 10) {
+            if let i = draft.blocks.firstIndex(where: { !$0.valid }) {
+                Text("Check interval \(i+1). Use a name up to 28 characters, 5–10,800 s and 20–250% FTP or 30–800 W.")
+                    .foregroundStyle(.yellow)
+            } else if !draft.valid {
+                Text("Use a workout name of 1–40 characters.").foregroundStyle(.yellow)
+            } else {
+                if conversion.converted > 0 {
+                    Button { draft.blocks = conversion.blocks } label: {
+                        Label("Convert \(conversion.converted) from W to % FTP", systemImage: "arrow.triangle.2.circlepath")
+                            .fontWeight(.bold).foregroundStyle(Paint.mint)
+                            .padding(.horizontal, 9).frame(height: 24)
+                            .background(Paint.mint.opacity(0.13), in: Capsule())
+                    }.buttonStyle(.plain)
+                        .help("Convert fixed watts to the nearest whole percentage of your \(ftp) W FTP. Changes apply to this draft.")
+                    if conversion.maxChange > 0 {
+                        Text("Rounded by up to \(conversion.maxChange) W.")
+                    } else { Text("Same power at \(ftp) W FTP.") }
+                }
+                if conversion.skipped > 0 {
+                    Text("Outside 20–250% FTP · \(conversion.skipped) fixed").foregroundStyle(.yellow)
+                } else if draft.blocks.contains(where: { $0.isPowerLimited(ftp: ftp) }) {
+                    Text("Yellow targets are limited to 30–800 W.").foregroundStyle(.yellow)
+                } else if conversion.converted == 0 {
+                    Text("Drag bars to adjust power. % FTP scales with your FTP. Fixed W stays constant.").foregroundStyle(Paint.dim)
+                }
+            }
+            Spacer(minLength: 0)
+            Text("\(draft.blocks.count) / 100").digits(13).foregroundStyle(Paint.dim)
+        }.font(.system(size: 13)).lineLimit(1).minimumScaleFactor(0.85).frame(height: 24)
     }
 
     private var toolbar: some View {
@@ -119,6 +211,13 @@ struct Builder: View {
                 }
             }.frame(width: 94)
             Text(durationText(draft.duration)).digits(18).foregroundStyle(Paint.mint)
+            if game.library.workouts.contains(where: { $0.id == draft.id }) {
+                Button("Save a copy") {
+                    let name = String(draft.name.prefix(35)) + " copy"
+                    game.saveWorkout(Workout(name: name, blocks: draft.blocks))
+                }.buttonStyle(Press(small: true)).disabled(!draft.valid)
+                    .help("Save as a separate workout and keep the original.")
+            }
             Button("Save workout") { game.saveWorkout(draft) }
                 .buttonStyle(Press(accent: true, small: true)).disabled(!draft.valid)
         }
@@ -189,15 +288,20 @@ struct Builder: View {
                 Text("\(i + 1)").digits(13).foregroundStyle(selected ? .white : Paint.dim)
                     .frame(width: 32, height: 32).tile(selected)
             }.buttonStyle(.plain)
-            TextField("Name", text: binding.name).fieldStyle().frame(width: 160)
-            TextField("Time", value: binding.seconds, format: .number.grouping(.never)).fieldStyle().frame(width: 88)
-            TextField("Target", value: binding.percent, format: .number.grouping(.never)).fieldStyle().frame(width: 70)
-            Picker("Units", selection: binding.absolute) {
-                Text("% FTP").tag(false)
-                Text("W").tag(true)
-            }.labelsHidden().frame(width: 90)
-            Text(block.valid ? "\(block.watts(ftp: ftp)) W" : "–")
-                .digits(14).foregroundStyle(block.valid ? Paint.mint : .yellow).frame(width: 65)
+            TextField("Name", text: binding.name).fieldStyle().frame(width: 146)
+            TextField("Time", value: binding.seconds, format: .number.grouping(.never)).fieldStyle().frame(width: 84)
+            TextField("Target", value: binding.percent, format: .number.grouping(.never)).fieldStyle().frame(width: 66)
+            Picker("Units", selection: Binding(get: { binding.wrappedValue.absolute }, set: { fixed in
+                if let next = binding.wrappedValue.converted(absolute: fixed, ftp: ftp) { binding.wrappedValue = next }
+            })) {
+                Text("% FTP").tag(false).disabled(block.converted(absolute: false, ftp: ftp) == nil)
+                Text("Fixed W").tag(true)
+            }.labelsHidden().frame(width: 94).disabled(!block.valid)
+                .help("Switch units using your \(ftp) W FTP. Percentages round to the nearest whole number.")
+            let limited = block.isPowerLimited(ftp: ftp)
+            Text(block.valid ? block.powerLabel(ftp: ftp) : "–")
+                .digits(14).foregroundStyle(block.valid && !limited ? Paint.mint : .yellow).frame(width: 136)
+                .help(limited ? "Target limited to 30–800 W." : "Target power at your current FTP.")
             Spacer()
             IconButton(icon: "chevron.up", label: "Move up", size: 31) {
                 draft.blocks.swapAt(i, i-1)
@@ -253,8 +357,9 @@ private struct PowerEditor: View {
                     let color = watts > 0 ? Paint.zones[zone] : Paint.pink
                     context.fill(bar, with: .color(color.opacity(selected ? 1 : 0.73)))
                     if selected { context.stroke(bar, with: .color(.white), lineWidth: 1.5) }
-                    if rect.width >= 65 && rect.height >= 20 {
-                        let label = Text("\(watts) W").font(.system(size: 13, weight: .heavy))
+                    if watts > 0 && rect.width >= 65 && rect.height >= 15 {
+                        let text = rect.width >= 128 ? blocks[i].powerLabel(ftp: ftp) : "\(watts) W"
+                        let label = Text(text).font(.system(size: rect.height < 20 ? 11 : 13, weight: .heavy))
                             .foregroundColor(zone == 0 || zone == 6 ? .white : Paint.ink)
                         context.draw(label, at: CGPoint(x: rect.midX, y: rect.midY))
                     }

@@ -157,6 +157,10 @@ private struct HUD: View {
             if game.paused {
                 VStack(spacing: 14) {
                     Text("Ride paused").font(.system(size: 27, weight: .heavy, design: .rounded))
+                    if ride.testInterrupted {
+                        Text("FTP test interrupted. You can resume riding without a result.")
+                            .font(.system(size: 14, weight: .semibold)).foregroundStyle(Paint.gold)
+                    }
                     HStack {
                         Button("Ride menu") { game.open(.setup) }.buttonStyle(Press())
                         Button("Resume") { game.pause() }.buttonStyle(Press(accent: true))
@@ -343,25 +347,100 @@ private struct ElevationCard: View {
     }
 }
 
+extension Ride {
+    /// Free ERG is a fixed wattage. Workout bias is a separate percentage.
+    var freeERGFTPLabel: String? {
+        guard mode == .free, let target else { return nil }
+        let percent = Int((Double(target) * 100 / Double(max(1, rider.ftp))).rounded())
+        return "\(percent)% FTP"
+    }
+
+    func intervalPowerLabel(_ block: Interval) -> String {
+        block.powerLabel(ftp: rider.ftp, bias: bias, wattsOnly: mode == .ramp)
+    }
+
+    var rampEstimateLabel: String? {
+        guard mode == .ramp, let estimate else { return nil }
+        return "Est. FTP \(estimate) W"
+    }
+}
+
+/// Shared by the game and the desktop menu-bar controls. The desktop panel
+/// itself remains click-through and never captures ordinary keyboard input.
+struct FreeERGSwitch: View {
+    @ObservedObject var game: Game
+    var showsKey = true
+    @State private var hovered = false
+    private var on: Bool { game.ride.target != nil }
+    private var hint: String {
+        if game.preview { return "Start a free ride to use ERG" }
+        if game.paused { return "Resume to change ERG" }
+        if game.spinningUp && !on { return "Wait for a steady cadence" }
+        return on ? "Return to free shifting" : "Hold a fixed power target"
+    }
+
+    var body: some View {
+        Button { game.toggleFreeERG() } label: {
+            HStack(spacing: 8) {
+                Capsule().fill(on ? Paint.mint : Color.white.opacity(0.23))
+                    .frame(width: 29, height: 17)
+                    .overlay(alignment: on ? .trailing : .leading) {
+                        Circle().fill(on ? Paint.ink : Color.white).frame(width: 13, height: 13).padding(2)
+                    }
+                Text(on ? "ERG on" : "ERG off")
+                    .font(.system(size: 13, weight: .bold)).foregroundStyle(on ? Paint.mint : Color.white)
+                if showsKey {
+                    Spacer(minLength: 0)
+                    if game.preview {
+                        Text("Start a ride first").font(.system(size: 12, weight: .semibold)).foregroundStyle(Paint.dim)
+                    }
+                    Text("E").digits(11).foregroundStyle(Paint.dim)
+                        .frame(width: 21, height: 20)
+                        .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(Paint.dim.opacity(0.48)))
+                }
+            }
+            .padding(.horizontal, 10).frame(height: 32)
+            .background((on ? Paint.mint : Color.white).opacity(hovered ? 0.18 : (on ? 0.12 : 0.07)),
+                        in: RoundedRectangle(cornerRadius: 9))
+            .contentShape(Rectangle())
+        }.buttonStyle(.plain)
+            .disabled(!game.canToggleFreeERG)
+            .onHover { hovered = $0 && game.canToggleFreeERG }
+            .accessibilityLabel("Free ride ERG")
+            .accessibilityValue(on ? "On" : "Off")
+            .accessibilityHint(hint)
+            .help(hint + (showsKey ? "  ·  E" : ""))
+    }
+}
+
 private struct GearPanel: View {
     @ObservedObject var game: Game
     var ride: Ride { game.ride }
-    var adjustable: Bool { !game.spinningUp && (ride.target == nil || ride.mode == .workout) }
+    var adjustable: Bool { !game.spinningUp && (ride.target == nil || ride.mode == .workout || ride.mode == .free) }
+
+    private func adjust(_ direction: Int) -> some View {
+        let up = direction > 0
+        let step = ride.freeERGFTPLabel != nil ? "5 W" : "5% intensity"
+        let label = ride.target == nil ? (up ? "Harder" : "Easier") : (up ? "Raise by " : "Lower by ") + step
+        return IconButton(icon: up ? "plus" : "minus", label: label + (up ? "  ·  ↑" : "  ·  ↓"), size: 38) {
+            game.shift(direction)
+        }.disabled(!game.active || (ride.freeERGEnabled && !game.canToggleFreeERG))
+    }
 
     var body: some View {
-        VStack(spacing: 10) {
+        VStack(spacing: 8) {
             HStack(spacing: 0) {
-                if adjustable { IconButton(icon: "minus", label: "Easier  ·  ↓", size: 38) { game.shift(-1) } }
-                Spacer()
+                if adjustable { adjust(-1) }
+                Spacer(minLength: 0)
                 if let target = ride.target {
-                    Text("ERG").captionStyle(Paint.mint)
-                    Text("\(target) W").digits(23).padding(.leading, 7)
+                    Text(ride.mode == .free ? "TARGET" : "ERG").captionStyle(Paint.mint)
+                    Text("\(target) W").digits(23).padding(.leading, 7).lineLimit(1).minimumScaleFactor(0.82)
                 } else {
                     Text("GEAR").captionStyle()
                     Text(String(ride.gear)).digits(28).padding(.leading, 8)
                 }
-                Spacer()
-                if adjustable { IconButton(icon: "plus", label: "Harder  ·  ↑", size: 38) { game.shift(1) } }
+                Spacer(minLength: 0)
+                if adjustable { adjust(1) }
             }
             if ride.target == nil {
                 HStack(spacing: 3) {
@@ -370,10 +449,20 @@ private struct GearPanel: View {
                         Capsule().fill(on ? Paint.orange : .white.opacity(0.18)).frame(height: 7)
                     }
                 }
+            } else if let percentage = ride.freeERGFTPLabel {
+                Text(percentage + "  ·  ±5 W").captionStyle(.white).monospacedDigit()
+                    .help("Use ↑ and ↓ or the Click buttons to adjust your target by 5 watts")
+            } else if let estimate = ride.rampEstimateLabel {
+                Divider()
+                Text(estimate).digits(17).foregroundStyle(Paint.mint)
+                Label("Finish with flag  ·  F", systemImage: "flag.checkered")
+                    .font(.system(size: 12, weight: .semibold)).foregroundStyle(Paint.dim)
             } else if adjustable {
                 Text("INTENSITY  ·  \(100 + ride.bias)%").captionStyle()
             }
-        }.padding(14).frame(width: 230).glass()
+            if ride.testInterrupted { Text("TEST INTERRUPTED").captionStyle(Paint.gold) }
+            if ride.mode == .free { FreeERGSwitch(game: game) }
+        }.padding(14).frame(width: ride.mode == .free ? 262 : 230).glass()
     }
 }
 
@@ -393,10 +482,11 @@ private struct WorkoutPanel: View {
                     Text("\(ride.index + 1)/\(ride.blocks.count)").digits(13)
                         .padding(.horizontal, 7).frame(height: 22).background(.white.opacity(0.09), in: Capsule())
                     Text(block.name).font(.system(size: 16, weight: .bold)).truncationMode(.tail)
+                        .layoutPriority(-1).help(block.name)
                     Spacer(minLength: 0)
-                    if let target = ride.target {
+                    if ride.target != nil {
                         Text("TARGET").captionStyle()
-                        Text("\(target) W").digits(19).foregroundStyle(Paint.mint)
+                        Text(ride.intervalPowerLabel(block)).digits(18).foregroundStyle(Paint.mint)
                     } else { Text("SELF-PACED").captionStyle(Paint.mint) }
                     Rectangle().fill(Paint.line).frame(width: 1, height: 19)
                     Text(durationText(seconds)).digits(19).accessibilityLabel("Interval remaining \(durationText(seconds))")
@@ -409,9 +499,8 @@ private struct WorkoutPanel: View {
                     if let next = future.first {
                         Text("NEXT").captionStyle()
                         Text(next.name).font(.system(size: 13, weight: .semibold)).truncationMode(.tail)
-                        if next.percent > 0 {
-                            Text("\(next.watts(ftp: ride.rider.ftp, bias: ride.bias)) W").digits(13).foregroundStyle(Paint.mint)
-                        } else { Text("Self-paced").digits(12).foregroundStyle(Paint.mint) }
+                            .layoutPriority(-1).help(next.name)
+                        Text(ride.intervalPowerLabel(next)).digits(12).foregroundStyle(Paint.mint)
                         Text(durationText(next.seconds)).digits(12).foregroundStyle(Paint.dim)
                     } else { Text("FINAL INTERVAL").captionStyle() }
                     Spacer(minLength: 0)

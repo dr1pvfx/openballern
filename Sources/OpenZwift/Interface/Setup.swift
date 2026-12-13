@@ -3,6 +3,7 @@ import SwiftUI
 struct SetupPanel: View {
     @ObservedObject var game: Game
     @ObservedObject var devices: BikeDevices
+    @State private var editingFTP = false
     var body: some View {
         VStack(spacing: 18) {
             HStack(spacing: 6) {
@@ -27,7 +28,17 @@ struct SetupPanel: View {
                     }
                 }.buttonStyle(.plain).help("Career  ·  P").fixedSize()
                 Text(game.library.rider.name).font(.system(size: 14, weight: .bold)).lineLimit(1).frame(maxWidth: 82, alignment:.trailing)
-                Text("\(game.library.rider.ftp) W FTP").font(.system(size: 13, weight: .medium)).foregroundStyle(Paint.dim).fixedSize()
+                Button { editingFTP = true } label: {
+                    HStack(spacing: 5) {
+                        Text("\(game.library.rider.ftp) W FTP").digits(13)
+                        Image(systemName: "pencil").font(.caption.bold())
+                    }.foregroundStyle(Paint.mint).padding(.horizontal, 9).frame(height: 32).tile()
+                }.fixedSize().buttonStyle(.plain)
+                    .disabled(game.panel == .riders)
+                    .help("Set FTP and view your power zones")
+                    .popover(isPresented: $editingFTP, arrowEdge: .bottom) {
+                        FTPEntry(game: game).id(game.library.active).preferredColorScheme(.dark)
+                    }
                 IconButton(icon: "xmark", label: "Close  ·  Esc", size: 32) { game.close() }.padding(.leading, 4)
             }
             HStack(spacing: 6) {
@@ -95,7 +106,11 @@ struct SetupPanel: View {
 
     var startTitle: String {
         switch game.source {
-        case .bluetooth: return game.mode == .free ? "Start free shifting" : "Start with ERG"
+        case .bluetooth:
+            if game.mode == .free {
+                return game.startFreeERG ? "Start ERG · \(game.freeERGStartWatts) W" : "Start free shifting"
+            }
+            return game.mode.isTest ? "Start FTP test" : "Start with ERG"
         case .demo: return "Start demo"
         }
     }
@@ -142,7 +157,7 @@ private struct SetupPane: View {
                             Button("Worlds") { game.open(.worlds) }.buttonStyle(Press(small:true)).disabled(!game.preview)
                         }
                         ProfileGraph(distance: 0, world:game.world).frame(height: 74)
-                        Text("Sprint from 250 to 450 m each lap for the green jersey. Shift with Click or ↑ / ↓. In Demo, W and S change your effort.")
+                        Text("Sprint from 250 to 450 m for green. Press E to switch between gears and ERG. Click or ↑ / ↓ changes gear or target power.")
                             .foregroundStyle(Paint.dim).lineSpacing(3).fixedSize(horizontal: false, vertical: true)
                         Divider()
                         HStack(spacing: 8) {
@@ -173,7 +188,7 @@ private struct SetupPane: View {
                     test
                 }
             }.frame(width: 452)
-            VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing:5) {
                     Text("RIDE INPUT").captionStyle()
                     Spacer(minLength:0)
@@ -186,16 +201,25 @@ private struct SetupPane: View {
                 }
                 input(.demo, "play.circle.fill", "Simulated power and heart rate.")
                 input(.bluetooth, "antenna.radiowaves.left.and.right", devices.trainerName ?? "Pair your trainer and sensors.")
+                if game.mode == .free && game.preview {
+                    freeRideControl
+                } else if !game.preview && game.ride.mode == .free {
+                    Text(game.ride.target.map { "ERG · \($0) W" } ?? "Free shifting")
+                        .digits(15).foregroundStyle(Paint.mint)
+                    Text("Resume and press E to switch control.").foregroundStyle(Paint.dim)
+                }
                 if game.world.track != nil && game.mode != .free {
                     Text("GPX · Ends at route finish or plan end.").font(.system(size:12,weight:.medium)).foregroundStyle(Paint.mint)
                 }
                 switch game.source {
                 case .bluetooth:
-                    Text(game.mode == .free ? "FREE SHIFTING  ·  24 GEARS" : "ERG  ·  AUTOMATIC POWER")
-                        .captionStyle(Paint.mint).padding(.top, 5)
-                    Text("Close other trainer apps first. Spin gently above 45 rpm to start. Press Esc at any time to end and release.")
+                    if game.mode != .free {
+                        Text(game.mode == .twenty ? "ERG PREP  ·  SELF-PACED TEST" : "ERG  ·  AUTOMATIC POWER")
+                            .captionStyle(Paint.mint).padding(.top, 5)
+                    }
+                    Text("Close other trainer apps. Spin above 45 rpm to start. Esc ends the ride and releases control.")
                         .font(.system(size: 13)).foregroundStyle(Paint.dim).fixedSize(horizontal: false, vertical: true)
-                    if game.mode == .free || game.mode == .twenty {
+                    if (game.mode == .free && !game.startFreeERG) || game.mode == .twenty {
                         Picker("Gear range", selection: $game.strength) {
                             Text("Light").tag(0.65)
                             Text("Standard").tag(1.0)
@@ -209,6 +233,30 @@ private struct SetupPane: View {
                 }
             }.frame(maxWidth: .infinity, alignment: .leading)
         }.font(.system(size: 14))
+    }
+
+    private var freeRideControl: some View {
+        VStack(spacing: 7) {
+            Picker("Free ride control", selection: $game.startFreeERG) {
+                Text("24 gears").tag(false)
+                Text("ERG target").tag(true)
+            }.labelsHidden().pickerStyle(.segmented)
+            if game.startFreeERG {
+                HStack(spacing: 8) {
+                    Text("\(game.freeERGStartWatts) W").digits(17).foregroundStyle(Paint.mint)
+                    Text("\(Int((100 * Double(game.freeERGStartWatts) / Double(game.library.rider.ftp)).rounded()))% FTP")
+                        .digits(12).foregroundStyle(Paint.dim)
+                    Slider(value: Binding(
+                        get: { Double(game.freeERGStartWatts) },
+                        set: { game.freeERGStartWatts = Int($0.rounded()) }
+                    ), in: 30...800, step: 5)
+                        .tint(Paint.mint).accessibilityLabel("Starting ERG watts")
+                        .accessibilityValue("\(game.freeERGStartWatts) watts")
+                    Stepper("Target watts", value: $game.freeERGStartWatts, in: Ride.freeERGRange, step: 5)
+                        .labelsHidden().fixedSize()
+                }
+            }
+        }.help("Press E during a free ride to switch. Click or ↑ / ↓ adjusts ERG by 5 W.")
     }
 
     func input(_ source: RideInput, _ icon: String, _ detail: String) -> some View {
@@ -233,7 +281,7 @@ private struct SetupPane: View {
     var workoutChooser: some View {
         VStack(spacing: 10) {
             HStack {
-                Text("INTERVALS").captionStyle()
+                Text("INTERVALS  ·  FTP \(game.library.rider.ftp) W").captionStyle()
                 Spacer()
                 Button("New workout") { game.panel = .workouts }.buttonStyle(Press(small: true))
             }
@@ -243,7 +291,12 @@ private struct SetupPane: View {
                         Button { game.selected = plan } label: {
                             HStack {
                                 BlockGraph(blocks: plan.blocks, ftp: game.library.rider.ftp).frame(width: 94, height: 33)
-                                Text(plan.name).font(.system(size: 14, weight: .semibold)).lineLimit(1)
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text(plan.name).font(.system(size: 14, weight: .semibold)).lineLimit(1)
+                                    Text(plan.targetSummary(ftp: game.library.rider.ftp))
+                                        .font(.system(size: 12, weight: .medium)).lineLimit(1)
+                                        .foregroundStyle(Paint.dim)
+                                }
                                 Spacer()
                                 Text(durationText(plan.duration)).digits(14).foregroundStyle(Paint.dim)
                             }.padding(.horizontal, 12).frame(height: 56).tile(game.selected.id == plan.id)
@@ -256,19 +309,41 @@ private struct SetupPane: View {
 
     var test: some View {
         let ramp = game.mode == .ramp
-        let plan = game.mode.plan(game.selected)
-        return VStack(alignment: .leading, spacing: 11) {
+        let protocolChoice = game.rampProtocol
+        let plan = game.mode.plan(game.selected, ramp: protocolChoice)
+        return VStack(alignment: .leading, spacing: 9) {
             HStack {
-                Text(ramp ? "Ramp test" : "20 minute test").font(.system(size: 20, weight: .bold))
+                Text(ramp ? "FTP ramp" : "20 minute test").font(.system(size: 20, weight: .bold))
                 Spacer()
-                Text(ramp ? "Up to 31 min" : "45 min").foregroundStyle(Paint.mint)
+                if ramp {
+                    Picker("Protocol", selection: $game.rampProtocol) {
+                        ForEach(RampProtocol.allCases, id: \.self) { choice in
+                            Text(choice.rawValue).tag(choice)
+                        }
+                    }.labelsHidden().pickerStyle(.segmented).frame(width: 188)
+                } else { Text("45 min").foregroundStyle(Paint.mint) }
             }
-            BlockGraph(blocks: plan, ftp: game.library.rider.ftp).frame(height: 65)
-            Text(ramp ? "After 5 minutes, power steps up every minute. Finish with the flag when you’re done. FTP is estimated at 75% of your best full ramp minute." :
+            if ramp {
+                Text("5 min at \(protocolChoice.warmup) W   →   \(protocolChoice.start) W   →   +\(protocolChoice.increment) W each minute")
+                    .digits(14).foregroundStyle(Paint.mint)
+            }
+            BlockGraph(blocks: plan, ftp: game.library.rider.ftp).frame(height: 50)
+            Text(ramp ? "Keep a steady cadence. Finish with F or the flag when you can’t hold the target. FTP is 75% of your best 60 seconds after warm-up." :
                    "After 20 minutes of preparation, ride a steady 20 minute effort using the gears. FTP is estimated at 95% of your average for that effort.")
                 .lineSpacing(2).fixedSize(horizontal: false, vertical: true)
-            Text("Requires uninterrupted Bluetooth power for a result. Pausing the measured effort invalidates the test.")
+            Text("Use Bluetooth for a result. Pausing or losing power during the measured effort invalidates the test.")
                 .font(.system(size: 13)).foregroundStyle(Paint.dim).fixedSize(horizontal: false, vertical: true)
         }.padding(16).tile()
+    }
+}
+
+extension Workout {
+    func targetSummary(ftp: Int) -> String {
+        let powers = blocks.map { $0.watts(ftp: ftp) }
+        guard let low = powers.min(), let high = powers.max() else { return "No intervals" }
+        let units = blocks.allSatisfy(\.absolute) ? "Fixed watts" :
+            (blocks.contains(where: \.absolute) ? "FTP + fixed" : "Scales with FTP")
+        let range = low == high ? "\(high) W" : "\(low)–\(high) W"
+        return "\(range)  ·  \(units)"
     }
 }

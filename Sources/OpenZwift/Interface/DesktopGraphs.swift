@@ -149,10 +149,10 @@ struct DesktopWorkoutGraph: View {
             VStack(spacing: 4) {
                 HStack(spacing: 7) {
                     Text("\(ride.index + 1)/\(ride.blocks.count)").digits(12).foregroundStyle(Paint.dim)
-                    Text(block.name).font(.system(size: 14, weight: .bold))
+                    Text(block.name).font(.system(size: 14, weight: .bold)).layoutPriority(-1)
                     Spacer(minLength: 0)
-                    if let target = ride.target {
-                        Text("\(target) W").digits(17).foregroundStyle(Paint.orange)
+                    if ride.target != nil {
+                        Text(ride.intervalPowerLabel(block)).digits(16).foregroundStyle(Paint.orange)
                     } else { Text("OPEN").captionStyle(Paint.orange) }
                     Text(durationText(seconds)).digits(17)
                 }.frame(height: 21)
@@ -161,9 +161,9 @@ struct DesktopWorkoutGraph: View {
                 HStack(spacing: 5) {
                     if let next = future.first {
                         Text("NEXT").captionStyle()
-                        Text(next.name).font(.system(size: 12, weight: .semibold))
+                        Text(next.name).font(.system(size: 12, weight: .semibold)).layoutPriority(-1)
                         if next.percent > 0 {
-                            Text("\(next.watts(ftp: ride.rider.ftp, bias: ride.bias)) W").digits(12)
+                            Text(ride.intervalPowerLabel(next)).digits(12)
                                 .foregroundStyle(Paint.orange)
                         } else { Text("Open").digits(12) }
                     } else { Text("FINAL INTERVAL").captionStyle() }

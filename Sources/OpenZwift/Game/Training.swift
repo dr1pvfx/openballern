@@ -7,6 +7,7 @@ func durationText(_ seconds: Int) -> String {
 }
 
 struct Rider: Identifiable, Codable, Equatable {
+    static let ftpRange = 40...600
     var id = UUID()
     var name = "Rider"
     var ftp = 220
@@ -26,7 +27,7 @@ struct Rider: Identifiable, Codable, Equatable {
 
     var valid: Bool {
         !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && name.count <= 30
-            && (40...600).contains(ftp) && (25...250).contains(weight) && (bodyProfile?.valid ?? true)
+            && Self.ftpRange.contains(ftp) && (25...250).contains(weight) && (bodyProfile?.valid ?? true)
             && (speedSettings?.valid ?? true)
     }
 }
@@ -77,7 +78,21 @@ struct Workout: Identifiable, Codable, Equatable {
         [.init("Warm up", 180, 55)] + (1...5).flatMap { i in
             [Interval("Spin \(i)", 30, 115), Interval("Recover", 60, 55)]
         } + [.init("Cool down", 90, 45)])
-    static let presets = [sweetSpot, endurance, openers]
+    static let recovery = Workout(name: "Easy spin", blocks: [
+        .init("Warm up", 240, 45), .init("Spin", 720, 55), .init("Cool down", 240, 40)
+    ])
+    static let threshold = Workout(name: "Threshold · 2 × 10", blocks: [
+        .init("Warm up", 300, 50), .init("Build", 180, 75),
+        .init("Threshold 1", 600, 100), .init("Recover", 300, 50),
+        .init("Threshold 2", 600, 100), .init("Cool down", 300, 45)
+    ])
+    static let overUnders = Workout(name: "Over-unders · 3 × 6", blocks:
+        [.init("Warm up", 300, 50), .init("Build", 180, 75)] + (1...3).flatMap { i in
+            [Interval("Under \(i)A", 120, 90), Interval("Over \(i)A", 60, 105),
+             Interval("Under \(i)B", 120, 90), Interval("Over \(i)B", 60, 105),
+             Interval(i == 3 ? "Cool down" : "Recover", i == 3 ? 300 : 180, 50)]
+        })
+    static let presets = [sweetSpot, endurance, openers, recovery, threshold, overUnders]
 }
 
 enum RideInput: String, CaseIterable {
@@ -88,11 +103,11 @@ enum Mode: String, CaseIterable {
     case free = "Free ride", workout = "ERG workout", ramp = "Ramp test", twenty = "20 min test"
     var isTest: Bool { self == .ramp || self == .twenty }
 
-    func plan(_ workout: Workout) -> [Interval] {
+    func plan(_ workout: Workout, ramp: RampProtocol = .standard) -> [Interval] {
         switch self {
         case .free: return []
         case .workout: return workout.blocks
-        case .ramp: return [Interval("Warm up", 300, 45)] + (0..<26).map { Interval("Ramp \($0 + 1)", 60, 50 + $0 * 6) }
+        case .ramp: return ramp.blocks
         case .twenty: return [
             Interval("Warm up", 480, 55), Interval("Build", 120, 80),
             Interval("Hard effort", 300, 108), Interval("Recover", 300, 50),
@@ -197,6 +212,14 @@ struct Ride {
     var gear = 12
     var effort = 0
     var bias = 0
+    // A free ride has no interval clock. Its last ERG setting belongs to
+    // this ride only and survives temporary returns to simulation.
+    static let freeERGRange = 30...800
+    static func defaultERG(ftp: Int) -> Int {
+        max(freeERGRange.lowerBound, min(freeERGRange.upperBound, Int((Double(ftp) * 0.6 / 5).rounded()) * 5))
+    }
+    private(set) var freeERGWatts: Int
+    private(set) var freeERGEnabled = false
     var watts = 0
     var rpm: Int?
     var heart: Int?
@@ -205,17 +228,13 @@ struct Ride {
     var index = 0
     var blockElapsed = 0.0
     var points = [RidePoint]()
-    private var window: [Int] = []
-    private var windowSum = 0
-    private var bestMinute = 0
-    private var twentyTotal = 0
-    private var twentySamples = 0
+    private var assessment = FTPAssessment()
     private var customWorkout = false
     private var skipped = false
-    private var invalidTest = false
     private var simulatedHeart = 108.0
     var current: Interval? { blocks.indices.contains(index) ? blocks[index] : nil }
     var target: Int? {
+        if mode == .free { return freeERGEnabled ? freeERGWatts : nil }
         guard let block = current, block.percent > 0 else { return nil }
         return block.watts(ftp: rider.ftp, bias: bias)
     }
@@ -226,7 +245,8 @@ struct Ride {
     var inTest: Bool { (mode == .twenty && current?.percent == 0) || (mode == .ramp && index > 0 && !finished) }
 
     init(rider: Rider, source: RideInput, mode: Mode, workout: Workout = .sweetSpot,
-         world: RideWorld = .azure, routeOffset: Double = 0) {
+         world: RideWorld = .azure, routeOffset: Double = 0, ramp: RampProtocol = .standard,
+         freeERG: Int? = nil) {
         self.world = world
         let start = routeOffset.isFinite ? max(0,routeOffset) : 0
         self.routeOffset = world.track == nil ? start.truncatingRemainder(dividingBy: world.length) : min(world.length,start)
@@ -234,7 +254,13 @@ struct Ride {
         self.source = source
         self.mode = mode
         title = mode == .workout ? workout.name : mode.rawValue
-        blocks = mode.plan(workout)
+        if mode == .ramp { title += " · " + ramp.rawValue }
+        blocks = mode.plan(workout, ramp: ramp)
+        freeERGWatts = Self.defaultERG(ftp: rider.ftp)
+        if mode == .free, let freeERG, Self.freeERGRange.contains(freeERG) {
+            freeERGWatts = freeERG
+            freeERGEnabled = true
+        }
         customWorkout = mode == .workout && !Workout.presets.contains { $0.id == workout.id }
         physics = SpeedModel(rider:rider,source:source)
     }
@@ -244,8 +270,17 @@ struct Ride {
         physics = SpeedModel(rider:next,source:source)
     }
 
+    mutating func toggleFreeERG() {
+        guard mode == .free, !finished else { return }
+        freeERGEnabled.toggle()
+        if !freeERGEnabled && source == .bluetooth { gear = 1 }
+    }
+
     mutating func shift(_ direction: Int) {
-        if target != nil {
+        if mode == .free && freeERGEnabled {
+            freeERGWatts = min(Self.freeERGRange.upperBound, max(Self.freeERGRange.lowerBound,
+                                                               freeERGWatts + 5 * direction.signum()))
+        } else if target != nil {
             if mode == .workout { bias = min(30, max(-30, bias + 5 * direction)) }
         } else {
             gear = min(24, max(1, gear + direction))
@@ -261,29 +296,30 @@ struct Ride {
 
     mutating func invalidateInterruptedTest() {
         sprint.interrupt()
-        if inTest { invalidTest = true }
+        if inTest { assessment.interrupt() }
     }
 
     var estimate: Int? {
-        guard source == .bluetooth, !invalidTest else { return nil }
-        if mode == .ramp, window.count == 60 { return Int((Double(bestMinute) / 60 * 0.75).rounded()) }
-        if mode == .twenty, twentySamples == 1200 { return Int((Double(twentyTotal) / 1200 * 0.95).rounded()) }
-        return nil
+        source == .bluetooth ? assessment.estimate(mode) : nil
+    }
+
+    var testInterrupted: Bool { source == .bluetooth && assessment.interrupted }
+
+    var ftpResultNote: String {
+        source == .demo ? "Demo efforts cannot set FTP." : assessment.note(mode)
+    }
+
+    /// A reported cadence collapse can end a ramp. Missing or stale
+    /// packets must follow the interruption path instead.
+    func shouldFinishRamp(sample: SensorSample, now: Double, cadenceAt: Double, powerAt: Double) -> Bool {
+        guard inTest, mode == .ramp, estimate != nil,
+              sample.watts != nil, let rpm = sample.rpm, (0..<35).contains(rpm) else { return false }
+        return (0...2.2).contains(now - cadenceAt) && (0...2.2).contains(now - powerAt)
     }
 
     private mutating func record() {
         points.append(RidePoint(second: Int(elapsed.rounded()), watts: watts, cadence: rpm, heart: heart, distance: distance,
                                 speed: speed, grade: grade, gear: target == nil ? gear : nil, erg: target))
-        guard inTest else { return }
-        if mode == .ramp {
-            window.append(watts)
-            windowSum += watts
-            if window.count > 60 { windowSum -= window.removeFirst() }
-            if window.count == 60 { bestMinute = max(bestMinute, windowSum) }
-        } else {
-            twentySamples += 1
-            twentyTotal += watts
-        }
     }
 
     func roadLoad(at position: Double, drafting: Bool = false) -> RoadLoad {
@@ -388,6 +424,9 @@ struct Ride {
             let timingLap = !partialLap
             let toFinish = world.length - routeOffset - distance
             let movement = move(seconds:&slice, groupPace:groupPace, drafting:drafting)
+            if source == .bluetooth && inTest {
+                assessment.measure(mode, power: sample.watts, duration: slice)
+            }
             if world.track != nil && movement >= toFinish {
                 distance = world.length - routeOffset
             } else {

@@ -70,7 +70,7 @@ final class BikeDevices: NSObject, ObservableObject {
     private var nextTrainer: BikeDevice?
     private var powerCrank = CrankCounter()
     private var cscCrank = CrankCounter()
-    private var powerAt = -Double.infinity
+    private(set) var powerAt = -Double.infinity
     private(set) var cadenceAt: TimeInterval = -.infinity
     private(set) var animationRPM: Double?
     private var bikePowerAt = -Double.infinity

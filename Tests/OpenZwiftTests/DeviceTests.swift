@@ -109,6 +109,26 @@ final class DeviceTests: XCTestCase {
         return c
     }
 
+    func testSwitchFreeRideFromSimulationToERGAndBackWhileWriteIsPending() throws {
+        var c = started()
+        var ride = Ride(rider: Rider(ftp: 300), source: .bluetooth, mode: .free)
+        c.set(.road(gradePercent: 6, gear: ride.gear), now: 0.6)
+        XCTAssertEqual(c.next(now: 0.6, powerFresh: true), .set(.simulation(-350)))
+        c.indication(Data([0x80, 17, 1]))
+        ride.toggleFreeERG()
+        c.set(.power(watts: try XCTUnwrap(ride.target)), now: 1.1)
+        XCTAssertEqual(c.next(now: 1.1, powerFresh: true), .set(.erg(55)))
+        ride.toggleFreeERG()
+        XCTAssertNil(ride.target)
+        c.set(.road(gradePercent: 6, gear: ride.gear), now: 1.15)
+        XCTAssertNil(c.next(now: 1.15, powerFresh: true))
+        c.indication(Data([0x80, 5, 1]))
+        XCTAssertEqual(c.next(now: 1.16, powerFresh: true), .set(.easy))
+        c.indication(Data([0x80, 17, 1]))
+        XCTAssertTrue(c.easyAcknowledged)
+        XCTAssertNil(c.next(now: 1.6, powerFresh: true))
+    }
+
     func testReadOnlyRequiresExplicitPermissionAndMatchingIndication() {
         var c = TrainerControl()
         c.set(.erg(300), now: 0)

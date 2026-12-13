@@ -1,8 +1,8 @@
 # openballern
 
-**0.1.0 alpha · Apple silicon · macOS 14+**
+**0.1.1 alpha · Apple silicon · macOS 14+**
 
-[Download the Mac app](https://github.com/dr1pvfx/openballern/releases/download/v0.1.0-alpha.1/openballern-macOS-arm64.zip) · [Website](https://ballern.finn.wtf) · [Build from source](#build-and-verification)
+[Download the Mac app](https://github.com/dr1pvfx/openballern/releases/download/v0.1.1-alpha.2/openballern-macOS-arm64.zip) · [Website](https://ballern.finn.wtf) · [Build from source](#build-and-verification)
 
 > Start with the offline demo. Early hardware tests exposed excessive trainer resistance. The revised controls still need verification on a physical trainer. See [First ride](#first-ride) before pairing.
 
@@ -15,7 +15,7 @@ A native macOS indoor cycling game built with Swift, MetalKit, SwiftUI and CoreB
 1. Unzip the download, move **openballern.app** to Applications and open it. A moving demo starts without scanning or controlling devices.
 2. Open **Ride menu → Riders** to set height, weight and FTP. The initial demo values are 178 cm, 75 kg and 220 W. Set your own before choosing an FTP-based workout.
 3. Close any other app controlling the trainer. Open **Devices → Scan Bluetooth**. Allow Bluetooth, wake the equipment and connect each device. Pair the KICKR CORE for power, cadence and resistance, the heart monitor for pulse and Click for shifting. The Cog is mechanical.
-4. Return to **Ride setup**. Select Bluetooth and start either free shifting or an ERG workout. Starting a Bluetooth ride requests control automatically. The app requires an FTMS control point, live power and fresh cadence. It pauses if power drops out.
+4. Return to **Ride setup**. Select Bluetooth and choose **Free ride**, **ERG workout**, **Ramp test** or **20 min test**. Starting a Bluetooth ride requests control automatically. The app requires an FTMS control point, live power and fresh cadence. It pauses if power drops out.
 5. The trainer must acknowledge the lowest requested load. Several fresh readings at or above 45 rpm are needed before starting or resuming. Low or missing cadence returns the game to an easy start. Free shifting restarts in gear 1. If resistance feels excessive, **stop pedaling**. Use **Esc** or **End & release**. The summary reports whether the trainer acknowledged reset. A Bluetooth acknowledgment cannot verify mechanical resistance.
 
 **Current validation limit**. Physical checks established power, cadence, heart rate, Click presses, ERG responses and simulation responses. Early testing exposed excessive resistance. The subsequent gear 1, restart, low-cadence and release changes have been tested with simulated inputs only. The new resistance feel still needs verification on the bike. See [Wahoo’s CORE firmware notes](https://support.wahoofitness.com/hc/en-us/articles/360000217839-KICKR-CORE-Firmware-Release-Notes) for device-specific issues.
@@ -137,7 +137,8 @@ The native game and Go server run independently. A server hosts the [landing pag
 
 | Control | Action |
 | --- | --- |
-| Click + / −, arrow keys, or + / − | Shift through 24 gears. In a regular ERG workout, change intensity by 5 percentage points. |
+| E | Switch between gears and ERG during a free ride |
+| Click + / −, arrow keys, or + / − | Shift gears, adjust free-ride ERG by 5 W or change workout intensity by 5 percentage points |
 | Space | Pause or resume |
 | Esc | End and release an active Bluetooth ride, including while its menu is open. In the demo, open or close setup. |
 | F or checkered flag | Finish the ride and save real ride data |
@@ -277,7 +278,32 @@ Save a full unassisted lap in a Bluetooth free ride on the selected world to unl
 
 ## Workouts and FTP
 
-Open **Builder** to type a duration and watts or a percentage of FTP. Drag the colored bars vertically to edit targets. Use the repeat range and **Insert set** for repeats. The builder supports up to 100 intervals. Save, then select **ERG workout** in setup. Load an existing workout to edit it or start with a preset.
+### Set your FTP
+
+Click the **W FTP** pencil at the top of Ride setup. Enter 40–600 W to preview W/kg and seven power zones, then click **Save FTP**. You can also edit FTP in **Riders**. The active rider's FTP at the start of a ride sets that ride's zones and workout targets. Changing FTP later affects future rides.
+
+### Test your FTP
+
+Choose **Ride setup → Ramp test**. Both versions use fixed ERG steps, so you can test without knowing your FTP. Pick **Lite** for smaller steps. Use a looping world if a short GPX route might end before your test does.
+
+| Protocol | Five-minute warm-up | First measured minute | Increase each minute |
+| --- | ---: | ---: | ---: |
+| Standard | 80 W | 100 W | 20 W |
+| Lite | 40 W | 50 W | 10 W |
+
+The estimate uses 75% of your best continuous 60 seconds of measured power after warm-up, including efforts spanning two steps. Press **F** or the checkered flag to finish. A fresh cadence reading below 35 rpm can also finish a ramp once a valid estimate is available. If you complete all 36 measured steps the test ends automatically.
+
+The **20 min test** has 20 minutes of preparation, a self-paced 20-minute effort with shifting and a five-minute cooldown. Its estimate uses 95% of the average power over the entire measured effort.
+
+Only recorded Bluetooth efforts can offer an update. Pausing, opening the menu or losing sensor data during the measured effort invalidates it. The summary compares your starting FTP with the estimate. **Apply FTP** saves the estimate to that rider. Choosing **New ride** without applying keeps the old value.
+
+[Ramp setup](Preview/Ramp.png) · [Test summary](Preview/FTP-Result.png)
+
+### Workout builder
+
+All six presets scale with your FTP. At 240 W FTP a 90% interval targets 216 W. At 260 W FTP the same interval targets 234 W. The chooser shows the wattage range for the current rider.
+
+Open **Builder** to type a duration and percentage of FTP or an explicit fixed wattage. Drag the colored bars vertically to edit targets. Use **Insert set** for repeats, up to 100 intervals. **Convert from W to % FTP** converts eligible fixed blocks to the nearest whole percentage using your current FTP. The builder previews rounding and leaves out-of-range blocks fixed. Use **Save a copy** to keep an existing workout intact. Select **ERG workout** in setup to ride.
 
 ![Workout editor](Preview/Builder.png)
 
@@ -285,9 +311,11 @@ During a workout the white line shows measured power over the colored target blo
 
 ![Workout with measured power and targets](Preview/Workout.png)
 
-- **Ramp test** has a five-minute warmup followed by one-minute steps. Finish with the flag when done. The estimate uses 75% of the best complete rolling minute during the ramp. A cadence stall after a complete measured minute can also end the test.
-- **20 min test** has 20 minutes of preparation, a self-paced 20-minute effort with shifting and a five-minute cooldown. The estimate uses 95% of the measured effort average.
-- Estimates are optional. Only recorded Bluetooth efforts can offer an update. Pausing or opening the menu during a measured effort invalidates that effort. To enter FTP manually, use **Riders**.
+### Free-ride ERG
+
+Choose **Free ride → ERG target** and set a starting wattage, or switch during the ride with **E** or the HUD toggle. The initial suggestion is 60% of FTP rounded to 5 W, within 30–800 W. Click and the arrow keys adjust the target by 5 W. The desktop HUD has the same controls in the menu bar. ERG preserves the route and clock. Switching back on a Bluetooth trainer starts in gear 1. Your selected watts are remembered for that ride only.
+
+![Free ride with an ERG target](Preview/Free-ERG.png)
 
 ## Strava and Garmin
 

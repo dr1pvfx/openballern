@@ -3,13 +3,16 @@ import SwiftUI
 struct Profiles: View {
     @ObservedObject var game: Game
     @State private var draft = Rider()
+    @State private var ftpText = ""
     @State private var measurements = BodyDraft(Rider())
+    private var watts: Int? { FTPValue.parse(ftpText) }
     private var ready: Bool {
-        draft.valid && measurements.message == nil && (game.preview || draft.id == game.library.active)
+        watts != nil && draft.valid && measurements.message == nil && (game.preview || draft.id == game.library.active)
     }
 
     private func select(_ rider: Rider) {
         draft = rider
+        ftpText = String(rider.ftp)
         measurements = BodyDraft(rider)
     }
 
@@ -47,7 +50,7 @@ struct Profiles: View {
                     }
                     VStack(alignment: .leading, spacing: 6) {
                         Text("FTP  /  W").captionStyle()
-                        TextField("220", value: $draft.ftp, format: .number.grouping(.never)).fieldStyle()
+                        TextField("40–600", text: $ftpText).fieldStyle().accessibilityLabel("FTP in watts")
                     }.frame(width: 120)
                 }
                 BodyEditor(draft: $measurements, compact: true)
@@ -55,16 +58,18 @@ struct Profiles: View {
                 HStack {
                     if !game.preview && draft.id != game.library.active {
                         Text("Finish your ride to switch riders.").foregroundStyle(Paint.dim)
+                    } else if watts == nil {
+                        Text("Enter FTP as whole watts from 40 to 600.").foregroundStyle(Paint.gold)
                     } else if !draft.valid {
-                        Text("Use a name up to 30 characters and 40–600 W FTP.").foregroundStyle(Paint.gold)
-                    } else if let kg = measurements.kg {
-                        Text(String(format: "%.2f W/kg", Double(draft.ftp) / kg)).digits(18).foregroundStyle(Paint.mint)
+                        Text("Use a name up to 30 characters.").foregroundStyle(Paint.gold)
+                    } else if let watts, let kg = measurements.kg {
+                        Text(FTPValue.relative(watts, kg: kg)).digits(18).foregroundStyle(Paint.mint)
                     }
                     Spacer()
                     Button("Save and use") {
-                        guard measurements.apply(to: &draft) else { return }
-                        game.saveRider(draft)
-                        game.panel = .setup
+                        guard let watts, measurements.apply(to: &draft) else { return }
+                        draft.ftp = watts
+                        if game.saveRider(draft) { game.panel = .setup }
                     }.buttonStyle(Press(accent: true, small: true)).disabled(!ready)
                 }.font(.system(size: 12))
             }.padding(15).tile()
@@ -157,7 +162,7 @@ struct FinishView: View {
     }
 
     private var summary: some View {
-        VStack(spacing: 22) {
+        VStack(spacing: game.ride.mode.isTest ? 13 : 22) {
             HStack {
                 Brand()
                 Spacer()
@@ -189,19 +194,10 @@ struct FinishView: View {
                     Text("Simulated trainer ride  ·  Offline preview").foregroundStyle(Paint.dim)
                 } else { ReleaseLabel(devices: game.devices) }
             }
-            if game.ride.source == .demo {
+            if game.ride.mode.isTest {
+                testReview
+            } else if game.ride.source == .demo {
                 Text("Demo ride · Your profile and history are unchanged.").foregroundStyle(Paint.dim)
-            } else if let estimate = result.ftp {
-                HStack {
-                    Text("Estimated FTP   \(estimate) W").digits(19).foregroundStyle(Paint.mint)
-                    Spacer()
-                    if (40...600).contains(estimate) {
-                        Button(game.library.rider.ftp == estimate ? "Applied" : "Use this FTP") { game.applyFTP() }
-                            .buttonStyle(Press(small: true)).disabled(game.library.rider.ftp == estimate)
-                    }
-                }
-            } else if game.ride.mode.isTest {
-                Text("No estimate. A full, uninterrupted measurement is required.").foregroundStyle(Paint.dim)
             }
             HStack {
                 if game.library.history.contains(where: { $0.id == result.id }) {
@@ -217,6 +213,44 @@ struct FinishView: View {
                 Button("New ride") { game.changeRide() }.buttonStyle(Press(accent: true))
             }
         }.padding(28).frame(width: 580).glass(22)
+    }
+
+    @ViewBuilder private var testReview: some View {
+        let ride = game.ride
+        if let estimate = result.ftp, ride.source == .bluetooth, result.input == RideInput.bluetooth.rawValue {
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 5) {
+                    HStack(spacing: 8) {
+                        Text("FTP at start  \(ride.rider.ftp) W").digits(14).foregroundStyle(Paint.dim)
+                        Image(systemName: "arrow.right").font(.caption.bold()).foregroundStyle(Paint.dim)
+                        Text("Estimate  \(estimate) W").digits(19).foregroundStyle(Paint.mint)
+                    }
+                    Text(ride.ftpResultNote + "  ·  " + FTPValue.relative(estimate, kg: ride.rider.weight))
+                        .font(.system(size: 13)).foregroundStyle(Paint.dim)
+                }
+                Spacer(minLength: 0)
+                if game.result?.id != result.id || result.riderID != game.library.active || result.riderID != ride.rider.id {
+                    Text("Rider or test changed").foregroundStyle(Paint.gold)
+                } else if !FTPValue.limits.contains(estimate) {
+                    Text("Outside 40–600 W").foregroundStyle(Paint.gold)
+                } else if game.library.rider.ftp == estimate {
+                    Label(ride.rider.ftp == estimate ? "Already current" : "Applied", systemImage: "checkmark.circle.fill")
+                        .foregroundStyle(Paint.mint)
+                } else {
+                    Button("Apply FTP") {
+                        guard game.result?.id == result.id else { return }
+                        game.applyFTP()
+                    }.buttonStyle(Press(accent: true, small: true))
+                        .help("Use \(estimate) W for \(ride.rider.name)’s future rides")
+                }
+            }.font(.system(size: 13, weight: .semibold)).padding(12).tile()
+        } else {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("No FTP estimate").font(.headline)
+                Text(ride.ftpResultNote).font(.system(size: 13)).foregroundStyle(Paint.dim)
+                    .fixedSize(horizontal: false, vertical: true)
+            }.frame(maxWidth: .infinity, alignment: .leading).padding(12).tile()
+        }
     }
 
     private func item(_ label: String, _ value: String) -> some View {

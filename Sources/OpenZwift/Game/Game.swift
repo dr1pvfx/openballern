@@ -149,6 +149,13 @@ final class Game: ObservableObject {
     }
     @Published var source: RideInput = .demo
     @Published var mode: Mode = .free
+    @Published var rampProtocol: RampProtocol = .standard
+    @Published var startFreeERG = false
+    @Published private var chosenERG: Int?
+    var freeERGStartWatts: Int {
+        get { chosenERG ?? Ride.defaultERG(ftp: library.rider.ftp) }
+        set { chosenERG = min(Ride.freeERGRange.upperBound, max(Ride.freeERGRange.lowerBound, newValue)) }
+    }
     @Published var selected: Workout = .sweetSpot
     @Published private(set) var spinningUp = false
     private var startGate = SpinUp()
@@ -282,7 +289,10 @@ final class Game: ObservableObject {
         refreshProgress()
         usesControl = source == .bluetooth
         ride = Ride(rider: library.rider, source: source, mode: mode, workout: selected, world: world,
-                    routeOffset: join?.distance ?? 0)
+                    routeOffset: join?.distance ?? 0, ramp: rampProtocol,
+                    freeERG: startFreeERG ? freeERGStartWatts : nil)
+        startFreeERG = false
+        chosenERG = nil
         sprintRecord = source == .demo ? .infinity : library.history.filter {
             $0.riderID == library.active && $0.courseID == world.rawValue && $0.input == RideInput.bluetooth.rawValue
         }.compactMap(\.bestSprint).min() ?? .infinity
@@ -329,6 +339,21 @@ final class Game: ObservableObject {
             if usesControl { devices.pause(); resetGate() }
         }
         lastTick = 0
+    }
+
+    var canToggleFreeERG: Bool {
+        !preview && active && ride.mode == .free && !ride.finished &&
+            (!usesControl || (devices.controlling && (!spinningUp || ride.freeERGEnabled)))
+    }
+
+    func toggleFreeERG() {
+        guard canToggleFreeERG else { return }
+        ride.toggleFreeERG()
+        // Let the next trainer tick recheck cadence and control before
+        // issuing any new load. FTMS still limits the rate of increases.
+        lastControl = 0
+        if let target = ride.target { flash("ERG · \(target) W") }
+        else { flash("Free shifting · Gear \(ride.gear)") }
     }
 
     func shift(_ direction: Int) {
@@ -472,18 +497,35 @@ final class Game: ObservableObject {
         return true
     }
 
-    func saveRider(_ rider: Rider) {
-        guard rider.valid, preview || rider.id == library.active else { return }
-        if let index = library.riders.firstIndex(where: { $0.id == rider.id }) { library.riders[index] = rider }
-        else { library.riders.append(rider) }
+    @discardableResult
+    func saveRider(_ rider: Rider) -> Bool {
+        guard rider.valid, preview || rider.id == library.active else { return false }
+        guard canWrite || previewOnly else {
+            problem = "Local storage unavailable. Profile changes have not been saved."
+            return false
+        }
+        var next = library
+        if let index = next.riders.firstIndex(where: { $0.id == rider.id }) { next.riders[index] = rider }
+        else { next.riders.append(rider) }
+        next.active = rider.id
+        if !previewOnly {
+            do { try next.save() }
+            catch { problem = "Couldn’t save your profile. " + error.localizedDescription; return false }
+        }
+        objectWillChange.send()
+        if library.active != rider.id || library.rider.ftp != rider.ftp {
+            chosenERG = nil
+            startFreeERG = false
+        }
         if library.active != rider.id {
+            rampProtocol = .standard
             liveEarth = false
             coach.enabled = false
             online.reset()
             pack = RiderPack()
             sprintRecord = .infinity
         }
-        library.active = rider.id
+        library = next
         if preview {
             world = rider.preferredWorld ?? .azure
             if ride.world == world { ride.updatePreviewRider(rider) }
@@ -492,15 +534,24 @@ final class Game: ObservableObject {
         else { ride.rider.kit = rider.kit }
         scene?.configure(kit: rider.kit ?? .standard, body: rider.body)
         refreshProgress()
-        save()
+        return true
     }
 
-    func applyFTP() {
-        guard let result, let ftp = result.ftp, (40...600).contains(ftp),
-              var rider = library.riders.first(where: { $0.id == result.riderID }) else { return }
+    @discardableResult
+    func setFTP(_ ftp: Int, for riderID: UUID) -> Bool {
+        guard Rider.ftpRange.contains(ftp), library.active == riderID,
+              var rider = library.riders.first(where: { $0.id == riderID }) else { return false }
         rider.ftp = ftp
-        saveRider(rider)
+        return saveRider(rider)
+    }
+
+    @discardableResult
+    func applyFTP() -> Bool {
+        guard let result, let ftp = result.ftp, result.riderID == ride.rider.id,
+              ride.mode.isTest, ride.source == .bluetooth, result.input == RideInput.bluetooth.rawValue,
+              ride.estimate == ftp, setFTP(ftp, for: result.riderID) else { return false }
         flash("FTP updated to \(ftp) W")
+        return true
     }
 
     func saveWorkout(_ workout: Workout) {
@@ -572,11 +623,16 @@ final class Game: ObservableObject {
                 if easing != spinningUp {
                     if easing {
                         ride.gear = 1
-                        if ride.inTest && ride.mode == .ramp && ride.estimate != nil { finish(); return }
+                        if ride.shouldFinishRamp(sample: sample, now: now, cadenceAt: devices.cadenceAt,
+                                                 powerAt: devices.powerAt) { finish(); return }
                         ride.invalidateInterruptedTest()
                     }
                     spinningUp = easing
                     lastControl = 0
+                }
+                if ride.inTest && !(0...2.2).contains(now - devices.powerAt) {
+                    stall("Power interrupted · FTP test invalidated")
+                    return
                 }
                 if easing, sample.watts != nil {
                     coach.suspend()

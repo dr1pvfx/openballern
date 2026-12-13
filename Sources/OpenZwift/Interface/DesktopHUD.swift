@@ -58,6 +58,11 @@ struct DesktopHUD: View {
                     Image(systemName: "timer").foregroundStyle(Paint.mint)
                     Text(block.name).font(.system(size: 15, weight: .bold)).lineLimit(1)
                     Spacer(minLength: 0)
+                    if let estimate = ride.rampEstimateLabel {
+                        Text(estimate).digits(13).foregroundStyle(Paint.mint)
+                    } else if ride.testInterrupted {
+                        Text("Test interrupted").digits(13).foregroundStyle(Paint.gold)
+                    }
                     Text(durationText(block.seconds - Int(floor(ride.blockElapsed + 1e-7)))).digits(19)
                 }.padding(.horizontal, 15).frame(width: 390, height: 43).desktopCard(prefs.opacity)
             }
@@ -170,8 +175,12 @@ private struct DesktopNumbers: View {
         let data = DesktopMetric(item, ride: ride)
         return VStack(spacing: 3) {
             HStack(spacing: 4) {
-                Image(systemName: data.icon).font(.system(size: 11, weight: .bold))
-                Text(data.name.uppercased()).font(.system(size: 10, weight: .heavy)).tracking(0.65)
+                if item == .drive && ride.freeERGFTPLabel != nil {
+                    Text(data.name).font(.system(size: 10, weight: .heavy)).monospacedDigit()
+                } else {
+                    Image(systemName: data.icon).font(.system(size: 11, weight: .bold))
+                    Text(data.name.uppercased()).font(.system(size: 10, weight: .heavy)).tracking(0.65)
+                }
             }.foregroundStyle(data.tint)
             HStack(alignment: .firstTextBaseline, spacing: 3) {
                 Text(data.value).digits(25)
@@ -196,7 +205,9 @@ struct DesktopMetric {
         case .heart: result = ("Heart", "heart.fill", sensor(ride.heart.flatMap { $0 > 0 ? $0 : nil }), "bpm", Paint.pink)
         case .cadence: result = ("Cadence", "metronome.fill", sensor(ride.rpm), "rpm", Paint.mint)
         case .drive:
-            if let target = ride.target { result = ("Target", "scope", "\(target)", "W", Paint.gold) }
+            if let target = ride.target, let percentage = ride.freeERGFTPLabel {
+                result = ("ERG · " + percentage, "scope", "\(target)", "W", Paint.mint)
+            } else if let target = ride.target { result = ("Target", "scope", "\(target)", "W", Paint.gold) }
             else { result = ("Gear", "gearshape.fill", "\(ride.gear)", "", Paint.gold) }
         case .elapsed: result = ("Time", "stopwatch.fill", durationText(Int(ride.elapsed)), "", Paint.dim)
         case .distance: result = ("Distance", "point.topleft.down.to.point.bottomright.curvepath",
@@ -248,6 +259,12 @@ private struct DesktopFinish: View {
                 .digits(19)
             if result.input == RideInput.bluetooth.rawValue {
                 ReleaseLabel(devices: devices)
+                if let ftp = result.ftp {
+                    Text("Estimated FTP · \(ftp) W").digits(16).foregroundStyle(Paint.mint)
+                    Text("Choose Show ride results to apply it.").font(.caption)
+                } else if game.ride.mode.isTest {
+                    Text(game.ride.ftpResultNote).font(.caption).foregroundStyle(Paint.gold)
+                }
             }
             if let issue = game.problem { Text(issue).foregroundStyle(Paint.gold).lineLimit(3) }
             Label("Results in the openballern menu bar item", systemImage: "bicycle")
