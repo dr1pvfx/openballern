@@ -1,0 +1,121 @@
+#!/usr/bin/env python3
+"""Run one foreground build or test at a time across linked Git worktrees."""
+
+import fcntl
+import os
+from pathlib import Path
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+from contextlib import contextmanager
+
+
+@contextmanager
+def tickets(queue):
+    # Only ticket creation and inspection are serialized, never the build itself.
+    with (queue / "queue.lock").open("a") as guard:
+        fcntl.flock(guard, fcntl.LOCK_EX)
+        live = []
+        for path in sorted(queue.glob("*.ticket")):
+            with path.open() as ticket:
+                try:
+                    fcntl.flock(ticket, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                except BlockingIOError:
+                    live.append(path)
+                else:
+                    # No owner or inherited descriptor remains, even after SIGKILL.
+                    path.unlink()
+        yield live
+
+
+def configure(command):
+    jobs = os.environ.setdefault("OPENBALLERN_JOBS", "2")
+    if not jobs.isdecimal() or int(jobs) < 1:
+        sys.exit("OPENBALLERN_JOBS must be a positive integer")
+    os.environ["GOMAXPROCS"] = jobs
+    flags = os.environ.get("GOFLAGS", "")
+    if not any(flag.startswith("-p=") for flag in flags.split()):
+        os.environ["GOFLAGS"] = f"{flags} -p={jobs}".strip()
+
+    if (Path(command[0]).name == "swift" and len(command) > 1
+            and command[1] in {"build", "test", "run"}):
+        if not any(arg.startswith(("-j", "--jobs")) for arg in command[2:]):
+            command[2:2] = ["-j", jobs]
+        if command[1] == "test" and "--parallel" in command and not any(
+            arg.startswith("--num-workers") for arg in command
+        ):
+            command[2:2] = ["--num-workers", jobs]
+
+
+def run(command, ticket):
+    # Both processes hold the slot. Killing just the launcher must not let
+    # another build start while the original command is still running.
+    os.environ["OPENBALLERN_HEAVY_TICKET"] = Path(ticket.name).name
+    with subprocess.Popen(command, pass_fds=(ticket.fileno(),), start_new_session=True) as child:
+        def forward(signum, _frame):
+            try:
+                os.killpg(child.pid, signum)
+            except ProcessLookupError:
+                pass
+
+        for signum in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+            signal.signal(signum, forward)
+        result = child.wait()
+        return result if result >= 0 else 128 - result
+
+
+def main(args):
+    if args != ["status"] and (len(args) < 2 or args[0] != "--"):
+        sys.exit("Usage: scripts/heavy status | scripts/heavy -- COMMAND [ARG...]")
+    common = subprocess.check_output(["git", "rev-parse", "--git-common-dir"], text=True).strip()
+    queue = Path(common).resolve() / "openballern-heavy"
+    queue.mkdir(mode=0o700, exist_ok=True)
+
+    with tickets(queue) as live:
+        if args == ["status"]:
+            if not live:
+                print("idle")
+            for index, path in enumerate(live):
+                state = f"waiting {index}" if index else "running"
+                print(state, path.read_text().strip())
+            return 0
+
+        command = args[1:]
+        configure(command)
+        if live and live[0].name == os.getenv("OPENBALLERN_HEAVY_TICKET"):
+            # A build script may itself queue a subcommand.
+            os.execvp(command[0], command)
+
+        position = int(live[-1].name.split("-")[0]) + 1 if live else 1
+        ticket = tempfile.NamedTemporaryFile(
+            mode="w", dir=queue, prefix=f"{position:012d}-", suffix=".ticket", delete=False
+        )
+        fcntl.flock(ticket, fcntl.LOCK_EX)
+        ticket.write(f"pid={os.getpid()} {Path(command[0]).name} in {Path.cwd()}\n")
+        ticket.flush()
+        if live:
+            print(f"Heavy queue: {len(live)} ahead. Current: {live[0].read_text().strip()}",
+                  file=sys.stderr)
+
+    with ticket:
+        if live:
+            while True:
+                time.sleep(0.25)
+                with tickets(queue) as current:
+                    if current[0] == Path(ticket.name):
+                        break
+        return run(command, ticket)
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main(sys.argv[1:]))
+    except KeyboardInterrupt:
+        sys.exit(130)
+    except subprocess.CalledProcessError as error:
+        sys.exit(error.returncode)
+    except OSError as error:
+        print(f"heavy: {error}", file=sys.stderr)
+        sys.exit(127 if isinstance(error, FileNotFoundError) else 126)
