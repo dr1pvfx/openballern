@@ -113,4 +113,56 @@ final class MapTileTests: XCTestCase {
         XCTAssertEqual(tile.photoColor(at:SceneryPoint(1,0.5)/256),0x321900)
         XCTAssertEqual(tile.photoColor(at:SceneryPoint(1,1)),77)
     }
+
+    func testEnhancedTerrainMergesAtCellBoundariesAndLeavesNeighboursAlone() throws {
+        let west = try decode(["x":8192,"y":8192,"heights":(0..<4225).map { $0 % 65 }])
+        let east = try decode(["x":8193,"y":8192,"heights":(0..<4225).map { 64 + $0 % 65 }])
+        let prior = try decode(["x":8194,"y":8192])
+        let live = RealSceneryMesh.terrainTiles([:],adding:[prior.id:prior])
+        let merged = RealSceneryMesh.terrainTiles(live,adding:[west.id:west,east.id:east])
+        let source = RealTerrainSource(tiles:merged)
+        func height(_ x: Double) -> Double? {
+            source.elevation(GeoPoint(latitude:-0.01,longitude:x*360/16384,elevation:0))
+        }
+        XCTAssertEqual(try XCTUnwrap(height(0.5)),32,accuracy:0.0001)
+        XCTAssertEqual(try XCTUnwrap(height(1)),64,accuracy:0.0001)
+        XCTAssertEqual(try XCTUnwrap(height(1.5)),96,accuracy:0.0001)
+        XCTAssertEqual(try XCTUnwrap(height(2.5)),22,accuracy:0.0001)
+        XCTAssertNil(height(3.5))
+    }
+
+    func testRealisticDrapesAerialColorOn3DGroundAndKeepsGPXProfile() throws {
+        let game = try decode()
+        var pixels = Data(count:256*256*3)
+        for i in 0..<65536 {
+            pixels[i*3] = i%256 < 128 ? 0x17 : 0x65
+            pixels[i*3+1] = 0x45
+            pixels[i*3+2] = 0x93
+        }
+        let realistic = try decode(["style":"realistic","photo":pixels.base64EncodedString()])
+        let longitude = 360*(Double(game.x)+0.5)/16384-180
+        let mercatorY = 1 - (Double(game.y)+0.5) / 8192
+        let latitude = atan(sinh(Double.pi*mercatorY))*180 / .pi
+        let track = try RealTrack(name:"GPX",coordinates:[
+            GeoPoint(latitude:latitude,longitude:longitude,elevation:10),
+            GeoPoint(latitude:latitude+0.002,longitude:longitude,elevation:10)
+        ])
+        func scene(_ tile: MapTile) throws -> RealScenerySnapshot {
+            try XCTUnwrap(RealSceneryMesh.build(track:track,distance:0,features:tile.features(track:track),
+                                                tiles:[:],mapped:true,partial:false,revision:1,
+                                                enhancements:[tile.id:tile]))
+        }
+        let lowPoly = try scene(game)
+        let photo = try scene(realistic)
+        XCTAssertEqual(lowPoly.description,"AI · Game look")
+        XCTAssertEqual(photo.description,"AI · Realistic")
+        XCTAssertEqual(lowPoly.buildingCount,1)
+        XCTAssertEqual(photo.buildingCount,1)
+        let ground = photo.context.vertices.prefix(photo.shadowStart)
+        XCTAssertTrue(ground.contains { $0.x < -90 && $0.rgb == 0x174593 && abs($0.y-22) < 0.01 })
+        XCTAssertTrue(ground.contains { $0.x > 90 && $0.rgb == 0x654593 && abs($0.y-22) < 0.01 })
+        XCTAssertFalse(lowPoly.context.vertices.contains { $0.rgb == 0x174593 || $0.rgb == 0x654593 })
+        XCTAssertTrue(ground.contains { abs($0.x) < 1 && abs($0.z) < 5 && $0.y < 10 })
+        XCTAssertEqual(try XCTUnwrap(photo.segment(0,track:track).0.vertices.first).y,10,accuracy:0.01)
+    }
 }
