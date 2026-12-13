@@ -15,7 +15,7 @@ struct HardwareSupportPane: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack {
-                Label("Hardware Support", systemImage: "waveform.path.ecg.magnifyingglass")
+                Label("Hardware Support", systemImage: "antenna.radiowaves.left.and.right")
                     .font(.system(size: 21, weight: .heavy, design: .rounded))
                 Spacer()
                 Button("Done") { dismiss() }
