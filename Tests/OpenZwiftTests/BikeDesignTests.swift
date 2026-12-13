@@ -63,6 +63,20 @@ final class BikeDesignTests: XCTestCase {
         XCTAssertThrowsError(try DesignCatalog.applying(["frontWheel":"Zipp Super-9"],to:base))
     }
 
+    func testIndividualWordmarksOverrideTheSharedText() throws {
+        let shared = try DesignCatalog.applying(["rimName":"NIGHT SHIFT","groupsetName":"NIGHT SHIFT"],to:.standard)
+        let baseline = render(shared,gearOnly:true)
+        let joints: [(String,Int8)] = [("frontRimName",7),("rearRimName",6),("crankName",8),("derailleurName",4)]
+        for (key,joint) in joints {
+            let custom = try DesignCatalog.applying([key:"FAST CLUB"],to:shared)
+            let result = render(custom,gearOnly:true)
+            XCTAssertFalse(identical(baseline.filter { $0.normal.w == joint },result.filter { $0.normal.w == joint }),key)
+            XCTAssertTrue(identical(baseline.filter { $0.normal.w != joint },result.filter { $0.normal.w != joint }),key)
+            let reset = try DesignCatalog.applying([key:""],to:custom)
+            XCTAssertTrue(identical(baseline,render(reset,gearOnly:true)),key)
+        }
+    }
+
     func testDesignerBuildsKeepWheelAndChainContactGeometry() throws {
         for (i,rim) in BikeRim.catalog.enumerated() {
             var base = RiderKit.standard

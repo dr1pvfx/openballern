@@ -10,39 +10,58 @@ enum ClubBike: String, CaseIterable, Identifiable, Codable {
 
     var name: String {
         switch self {
-        case .terraRace: return "Orbea Terra Race"
-        case .stahlmaschine: return "Suicycle Stahlmaschine"
-        case .brff: return "BRFF"
-        case .backroadAL: return "George Michael"
+        case .terraRace: return "Veldmark Grit"
+        case .stahlmaschine: return "Stahlspur"
+        case .brff: return "Dunefoil"
+        case .backroadAL: return "Meadowline AL"
         case .retro: return "Retro Renner"
-        case .wechsel: return "Wechsel Allroad"
+        case .wechsel: return "Wendewerk Allroad"
         case .lavender: return "Lavender Haze"
         case .muellrad: return "Müllrad"
-        case .ajcpt3: return "AJCPT3"
-        case .vanyon: return "Vanyon"
-        case .huso: return "Huso Ride One"
-        case .kubikes: return "KuBikes Terror Machine"
-        case .zwiftRide: return "Zwift Ride"
-        case .intec: return "INTEC F010 Randonneur"
+        case .ajcpt3: return "Dockline 3"
+        case .vanyon: return "Gorgecraft Enduro"
+        case .huso: return "Huso Road One"
+        case .kubikes: return "Pocket Riot"
+        case .zwiftRide: return "Stillstride"
+        case .intec: return "Milepost Rando"
         }
     }
 
     var detail: String {
         switch self {
-        case .terraRace: return "Orbea · Terra Race"
-        case .stahlmaschine: return "Suicycle · Steel road"
-        case .brff: return "ROSE · Backroad FF"
-        case .backroadAL: return "ROSE · Backroad AL"
-        case .retro: return "Diamant · Classic road"
-        case .wechsel: return "Hagen Wechsel · Custom"
-        case .lavender: return "SOUR · Purple Haze"
-        case .muellrad: return "Brother · Kepler"
-        case .ajcpt3: return "Suicycle · AJCPT3 by H. Wechsel"
-        case .vanyon: return "Canyon · Endurace 7"
-        case .huso: return "Van Rysel · Road"
-        case .kubikes: return "KuBikes · Balance bike adaptation"
-        case .zwiftRide: return "Zwift · Indoor frame adaptation"
-        case .intec: return "INTEC · F010 Randonneur"
+        case .terraRace: return "Carbon gravel race"
+        case .stahlmaschine: return "Steel road and utility"
+        case .brff: return "Aero gravel"
+        case .backroadAL: return "Alloy all-road"
+        case .retro: return "Classic steel road"
+        case .wechsel: return "Custom steel all-road"
+        case .lavender: return "Steel adventure"
+        case .muellrad: return "Steel city single-speed"
+        case .ajcpt3: return "Steel club road"
+        case .vanyon: return "Endurance road"
+        case .huso: return "Light road"
+        case .kubikes: return "Compact balance-bike build"
+        case .zwiftRide: return "Indoor-frame build"
+        case .intec: return "Steel randonneur"
+        }
+    }
+
+    var wordmark: String {
+        switch self {
+        case .terraRace: return "VELDMARK"
+        case .stahlmaschine: return "STAHLSPUR"
+        case .brff: return "DUNEFOIL"
+        case .backroadAL: return "MEADOWLINE"
+        case .retro: return "RENNER"
+        case .wechsel: return "WENDEWERK"
+        case .lavender: return "LAVENDER"
+        case .muellrad: return "MUELLRAD"
+        case .ajcpt3: return "DOCKLINE"
+        case .vanyon: return "GORGECRAFT"
+        case .huso: return "HUSO"
+        case .kubikes: return "POCKET RIOT"
+        case .zwiftRide: return "STILLSTRIDE"
+        case .intec: return "MILEPOST"
         }
     }
 

@@ -46,7 +46,7 @@ extension RiderMesh {
 
         // Carbon sole and rigid cleat stay centred on the pedal spindle.
         let pedal = kit.designValue("pedals")
-        let platform = pedal == "Race Face Chester" || (pedal == nil &&
+        let platform = pedal == "Ridgeform Flat" || (pedal == nil &&
             [.retro,.stahlmaschine,.muellrad,.kubikes,.intec].contains(kit.model))
         if platform {
             // Textured pads rest on the rails of both platform types.
