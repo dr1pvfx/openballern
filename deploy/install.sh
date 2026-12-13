@@ -18,7 +18,7 @@ release=$(mktemp -d "$base/releases/$(date -u +%Y%m%d-%H%M%S)-XXXXXX")
 install -m 755 openballernd "$release/"
 install -m 644 openballern.service Caddyfile "$release/"
 install -d -m 755 "$release/Website/assets"
-install -m 644 Website/{index.html,style.css,ride.js} "$release/Website/"
+install -m 644 Website/{index.html,companion.html,style.css,ride.js} "$release/Website/"
 install -m 644 Website/assets/* "$release/Website/assets/"
 if [[ -f Website/openballern-macOS-arm64.zip ]]; then
     install -m 644 Website/openballern-macOS-arm64.zip "$release/Website/"

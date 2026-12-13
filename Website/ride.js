@@ -1,37 +1,27 @@
-"use strict";
+import { worlds } from "./assets/worlds.js";
 
 const menu = document.querySelector(".menu");
-menu.hidden = false;
-menu.addEventListener("click", () => menu.setAttribute("aria-expanded", menu.getAttribute("aria-expanded") !== "true"));
-document.addEventListener("click", event => {
+menu.addEventListener("click", () =>
+  menu.setAttribute("aria-expanded", menu.getAttribute("aria-expanded") !== "true")
+);
+document.addEventListener("click", (event) => {
   if (!menu.contains(event.target)) menu.setAttribute("aria-expanded", "false");
 });
-document.addEventListener("keydown", event => {
+document.addEventListener("keydown", (event) => {
   if (event.key === "Escape" && menu.getAttribute("aria-expanded") === "true") {
     menu.setAttribute("aria-expanded", "false");
     menu.focus();
   }
 });
 
-// Lap length in km, ascent in m and the same elevation harmonics as RideRoute.swift.
-const worlds = [
-  ["midnight", "Midnight Circuit", 10, 45, "Neon road markings lead into a city at night", [[4.5, 3, -.6], [2.1, 6, 2.64], [1.2, 12, -2.16]]],
-  ["azure", "Azure Coast", 8, 116, "A sunny coastal road passes a lighthouse", [[24, 2, -.3], [-7, 4, .6 + Math.PI/2], [-3.5, 7, .2], [1.15, 14, 2.45]]],
-  ["alpine", "Alpine Divide", 24, 402, "A high pass curves around a wall of snow", [[142, 1, -1.25], [54, 2, 1.74], [21, 5, 2.26], [6.5, 13, -1.15], [2.3, 25, .23]]],
-  ["canyon", "Copper Canyon", 16, 293, "A desert road bends between rust-colored cliffs", [[53, 2, -.65], [21, 4, 2.58], [8.3, 9, -1.65], [3.2, 19, 1.8]]],
-  ["blossom", "Blossom Valley", 6, 52, "Petals scatter across a tree-lined valley road", [[9.8, 2, 1.2], [4.5, 4, -1.7], [1.1, 9, 1.1]]],
-  ["fjord", "Glacier Fjord", 12, 184, "A straight shoreline road beneath glacier cliffs", [[21, 3, 1.9], [10.5, 6, -1.3], [3.8, 11, .2], [1.75, 17, 2.1]]],
-  ["dunes", "Suncrest Dunes", 4, 21, "A hot air balloon above a palm-lined desert road", [[4, 2, -1.7], [1.7, 4, 1.4], [.65, 7, 1.47]]],
-  ["ember", "Ember Ridge", 20, 435, "A winding road through red volcanic hills", [[82, 2, -1.8], [43, 3, .07], [10.4, 8, 2.5], [3.8, 17, 1.1]]]
-];
-
 function drawProfile(hills) {
-  const values = Array.from({length: 129}, (_, x) => hills.reduce((v, [height, cycles, offset]) =>
-    v + height * Math.sin(cycles * x * Math.PI / 64 + offset), 0));
+  const values = Array.from({ length: 129 }, (_, x) =>
+    hills.reduce((v, [height, cycles, offset]) => v + height * Math.sin((cycles * x * Math.PI) / 64 + offset), 0)
+  );
   const min = Math.min(...values);
   const span = Math.max(...values) - min;
   const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
-  path.setAttribute("d", "M" + values.map((y, x) => [x + 1, (30 - 26 * (y - min) / span).toFixed(1)]).join(" "));
+  path.setAttribute("d", "M" + values.map((y, x) => [x + 1, (30 - (26 * (y - min)) / span).toFixed(1)]).join(" "));
   document.querySelector(".profile").replaceChildren(path);
 }
 
@@ -40,46 +30,135 @@ const scene = document.querySelector("#scene");
 const controls = document.querySelector(".gallery-controls");
 drawProfile(worlds[0][5]);
 controls.hidden = false;
-controls.querySelectorAll("button").forEach((button, i) => button.addEventListener("click", async () => {
-  selected = (selected + worlds.length + (i ? 1 : -1)) % worlds.length;
-  const current = selected;
-  const [id, name, length, ascent, alt, hills] = worlds[current];
-  const preview = new Image();
-  preview.src = "assets/" + id + ".png";
-  try { await preview.decode(); } catch { return; }
-  if (current !== selected) return;
-  scene.src = preview.src;
-  scene.alt = alt;
-  document.querySelector("#course-name").textContent = name;
-  document.querySelector("#course-stats").textContent = length + " km lap · " + ascent + " m ascent";
-  drawProfile(hills);
-}));
+controls.querySelectorAll("button").forEach((button, i) =>
+  button.addEventListener("click", async () => {
+    selected = (selected + worlds.length + (i ? 1 : -1)) % worlds.length;
+    const current = selected;
+    const [id, name, length, ascent, alt, hills] = worlds[current];
+    const preview = new Image();
+    preview.src = "assets/" + id + ".png";
+    try {
+      await preview.decode();
+    } catch {
+      return;
+    }
+    if (current !== selected) return;
+    scene.src = preview.src;
+    scene.alt = alt;
+    document.querySelector("#course-index").textContent = String(current + 1).padStart(2, "0");
+    document.querySelector("#course-name").textContent = name;
+    document.querySelector("#course-stats").textContent = length + " km lap · " + ascent + " m ascent";
+    drawProfile(hills);
+  })
+);
 
-const shot = document.querySelector(".shot");
-const image = shot.querySelector("img");
-const choices = document.querySelectorAll(".choices details");
-for (const choice of choices) {
+let start;
+scene.addEventListener("pointerdown", (e) => {
+  start = e.clientX;
+  scene.setPointerCapture(e.pointerId);
+});
+scene.addEventListener("pointerup", (e) => {
+  if (Math.abs(e.clientX - start) > 50) controls.children[Number(start > e.clientX)].click();
+});
+
+for (const choice of document.querySelectorAll(".choices details")) {
   choice.addEventListener("toggle", () => {
     if (!choice.open) return;
-    for (const other of choices) {
-      if (other !== choice) other.open = false;
+    const image = choice.closest(".showcase").querySelector("img");
+    image.src = "/assets/" + choice.dataset.image;
+    image.alt = choice.querySelector("summary").textContent;
+    if (choice.matches(":focus-within") && image.getBoundingClientRect().bottom < 80) {
+      image.scrollIntoView({ block: "start" });
     }
-    const {shot: file, alt} = choice.dataset;
-    shot.href = image.src = "assets/" + file + ".png";
-    image.alt = alt;
-    document.querySelector("figcaption").hidden = file !== "hamburg";
   });
 }
 
+// Use close crops for browsing parts and the full game UI for inspection.
+const garageShots = document.querySelectorAll("#garage [data-image]");
+const strip = document.createElement("div");
+strip.className = "detail-strip";
+document.querySelector("#garage figure").append(strip);
+for (const part of garageShots) {
+  const button = document.createElement("button");
+  const thumb = new Image();
+  thumb.src = "/assets/detail-" + part.dataset.image;
+  thumb.alt = "";
+  thumb.loading = "lazy";
+  button.append(thumb);
+  button.setAttribute("aria-label", "Show " + part.querySelector("summary").textContent);
+  button.setAttribute("aria-pressed", String(part.open));
+  button.onclick = () => {
+    part.open = true;
+  };
+  part.addEventListener("toggle", () => button.setAttribute("aria-pressed", String(part.open)));
+  strip.append(button);
+}
+
 const viewer = document.querySelector("dialog");
-shot.addEventListener("click", event => {
-  if (event.metaKey || event.ctrlKey || event.shiftKey || !viewer.showModal) return;
-  event.preventDefault();
-  const enlarged = viewer.querySelector("img");
-  enlarged.src = image.src;
-  enlarged.alt = image.alt;
+const media = viewer.querySelector(".media");
+function show(element, caption) {
+  document.querySelector("#traffic video").pause();
+  if (element instanceof HTMLImageElement) {
+    element.tabIndex = 0;
+    element.setAttribute("role", "button");
+    element.setAttribute("aria-label", "Zoom image");
+    element.onclick = () => element.classList.toggle("zoomed");
+    element.onkeydown = (e) => {
+      if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        element.click();
+      }
+    };
+  }
+  media.replaceChildren(element);
+  viewer.querySelector("p").textContent = caption;
   viewer.showModal();
-});
-viewer.addEventListener("click", event => {
+  media.scrollTo(0, 0);
+}
+const captions = {
+  traffic: "Traffic mode · A driver cuts in. Hit Anzeigen within 12 seconds to earn 5 XP on a saved trainer ride.",
+  "rider-studio": "Garage · Rider fit, helmets, custom wheels and two different drivetrains in motion.",
+  hamburg: "Real roads · Riding a GPX track around Hamburg’s Außenalster.",
+  pedaling: "Pedal stroke · Simulated cadence changes from 60 to 98 rpm, then the rider coasts."
+};
+for (const button of document.querySelectorAll("[data-clip]")) {
+  button.onclick = () => {
+    const id = button.dataset.clip;
+    const video = document.createElement("video");
+    video.playsInline = video.controls = true;
+    video.src = "/assets/" + id + ".mp4";
+    video.poster = "/assets/" + id + "-poster.webp";
+    show(video, captions[id]);
+    video.play().catch(() => {});
+  };
+}
+for (const button of document.querySelectorAll("[data-zoom]")) {
+  button.onclick = () => {
+    const source = button.closest("figure").querySelector("img");
+    const image = new Image();
+    image.src = source.src;
+    image.alt = source.alt;
+    show(image, source.alt);
+  };
+}
+document.querySelector("[data-reward]").onclick = () => {
+  const img = new Image();
+  img.src = "/assets/traffic-rewards.webp";
+  img.alt = "Ride XP breakdown after a report";
+  show(img, "The Traffic bonus appears on the finish screen.");
+};
+viewer.addEventListener("close", () => media.replaceChildren());
+viewer.onclick = (event) => {
   if (event.target === viewer) viewer.close();
-});
+};
+
+fetch("/v1/session", { headers: { "X-Companion": "web" } })
+  .then(async (response) => {
+    if (!response.ok || (await response.json()).guest) return;
+    const links = document.querySelector(".account-links");
+    const button = links.querySelector(".btn");
+    button.firstChild.textContent = "Companion ";
+    button.href = "/companion";
+    links.replaceChildren(button);
+  })
+  .catch(() => {});

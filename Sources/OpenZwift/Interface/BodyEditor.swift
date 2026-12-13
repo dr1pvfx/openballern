@@ -74,8 +74,10 @@ struct BodyEditor: View {
     var body: some View {
         VStack(alignment: .leading, spacing: compact ? 9 : 14) {
             HStack(spacing: 12) {
-                field("HEIGHT  /  CM", "cm", $draft.height)
-                field("WEIGHT  /  KG", "kg", $draft.weight)
+                field("HEIGHT  /  CM", "cm", $draft.height, estimates:[120,150,160,170,180,190,200,225])
+                    .help("Your height without shoes sets reach, seat height and rider proportions. Choose a rough range if unsure.")
+                field("WEIGHT  /  KG", "kg", $draft.weight, estimates:[25,50,60,70,80,90,100,120,150,200,250])
+                    .help("Use your body weight without your bike or equipment. It affects climbing speed and watts per kilogram.")
             }
             VStack(alignment: .leading, spacing: 6) {
                 HStack {
@@ -112,7 +114,7 @@ struct BodyEditor: View {
                 .foregroundStyle(draft.message == nil ? Paint.dim : Paint.gold)
                 .lineSpacing(2).fixedSize(horizontal: false, vertical: true)
             if !compact {
-                Label("Measurements stay on this Mac. Weight affects climbing speed. Body fat only changes the model.",
+                Label("Body fat only changes your avatar. Age, sex and body fat stay on this Mac.",
                       systemImage: "lock.fill")
                     .font(.system(size: 12)).foregroundStyle(Paint.dim).fixedSize(horizontal: false, vertical: true)
                 if draft.source == .estimate {
@@ -123,9 +125,24 @@ struct BodyEditor: View {
         }.font(.system(size: 14, weight: .medium))
     }
 
-    private func field(_ label: String, _ hint: String, _ value: Binding<String>) -> some View {
+    private func field(_ label: String, _ hint: String, _ value: Binding<String>,
+                       estimates: [Int] = []) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(label).captionStyle()
+            HStack(spacing: 4) {
+                Text(label).captionStyle()
+                if estimates.count > 1 {
+                    Spacer(minLength:0)
+                    Menu("Estimate") {
+                        Text("Use the midpoint of a range")
+                        ForEach(1..<estimates.count, id:\.self) { index in
+                            let low = estimates[index - 1], high = estimates[index]
+                            let midpoint = (low + high + 1) / 2
+                            Button("\(low)–\(high) \(hint) · use \(midpoint)") { value.wrappedValue = String(midpoint) }
+                        }
+                    }.menuStyle(.borderlessButton).fixedSize().font(.caption).foregroundStyle(Paint.mint)
+                        .accessibilityLabel("Estimate \(label)")
+                }
+            }
             TextField(hint, text: value).fieldStyle().accessibilityLabel(label)
         }
     }

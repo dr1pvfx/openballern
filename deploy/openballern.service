@@ -25,6 +25,8 @@ RestrictSUIDSGID=yes
 LockPersonality=yes
 CapabilityBoundingSet=
 RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+LimitCORE=0
+MemorySwapMax=0
 LimitNOFILE=8192
 
 [Install]

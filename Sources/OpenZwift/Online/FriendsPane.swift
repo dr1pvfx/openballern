@@ -131,7 +131,7 @@ struct FriendsPane: View {
                 Text("Ride with friends").font(.system(size: 25, weight: .heavy, design: .rounded))
                 Text("Add friends by username. Join them on the road or invite them to a private ride in any world or on a GPX route.")
                     .foregroundStyle(Paint.dim).lineSpacing(3).fixedSize(horizontal: false, vertical: true)
-                Text("Sign in on the same server to find each other. Your local rider stays on this Mac.")
+                Text("Sign in on the same server to find each other. Open Multiplayer → Companion to use your website setup.")
                     .foregroundStyle(Paint.dim).lineSpacing(3).fixedSize(horizontal: false, vertical: true)
                 HStack {
                     Text("SERVER").captionStyle()
@@ -139,7 +139,7 @@ struct FriendsPane: View {
                     Button("Multiplayer") { game.panel = .online }.buttonStyle(Press(small: true))
                 }
                 TextField("https://", text: $online.address).fieldStyle()
-                    .disabled(online.connecting || online.identity != nil)
+                    .disabled(online.connecting || online.identity != nil || online.verificationEmail != nil)
             }.frame(width: 354)
             if let account = online.identity, account.guest {
                 VStack(spacing: 14) {

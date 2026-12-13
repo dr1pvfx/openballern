@@ -3,11 +3,14 @@ import SwiftUI
 struct OnlinePane: View {
     @ObservedObject var game: Game
     @ObservedObject var online: Multiplayer
+    @State private var companion = false
     private var world: RideWorld { game.preview ? game.world : game.ride.world }
 
     var body: some View {
         HStack(spacing: 18) {
-            if let identity = online.identity {
+            if companion, let identity = online.identity, !identity.guest, game.preview {
+                CompanionPane(game:game, online:online, presented:$companion).id(identity.id)
+            } else if let identity = online.identity {
                 membership(identity)
                 OnlineRankings(online: online, world: world)
             } else {
@@ -15,6 +18,9 @@ struct OnlinePane: View {
                 OnlineSignIn(online: online)
             }
         }.frame(width: 780, height: 365)
+            .onChange(of: online.identity?.id) { _, _ in
+                companion = game.preview && online.identity?.guest == false
+            }
     }
 
     private var invitation: some View {
@@ -36,10 +42,10 @@ struct OnlinePane: View {
                 Spacer()
                 Button("Use default") { online.address = OnlineServer.suggested }
                     .buttonStyle(.plain).foregroundStyle(Paint.mint)
-                    .disabled(online.connecting || online.address == OnlineServer.suggested)
+                    .disabled(online.connecting || online.verificationEmail != nil || online.address == OnlineServer.suggested)
             }
             TextField("https://", text: $online.address)
-                .fieldStyle().disabled(online.connecting)
+                .fieldStyle().disabled(online.connecting || online.verificationEmail != nil)
                 .accessibilityLabel("Multiplayer server")
             Text("Use the public server or enter a trusted HTTPS address. You stay offline until you join.")
                 .font(.system(size: 12, weight: .medium)).foregroundStyle(Paint.dim)
@@ -73,7 +79,15 @@ struct OnlinePane: View {
                 Button(identity.guest ? "Leave" : "Sign out") { online.reset() }
                     .buttonStyle(Press(small: true))
             }
-            Toggle("Ride online", isOn: $online.participate).disabled(online.riding)
+            HStack {
+                Toggle("Ride online", isOn: $online.participate).disabled(online.riding)
+                Spacer()
+                if !identity.guest {
+                    Button { companion = true } label: { Label("Companion", systemImage:"arrow.triangle.2.circlepath") }
+                        .buttonStyle(Press(small:true)).disabled(!game.preview)
+                        .help("Manage website data between rides")
+                }
+            }
             VStack(alignment: .leading, spacing: 6) {
                 if online.riding && online.inScheduledRide {
                     Label("Scheduled ride · Invite only", systemImage: "lock.fill").foregroundStyle(Paint.mint)
@@ -126,25 +140,40 @@ struct OnlineSignIn: View {
     init(online: Multiplayer, membersOnly: Bool = false) {
         self.online = online
         self.membersOnly = membersOnly
-        _mode = State(initialValue: membersOnly ? .login : .guest)
+        _mode = State(initialValue: .login)
     }
 
     @State private var username = ""
     @State private var password = ""
-    @State private var name = ""
+    @State private var email = ""
+    @State private var code = ""
 
     var body: some View {
         VStack(spacing: 7) {
             HStack(spacing: 6) {
                 ForEach(OnlineAccess.allCases.filter { !membersOnly || $0 != .guest }, id: \.self) { tab in
-                    Button { mode = tab; password = "" } label: {
+                    Button { mode = tab; password = ""; code = ""; online.cancelVerification() } label: {
                         Text(tab.rawValue).font(.system(size: 14, weight: .bold))
                             .frame(maxWidth: .infinity).frame(height: 34).tile(mode == tab)
                     }.buttonStyle(.plain)
                 }
             }.disabled(online.connecting)
             Spacer(minLength: 0)
-            if mode == .guest {
+            if let pending = online.verificationEmail {
+                VStack(spacing: 8) {
+                    Label("Check your email", systemImage: "envelope.fill").font(.title3.bold())
+                    Text("Enter the six-digit code sent to \(pending).")
+                        .multilineTextAlignment(.center).lineLimit(2).foregroundStyle(Paint.dim)
+                    TextField("000000", text: $code).fieldStyle().accessibilityLabel("Verification code")
+                    SecureField("Account password", text: $password).fieldStyle()
+                        .accessibilityLabel("Account password")
+                    HStack {
+                        Button("Back to sign in") { mode = .login; code = ""; password = ""; online.cancelVerification() }
+                        Spacer()
+                        Button("Resend code") { code = ""; Task { await online.resendCode() } }
+                    }.buttonStyle(.plain).foregroundStyle(Paint.mint)
+                }.disabled(online.connecting)
+            } else if mode == .guest {
                 VStack(spacing: 9) {
                     Image(systemName: "person.2.wave.2.fill").font(.system(size: 35)).foregroundStyle(Paint.mint)
                     Text("Join as a guest").font(.system(size: 21, weight: .heavy, design: .rounded))
@@ -154,13 +183,24 @@ struct OnlineSignIn: View {
                 }.padding(.horizontal, 12)
             } else {
                 VStack(alignment: .leading, spacing: 5) {
-                    Text("USERNAME").captionStyle()
-                    TextField("3–24 letters, numbers or underscores", text: $username).fieldStyle()
-                    Text("PASSWORD").captionStyle().padding(.top, 2)
-                    SecureField("8–128 bytes", text: $password).fieldStyle()
+                    Text("EMAIL").captionStyle()
+                    TextField("you@example.com", text: $email).fieldStyle().accessibilityLabel("Email")
                     if mode == .register {
-                        Text("DISPLAY NAME").captionStyle().padding(.top, 2)
-                        TextField("Optional · assigned at random if blank", text: $name).fieldStyle()
+                        Text("USERNAME  /  PUBLIC").captionStyle()
+                        TextField("3–24 letters, numbers or underscores", text: $username).fieldStyle()
+                            .accessibilityLabel("Username")
+                    }
+                    Text("PASSWORD").captionStyle()
+                    SecureField(mode == .register ? "At least 12 characters" : "Password", text: $password).fieldStyle()
+                        .accessibilityLabel("Password")
+                    if mode == .login, let server = OnlineServer(online.address),
+                       let forgot = URL(string: "/login#forgot", relativeTo: server.url)?.absoluteURL,
+                       let legacy = URL(string: "/login#legacy", relativeTo: server.url)?.absoluteURL {
+                        HStack {
+                            Link("Forgot password?", destination: forgot)
+                            Spacer()
+                            Link("Add email to an old account", destination: legacy)
+                        }.font(.system(size: 12, weight: .semibold)).foregroundStyle(Paint.mint)
                     }
                 }.disabled(online.connecting)
             }
@@ -168,6 +208,9 @@ struct OnlineSignIn: View {
             if let message = online.error {
                 Text(message).font(.system(size: 13, weight: .semibold)).foregroundStyle(Paint.orange)
                     .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+            } else if online.verificationEmail != nil {
+                Text(online.codeResent ? "Check your inbox for a new code." : "Verified on the website? Go back to sign in.")
+                    .font(.system(size: 12, weight: .medium)).foregroundStyle(Paint.dim)
             } else {
                 Text("Share your rider name, power, cadence, progress and bike. Multiplayer excludes heart rate and FTP.")
                     .font(.system(size: 12, weight: .medium)).foregroundStyle(Paint.dim)
@@ -179,12 +222,13 @@ struct OnlineSignIn: View {
                     Text(online.connecting ? "Joining…" : title)
                 }.frame(maxWidth: .infinity)
             }.buttonStyle(Press(accent: true)).disabled(online.connecting)
-        }.padding(16).frame(maxWidth: .infinity, maxHeight: .infinity).tile()
+        }.padding(14).frame(maxWidth: .infinity, maxHeight: .infinity).tile()
             .onSubmit(submit)
-            .onDisappear { password = "" }
+            .onDisappear { password = ""; code = "" }
     }
 
     private var title: String {
+        if online.verificationEmail != nil { return "Verify and join" }
         switch mode {
         case .guest: return "Join as guest"
         case .login: return "Sign in and join"
@@ -195,8 +239,18 @@ struct OnlineSignIn: View {
     private func submit() {
         guard !online.connecting else { return }
         let secret = password
-        password = ""
-        Task { await online.join(mode, username: username, password: secret, name: name) }
+        if online.verificationEmail != nil {
+            let entered = code
+            code = ""
+            Task { await online.verify(entered, password:secret) }
+            return
+        }
+        Task {
+            await online.join(mode, email: email, username: username, password: secret)
+            // Only keep the secure field populated while awaiting a code
+            // in this view. Closing the pane always clears the password.
+            if online.verificationEmail == nil { password = "" }
+        }
     }
 }
 

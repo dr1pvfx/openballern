@@ -10,9 +10,9 @@ stage=$(mktemp -d)
 trap 'rm -rf "$stage"' EXIT
 (cd Server && CGO_ENABLED=0 GOOS=linux GOARCH="$arch" go build -trimpath -buildvcs=false -ldflags="-s -w" -o "$stage/openballernd" .)
 install -d "$stage/Website/assets"
-install -m 644 Website/{index.html,style.css,ride.js} "$stage/Website/"
+install -m 644 Website/{index.html,companion.html,style.css,ride.js} "$stage/Website/"
 install -m 644 Website/assets/* "$stage/Website/assets/"
-install -m 644 deploy/{Caddyfile,openballern.service,README.md} "$stage/"
+install -m 644 deploy/{Caddyfile,openballern.service,mail.conf,README.md} "$stage/"
 install -m 755 deploy/install.sh "$stage/"
 if [[ -n ${1:-} ]]; then
     install -m 644 "$1" "$stage/Website/openballern-macOS-arm64.zip"
@@ -22,5 +22,5 @@ if tar --version | grep -q bsdtar; then
 else
     owners=(--owner=0 --group=0 --numeric-owner)
 fi
-COPYFILE_DISABLE=1 tar "${owners[@]}" -czf "$out" -C "$stage" openballernd Website Caddyfile openballern.service install.sh README.md
+COPYFILE_DISABLE=1 tar "${owners[@]}" -czf "$out" -C "$stage" openballernd Website Caddyfile openballern.service mail.conf install.sh README.md
 echo "$out"

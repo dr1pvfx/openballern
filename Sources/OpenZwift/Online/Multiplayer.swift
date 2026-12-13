@@ -23,6 +23,11 @@ final class Multiplayer: ObservableObject {
     }
     @Published private(set) var locations: [RealLocation] = []
     @Published private(set) var identity: OnlineIdentity?
+    @Published private(set) var verificationEmail: String?
+    @Published private(set) var codeResent = false
+    @Published var uploadNewRides = false
+    @Published private(set) var uploadStatus: String?
+    private var rideUpload: Task<Void, Never>?
     @Published private(set) var connecting = false
     @Published private(set) var error: String?
     @Published private(set) var stats: OnlineStats?
@@ -68,7 +73,8 @@ final class Multiplayer: ObservableObject {
     private let session: URLSession
     private var server: OnlineServer?
     private var generation = UUID()
-    private var login: Task<OnlineIdentity, Error>?
+    private var login: Task<AccessReply, Error>?
+    private var verificationServer: OnlineServer?
     private var endpoint: URLRequest?
     private var socket: URLSessionWebSocketTask?
     private var receiver: Task<Void, Never>?
@@ -87,14 +93,73 @@ final class Multiplayer: ObservableObject {
     init(session: URLSession = .multiplayerSession()) { self.session = session }
     deinit { session.invalidateAndCancel() }
 
-    func join(_ mode: OnlineAccess, username: String = "", password: String = "", name: String = "") async {
-        guard identity == nil, !connecting else { return }
+    var companion: CompanionClient? {
+        guard let server, let identity, !identity.guest else { return nil }
+        return CompanionClient(server:server, session:session, token:identity.token)
+    }
+
+    /// Only a trainer ride started online with this account is eligible.
+    /// Upload is off by default and consent expires with the login.
+    func uploadFinishedRide(_ ride: RideSummary) {
+        guard uploadNewRides, let client = companion, ride.input == RideInput.bluetooth.rawValue else { return }
+        let current = generation
+        uploadStatus = "Uploading your latest ride…"
+        rideUpload = Task { [weak self] in
+            do {
+                try await client.saveRide(ride, withFiles:true)
+                guard self?.generation == current else { return }
+                self?.uploadStatus = "Latest ride saved to your website."
+            } catch {
+                guard self?.generation == current else { return }
+                self?.uploadStatus = "Upload failed. Your ride is on this Mac. Retry below."
+            }
+        }
+    }
+
+    func join(_ mode: OnlineAccess, email: String = "", username: String = "", password: String = "", name: String = "") async {
+        guard identity == nil, !connecting, verificationEmail == nil else { return }
         guard let host = OnlineServer(address) else {
             error = "Use HTTPS for public servers. HTTP is limited to loopback and Tailscale addresses."
             return
         }
+        await authenticate(host) {
+            try mode.request(to: host, email: email, username: username, password: password, name: name)
+        }
+    }
+
+    func cancelVerification() {
+        guard !connecting else { return }
+        verificationEmail = nil
+        verificationServer = nil
+        codeResent = false
+        error = nil
+    }
+
+    func verify(_ input: String, password: String) async {
+        guard let host = verificationServer, let email = verificationEmail, !connecting else { return }
+        let code = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard code.utf8.count == 6, code.utf8.allSatisfy({ (48...57).contains($0) }) else {
+            error = "Enter the six-digit code from your email."
+            return
+        }
+        guard (8...128).contains(password.utf8.count) else {
+            error = "Enter the password you chose for this account."
+            return
+        }
+        await authenticate(host) {
+            try host.accountRequest("verify", ["email":email, "code":code, "password":password])
+        }
+    }
+
+    func resendCode() async {
+        guard let host = verificationServer, let email = verificationEmail, !connecting else { return }
+        await authenticate(host) { try host.accountRequest("resend", ["email":email]) }
+    }
+
+    private func authenticate(_ host: OnlineServer, makeRequest: () throws -> URLRequest) async {
         let current = generation
         error = nil
+        codeResent = false
         connecting = true
         defer {
             if current == generation {
@@ -103,17 +168,28 @@ final class Multiplayer: ObservableObject {
             }
         }
         do {
-            let request = try mode.request(to: host, username: username, password: password, name: name)
-            let task = Task<OnlineIdentity, Error> { [session] in
+            let request = try makeRequest()
+            let task = Task<AccessReply, Error> { [session] in
                 try await session.onlineResponse(to: request)
             }
             login = task
-            let account = try await task.value
+            let result = try await task.value
             guard current == generation else { return }
-            guard account.valid else { throw OnlineError.badResponse }
-            server = host
-            identity = account
-            participate = true
+            switch result {
+            case .signedIn(let account):
+                guard account.valid else { throw OnlineError.badResponse }
+                verificationEmail = nil
+                verificationServer = nil
+                server = host
+                identity = account
+                participate = true
+            case .verification(let email):
+                verificationEmail = email
+                verificationServer = host
+            case .sent:
+                guard verificationEmail != nil else { throw OnlineError.badResponse }
+                codeResent = true
+            }
         } catch {
             if current == generation { self.error = Self.reason(error) }
         }
@@ -357,6 +433,10 @@ final class Multiplayer: ObservableObject {
         generation = UUID()
         login?.cancel()
         login = nil
+        rideUpload?.cancel()
+        rideUpload = nil
+        uploadNewRides = false
+        uploadStatus = nil
         finish()
         if let server, let identity {
             var request = server.request("/v1/logout", token: identity.token)
@@ -384,6 +464,7 @@ final class Multiplayer: ObservableObject {
         socialBusy = false
         socialError = nil
         connecting = false
+        cancelVerification()
         refreshing = false
         error = nil
     }

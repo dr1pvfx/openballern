@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
-	"crypto/subtle"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -17,8 +16,6 @@ import (
 	"time"
 	"unicode"
 	"unicode/utf8"
-
-	"golang.org/x/crypto/argon2"
 )
 
 var (
@@ -40,6 +37,10 @@ type app struct {
 	db                  *store
 	hub                 *hub
 	workers             chan struct{}
+	sendCode            codeSender
+	mailWorkers         chan struct{}
+	codeKey             [32]byte
+	mailWG              sync.WaitGroup
 	mu                  sync.Mutex
 	guests              map[[32]byte]session
 	rates               map[string]bucket
@@ -51,12 +52,15 @@ func newApp(db *store) *app {
 	ctx, cancel := context.WithCancel(context.Background())
 	a := &app{
 		ServeMux: http.NewServeMux(), db: db, hub: newHub(db), cancel: cancel, done: make(chan struct{}),
-		workers: make(chan struct{}, 4), guests: make(map[[32]byte]session), rates: make(map[string]bucket),
+		mailWorkers: make(chan struct{}, 4),
+		workers:     make(chan struct{}, 4), guests: make(map[[32]byte]session), rates: make(map[string]bucket),
 		maxRiders: defaultRiders, maxPerIP: defaultPerIP, sockets: make(map[string]int),
 		requests: make(chan struct{}, 128), downloads: make(chan struct{}, 24),
 	}
+	rand.Read(a.codeKey[:])
 	a.statusPage()
 	a.website()
+	a.companion()
 	a.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) {
 		if a.hub.storeError.Load() {
 			fail(w, 503, "Storage unavailable")
@@ -66,8 +70,14 @@ func newApp(db *store) *app {
 	})
 	a.HandleFunc("POST /v1/register", a.account)
 	a.HandleFunc("POST /v1/login", a.account)
+	a.HandleFunc("POST /v1/email", a.member(a.linkEmail))
+	a.HandleFunc("POST /v1/verify", a.verify)
+	a.HandleFunc("POST /v1/resend", a.requestCode)
+	a.HandleFunc("POST /v1/forgot", a.requestCode)
+	a.HandleFunc("POST /v1/reset", a.reset)
 	a.HandleFunc("POST /v1/guest", a.guest)
 	a.HandleFunc("GET /v1/me", a.auth(a.profile))
+	a.HandleFunc("GET /v1/session", a.authenticate(a.profile, true))
 	a.HandleFunc("GET /v1/leaders", a.auth(a.leaders))
 	a.HandleFunc("POST /v1/logout", a.auth(a.logout))
 	a.HandleFunc("GET /v1/ride", a.auth(a.ride))
@@ -81,7 +91,7 @@ func newApp(db *store) *app {
 	return a
 }
 
-func (a *app) close() { a.cancel(); <-a.done; <-a.hub.done }
+func (a *app) close() { a.cancel(); <-a.done; <-a.hub.done; a.mailWG.Wait() }
 
 func (a *app) maintenance(ctx context.Context) {
 	defer close(a.done)
@@ -104,6 +114,7 @@ func (a *app) maintenance(ctx context.Context) {
 				}
 			}
 			a.mu.Unlock()
+			a.db.Exec("DELETE FROM auth_challenges WHERE expires<=?", now.Unix())
 			a.db.Exec("DELETE FROM sessions WHERE expires<=?", now.Unix())
 			a.db.Exec("DELETE FROM planned WHERE starts_at<=?", now.Unix()-rideWindow)
 		}
@@ -191,88 +202,6 @@ func displayName(s string) (string, bool) {
 	return s, true
 }
 
-type credentials struct {
-	Username string `json:"username"`
-	Password string `json:"password"`
-	Name     string `json:"name"`
-}
-
-// Account hash format v1: Argon2id, random 128-bit salt, 32 MiB, 3 passes,
-// one lane, 32-byte output. Bound simultaneous memory use on small hosts.
-func passwordHash(password string, salt []byte) []byte {
-	return argon2.IDKey([]byte(password), salt, 3, 32*1024, 1, 32)
-}
-
-func (a *app) account(w http.ResponseWriter, r *http.Request) {
-	if !a.allow(w, "auth:"+a.source(r), 12, 0.2) {
-		return
-	}
-	var c credentials
-	if !decode(w, r, &c) {
-		return
-	}
-	if !usernamePattern.MatchString(c.Username) || len(c.Password) < 8 || len(c.Password) > 128 {
-		fail(w, 400, "Use 3–24 letters, numbers or underscores and an 8–128 byte password.")
-		return
-	}
-	username := strings.ToLower(c.Username)
-	if !a.allow(w, "user:"+username, 8, 1.0/15) {
-		return
-	}
-	select {
-	case a.workers <- struct{}{}:
-		defer func() { <-a.workers }()
-	default:
-		fail(w, 429, "Sign-in busy. Try again shortly.")
-		return
-	}
-	var user identity
-	var salt, hash []byte
-	if r.URL.Path == "/v1/register" {
-		name, ok := displayName(c.Name)
-		if !ok {
-			fail(w, 400, "Choose a display name up to 30 characters without an email address.")
-			return
-		}
-		if !a.allow(w, "register:"+a.source(r), 8, 1.0/120) {
-			return
-		}
-		user = identity{ID: randomID(16), Name: name}
-		salt = make([]byte, 16)
-		rand.Read(salt)
-		hash = passwordHash(c.Password, salt)
-	} else {
-		var pSalt, expected []byte
-		err := a.db.QueryRow("SELECT id,name,salt,password_hash FROM accounts WHERE username=?", username).Scan(&user.ID, &user.Name, &pSalt, &expected)
-		if err != nil && !errors.Is(err, sql.ErrNoRows) {
-			unavailable(w)
-			return
-		}
-		if err != nil {
-			pSalt = make([]byte, 16)
-			expected = make([]byte, 32)
-		}
-		actual := passwordHash(c.Password, pSalt)
-		if subtle.ConstantTimeCompare(actual, expected) != 1 || err != nil {
-			fail(w, 401, "Invalid username or password")
-			return
-		}
-	}
-	t, err := a.db.issue(user, username, salt, hash, time.Now())
-	if errors.Is(err, errTaken) {
-		fail(w, 409, "Username unavailable")
-		return
-	}
-	if err != nil {
-		unavailable(w)
-		return
-	}
-	if len(t.evicted) == 32 {
-		a.hub.revoke(user.ID, [32]byte(t.evicted))
-	}
-	reply(w, 200, t)
-}
-
 func (a *app) guest(w http.ResponseWriter, r *http.Request) {
 	if !a.allow(w, "guest:"+a.source(r), 30, 0.1) {
 		return
@@ -302,15 +231,27 @@ func (a *app) makeGuest() (ticket, bool) {
 }
 
 func (a *app) auth(next func(http.ResponseWriter, *http.Request, session)) http.HandlerFunc {
+	return a.authenticate(next, false)
+}
+
+func (a *app) authenticate(next func(http.ResponseWriter, *http.Request, session), optional bool) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		// Include guest traffic. Creating another guest must not reset the
 		// request budget for leaderboard reads or room lookups.
 		if !a.allow(w, "api:"+a.source(r), 100, 12) {
 			return
 		}
-		token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
-		if !ok || len(token) != 43 || len(r.Header.Values("Authorization")) != 1 {
-			fail(w, 401, "Sign in required")
+		token := sessionToken(r)
+		expected := r.Header.Get("X-Rider-ID")
+		unauthenticated := func(reason string) {
+			if optional && expected == "" {
+				reply(w, 200, map[string]bool{"guest": true})
+				return
+			}
+			fail(w, 401, reason)
+		}
+		if len(token) != 43 {
+			unauthenticated("Sign in required")
 			return
 		}
 		digest := sha256.Sum256([]byte(token))
@@ -328,7 +269,11 @@ func (a *app) auth(next func(http.ResponseWriter, *http.Request, session)) http.
 			found = err == nil
 		}
 		if !found || !now.Before(s.expires) {
-			fail(w, 401, "Session expired. Sign in again.")
+			unauthenticated("Session expired. Sign in again.")
+			return
+		}
+		if webClient(r) && expected != "" && expected != s.ID {
+			fail(w, 401, "The signed-in rider changed. Refresh this page.")
 			return
 		}
 		if !a.allow(w, "session:"+s.ID, 30, 4) {
@@ -348,6 +293,9 @@ func (a *app) logout(w http.ResponseWriter, r *http.Request, s session) {
 		return
 	}
 	a.hub.revoke(s.ID, s.digest)
+	if webClient(r) {
+		setSession(w, r, "")
+	}
 	reply(w, 200, map[string]bool{"ok": true})
 }
 

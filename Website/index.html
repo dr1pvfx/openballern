@@ -3,147 +3,164 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#090b17">
-  <meta name="description" content="A free indoor cycling game for Apple silicon Macs. Ride eight worlds, import GPX routes, and build power workouts. Start offline with the openballern alpha.">
+  <meta name="theme-color" content="#f8f7f2">
+  <meta name="description" content="A free indoor cycling game for Apple silicon Macs. Ride eight worlds, build your bike, import GPX routes and plan workouts on your phone.">
   <title>openballern — Indoor cycling for Mac</title>
-  <link rel="icon" type="image/svg+xml" href="assets/mark.svg">
-  <link rel="stylesheet" href="style.css">
-  <script defer src="ride.js"></script>
+  <link rel="icon" type="image/svg+xml" href="/assets/mark.svg">
+  <link rel="preload" href="/assets/anton.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/style.css">
+  <script type="module" src="/ride.js"></script>
 </head>
 <body>
-  <svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" class="icons" aria-hidden="true">
+  <svg xmlns="http://www.w3.org/2000/svg" class="icons" aria-hidden="true">
     <symbol id="out" viewBox="0 0 24 24"><path d="M5 19 19 5M6 5h13v13"/></symbol>
     <symbol id="save" viewBox="0 0 24 24"><path d="M12 2v13M6 9l6 6 6-6M3 16v5h18v-5"/></symbol>
     <symbol id="arrow" viewBox="0 0 24 24"><path d="M2 12h19M13 4l8 8-8 8"/></symbol>
-    <symbol id="diagonal" viewBox="0 0 24 24"><path d="m5 5 14 14H6m13 0V6"/></symbol>
     <symbol id="expand" viewBox="0 0 24 24"><path d="M4 10V4h6m4 0h6v6m0 4v6h-6m-4 0H4v-6"/></symbol>
+    <symbol id="play" viewBox="0 0 24 24"><path d="M6 4v16l14-8z" fill="currentColor"/></symbol>
   </svg>
-  <a class="skip" href="#features">Skip to features</a>
-
-  <header class="mast" id="home">
+  <a class="skip" href="#gameplay">Skip to gameplay</a>
+  <header id="home">
     <div class="wrap top">
-      <a class="brand" href="#home"><img src="assets/mark.svg" alt="" width="47" height="37">openballern</a>
-      <button class="menu" aria-label="Main menu" aria-controls="sections" aria-expanded="false" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 5h20M2 12h20M2 19h20"/></svg></button>
+      <a class="brand" href="/"><img src="/assets/mark.svg" alt="" width="42" height="40">openballern</a>
       <nav id="sections" aria-label="Main">
-        <a href="#features">Features</a>
-        <a href="#compare">vs Zwift</a>
-        <a href="#setup">Setup</a>
+        <a href="#gameplay">Gameplay</a><a href="#garage">Garage</a><a href="#training">Training</a><a href="#setup">Setup</a>
       </nav>
-      <a class="source" href="https://github.com/dr1pvfx/openballern">GitHub <svg aria-hidden="true"><use href="#out"/></svg></a>
+      <div class="actions account-links">
+        <a href="/login">Sign in</a>
+        <a class="btn small" href="/signup">Sign up <svg aria-hidden="true"><use href="#arrow"/></svg></a>
+      </div>
+      <button class="menu" aria-label="Main menu" aria-controls="sections" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 5h20M2 12h20M2 19h20"/></svg></button>
     </div>
   </header>
-
   <main>
     <section class="hero" aria-label="openballern for Mac">
-      <div class="scenery">
-        <img id="scene" src="assets/midnight.png" fetchpriority="high" alt="An orange-jersey rider follows neon road markings into the city at night" width="1280" height="720">
-      </div>
-      <div class="wrap intro">
-        <div class="copy">
-          <div class="label"><i class="stripes"></i> Indoor cycling for Mac</div>
-          <h1><img src="assets/headline.svg" alt="Ride indoors. Roam free." width="686" height="224"></h1>
-          <p>Chase a ghost, dial in a workout or ride a road you know by heart. Play free on your Mac, even offline.</p>
-          <div class="actions">
-            <a class="cta" href="/download"><svg aria-hidden="true"><use href="#save"/></svg>Download for Mac</a>
-            <a class="text-link" href="#setup">Alpha notes <svg aria-hidden="true"><use href="#diagonal"/></svg></a>
-          </div>
-          <div class="requirements">Alpha 0.1.2<span>Apple silicon</span><span>macOS 14+</span><span>ZIP</span></div>
+      <div class="intro">
+        <div class="eyebrow"><i></i> Indoor cycling for Mac</div>
+        <h1 class="display">Full gas.<br><em>Indoors.</em></h1>
+        <p>Race your mates, build your dream bike and ride eight worlds on your smart trainer. Free to play, even offline.</p>
+        <div class="actions">
+          <a class="btn hot" href="/download"><svg aria-hidden="true"><use href="#save"/></svg>Download for Mac</a>
+          <button class="watch" data-clip="traffic"><svg aria-hidden="true"><use href="#play"/></svg>Watch gameplay</button>
         </div>
+        <div class="requirements">Apple silicon · macOS 14+ · <a href="#setup">Alpha 0.1.4</a></div>
       </div>
-      <div class="wrap route-row">
-        <a class="explore" href="#features"><svg aria-hidden="true"><use href="#arrow"/></svg>Explore the game</a>
-        <div class="course">
-          <svg class="profile" viewBox="0 0 130 34" aria-hidden="true"></svg>
+      <figure class="scenery" id="worlds" aria-label="World previews">
+        <img id="scene" src="/assets/azure.png" fetchpriority="high" alt="A sunny coastal road passes a lighthouse" width="1280" height="720">
+        <button class="full" aria-label="Expand world preview" data-zoom><svg aria-hidden="true"><use href="#expand"/></svg></button>
+        <figcaption class="course">
           <div aria-live="polite" aria-atomic="true">
-            <b id="course-name">Midnight Circuit</b>
-            <span id="course-stats">10 km lap · 45 m ascent</span>
+            <span class="counter">World <b id="course-index">01</b> / 08</span>
+            <strong id="course-name">Azure Coast</strong>
+            <span id="course-stats">8 km lap · 116 m ascent</span>
           </div>
+          <svg class="profile" viewBox="0 0 130 34" aria-hidden="true"></svg>
           <div class="gallery-controls" hidden>
             <button type="button" aria-label="Previous world preview"><svg aria-hidden="true"><use href="#arrow"/></svg></button>
             <button type="button" aria-label="Next world preview"><svg aria-hidden="true"><use href="#arrow"/></svg></button>
           </div>
-        </div>
-      </div>
+        </figcaption>
+      </figure>
     </section>
-
-    <section class="features light" id="features">
+    <section class="reel dark" id="gameplay">
       <div class="wrap">
-        <div class="label"><i class="stripes"></i> In the game</div>
-        <h2>Pick your ride.</h2>
-        <div class="gallery">
-          <div class="choices">
-            <details open name="views" data-shot="coast" data-alt="Azure Coast from behind the rider, with a live power display, minimap and elevation profile">
-              <summary><span>01</span>Free ride</summary>
-              <p>Explore eight worlds across 100 km of roads. Switch between 24 gears and ERG with E. Click or the arrows adjust ERG by 5 W.</p>
-            </details>
-            <details name="views" data-shot="intervals" data-alt="A structured ERG workout on Azure Coast showing power, target and upcoming intervals">
-              <summary><span>02</span>ERG workouts</summary>
-              <p>Enter your FTP or take a Standard ramp, Lite ramp or 20-minute test. Ride six FTP-scaled presets or build intervals in watts or percent of FTP.</p>
-            </details>
-            <details name="views" data-shot="hamburg" data-alt="Cycling through Hamburg on a GPX route with surrounding streets and weather">
-              <summary><span>03</span>Real routes</summary>
-              <p>Follow a GPX automatically or steer through real streets with a gamepad in Free roam. Live weather brings the headwinds.</p>
-            </details>
-            <details name="views" data-shot="side" data-alt="A side view of the rider in a custom jersey on a drop-bar bike">
-              <summary><span>04</span>Garage</summary>
-              <p>Set your riding position, pick a frame and swap the wheels. Match your kit with custom paint, jersey patterns and logos.</p>
-            </details>
-          </div>
-          <figure>
-            <a class="shot" href="assets/coast.png" aria-label="Enlarge game screenshot">
-              <img src="assets/coast.png" alt="Azure Coast from behind the rider, with a live power display, minimap and elevation profile" width="1440" height="850" loading="lazy">
-              <span><svg aria-hidden="true"><use href="#expand"/></svg></span>
-            </a>
-            <figcaption hidden>Hamburg · <a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a> via <a href="https://openfreemap.org/">OpenFreeMap</a> · <a href="https://github.com/tilezen/joerd/blob/master/docs/attribution.md">Mapzen</a> · <a href="https://open-meteo.com/">Open-Meteo</a></figcaption>
-          </figure>
-        </div>
-        <div class="extras">
-          <article>
-            <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M2 16h6l6-12 5 24 5-12h6"/></svg>
-            <h3>Keep your numbers close</h3>
-            <p>Float watts, cadence and heart rate over your desktop while a movie plays.</p>
-          </article>
-          <article>
-            <svg viewBox="0 0 32 32" aria-hidden="true"><path d="m7 6-5 10 5 10m8-20-5 10 5 10m10-20 5 10-5 10m-8-20 5 10-5 10"/></svg>
-            <h3>Bring friends along</h3>
-            <p>Schedule a private ride, join late or enable group pacing to stay together on the climbs.</p>
-          </article>
-          <article>
-            <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M4 23V12m8 11V5m8 18v-9m8 9v-6M3 28h26"/></svg>
-            <h3>Track your progress</h3>
-            <p>Each local profile has its own ride history, FTP and weekly goals. Export rides as FIT or CSV.</p>
-          </article>
+        <h2 class="eyebrow"><i></i> Gameplay clips</h2>
+        <div class="clips">
+          <button data-clip="traffic">
+            <span class="poster"><img src="/assets/traffic-poster.webp" alt="A yellow car cuts in on Azure Coast"><svg aria-hidden="true"><use href="#play"/></svg><small>0:09</small></span>
+            <strong>Traffic mode <em>+5 XP</em></strong><span>Got cut off? Hit Anzeigen.</span>
+          </button>
+          <button data-clip="rider-studio">
+            <span class="poster"><img src="/assets/rider-studio-poster.webp" alt="A close-up of the moving crank and chain"><svg aria-hidden="true"><use href="#play"/></svg><small>0:18</small></span>
+            <strong>Inside the garage</strong><span>From helmet to chainring</span>
+          </button>
+          <button data-clip="hamburg">
+            <span class="poster"><img src="/assets/hamburg-poster.webp" alt="A ride through Hamburg"><svg aria-hidden="true"><use href="#play"/></svg><small>0:12</small></span>
+            <strong>Real roads</strong><span>A GPX lap around the Alster</span>
+          </button>
+          <button data-clip="pedaling">
+            <span class="poster"><img src="/assets/pedaling-poster.webp" alt="Rider on a green hillside"><svg aria-hidden="true"><use href="#play"/></svg><small>0:08</small></span>
+            <strong>Pedal stroke</strong><span>From 98 rpm to coasting</span>
+          </button>
         </div>
       </div>
     </section>
-    <dialog aria-label="Game screenshot">
-      <form method="dialog"><button aria-label="Close screenshot">×</button></form>
-      <img alt="">
+    <section class="wrap feature" id="garage">
+      <div class="eyebrow"><i></i> Garage</div>
+      <div class="section-title"><h2 class="display">Every last <em>bolt.</em></h2>
+        <a class="line-link" href="/companion#garage">Build your bike <svg aria-hidden="true"><use href="#arrow"/></svg></a>
+      </div>
+      <div class="showcase">
+        <figure>
+          <button class="shot" data-zoom aria-label="Enlarge garage screenshot">
+            <img src="/assets/drive.webp" alt="Drivetrain, cassette and crank in the Garage" loading="lazy" width="1440" height="920">
+            <svg aria-hidden="true"><use href="#expand"/></svg>
+          </button>
+        </figure>
+        <div class="choices">
+          <details open name="parts" data-image="drive.webp"><summary>Cranksets &amp; groupsets</summary><p>Choose from 13 groupsets, then swap the crankset, cassette or derailleur. Zoom in and spin the drivetrain to watch the chain run.</p></details>
+          <details name="parts" data-image="wheels.webp"><summary>Custom wheels</summary><p>Mix front and rear rims, change tyre sidewalls, set spoke colours and print your own wordmark on the wheels.</p></details>
+          <details name="parts" data-image="freehubs.webp"><summary>Hubs &amp; sound</summary><p>Compare six freehub sounds while coasting. Put a new colour on your hubs, spokes and valves.</p></details>
+          <details name="parts" data-image="bikes.webp"><summary>Frames &amp; paint</summary><p>Start with one of 14 club bikes. Paint the frame and fork separately, add graphics and fit your bars.</p></details>
+          <details name="parts" data-image="garage.webp"><summary>Jersey patterns</summary><p>Choose your base fabric, add a graphic and match the sleeves, cuffs and collar to your club colours.</p></details>
+          <details name="parts" data-image="jersey-print.webp"><summary>Jersey, logos &amp; race number</summary><p>Print a name and number on your back. Import a team logo, choose its ink colour and place it on your kit.</p></details>
+          <details name="parts" data-image="character.webp"><summary>Face, hair &amp; helmet</summary><p>Pick a haircut, match your helmet to the bike and try different glasses.</p></details>
+          <details name="parts" data-image="body.webp"><summary>Rider fit</summary><p>Set height, weight and build. Check your reach and knee position through a full pedal stroke.</p></details>
+        </div>
+      </div>
+    </section>
+    <section id="traffic" class="dark">
+      <div class="wrap split">
+        <div>
+          <div class="eyebrow"><i></i> Traffic mode</div>
+          <h2 class="display">Cut off?<br><em>Anzeigen!</em></h2>
+          <p>You’ve got 12 seconds to report a bad pass. Press <kbd>A</kbd> or click <strong>Anzeigen</strong> to send a report to the fictional OZ Polizei and earn <strong>5 XP</strong>.</p>
+          <p>Press <kbd>T</kbd> on a fixed course in Game view to turn traffic on. Try it in the demo or keep the bonus on a saved Bluetooth ride.</p>
+          <button class="line-link" data-reward>See the ride rewards <svg aria-hidden="true"><use href="#out"/></svg></button>
+        </div>
+        <video playsinline controls preload="none" poster="/assets/traffic-poster.webp" src="/assets/traffic.mp4" aria-label="The horn sounds, a car cuts in and the rider earns 5 XP by reporting it"></video>
+      </div>
+    </section>
+    <section class="wrap feature" id="training">
+      <div class="eyebrow"><i></i> Training &amp; routes</div>
+      <div class="section-title"><h2 class="display">Plan the <em>week.</em></h2>
+        <a class="line-link" href="/companion#workouts">Build a workout <svg aria-hidden="true"><use href="#arrow"/></svg></a>
+      </div>
+      <div class="showcase flip">
+        <figure>
+          <button class="shot" data-zoom aria-label="Enlarge training screenshot">
+            <img src="/assets/builder.webp" alt="A custom interval workout in the builder" loading="lazy" width="1440" height="850">
+            <svg aria-hidden="true"><use href="#expand"/></svg>
+          </button>
+        </figure>
+        <div class="choices">
+          <details open name="train" data-image="builder.webp"><summary>Build your intervals</summary><p>Work in watts or percent of FTP. Save a custom ERG workout, repeat intervals and schedule a training block from your phone.</p></details>
+          <details name="train" data-image="free-erg.webp"><summary>Set a steady power</summary><p>Press E in free ride to hold a target. Use the arrow keys to change it in 5 W steps, then switch back to gears for a sprint.</p></details>
+          <details name="train" data-image="hamburg.png"><summary>Import a GPX route</summary><p>Follow a GPX automatically or steer through real streets with a gamepad in Free roam. Live weather brings the headwinds.</p></details>
+          <details name="train" data-image="ride-planner.webp"><summary>Meet up with friends</summary><p>Pick a world or your own route, invite friends and use group pacing to stay together on the climbs.</p></details>
+          <details name="train" data-image="desktop-full.webp"><summary>Ride over a movie</summary><p>Float watts, cadence and heart rate over your desktop. Press O to switch back to the full 3D ride.</p></details>
+          <details name="train" data-image="intervals.png"><summary>Find your FTP</summary><p>Try a standard ramp, lite ramp or 20-minute test on your Mac. Use the result to scale your next set of intervals.</p></details>
+          <details name="train" data-image="stats.webp"><summary>Review &amp; export rides</summary><p>Check power, elevation and distance. Export rides as FIT or CSV and take them to your usual training log.</p></details>
+        </div>
+      </div>
+    </section>
+    <section class="invite">
+      <div class="wrap">
+        <div><h2 class="display">Before you clip in.</h2><p>Make a rider profile, set up your bike and plan a ride in your browser. Bring it to your Mac when you’re ready.</p></div>
+        <a class="btn" href="/signup">Create an account <svg aria-hidden="true"><use href="#arrow"/></svg></a>
+      </div>
+    </section>
+    <dialog aria-label="Game media">
+      <form method="dialog"><button aria-label="Close preview">×</button></form>
+      <div class="media"></div><p></p>
     </dialog>
-
-    <section id="compare" class="compare">
-      <div class="wrap">
-        <div class="label"><i class="stripes"></i> Side by side</div>
-        <h2>How it compares.</h2>
-        <table aria-label="openballern and Zwift comparison">
-          <thead><tr><th scope="col">At a glance</th><th scope="col">openballern</th><th scope="col">Zwift</th></tr></thead>
-          <tbody>
-            <tr><th scope="row">Access</th><td>Free alpha. Ride offline without an account.</td><td>Monthly or annual cycling <a href="https://support.zwift.com/en_us/membership-faq-S1UXLKKzT">membership</a> per rider.</td></tr>
-            <tr><th scope="row">Platforms</th><td>Native Swift and Metal for Apple silicon Macs running macOS 14 or newer.</td><td><a href="https://www.zwift.com/how-it-works">Mac, Windows, iOS, Android and Apple TV.</a></td></tr>
-            <tr><th scope="row">Training</th><td>Custom ERG intervals, FTP tests and your own GPX routes.</td><td>Custom workouts, FTP tests and <a href="https://support.zwift.com/workouts-and-ftp-faq-HyJXHL_v1x">training plans</a>.</td></tr>
-            <tr><th scope="row">Riding together</th><td>Optional multiplayer on a shared server. Room codes, friend invites and lap sprints.</td><td>Online worlds with <a href="https://www.zwift.com/how-it-works">group rides and races</a>.</td></tr>
-          </tbody>
-        </table>
-      </div>
-    </section>
-
     <section id="setup" class="setup light">
-      <div class="wrap">
+      <div class="wrap split">
         <div class="getting-started">
-          <div class="label"><i class="stripes"></i> Alpha 0.1.2</div>
-          <h2>Start with <br>a demo.</h2>
+          <div class="eyebrow"><i class="stripes"></i> Alpha 0.1.4</div>
+          <h2 class="display">Try the demo.</h2>
           <p>Open the app to watch a simulated ride. The demo starts offline and leaves your trainer alone.</p>
-          <a class="cta" href="/download"><svg aria-hidden="true"><use href="#save"/></svg>Download for Mac</a>
+          <a class="btn hot" href="/download"><svg aria-hidden="true"><use href="#save"/></svg>Download for Mac</a>
           <p class="install">Unzip on an Apple silicon Mac with macOS 14 or later. The alpha is signed with a Developer ID and hasn’t been notarized. macOS may block the app.</p>
         </div>
         <div class="notes">
@@ -158,24 +175,41 @@
             <p>Close other trainer apps first, then choose Devices → Scan Bluetooth. A ride requires an FTMS control point, live power and cadence. Compatibility with other trainers can vary.</p>
           </details>
           <details>
+            <summary>Can I set up my rider on my phone?</summary>
+            <p><a href="/signup">Create an account</a> and pick a username. You can save your measurements, paint a bike, build workouts and import GPX tracks in your browser. In a Mac build with Companion, sign in under Multiplayer and choose <strong>Use website setup</strong>.</p>
+          </details>
+          <details>
             <summary>What stays on my Mac?</summary>
-            <p>Profiles, ride history and imported routes stay local by default. Multiplayer requires a shared game server and sends ride progress. Live scenery and weather services receive route locations. Leave both options off for a local ride.</p>
+            <p>You can ride offline. Setup, GPX tracks and rides you explicitly save to the web companion are stored on your account. Multiplayer requires a shared game server and sends ride progress. Live scenery and weather services receive route locations. Leave both options off for a local ride.</p>
           </details>
           <details>
             <summary>Can I use Garmin or Strava?</summary>
             <p>Import the exported FIT file manually into Garmin Connect or Strava. Direct Strava uploads require your own Strava API setup. Real Life exports include the simulated route by default. Choose virtual cycling without a map to omit it.</p>
           </details>
+          <details id="compare"><summary>How does it compare to Zwift?</summary>
+        <table aria-label="openballern and Zwift comparison">
+          <thead><tr><th scope="col">At a glance</th><th scope="col">openballern</th><th scope="col">Zwift</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">Access</th><td>Free alpha. Ride offline without an account.</td><td>Monthly or annual cycling <a href="https://support.zwift.com/en_us/membership-faq-S1UXLKKzT">membership</a> per rider.</td></tr>
+            <tr><th scope="row">Platforms</th><td>Native Swift and Metal for Apple silicon Macs running macOS 14 or newer.</td><td><a href="https://www.zwift.com/how-it-works">Mac, Windows, iOS, Android and Apple TV.</a></td></tr>
+            <tr><th scope="row">Training</th><td>Custom ERG intervals, FTP tests and your own GPX routes.</td><td>Custom workouts, FTP tests and <a href="https://support.zwift.com/workouts-and-ftp-faq-HyJXHL_v1x">training plans</a>.</td></tr>
+            <tr><th scope="row">Riding together</th><td>Optional multiplayer on a shared server. Room codes, friend invites and lap sprints.</td><td>Online worlds with <a href="https://www.zwift.com/how-it-works">group rides and races</a>.</td></tr>
+          </tbody>
+        </table>
+          </details>
         </div>
       </div>
     </section>
   </main>
-
-  <footer>
+  <footer class="dark">
     <div class="wrap">
-      <a class="brand" href="#home"><img src="assets/mark.svg" alt="" width="39" height="31">openballern</a>
-      <p>Independent project. No affiliation with Zwift or device manufacturers.</p>
-      <a class="text-link" href="https://github.com/dr1pvfx/openballern">Source on GitHub <svg aria-hidden="true"><use href="#out"/></svg></a>
+      <a class="brand" href="#home"><img src="/assets/mark.svg" alt="" width="39" height="37">openballern</a>
+      <a href="/companion">Companion</a><a href="/status/">Server status</a>
+      <a href="https://github.com/dr1pvfx/openballern">GitHub <svg aria-hidden="true"><use href="#out"/></svg></a>
     </div>
+    <p class="wrap">Independent project. No affiliation with Zwift or device manufacturers.<br>
+      Hamburg data · <a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a> via <a href="https://openfreemap.org/">OpenFreeMap</a> · <a href="https://github.com/tilezen/joerd/blob/master/docs/attribution.md">Mapzen</a> · <a href="https://open-meteo.com/">Open-Meteo</a>
+    </p>
   </footer>
 </body>
 </html>

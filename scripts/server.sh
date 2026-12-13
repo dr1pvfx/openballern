@@ -28,7 +28,7 @@ fi
 mkdir -p "$root" dist
 (cd Server && CGO_ENABLED=0 go build -trimpath -buildvcs=false -o ../dist/openballernd .)
 install -m 700 dist/openballernd "$root/openballernd"
-launchctl submit -l "$label" -o "$log" -e "$log" -- "$root/openballernd" -listen "$address" -db "$root/global.sqlite"
+launchctl submit -l "$label" -o "$log" -e "$log" -- "$root/openballernd" -listen "$address" -db "$root/global.sqlite" -site "$PWD/Website"
 for i in {1..25}; do
     if curl --noproxy '*' -fs --max-time 1 "http://$address/health"; then
         echo "Game server available on http://$address"
