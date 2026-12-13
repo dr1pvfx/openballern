@@ -129,9 +129,10 @@ struct RoamLaunch: View {
                     .font(.system(size: 18, weight: .bold, design: .rounded))
                 RoamControlsGuide(controls: game.roamControls)
                 Divider()
-                Toggle("Allow live scenery and weather", isOn: $consent)
+                Toggle(!consent && game.useRealWeather ? "Allow live scenery and weather" : "Allow live scenery", isOn: $consent)
                     .toggleStyle(.switch).font(.system(size: 14, weight: .semibold))
-                Text("Required for free roam. Map providers and the game server receive nearby tile IDs. Open-Meteo receives approximate virtual coordinates.")
+                if consent { RealWeatherToggle(game: game) }
+                Text("Free roam needs live scenery. Map providers and the game server receive nearby tile IDs. Live weather shares approximate virtual coordinates with Open-Meteo.")
                     .foregroundStyle(Paint.dim).lineSpacing(1).fixedSize(horizontal: false, vertical: true)
                 HStack {
                     Text("Finish anytime with F").foregroundStyle(Paint.dim)
