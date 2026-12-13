@@ -170,7 +170,12 @@ async function checkAccount(browser, width, height, mobile) {
   await input("password").fill(password);
   await button("Sign in").click();
   await heading("Garage").waitFor();
-  assert(await page.locator('#tabs a[href="/connections"]').isVisible());
+  await page.locator('#tabs a[href="/connections"]').click();
+  await page.locator("#member").waitFor();
+  assert.equal(await page.locator("#identity").textContent(), "@" + username);
+  assert.equal(await page.locator("#auth").isVisible(), false);
+  await page.goto(origin+"/companion#garage");
+  await heading("Garage").waitFor();
   await button("Sign out").click();
   await heading("Sign in").waitFor();
   assert.deepEqual(errors, [], "Errors opening rider pages");
