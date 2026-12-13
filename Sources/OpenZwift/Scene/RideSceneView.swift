@@ -476,10 +476,66 @@ private struct Batch {
     }
 }
 
+private struct SurveyBatch {
+    let surface: PhotogrammetrySurface
+    let vertices, indices: MTLBuffer
+    let texture: MTLTexture
+
+    init?(_ gpu: MTLDevice, _ surface: PhotogrammetrySurface) {
+        let w = surface.width, h = surface.height
+        let image = MTLTextureDescriptor.texture2DDescriptor(pixelFormat:.rgba8Unorm_srgb,
+                                                             width:w,height:h,mipmapped:true)
+        image.storageMode = gpu.hasUnifiedMemory ? .shared : .managed
+        image.usage = .shaderRead
+        guard let texture = gpu.makeTexture(descriptor:image),
+              let vertices = gpu.makeBuffer(bytes:surface.vertices, length:surface.vertices.count *
+                                             MemoryLayout<PhotogrammetryVertex>.stride, options:.storageModeShared),
+              let indices = gpu.makeBuffer(bytes:surface.indices, length:surface.indices.count *
+                                            MemoryLayout<UInt32>.stride, options:.storageModeShared) else { return nil }
+        surface.rgba.withUnsafeBytes { bytes in
+            texture.replace(region:MTLRegionMake2D(0,0,w,h),mipmapLevel:0,withBytes:bytes.baseAddress!,bytesPerRow:w*4)
+        }
+        self.surface = surface
+        self.texture = texture
+        self.vertices = vertices
+        self.indices = indices
+    }
+
+    /// Never mix a partially uploaded scan with the procedural world. Reuse
+    /// resident tiles across revisions and generate mips only for new atlases.
+    static func page(_ surfaces: [PhotogrammetrySurface], reusing resident: [Self],
+                     gpu: MTLDevice, command: MTLCommandBuffer) -> [Self] {
+        guard PhotogrammetrySurface.fits(surfaces) else { return [] }
+        var result = [Self](), fresh = [MTLTexture]()
+        for surface in surfaces {
+            if let batch = resident.first(where:{ $0.surface === surface }) {
+                result.append(batch)
+                continue
+            }
+            guard let batch = Self(gpu,surface) else { return [] }
+            result.append(batch)
+            if batch.texture.mipmapLevelCount > 1 { fresh.append(batch.texture) }
+        }
+        if !fresh.isEmpty {
+            guard let blit = command.makeBlitCommandEncoder() else { return [] }
+            for texture in fresh { blit.generateMipmaps(for:texture) }
+            blit.endEncoding()
+        }
+        return result
+    }
+
+    func draw(_ encoder: MTLRenderCommandEncoder) {
+        encoder.setVertexBuffer(vertices,offset:0,index:0)
+        encoder.setFragmentTexture(texture,index:2)
+        encoder.drawIndexedPrimitives(type:.triangle,indexCount:surface.indices.count,indexType:.uint32,
+                                      indexBuffer:indices,indexBufferOffset:0)
+    }
+}
+
 private final class RideRenderer {
     private let gpu: MTLDevice
     private let queue: MTLCommandQueue
-    private let opaque, sky, shadows: MTLRenderPipelineState
+    private let opaque, sky, shadows, survey: MTLRenderPipelineState
     private let ghostMask, ghostSurface: MTLRenderPipelineState
     private let depth, equalDepth: MTLDepthStencilState
     private let atlas, bikeAtlas: MTLTexture
@@ -493,6 +549,7 @@ private final class RideRenderer {
     private var terrain: [Int: Batch] = [:]
     private var activeBlock: Int?
     private var contextBatch: Batch?
+    private var surfaces = [SurveyBatch]()
     private var revision: Int?
 
     init(gpu: MTLDevice, samples: Int) throws {
@@ -549,6 +606,7 @@ private final class RideRenderer {
         }
         sky = try pipeline("sky", "sky")
         opaque = try pipeline("scene", "scene")
+        survey = try pipeline("survey", "survey")
         shadows = try pipeline("shadow",depthOnly:true)
         ghostMask = try pipeline("scene")
         ghostSurface = try pipeline("scene", "ghost", blend:true)
@@ -570,6 +628,7 @@ private final class RideRenderer {
             terrain.removeAll()
             revision = nil
             contextBatch = nil
+            surfaces.removeAll()
             if let next = Batch(gpu,Coast.horizon(world:world)) { backdrop = next }
         }
         let snapshot = state.scenery?.trackID == world.track?.id ? state.scenery : nil
@@ -578,7 +637,12 @@ private final class RideRenderer {
                 activeBlock = nil
                 terrain.removeAll()
             }
-            contextBatch = snapshot.flatMap { $0.context.vertices.isEmpty ? nil : Batch(gpu,$0.context,start:$0.shadowStart) }
+            surfaces = SurveyBatch.page(snapshot?.context.photogrammetry ?? [],reusing:surfaces,gpu:gpu,command:cmd)
+            if surfaces.isEmpty, let snapshot, !snapshot.context.vertices.isEmpty {
+                contextBatch = Batch(gpu,snapshot.context,start:snapshot.shadowStart)
+            } else {
+                contextBatch = nil
+            }
             revision = snapshot?.revision
         }
         let block = Int(floor(state.meters / Float(Coast.block)))
@@ -665,6 +729,14 @@ private final class RideRenderer {
         if state.mode != 2 { cyclist.draw(draw) }
         if drawWorld {
             for i in range { terrain[i]?.draw(draw) }
+            if !surfaces.isEmpty {
+                // Both faces of the scan share the road and rider's reversed
+                // depth buffer. No baked-lighting triangle enters a shadow pass.
+                draw.setRenderPipelineState(survey)
+                draw.setCullMode(.none)
+                for batch in surfaces { batch.draw(draw) }
+                draw.setRenderPipelineState(opaque)
+            }
             contextBatch?.draw(draw)
             backdrop.draw(draw)
             if !carBones.isEmpty {
