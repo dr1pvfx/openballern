@@ -16,7 +16,7 @@ import (
 // The full registration and password path is covered in TestAccounts.
 func (f *fixture) member(t *testing.T, name string) ticket {
 	t.Helper()
-	v, err := f.app.db.issue(identity{ID: randomID(16), Name: name}, strings.ToLower(name), make([]byte, 16), make([]byte, 32), time.Now())
+	v, err := f.app.db.issue(fixtureAccount(identity{ID: randomID(16), Name: name}, strings.ToLower(name)), true, time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}

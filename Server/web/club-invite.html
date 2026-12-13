@@ -15,12 +15,14 @@
     <h1>Club invitation</h1>
     <p id="status" role="status">Checking your invitation…</p>
     <form id="join" method="post" hidden>
-      <label for="username">Username</label>
-      <input id="username" name="username" required autocomplete="username" minlength="3" maxlength="24" pattern="[A-Za-z0-9_]{3,24}">
-      <label for="password">Password</label>
-      <input id="password" name="password" required type="password" autocomplete="current-password" maxlength="128">
+      <div id="signin">
+        <label for="username">Email or legacy username</label>
+        <input id="username" required autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="254">
+        <label for="password">Password</label>
+        <input id="password" required type="password" autocomplete="current-password" maxlength="128">
+        <p>New rider? <a class="brand" href="/signup" target="_blank" rel="noopener noreferrer">Create an account</a> in a new tab, then return here.</p>
+      </div>
       <button id="submit" type="submit">Sign in and join</button>
-      <button id="mode" class="secondary" type="button">Create an account</button>
     </form>
     <button id="copy" class="secondary" type="button" hidden>Copy link for the Mac app</button>
     <p id="copy-status" role="status"></p>

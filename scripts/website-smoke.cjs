@@ -1,0 +1,130 @@
+// Run against a local openballernd -site Website instance with Playwright
+// available to Node. Headless Chrome provides the H.264 decoder for the clips.
+const assert = require("node:assert/strict");
+const { chromium } = require("playwright");
+
+const origin = new URL(process.argv[2] || "http://127.0.0.1:8787").origin;
+
+async function checkWidth(page, width) {
+  const size = await page.evaluate(async () => {
+    await document.fonts.ready;
+    return document.documentElement.scrollWidth;
+  });
+  assert.equal(size, width, `Horizontal overflow at ${width}px`);
+}
+
+async function checkImage(page, selector, filename) {
+  await page.locator(selector).scrollIntoViewIfNeeded();
+  await page.waitForFunction(([selector, file]) => {
+    const img = document.querySelector(selector);
+    return img?.complete && img.naturalWidth > 0 && img.currentSrc.endsWith("/assets/" + file);
+  }, [selector, filename]);
+}
+
+async function closePreview(page, escape = false) {
+  if (escape) await page.keyboard.press("Escape");
+  else await page.getByRole("button", { name: "Close preview" }).click();
+  await page.locator("dialog[open], dialog .media > *").waitFor({ state: "detached" });
+}
+
+async function checkLanding(browser, width, height, mobile) {
+  const page = await browser.newPage({
+    viewport: { width, height }, hasTouch: mobile, isMobile: mobile, reducedMotion: "reduce",
+  });
+  page.setDefaultTimeout(7500);
+  const errors = [];
+  page.on("pageerror", error => errors.push(error.message));
+  page.on("response", response => {
+    const path = new URL(response.url()).pathname;
+    if (response.status() >= 400) errors.push(`${response.status()} ${path}`);
+  });
+  await page.goto(origin);
+  await checkWidth(page, width);
+  await checkImage(page, "#scene", "azure.png");
+  assert.equal(await page.locator("#course-name").textContent(), "Azure Coast");
+  assert(await page.locator('header a[href="/signup"]').isVisible());
+  const connections = page.locator('#sections a[href="/connections"]');
+  assert.equal(await page.locator('#setup a[href="/connections"]').count(), 1);
+  if (mobile) {
+    const menu = page.getByRole("button", { name: "Main menu" });
+    await menu.tap();
+    assert(await page.locator("#sections").isVisible());
+    assert(await connections.isVisible());
+    await checkWidth(page, width);
+    await page.keyboard.press("Escape");
+    assert.equal(await menu.getAttribute("aria-expanded"), "false");
+  } else {
+    assert(await connections.isVisible());
+  }
+
+  const next = page.getByRole("button", { name: "Next world preview" });
+  const previous = page.getByRole("button", { name: "Previous world preview" });
+  await previous.click();
+  await checkImage(page, "#scene", "midnight.png");
+  const names = new Set();
+  for (let i = 1; i <= 8; i++) {
+    await next.click();
+    await page.waitForFunction(i => Number(document.querySelector("#course-index").textContent) === i, i);
+    names.add(await page.locator("#course-name").textContent());
+    await checkWidth(page, width);
+  }
+  assert.equal(names.size, 8);
+  await next.click();
+  await checkImage(page, "#scene", "azure.png");
+  await page.locator("#worlds [data-zoom]").click();
+  await checkImage(page, "dialog img", "azure.png");
+  await closePreview(page, true);
+
+  const clips = await page.locator("#gameplay [data-clip]").all();
+  assert(clips.length >= 4);
+  for (const clip of clips) {
+    const name = await clip.getAttribute("data-clip");
+    await clip.click();
+    await page.waitForFunction(name => {
+      const video = document.querySelector("dialog[open] video");
+      return video?.controls && video.playsInline && video.videoWidth > 0 && video.currentTime > 0 &&
+        !video.paused && video.currentSrc.endsWith("/" + name + ".mp4");
+    }, name);
+    if (name === "traffic") assert.match(await page.locator("dialog p").textContent(), /Anzeigen.*5 XP/);
+    await checkWidth(page, width);
+    await closePreview(page);
+  }
+  await page.locator("[data-reward]").click();
+  await checkImage(page, "dialog img", "traffic-rewards.webp");
+  await closePreview(page);
+
+  await page.getByRole("button", { name: "Show Custom wheels" }).click();
+  await checkImage(page, "#garage .shot img", "wheels.webp");
+  for (const section of ["#garage", "#training"]) {
+    const choices = await page.locator(section + " [data-image]").all();
+    assert(choices.length >= 5);
+    for (const choice of choices) {
+      if (!(await choice.evaluate(item => item.open))) await choice.locator("summary").click();
+      await checkImage(page, section + " .shot img", await choice.getAttribute("data-image"));
+      await checkWidth(page, width);
+    }
+    await page.locator(section + " [data-zoom]").click();
+    await checkImage(page, "dialog img", await choices.at(-1).getAttribute("data-image"));
+    await closePreview(page);
+  }
+  await page.locator("#compare summary").click();
+  await checkWidth(page, width);
+  assert.deepEqual(errors, [], "Landing page errors");
+  await page.close();
+  console.log(`Passed ${width}×${height} · ${names.size} worlds · ${clips.length} videos · garage and training galleries`);
+}
+
+(async () => {
+  const browser = await chromium.launch({ channel: "chrome" });
+  try {
+    await checkLanding(browser, 320, 720, true);
+    await checkLanding(browser, 390, 844, true);
+    await checkLanding(browser, 921, 900, false);
+    await checkLanding(browser, 1440, 900, false);
+  } finally {
+    await browser.close();
+  }
+})().catch(error => {
+  console.error(error);
+  process.exitCode = 1;
+});
