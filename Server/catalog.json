@@ -295,7 +295,7 @@
       "kind" : "logo",
       "label" : "Team logo",
       "options" : [
-        "Bolt",
+        "OpenBallern",
         "Peak",
         "Sun",
         "Wings",
@@ -393,7 +393,7 @@
       "kind" : "logo",
       "label" : "Sleeve logo",
       "options" : [
-        "Bolt",
+        "OpenBallern",
         "Peak",
         "Sun",
         "Wings",
@@ -695,7 +695,7 @@
       "kind" : "logo",
       "label" : "Helmet logo",
       "options" : [
-        "Bolt",
+        "OpenBallern",
         "Peak",
         "Sun",
         "Wings",
@@ -1036,7 +1036,7 @@
       "kind" : "logo",
       "label" : "Head badge",
       "options" : [
-        "Bolt",
+        "OpenBallern",
         "Peak",
         "Sun",
         "Wings",
@@ -1636,11 +1636,11 @@
     }
   ],
   "logos" : {
-    "Bolt" : "mask:AAAfAAAAPwAAAH4AAAB+AAAA\/AAAAfwAAAP4AAAD+AAAB\/AAAA\/wAAAP8AAAH+AAAD\/gAAA\/\/8AAf\/+AAP\/\/AAD\/\/wAB\/\/4AA\/\/8AAAH\/AAAB\/gAAA\/wAAAP8AAAD+AAAB\/AAAAfwAAAP4AAAD8AAAB+AAAAfgAAAPwAAAD4AAA=",
     "Chain" : "mask:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD\/D\/AB\/5\/4A\/\/\/\/Af\/\/\/4PgfgfDwDwDw8A8A8PAPAPDwDwDw8A8A8PAPAPD4H4Hwf\/\/\/4D\/\/\/8Af+f+AD\/D\/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
     "Chevron" : "mask:AAAAAAAAAAAAAYAAAAPAAAAH4AAAH\/gAAD\/8AAB\/\/gAB\/n+AA\/w\/wAf4H+Af4Af4P8AD\/D+AAfw+AYB8PAPAPDgH4BwgH\/gEAD\/8AAB\/\/gAB\/n+AA\/w\/wAf4H+Af4Af4P8AD\/D+AAfw+AAB8PAAAPDgAABwgAAAEAAAAAAAAAAA=",
     "Cross" : "mask:AAAAAAAAAAAAD\/AAAA\/wAAAP8AAAD\/AAAA\/wAAAP8AAAD\/AAAA\/wAAAP8AAAD\/AAP\/\/\/\/D\/\/\/\/w\/\/\/\/8P\/\/\/\/D\/\/\/\/w\/\/\/\/8P\/\/\/\/D\/\/\/\/wAD\/AAAA\/wAAAP8AAAD\/AAAA\/wAAAP8AAAD\/AAAA\/wAAAP8AAAD\/AAAAAAAAAAAAA=",
     "Diamond" : "mask:AAAAAAABgAAAA8AAAAfgAAAP8AAAH\/gAAD\/8AAB\/\/gAA\/n8AAfw\/gAP4H8AH8A\/gD+GH8B\/Dw\/g\/h+H8fw\/w\/n8P8P4\/h+H8H8PD+A\/hh\/AH8A\/gA\/gfwAH8P4AA\/n8AAH\/+AAA\/\/AAAH\/gAAA\/wAAAH4AAAA8AAAAGAAAAAAAA=",
+    "OpenBallern" : "mask:AAAAAAAAAAAAAfgAAAPwAAAD8AAAA\/AAAAPwAAAH4AAAB+AAB+fgAAfn\/gAAD\/\/AAA\/\/4B\/P\/\/A\/z\/\/4P9\/j+AAfgPwAHwd8AB8MfAAfHHwAHxx8AB8IfAAfAHwAH4D8AA\/j+AAP\/\/gAB\/\/wAAP\/4AAB\/8AAAD4AAAAAAAAAAAA=",
     "Peak" : "mask:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAYAAAAPAAAADwAAAB+AAAA\/wAAAP8AAAH\/gAAD\/8AAA+fAAAfD4AAPw\/AAD4HwAB8A+AA\/GPwAPjx8AHw8PgD8fj8A+P8fAfD\/D4Hx\/4+D4\/\/Hx8P\/w+fAAAPvgAAB\/wAAAP8AAAD+AAAAc=",
     "Sun" : "mask:AAAAAAAMMAAAfD4AAHw+AAA8PAAEPDwgDhgYcA8AAPAfh+H4Hx\/4+Ac\/\/OAAf\/4AAH\/+AED\/\/wJ8\/\/8+fP\/\/Pnz\/\/z58\/\/8+QP\/\/AgB\/\/gAAf\/4ABz\/84B8f+Pgfh+H4DwAA8A4YGHAEPDwgADw8AAB8PgAAfD4AAAwwAAAAAAA=",
     "Wings" : "mask:AAAAAAAAAAAAAAAAAAAAAEAAAAJwAAAOeAAAHn4AAH4\/gAH8D8AD8EfwD+Jx\/D+OeH5+Hn4+fH4\/jnH8D8JD8EfwD+Ix\/D+MGH5+GA4+fHADjnHAAcJDgADwDwAAfD4AAD58AAAOcAAABmAAAAJAAAAAAAAAAAAAAAAAAAAAAAA="
@@ -1675,7 +1675,7 @@
       "cuffStyle" : "Tricolor",
       "frameAccent" : "#22E2C6",
       "frameColor" : "#5837AF",
-      "frameLogo" : "Bolt",
+      "frameLogo" : "OpenBallern",
       "framePattern" : "Fade",
       "frontWheel" : "Velune Arc 50\/56",
       "graphicColor" : "#1FE1CC",
@@ -1683,7 +1683,7 @@
       "helmetColor" : "#1FE1CC",
       "hubColor" : "#1FE1CC",
       "jerseyColor" : "#4833A9",
-      "jerseyLogo" : "Bolt",
+      "jerseyLogo" : "OpenBallern",
       "jerseyPattern" : "Pulse",
       "logoColor" : "#B4FE42",
       "rearWheel" : "Velune Arc 60\/67",

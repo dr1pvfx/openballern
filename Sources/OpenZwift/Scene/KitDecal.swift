@@ -1,4 +1,5 @@
 import CoreText
+import CryptoKit
 import Foundation
 import ImageIO
 
@@ -9,16 +10,45 @@ struct KitDecal {
     let pixels: [Bool]
     var height: Int { pixels.count / width }
 
-    static let symbols = ["Bolt", "Peak", "Sun", "Wings", "Chain", "Chevron", "Diamond", "Cross"]
+    static let openballern = "OpenBallern"
+    static let symbols = [openballern, "Peak", "Sun", "Wings", "Chain", "Chevron", "Diamond", "Cross"]
+
+    // Older kits can contain the built-in name or its pixels saved as custom artwork.
+    private static let legacyMaskDigest = "XExt6jCmcPWYL3zpuM6AbFMR/IrnMloHm69LjDmWacw="
+
+    static func normalizedLogo(_ value: String) -> String {
+        if value == "Bolt" { return openballern }
+        guard value.hasPrefix("mask:"), value.utf8.count == 177 else { return value }
+        if value == openballernMask { return openballern }
+        if let data = Data(base64Encoded:String(value.dropFirst(5))),
+           Data(SHA256.hash(data:data)).base64EncodedString() == legacyMaskDigest { return openballern }
+        return value
+    }
+
+    static let openballernMask = brandDecal.packed
+
+    private static let brandDecal: Self = {
+        let side = 32
+        var ink = [UInt8](repeating: 0, count: side * side)
+        ink.withUnsafeMutableBytes { pixels in
+            let context = CGContext(data:pixels.baseAddress,width:side,height:side,bitsPerComponent:8,
+                                    bytesPerRow:side,space:CGColorSpaceCreateDeviceGray(),
+                                    bitmapInfo:CGImageAlphaInfo.none.rawValue)!
+            context.translateBy(x:1.5,y:CGFloat(side))
+            context.scaleBy(x:1,y:-1)
+            BallernMark.draw(in:context,side:CGFloat(side),monochrome:true)
+        }
+        return Self(width:side,pixels:ink.map { $0 >= 128 })
+    }()
+
     static func logo(_ value: String) -> Self {
+        let value = normalizedLogo(value)
+        if value == openballern { return brandDecal }
         if let custom = unpack(value) { return custom }
         let bits = (0..<1024).map { index -> Bool in
             let x = Double(index % 32) - 15.5, y = Double(index / 32) - 15.5
             let a = abs(x), b = abs(y)
             switch value {
-            case "Bolt":
-                return (y < 3 && x + y*0.68 > -8 && x + y*0.46 < 1)
-                    || (y > -3 && x + y*0.68 < 8 && x + y*0.46 > -1)
             case "Peak":
                 return y > a*1.52-12 && y < a*1.52-4 || (y > a*1.52+1 && y < 11)
             case "Sun":

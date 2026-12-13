@@ -103,7 +103,7 @@ func TestCompanionProfileAndGarage(t *testing.T) {
 	for k, value := range catalog.Presets["Apex"] {
 		kit[k] = value
 	}
-	kit["frameLogo"] = catalog.Logos["Bolt"]
+	kit["frameLogo"] = catalog.Logos["Peak"]
 	f.api(t, companionPath+"/garage", kit, a.Token, 200, nil)
 	p.FTP = 220
 	update := companionPath + "/profile?version=" + v.Versions["profile"]
@@ -121,6 +121,42 @@ func TestCompanionProfileAndGarage(t *testing.T) {
 	}
 	if other := f.library(t, b); len(other.Versions) != 0 || string(other.Profile) != "null" || string(other.Garage) != "null" {
 		t.Fatal("cross-account leak")
+	}
+}
+
+func TestCompanionGarageReplacesRetiredDecals(t *testing.T) {
+	const oldMask = "mask:AAAfAAAAPwAAAH4AAAB+AAAA/AAAAfwAAAP4AAAD+AAAB/AAAA/wAAAP8AAAH+AAAD/gAAA//8AAf/+AAP//wAAD//wAB//4AA//8AAAH/AAAB/gAAA/wAAAP8AAAD+AAAB/AAAAfwAAAP4AAAD8AAAB+AAAAfgAAAPwAAAD4AAA="
+	f := local(t)
+	a := f.member(t, "Rider")
+	kit := map[string]string{
+		"sleeveLogo": "Bolt", "jerseyLogo": oldMask, "frameLogo": "Peak", "jerseyName": "Bolt",
+	}
+	check := func(v libraryView) {
+		t.Helper()
+		var got map[string]string
+		if err := json.Unmarshal(v.Garage, &got); err != nil {
+			t.Fatal(err)
+		}
+		if got["sleeveLogo"] != "OpenBallern" || got["jerseyLogo"] != "OpenBallern" ||
+			got["frameLogo"] != "Peak" || got["jerseyName"] != "Bolt" {
+			t.Fatal("garage logo upgrade did not preserve the rest of the kit")
+		}
+	}
+	f.api(t, companionPath+"/garage", kit, a.Token, 200, nil)
+	before := f.library(t, a)
+	check(before)
+
+	old, err := json.Marshal(kit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.app.db.Exec("UPDATE companion SET record=? WHERE account=? AND kind='garage'", string(old), a.ID); err != nil {
+		t.Fatal(err)
+	}
+	after := f.library(t, a)
+	check(after)
+	if before.Versions["garage"] != after.Versions["garage"] {
+		t.Fatal("reading a legacy garage changed its revision")
 	}
 }
 

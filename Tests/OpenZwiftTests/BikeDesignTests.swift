@@ -30,7 +30,7 @@ final class BikeDesignTests: XCTestCase {
                 value = field.key == "seatpost" ? "Aero" : try XCTUnwrap(options.first)
             case .color: value = "#64EB17"
             case .text: value = "CYCLE"
-            case .logo: value = "Bolt"
+            case .logo: value = KitDecal.openballern
             }
             let kit = try DesignCatalog.applying([field.key:value],to:base)
             let mesh = render(kit)

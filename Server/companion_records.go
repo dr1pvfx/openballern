@@ -1,6 +1,7 @@
 package main
 
 import (
+	"crypto/sha256"
 	"database/sql"
 	_ "embed"
 	"encoding/base64"
@@ -110,6 +111,12 @@ var legacyBikeOptions = map[string]string{
 }
 
 func canonicalGarageOption(key, value string) string {
+	if designFields[key].Kind == "logo" {
+		if value == "Bolt" || isRetiredGarageMask(value) {
+			return "OpenBallern"
+		}
+		return value
+	}
 	switch key {
 	case "frontWheel", "rearWheel", "tyres", "groupset", "crankset", "derailleur",
 		"hubs", "pedals", "saddle", "computer":
@@ -118,6 +125,20 @@ func canonicalGarageOption(key, value string) string {
 		}
 	}
 	return value
+}
+
+func isRetiredGarageMask(value string) bool {
+	if len(value) != 177 || !strings.HasPrefix(value, "mask:") {
+		return false
+	}
+	data, err := base64.StdEncoding.DecodeString(value[5:])
+	if err != nil {
+		return false
+	}
+	// Match copies of the old decal without keeping its artwork in the catalog.
+	const retiredMask = "XExt6jCmcPWYL3zpuM6AbFMR/IrnMloHm69LjDmWacw="
+	digest := sha256.Sum256(data)
+	return base64.StdEncoding.EncodeToString(digest[:]) == retiredMask
 }
 
 func (f designField) valid(value string) bool {
