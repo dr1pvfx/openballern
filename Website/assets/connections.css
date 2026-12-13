@@ -1,16 +1,19 @@
-:root { --max: 1140px }
+:root { --max: 1140px; --night: #090b17; --accent: var(--hot, #ff7628) }
+.wrap { width: min(var(--max), 100% - 2 * var(--gutter, var(--edge))); margin-inline: auto }
+header, footer { color: white; background-color: var(--night) }
+.light { color: var(--ink); background: var(--paper); color-scheme: light }
 header {
   background:
     linear-gradient(90deg, var(--night) 34%, #090b17e8 42%, transparent 76%),
     linear-gradient(#090b17eb, #090b170d 65%, #090b17a6),
-    url(midnight.png) right 57% / max(66vw, 940px) auto no-repeat;
+    var(--night) url(midnight.png) right 57% / max(66vw, 940px) auto no-repeat;
 }
 .headline { padding-block: 1.6rem 3.2rem }
 h1 { margin-block: .9rem; font-size: clamp(2.6rem, 9.5vw, 5.7rem); font-style: italic; line-height: 1; letter-spacing: -.065em }
 .headline p { font-size: 1.15rem; max-width: 28rem; text-wrap: balance; color: #e0e1e9 }
 .columns { display: grid; grid-template-columns: minmax(0, 1.18fr) minmax(0, 1fr); gap: 8%; padding-block: clamp(2.5rem, 5vw, 5rem) }
 section { scroll-margin-block: 1.5rem }
-h2 { font-size: clamp(2rem, 3.8vw, 2.8rem); margin: 0 }
+h2 { font-size: clamp(2rem, 3.8vw, 2.8rem); margin: 0; font-style: italic; line-height: 1; letter-spacing: -.055em }
 .light p { font-size: 1rem; margin-top: .75rem }
 #calendar, #upload { border-bottom: 1px solid var(--line); padding-bottom: 2rem; margin-bottom: 2rem }
 #upload { border: 0; margin: 2rem 0 0; padding: 0 }

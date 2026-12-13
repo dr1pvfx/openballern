@@ -14,8 +14,11 @@ const origins = new Map([
   ["ridewithgps", "https://ridewithgps.com"]
 ]);
 
-// Keep account credentials, pending uploads and subscription URLs in this tab only.
+// Only servers without companion sessions use an in-memory bearer token.
+let companion = true;
+let riderID = "";
 let token = "";
+const signedIn = () => !!(riderID || token);
 let registering = false;
 let busy = false;
 let providers = [];
@@ -30,7 +33,13 @@ function message(el, text, error = false) {
 
 async function request(path, data) {
   const headers = {};
-  if (token) headers.Authorization = "Bearer " + token;
+  if (companion) {
+    headers["X-Companion"] = "web";
+    // A cookie can change in another tab. Pin every account request to this rider.
+    if (riderID) headers["X-Rider-ID"] = riderID;
+  } else if (token) {
+    headers.Authorization = "Bearer " + token;
+  }
   let body = data;
   if (data && !(data instanceof FormData)) {
     body = JSON.stringify(data);
@@ -40,10 +49,11 @@ async function request(path, data) {
     method: body ? "POST" : "GET", headers, body,
     mode: "same-origin", redirect: "error", cache: "no-store"
   });
+  if (path === "session" && response.status === 404) return null;
   const result = await response.json().catch(() => null);
   if (!response.ok || !result) {
     const error = new Error(result?.error || "Unexpected server response. Try again later.");
-    error.expired = response.status === 401 && !!token;
+    error.expired = response.status === 401 && signedIn();
     throw error;
   }
   return result;
@@ -67,13 +77,13 @@ async function run(status, task, hint = "") {
     }
   } finally {
     for (const control of controls) control.disabled = false;
-    if (!token) byID("generate").disabled = true;
+    if (!signedIn()) byID("generate").disabled = true;
     busy = false;
   }
 }
 
 function clearAccount() {
-  token = authorizing = "";
+  token = riderID = authorizing = "";
   providers = [];
   processing = null;
   auth.reset();
@@ -84,7 +94,29 @@ function clearAccount() {
   byID("member").hidden = byID("calendar").hidden = upload.hidden = byID("pending").hidden = true;
   calendar(false);
   for (const status of [notice, receipt, calendarStatus]) message(status, "");
-  auth.hidden = false;
+  auth.hidden = companion;
+  byID("companion").hidden = !companion;
+}
+
+function showMember(username) {
+  auth.hidden = byID("companion").hidden = true;
+  byID("member").hidden = false;
+  byID("identity").textContent = "@" + username;
+}
+
+async function checkSession() {
+  const user = await request("session");
+  if (user === null) {
+    companion = false;
+    auth.hidden = false;
+    byID("companion").hidden = true;
+  } else if (user.guest || !user.id) {
+    byID("companion").hidden = false;
+  } else {
+    riderID = user.id;
+    showMember(user.username);
+    await refresh();
+  }
 }
 
 function mode(create) {
@@ -101,6 +133,7 @@ function mode(create) {
 byID("switch-mode").onclick = () => mode(!registering);
 auth.onsubmit = event => {
   event.preventDefault();
+  if (companion) return;
   run(notice, async () => {
     const username = byID("username").value;
     const password = byID("password").value;
@@ -109,10 +142,8 @@ auth.onsubmit = event => {
     const result = await request(registering ? "register" : "login", {username, password});
     if (!result.token) throw new Error("Missing session. Sign in again.");
     token = result.token;
-    auth.hidden = true;
+    showMember(username);
     mode(false);
-    byID("member").hidden = false;
-    byID("identity").textContent = "@" + username;
     byID("identity").focus();
     await refresh();
   });
@@ -147,10 +178,12 @@ async function refresh() {
 }
 byID("refresh").onclick = () => run(notice, refresh);
 function returned() {
-  if (token && authorizing && !document.hidden) run(notice, refresh);
+  if (document.hidden) return;
+  if (!byID("companion").hidden) run(notice, checkSession);
+  if (signedIn() && authorizing) run(notice, refresh);
 }
 window.addEventListener("pagehide", () => {
-  if (token) clearAccount();
+  if (signedIn()) clearAccount();
 });
 window.addEventListener("focus", returned);
 document.addEventListener("visibilitychange", returned);
@@ -337,7 +370,7 @@ byID("copy").onclick = async () => {
 
 if (location.protocol === "https:" || (location.protocol === "http:" &&
     ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname))) {
-  auth.hidden = false;
+  run(notice, checkSession);
 } else {
   message(notice, "Open this website over HTTPS to sign in.", true);
 }
