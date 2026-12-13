@@ -4,9 +4,11 @@ import Foundation
 struct OfflineMapStatus: Equatable, Sendable {
     let total: Int
     var saved = 0
+    var included = 0
     var bytes = 0
 
     var complete: Bool { total > 0 && saved == total }
+    var downloaded: Int { saved - included }
 }
 
 enum OfflineMapError: LocalizedError {
@@ -56,14 +58,33 @@ actor OfflineMaps {
 
     deinit { session.invalidateAndCancel() }
 
+    // Bundled tiles already include their own height grid. A second GPX
+    // through the same neighbourhood should need no extra download.
+    private static let included: Set<RealTileID> = {
+        let root = RealResources.url("Maps", in: "RSVE")
+        let files = (try? FileManager.default.contentsOfDirectory(atPath: root.path)) ?? []
+        var result = Set<RealTileID>()
+        for file in files where file.hasSuffix(".map") {
+            let parts = file.dropLast(4).split(separator: "-")
+            if parts.count == 2, let x = Int(parts[0]), let y = Int(parts[1]) {
+                result.insert(RealTileID(z: 14, x: x, y: y))
+            }
+        }
+        return result
+    }()
+
     /// The finish, antimeridian and route reversal use the same neighbourhood
     /// rules as the renderer. Sorted requests disclose no journey order.
     static func plan(for track: RealTrack) -> [RealTileID] {
-        var ids = MapRegion(track: track).ids
+        var ids = Set<RealTileID>()
         for sample in track.samples {
             let fix = track.map.unproject(SIMD2(sample.x, -sample.z), elevation: 0)
             guard abs(fix.latitude) <= 85.051128 else { continue }
-            ids.formUnion(RealTileID.nearby(fix, zoom: 12, meters: 780))
+            let streets = RealTileID.nearby(fix, zoom: 14, meters: 500)
+            ids.formUnion(streets)
+            if !streets.allSatisfy(included.contains) {
+                ids.formUnion(RealTileID.nearby(fix, zoom: 12, meters: 780))
+            }
         }
         return ids.sorted { ($0.z, $0.y, $0.x) < ($1.z, $1.y, $1.x) }
     }
@@ -107,7 +128,10 @@ actor OfflineMaps {
         var missing = [RealTileID]()
         for id in ids {
             if Task.isCancelled { break }
-            if let bytes = data(id) {
+            if Self.included.contains(id) {
+                status.included += 1
+                status.saved += 1
+            } else if let bytes = data(id) {
                 status.saved += 1
                 status.bytes += bytes.count
             } else {

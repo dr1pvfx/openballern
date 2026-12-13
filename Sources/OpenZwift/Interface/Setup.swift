@@ -133,7 +133,7 @@ private struct SetupPane: View {
                     Button { game.open(.realLife) } label: {
                         Label("Real Life",systemImage:"map.fill").font(.system(size:13,weight:.bold))
                             .foregroundStyle(Paint.mint).padding(.horizontal,9).frame(height:30).tile(game.world.track != nil)
-                    }.buttonStyle(.plain).disabled(!game.preview).help("Import a GPX route  ·  I")
+                    }.buttonStyle(.plain).disabled(!game.preview).help("Premade maps, GPX routes and free roam  ·  I")
                     Button { game.open(.worlds) } label: {
                         HStack(spacing: 6) {
                             Image(systemName: "globe.americas.fill").foregroundStyle(RiderKit.color(game.world.accent))

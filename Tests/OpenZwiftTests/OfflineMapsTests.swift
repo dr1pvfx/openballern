@@ -83,6 +83,21 @@ final class OfflineMapsTests: XCTestCase {
                            pacing: .zero, requestLimit: requests, byteLimit: bytes)
     }
 
+    func testShorterCourseInsidePremadeCoverageNeverRequestsTilesOrDuplicatesFiles() async throws {
+        let alster = try XCTUnwrap(RealTrack.premade().first { $0.name == "Hamburg · Außenalster" })
+        let points = stride(from: 0.0, through: 2350.0, by: 10).map { alster.coordinate(at: $0) }
+        let personal = try RealTrack(name: "Morning ride", coordinates: points)
+        XCTAssertFalse(alster.covers(personal))
+        let maps = store()
+        try await maps.prepare(personal)
+        let status = await maps.status(for: try personal.reversed())
+        XCTAssertTrue(status.complete)
+        XCTAssertEqual(status.included, status.total)
+        XCTAssertEqual(status.downloaded, 0)
+        XCTAssertTrue(OfflineFixture.state.withLock { $0.requests.isEmpty })
+        XCTAssertTrue(try FileManager.default.contentsOfDirectory(atPath: directory.path).isEmpty)
+    }
+
     func testPlanDownloadAndReverseFromDiskWithoutAnotherNetworkCall() async throws {
         let track = try track(), reverse = try track.reversed()
         let maps = store()
