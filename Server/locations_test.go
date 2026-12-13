@@ -56,6 +56,11 @@ func TestGPXMarkerPolicy(t *testing.T) {
 	if !markerTick(5).valid() {
 		t.Fatal("zero-valued coordinates are valid")
 	}
+	paused := markerTick(5)
+	paused.Paused, paused.LiveMap = true, true
+	if !paused.valid() {
+		t.Fatal("live map coordinates must remain valid while paused")
+	}
 	for _, change := range []func(*message){
 		func(m *message) { m.Paused = true },
 		func(m *message) { m.Latitude = nil },
@@ -69,6 +74,116 @@ func TestGPXMarkerPolicy(t *testing.T) {
 		change(&m)
 		if m.valid() {
 			t.Fatal("invalid position accepted")
+		}
+	}
+}
+
+func TestLiveMapRoomSnapshots(t *testing.T) {
+	now := time.Now()
+	h := newHub(nil)
+	add := func(id, world, code string, m message) *peer {
+		p := testPeer(id, roomKey{world, code})
+		p.mapFrames = make(chan []byte, 1)
+		h.apply(event{kind: "join", p: p, when: now})
+		h.apply(event{kind: "tick", p: p, msg: m, when: now})
+		return p
+	}
+	point := markerTick(77)
+	point.LiveMap, point.Paused = true, true
+	public := add("public", "gpx-abc", "", point)
+	private := add("private", "gpx-abc", "ONE", point)
+	for i := range maxMarkers + 12 {
+		add(fmt.Sprintf("public%03d", i), "gpx-def", "", point)
+	}
+	lap := sample(8060)
+	lap.LiveMap, lap.Paused = true, true
+	course := add("course", "azure", "", lap)
+	add("far", "azure", "", sample(4100))
+	add("differentCourse", "dunes", "", lap)
+	add("differentRoom", "azure", "ONE", lap)
+
+	read := func(p *peer) []byte {
+		t.Helper()
+		select {
+		case data := <-p.mapFrames:
+			return data
+		default:
+			t.Fatal("no map frame")
+			return nil
+		}
+	}
+	h.publishLocations(now)
+	var geographic markerFrame
+	if err := json.Unmarshal(read(public), &geographic); err != nil {
+		t.Fatal(err)
+	}
+	if len(geographic.Locations) != maxMarkers+13 || geographic.Locations[0].ID != "public" {
+		t.Fatal("public map must show all geographic riders across routes")
+	}
+	if data := read(private); bytes.Contains(data, []byte(`"id":"public"`)) ||
+		!bytes.Contains(data, []byte(`"id":"private"`)) {
+		t.Fatal("private geographic room leaked")
+	}
+	var virtual struct {
+		Course []struct {
+			ID       string
+			Distance float64
+		}
+	}
+	if err := json.Unmarshal(read(course), &virtual); err != nil {
+		t.Fatal(err)
+	}
+	if len(virtual.Course) != 2 || virtual.Course[0].ID != "course" || virtual.Course[0].Distance != 60 ||
+		virtual.Course[1].ID != "far" || virtual.Course[1].Distance != 4100 {
+		t.Fatal("course map must include distant and paused riders in the same room and world")
+	}
+	now = now.Add(3 * time.Second)
+	h.apply(event{kind: "tick", p: public, msg: point, when: now})
+	h.publishLocations(now)
+	if data := read(public); bytes.Contains(data, []byte(`"id":"public000"`)) {
+		t.Fatal("expired positions are still on the map")
+	}
+}
+
+func TestLiveMapPublicPausedSocket(t *testing.T) {
+	f := local(t)
+	var guest ticket
+	f.api(t, "/v1/guest", struct{}{}, "", 200, &guest)
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
+	c, err := f.dial(ctx, guest.Token, "world=gpx-abc123")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.CloseNow()
+	tick := markerTick(5)
+	if err := wsjson.Write(ctx, c, sample(5)); err != nil {
+		t.Fatal(err)
+	}
+	var state struct {
+		Type    string
+		LiveMap bool
+	}
+	if err := wsjson.Read(ctx, c, &state); err != nil || state.Type != "state" || !state.LiveMap {
+		t.Fatalf("public state lacks live map capability: %+v, %v", state, err)
+	}
+	tick.Paused, tick.LiveMap = true, true
+	if err := wsjson.Write(ctx, c, tick); err != nil {
+		t.Fatal(err)
+	}
+	for {
+		var frame struct {
+			Type      string
+			Locations []struct{ ID string }
+		}
+		if err := wsjson.Read(ctx, c, &frame); err != nil {
+			t.Fatal(err)
+		}
+		if frame.Type == "map" {
+			if len(frame.Locations) != 1 || frame.Locations[0].ID != guest.ID {
+				t.Fatal("paused public rider missing from the map")
+			}
+			break
 		}
 	}
 }

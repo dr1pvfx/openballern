@@ -151,10 +151,8 @@ final class FreeRoamTests: XCTestCase {
         XCTAssertTrue(game.setFTP(230, for: game.library.active))
         XCTAssertEqual(game.world.track, track)
         XCTAssertThrowsError(try RealTrackStore(directory: FileManager.default.temporaryDirectory).save(track))
-        game.online.shareLocation = true
         game.chooseWorld(.azure)
         XCTAssertFalse(game.liveEarth)
-        XCTAssertFalse(game.online.shareLocation)
         XCTAssertTrue(game.canStart)
         XCTAssertNil(game.ride.roam)
     }
