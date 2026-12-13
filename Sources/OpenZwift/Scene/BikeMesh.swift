@@ -53,6 +53,41 @@ enum BikeMesh {
         }
     }
 
+    /// Sweep the two halves of the crown into the blades. A quarter ellipse
+    /// lets the legs clear wide tyres without splaying the dropout spacing.
+    private static func forkShoulder(_ m: inout WorldMesh, crown: V3, finish: V3, side: Float,
+                                     gap: Float, width: Float, depth: Float, paint: UInt32) -> V3 {
+        let outward = east*side
+        let descent = normalize(finish - (crown + outward*gap))
+        let forward = normalize(cross(east,descent))
+        let lateral = cross(descent,forward)*side
+        let height: Float = 0.029
+        let start = crown + outward*gap + descent*height
+        var previous: [V3] = []
+        var last = crown
+        for i in 0...4 {
+            let t = Float(i) * .pi / 8
+            let center = crown + outward*(gap*sin(t)) + descent*(height*(1-cos(t)))
+            let normal = lateral*sin(t) - descent*cos(t)
+            let span = width + (0.017-width)*cos(t)
+            var ring: [V3] = []
+            for j in 0..<10 {
+                let angle = Float(j) * .pi / 5
+                ring.append(center + normal*(span*cos(angle)) + forward*(depth*sin(angle)))
+            }
+            if !previous.isEmpty {
+                for j in ring.indices {
+                    let k = (j+1) % ring.count
+                    let hint = ring[j]-center + previous[k]-last
+                    m.quad(previous[j],previous[k],ring[k],ring[j],paint,hint)
+                }
+            }
+            last = center
+            previous = ring
+        }
+        return start
+    }
+
     private static func frame(_ m: inout WorldMesh, _ kit: RiderKit, contact: V3) {
         let model = kit.model, f = model.fit
         let paint = kit.paintRGB
@@ -115,7 +150,14 @@ enum BikeMesh {
             }
         }
         m.solid(bb,seat,rubber,[V3(1.001,seatWidth+0.002,seatDepth+0.002),
-                                V3(1.036,seatWidth+0.002,seatDepth+0.002)],n:10)
+                                V3(1.036,seatWidth+0.002,seatDepth+0.002),
+                                V3(1.041,0.014,postDepth)],n:12)
+        if !isRide {
+            let tangent = normalize(cross(east,seat-bb))
+            let binder = seat + (seat-bb)*0.019 + tangent*(seatDepth+0.003)
+            m.tube(binder-east*0.012,binder+east*0.012,0.007,rubber,n:10,caps:true)
+            m.tube(binder-east*0.013,binder+east*0.013,0.0045,silver,n:6,caps:true)
+        }
         m.tube(bb-east*0.043,bb+east*0.043,metal ? 0.030 : 0.038,paint,n:18,caps:true)
         if tiny {
             // Deep step-through bridge and raised headset on the compact build.
@@ -227,10 +269,10 @@ enum BikeMesh {
             }
         }
 
+        let tyreHalf = (kit.designerTyre?.width ?? model.tyre)*0.5
         for side: Float in [-1,1] {
             let forkEnd = f.front + east*(side * 0.053)
             let rearEnd = f.rear + east*(side * 0.066)
-            let start = f.crown + east*(side * 0.019)
             let fw, fd: Float
             switch forkShape {
             case "Aero blade": (fw,fd) = (0.017,0.048)
@@ -244,7 +286,10 @@ enum BikeMesh {
             let bend = V3(0,0.062,0.042)
             let curved = forkShape == "Curved steel" || (forkShape == nil && (model == .retro || model == .intec))
             let finish = curved ? forkEnd+bend : forkEnd
-            m.solid(start,finish,fork,[V3(-0.03,fw,fd),V3(0.09,fw*1.08,fd),
+            let gap = max(0.034,tyreHalf+fw*1.08+0.005)
+            let start = forkShoulder(&m,crown:f.crown,finish:finish,side:side,
+                                     gap:gap,width:fw,depth:fd,paint:fork)
+            m.solid(start,finish,fork,[V3(0,fw,fd),V3(0.09,fw*1.08,fd),
                 V3(0.35,fw*0.92,fd*0.94), V3(1,fw*0.73,fd*0.58)],n:10)
             if finish != forkEnd {
                 curve(&m,finish,finish-up*0.04,forkEnd+south*0.033,forkEnd,0.009,fork)
@@ -266,11 +311,22 @@ enum BikeMesh {
             let drop: Float = tiny ? 0.185 : (metal ? 0.012 : isRide ? 0.107 : 0.079)
             let stayTop = seat - normalize(seat-bb)*drop + east*side*(seatWidth*0.68)
             let stayWidth: Float = metal ? 0.008 : (tiny ? 0.017 : 0.011)
-            m.solid(stayTop,rearEnd,paint,[V3(0,stayWidth,stayWidth*1.35),
-                    V3(0.38,stayWidth,stayWidth*1.15),V3(1,stayWidth*0.86,stayWidth)],n:8)
+            // The stays flare near the seat cluster, well before they cross
+            // the tyre. Keep the chain-side heel clear at the rear axle.
+            var shoulder = stayTop + (rearEnd-stayTop)*0.16
+            shoulder.x = side*max(0.035,tyreHalf+stayWidth+0.005)
+            m.solid(stayTop,shoulder,paint,[V3(0,stayWidth,stayWidth*1.35),
+                    V3(1.055,stayWidth,stayWidth*1.18)],n:8)
+            m.solid(shoulder,rearEnd,paint,[V3(-0.01,stayWidth,stayWidth*1.18),
+                    V3(0.34,stayWidth*0.87,stayWidth),V3(1,stayWidth,stayWidth*1.22)],n:8)
             let stayColor = pattern == "Split" ? secondary : (model == .retro && stockPaint ? silver : paint)
-            let stayRoot = bb + east*(side*0.027)
+            // Flatten the drive-side yoke where it passes between the
+            // small chainring and rear tyre, then flare towards the axle.
+            let drive = side > 0 && !tiny && !isRide
+            let stayRoot = bb + east*(side*(drive ? 0.021 : 0.027))
+            let waist = drive ? Float(0.0075) : stayWidth*1.16
             m.solid(stayRoot,rearEnd,stayColor,[V3(0,stayWidth*1.3,stayWidth*1.95),
+                V3(0.16,waist,stayWidth*1.74),V3(0.24,waist,stayWidth*1.52),
                 V3(0.33,stayWidth,stayWidth*1.35),V3(1,stayWidth,stayWidth*1.08)],n:8)
             if side > 0 && model.tyre > 0.035 && !model.singleSpeed {
                 // Raised, ribbed chainstay protector on the gravel frames.
@@ -295,8 +351,14 @@ enum BikeMesh {
             }
         }
         // Crown, headset compression rings and paint details.
-        m.tube(f.crown-east*0.024,f.crown+east*0.024,metal ? 0.017 : 0.024,fork,n:10,caps:true)
-        m.tube(f.head,f.head+up*0.018,0.026,rubber,n:12,caps:true)
+        let steer = normalize(f.head-f.crown)
+        let race: Float = metal ? 0.023 : 0.031
+        m.solid(f.crown,f.crown+steer*0.016,metal ? silver : graphite,[
+            V3(0,race,race),V3(0.62,race+0.001,race+0.001),V3(1,race-0.002,race-0.002)
+        ],n:16)
+        m.solid(f.head,f.head+steer*0.022,rubber,[
+            V3(0,race,race),V3(0.45,race,race),V3(0.86,0.020,0.020),V3(1,0.020,0.020)
+        ],n:16)
         if isRide {
             for side: Float in [-1,1] {
                 let knob = bb+V3(side*0.044,0.016,0.13)
