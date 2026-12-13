@@ -135,7 +135,7 @@ struct RoamLaunch: View {
                     .font(.system(size: 12)).foregroundStyle(Paint.dim)
                 Toggle("Allow live scenery and weather", isOn: $consent)
                     .toggleStyle(.switch).font(.system(size: 14, weight: .semibold))
-                Text("Required for free roam. Map and terrain providers receive nearby tile IDs. Open-Meteo receives approximate virtual coordinates.")
+                Text("Required for free roam. Map providers and the game server receive nearby tile IDs. Open-Meteo receives approximate virtual coordinates.")
                     .foregroundStyle(Paint.dim).lineSpacing(1).fixedSize(horizontal: false, vertical: true)
                 HStack {
                     Text("Finish anytime with F").foregroundStyle(Paint.dim)
