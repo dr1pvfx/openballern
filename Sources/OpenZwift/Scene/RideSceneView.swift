@@ -657,7 +657,10 @@ private final class RideRenderer {
         }
         let block = Int(floor(state.meters / Float(Coast.block)))
         let range = (block-1)...(block+5)
-        if drawWorld && !state.isRoaming && activeBlock != block {
+        // Aerial scans should show the photographed streets. The ordinary
+        // GPX lane stays cached and returns immediately at riding height.
+        let showRoad = !state.aerialPreview || surfaces.isEmpty
+        if drawWorld && showRoad && !state.isRoaming && activeBlock != block {
             activeBlock = block
             terrain = terrain.filter { range.contains($0.key) }
             for i in range where terrain[i] == nil {
@@ -707,7 +710,9 @@ private final class RideRenderer {
             map.setDepthStencilState(depth)
             bind(map)
             contextBatch?.draw(map,shadow:true)
-            for i in (block-1)...(block+1) { terrain[i]?.draw(map,shadow:true) }
+            if showRoad {
+                for i in (block-1)...(block+1) { terrain[i]?.draw(map,shadow:true) }
+            }
             if !carBones.isEmpty, let pass = state.traffic, pass.gap < 60 {
                 // Articulated meshes normally use the rider's close-up light.
                 // Project the whole car into the wider roadside shadow map.
@@ -738,7 +743,9 @@ private final class RideRenderer {
         draw.setDepthStencilState(depth)
         if state.mode != 2 { cyclist.draw(draw) }
         if drawWorld {
-            for i in range { terrain[i]?.draw(draw) }
+            if showRoad {
+                for i in range { terrain[i]?.draw(draw) }
+            }
             if !surfaces.isEmpty {
                 // Both faces of the scan share the road and rider's reversed
                 // depth buffer. No baked-lighting triangle enters a shadow pass.
