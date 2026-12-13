@@ -149,6 +149,15 @@ final class RideSceneView: MTKView, MTKViewDelegate {
         }
     }
 
+    var aerialPreview: Bool {
+        get { frameState.aerialPreview }
+        set {
+            guard newValue != frameState.aerialPreview else { return }
+            frameState.aerialPreview = newValue
+            needsDisplay = true
+        }
+    }
+
     var mapYaw: Float? {
         get { frameState.mapYaw }
         set {
@@ -293,6 +302,7 @@ private struct RideCamera {
     var slope: Float = Float(RideRoute.grade(at: 0) / 100)
     var time: Float = 0
     var mode: Int = 0
+    var aerialPreview = false
     var ghost: LapGhostPose?
     var focus = StudioFocus.full
     var azimuth: Float = 1.16
@@ -372,6 +382,12 @@ private struct RideCamera {
             let tilt = RealMapCamera.Frame.pitchRadians
             eye = V3(0, RealMapCamera.Frame.height, RealMapCamera.Frame.setback)
             look = V3(0, -cos(tilt), -sin(tilt))
+        } else if aerialPreview {
+            // Look along the route from above the roofs. Keep the horizon
+            // level on steep climbs and leave the live ride camera untouched.
+            let heading = normalize(cross(up, r.right))
+            eye = rider + up * 54 - heading * 30 - r.right * 12
+            look = normalize(rider + heading * 12 - eye)
         } else if profile {
             let offset = r.right * Float(2.15) - fwd * Float(0.28)
             eye = rider + offset + terrainUp * Float(1.03)
@@ -414,7 +430,8 @@ private struct RideCamera {
         let lightX = normalize(cross(up,sun))
         let lightY = cross(sun,lightX)
         let lightView = pose(target, x:lightX, y:lightY, z:sun).inverse
-        let lightProjection = simd_float4x4(.init(1/35,0,0,0), .init(0,1/35,0,0),
+        let shadowScale: Float = 1 / (aerialPreview ? 54 : 35)
+        let lightProjection = simd_float4x4(.init(shadowScale,0,0,0), .init(0,shadowScale,0,0),
                                             .init(0,0,1/142,0), .init(0,0,0.5,1))
         let bikeLight = simd_float4x4(.init(0.47,0,0,0), .init(0,0.47,0,0),
                                         .init(0,0,0.13,0), .init(0,0,0.5,1))

@@ -8,7 +8,12 @@ import simd
 final class RealScenery: ObservableObject {
     @Published private(set) var status = "GPX only"
     @Published private(set) var snapshot: RealScenerySnapshot?
-    private let source = RealScenerySource()
+    // A nil style automatically uses the best available regional look.
+    var mapStyle: MapStyle? {
+        didSet { if mapStyle != oldValue { stop() } }
+    }
+    private let source: RealScenerySource
+    private var activeServer: URL?
     private var task: Task<Void,Never>?
     private var activeID: String?
     private var lastPosition: SceneryPoint?
@@ -18,11 +23,16 @@ final class RealScenery: ObservableObject {
     private var retry = Date.distantFuture
     private var revision = 0
 
-    func update(track: RealTrack, distance: Double, online: Bool, roam: RoamPose? = nil) {
-        guard online, distance.isFinite else { stop(); return }
-        if activeID != track.id {
+    init(source: RealScenerySource = RealScenerySource()) { self.source = source }
+
+    func update(track: RealTrack, distance: Double, online: Bool, roam: RoamPose? = nil,
+                server: OnlineServer = .defaultMaps) {
+        guard distance.isFinite, online || !track.isRoaming else { stop(); return }
+        let host = online ? server.url : nil
+        if activeID != track.id || activeServer != host {
             stop()
             activeID = track.id
+            activeServer = host
         }
         let current = min(track.length,max(0,distance))
         // Backtracking and tight turns must not page new tiles each time the
@@ -50,9 +60,10 @@ final class RealScenery: ObservableObject {
         let request = revision
         lastPosition = position
         earliest = now.addingTimeInterval(4)
-        if snapshot == nil { status = track.isRoaming ? "Loading streets…" : "Loading scenery…" }
-        task = Task { [weak self,source] in
-            let scene = await source.load(track:track,distance:current,revision:request,roam:roam)
+        if snapshot == nil && online { status = track.isRoaming ? "Loading streets…" : "Loading scenery…" }
+        task = Task { [weak self,source,mapStyle] in
+            let scene = await source.load(track:track,distance:current,revision:request,roam:roam,
+                                          online:online,style:mapStyle,server:server)
             guard !Task.isCancelled, let self, self.revision == request else { return }
             self.task = nil
             if let scene, !track.isRoaming || scene.roamSurface?.contains(self.latestPosition) == true {
@@ -60,6 +71,11 @@ final class RealScenery: ObservableObject {
                 self.snapshot = scene
                 self.status = scene.description
                 self.retry = scene.partial ? Date().addingTimeInterval(45) : .distantFuture
+            } else if !online {
+                self.snapshot = nil
+                self.displayedPosition = nil
+                self.status = "GPX only"
+                self.retry = .distantFuture
             } else {
                 let offline = track.isRoaming ? "No streets loaded · retrying" : "GPX only · offline"
                 self.status = self.snapshot == nil ? offline : "Scenery paused"
@@ -95,6 +111,7 @@ struct RealScenerySnapshot: Sendable {
     let partial: Bool
     let buildingCount: Int
     private(set) var roamSurface: RoamSurface? = nil
+    var mapCredits: [String] = []
 
     func segment(_ index: Int,track: RealTrack) -> (WorldMesh,Int) {
         Self.road(index,track:track,offline:track.id != trackID)
@@ -149,6 +166,8 @@ struct RealScenerySnapshot: Sendable {
 actor RealScenerySource {
     private struct Metadata: Decodable { let tiles: [String] }
     private let session: URLSession
+    private let library: MapLibrary
+    private let community: CommunityMaps
     private var template: String?
     private var templateDate = Date.distantPast
     private var mapID: String?
@@ -159,7 +178,9 @@ actor RealScenerySource {
     private var unavailable = [RealTileID:Date]()
     private var hostRetry = [String:Date]()
 
-    init() {
+    init(library: MapLibrary = .shared, community: CommunityMaps = CommunityMaps()) {
+        self.library = library
+        self.community = community
         let config = URLSessionConfiguration.ephemeral
         config.urlCache = nil
         config.httpShouldSetCookies = false
@@ -234,7 +255,9 @@ actor RealScenerySource {
         return result
     }
 
-    func load(track: RealTrack,distance: Double,revision: Int,roam: RoamPose? = nil) async -> RealScenerySnapshot? {
+    func load(track: RealTrack,distance: Double,revision: Int,roam: RoamPose? = nil,
+              online: Bool = true, style: MapStyle? = nil,
+              server: OnlineServer = .defaultMaps) async -> RealScenerySnapshot? {
         if track.id != mapID {
             vectors.removeAll()
             mapID = track.id
@@ -249,7 +272,28 @@ actor RealScenerySource {
         var coverage = Set<RealTileID>()
         var hasMap = false, partial = false
         unavailable = unavailable.filter { $0.value > Date() }
-        let order = Array(maps.prefix(1))+terrain+Array(maps.dropFirst())
+        var enhancements = [RealTileID:MapTile]()
+        for id in maps {
+            guard !Task.isCancelled else { return nil }
+            var tile = await library.local(id, style: style ?? .game)
+            if tile == nil && style == nil { tile = await library.local(id, style: .realistic) }
+            if tile == nil && online { tile = await community.approved(id, style: style, server: server) }
+            if tile == nil { tile = await library.bundled(id, style: style ?? .game) }
+            guard let tile else { continue }
+            enhancements[id] = tile
+            // Keep the entire live street and collision layer in free roam.
+            // Simplified geometry can omit bridge tags and courtyard holes.
+            // The improved terrain and imagery still apply to this area.
+            if !track.isRoaming {
+                features += tile.features(track: track)
+                hasMap = true
+                coverage.insert(id)
+            }
+        }
+        let missing = maps.filter { !coverage.contains($0) }
+        let ground = enhancements.count == maps.count ? [] : terrain
+        let order = online ? Array(missing.prefix(1))+ground+Array(missing.dropFirst()) : []
+        if !online { partial = !missing.isEmpty }
         for tile in order {
             if Task.isCancelled { return nil }
             if unavailable[tile] != nil { partial = true; continue }
@@ -278,7 +322,10 @@ actor RealScenerySource {
         if track.isRoaming {
             guard let center = maps.first, coverage.contains(center) else { return nil }
         }
-        return RealSceneryMesh.build(track:track,distance:distance,features:features,tiles:tiles,
-                                      mapped:hasMap,partial:partial,revision:revision,roam:roam,coverage:coverage)
+        var scene = RealSceneryMesh.build(track:track,distance:distance,features:features,tiles:tiles,
+                                          mapped:hasMap,partial:partial,revision:revision,roam:roam,
+                                          coverage:coverage,enhancements:enhancements)
+        scene?.mapCredits = Set(enhancements.values.map(\.credit)).sorted()
+        return scene
     }
 }
