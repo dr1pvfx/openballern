@@ -118,6 +118,67 @@ class ReviewTest(unittest.TestCase):
             self.assertTrue(content[-1]["image_url"]["url"].startswith("data:image/jpeg;base64,"))
             self.assertEqual(self.calls[2][2], {"id": 29, "currentID": 0, "decision": "approve"})
 
+    def test_damaged_bundled_candidate_cannot_be_approved_or_reach_model(self):
+        road = {"kind": "road", "points": [[0, 0], [1, 1]]}
+        building = {"kind": "building", "height": 20, "points": [[0, 0], [0, 1], [1, 0]]}
+        source = dict(self.tile, version=1, objects=[road, building])
+        candidate = dict(self.tile, objects=[], heights=list(self.tile["heights"]))
+        candidate["heights"][32*65 + 32] = 8500
+        self.pair.update(current=None, currentID=0, candidate=candidate)
+        with tempfile.TemporaryDirectory() as output:
+            self.args.bundle = Path(output)
+            encoder = zlib.compressobj(wbits=-zlib.MAX_WBITS)
+            data = encoder.compress(json.dumps(source).encode()) + encoder.flush()
+            (self.args.bundle / "400-550.map").write_bytes(data)
+            self.responses.append((200, self.pair))
+            with patch("builtins.input", return_value="approve") as answer, patch("sys.stdout", new=io.StringIO()) as log:
+                maps.review(self.args, self.token)
+        self.assertEqual(len(self.calls), 1)
+        self.assertNotIn("approve", answer.call_args.args[0])
+        for message in ("Approval blocked", "(32, 32)", "8500.0 m", "resubmit", "road length", "building footprint"):
+            self.assertIn(message, log.getvalue())
+
+    def test_blocked_candidate_can_be_rejected(self):
+        self.pair.update(current=None, currentID=0)
+        self.tile["heights"] = [1900] * 4225
+        self.tile["heights"][65*63 + 13] = -500  # missed by the model's 9x9 grid
+        self.assertIn("Approval blocked", maps.recommendation(self.pair, "fixture", self.args.port, False))
+        self.responses.extend([(200, self.pair), (200, {"ok": True}), (204, None)])
+        with patch("builtins.input", return_value="reject"), patch("sys.stdout", new=io.StringIO()):
+            maps.review(self.args, self.token)
+        self.assertEqual(self.calls[1], ("/v1/map-reviews", "Bearer " + self.token,
+                                         {"id": 29, "currentID": 0, "decision": "reject"}))
+
+    def test_warned_approval_requires_acknowledgment(self):
+        self.pair["current"] = dict(self.tile, objects=[{"kind": "road", "points": [[0, 0], [1, 0]]}])
+        self.tile["objects"] = [{"kind": "road", "points": [[0, 0], [0.2, 0]]}]
+        self.responses.extend([(200, self.pair), (200, self.opinion)])
+        with patch("builtins.input", return_value="approve"), patch("sys.stdout", new=io.StringIO()) as log:
+            maps.review(self.args, self.token)
+        self.assertEqual(len(self.calls), 2)
+        self.assertIn("Lost 80%", self.calls[1][2]["messages"][0]["content"])
+        self.assertIn("Lost 80%", log.getvalue())
+        self.responses.extend([(200, self.pair), (200, self.opinion), (200, {"ok": True}), (204, None)])
+        with patch("builtins.input", return_value="approve despite warnings"), patch("sys.stdout", new=io.StringIO()):
+            maps.review(self.args, self.token)
+        self.assertEqual(self.calls[4][2], {"id": 29, "currentID": 23, "decision": "approve"})
+
+    def test_coherent_mountains_and_merged_roads(self):
+        mountain = [8500 - 15*(abs(y-32) + abs(x-32)) for y in range(65) for x in range(65)]
+        self.tile.update(heights=mountain, objects=[{"kind": "road", "points": [[0, 0], [1, 0]]}])
+        sections = [{"kind": "road", "points": [[i/8, 0], [(i+1)/8, 0]]} for i in range(8)]
+        self.pair["current"] = dict(self.tile, objects=sections)
+        self.assertEqual(maps.quality_checks(self.pair), ([], []))
+        self.pair.update(current=None, currentID=0)
+        self.assertEqual(maps.quality_checks(self.pair), ([], []))
+        mountain[0] = 0  # isolated corner
+        self.assertTrue(maps.quality_checks(self.pair)[0])
+        for grid in ([9100] * 4225, [400 if i % 65 < 32 else 0 for i in range(4225)]):
+            self.tile["heights"] = grid
+            blockers, warnings = maps.quality_checks(self.pair)
+            self.assertFalse(blockers)
+            self.assertTrue(warnings)
+
     def test_fail_closed(self):
         for url in ("http://example.invalid", "https://foo@example.invalid", "https://example.invalid/log"):
             with self.assertRaises(ValueError):
