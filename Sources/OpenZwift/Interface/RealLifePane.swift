@@ -167,9 +167,10 @@ struct RealLifePane: View {
                      ? "Both looks included offline. Live adds approved community maps."
                      : "Local tiles first. Live adds approved maps. Use AI to build missing areas.")
                     .font(.system(size: 11.5)).foregroundStyle(Paint.dim).fixedSize(horizontal: false, vertical: true)
-                Toggle("Live scenery & weather",isOn:$gpxLive)
+                Toggle(!gpxLive && game.useRealWeather ? "Live scenery & weather" : "Live scenery",isOn:$gpxLive)
                     .toggleStyle(.switch).font(.system(size:14,weight:.bold)).disabled(busy)
-                Text("Live sends tile IDs to map providers and the game server. Open-Meteo gets approximate weather locations and route samples for missing heights on import.")
+                if gpxLive { RealWeatherToggle(game:game).disabled(busy) }
+                Text("Live shares tile IDs with map providers and the game server. Open-Meteo gets route samples for missing heights on import and approximate positions for live weather.")
                     .font(.system(size:11.5)).foregroundStyle(Paint.dim).fixedSize(horizontal:false,vertical:true)
             }.frame(width:263)
             if let t = selected {
@@ -286,6 +287,32 @@ struct EarthCredits: View {
     }
 }
 
+struct RealWeatherToggle: View {
+    @ObservedObject var game: Game
+    var live = true
+
+    var body: some View {
+        Toggle(live ? "Use real weather" : "Weather when live",isOn:$game.useRealWeather)
+            .toggleStyle(.switch).fontWeight(.semibold)
+            .help("With live scenery on, Open-Meteo receives your approximate virtual position. Wind affects speed. Rain slows the bike and reduces grip.")
+    }
+}
+
+/// Show the preference before live requests can start. Choosing scenery
+/// alone must be possible even when already previewing a mapped course.
+struct LiveRideSettings: View {
+    @ObservedObject var game: Game
+
+    var body: some View {
+        HStack {
+            Toggle("Live scenery",isOn:$game.liveEarth)
+                .help("Share nearby tile IDs with map providers and the game server.")
+            Spacer()
+            RealWeatherToggle(game:game,live:game.liveEarth)
+        }.toggleStyle(.switch)
+    }
+}
+
 struct EarthSettings: View {
     @ObservedObject var game: Game
     @ObservedObject var online: Multiplayer
@@ -308,7 +335,7 @@ struct EarthSettings: View {
                             .frame(width: 92, height: 52)
                     }
                     VStack(alignment: .leading, spacing: 4) {
-                        Text("Live map & weather on").fontWeight(.semibold).foregroundStyle(Paint.mint)
+                        Text("Live map on").fontWeight(.semibold).foregroundStyle(Paint.mint)
                         if let point = game.ride.location, let roam = game.ride.roam {
                             Text(String(format: "%.5f°, %.5f°  ·  ", point.latitude, point.longitude)
                                  + RoamCompass.label(roam.pose.bearing * 180 / .pi)).digits(12)
@@ -317,6 +344,7 @@ struct EarthSettings: View {
                 }
                 RoamControlsGuide(controls: game.roamControls)
                     .onChange(of: game.roamControls.clickSteering) { _, _ in game.objectWillChange.send() }
+                RealWeatherToggle(game:game)
             } else {
                 HStack(spacing:15) {
                     TrackMapView(track:track,distance:0,overview:true).frame(width:171,height:84)
@@ -326,8 +354,7 @@ struct EarthSettings: View {
                         Text("Auto-steer to the GPX finish").foregroundStyle(Paint.dim).font(.system(size:12))
                     }
                 }
-                Toggle("Live scenery & weather",isOn:$game.liveEarth).toggleStyle(.switch)
-                    .help("Share nearby tile IDs with map providers and the game server, and approximate weather coordinates with Open-Meteo.")
+                LiveRideSettings(game:game)
             }
             if online.enabled && !online.room.isEmpty {
                 Toggle("Share virtual position in \(online.roomLabel)",isOn:$online.shareLocation)
