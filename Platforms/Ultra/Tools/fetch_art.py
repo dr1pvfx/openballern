@@ -75,6 +75,7 @@ def fetch(root):
     # Import an opaque version for Nanite without modifying the original glTF.
     tree = root / "tree_small_02/tree_small_02_2k.gltf"
     scene = json.loads(tree.read_text())
+    scene["nodes"][0]["name"] = "RoadTree"
     for material in scene["materials"]:
         if material["name"] == "tree_small_02_leaves":
             material["alphaMode"] = "OPAQUE"

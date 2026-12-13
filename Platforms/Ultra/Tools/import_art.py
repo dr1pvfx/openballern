@@ -72,13 +72,13 @@ def prop(name, relative, foliage=False):
         return
     mesh = import_file(relative, unreal.StaticMesh)
     if foliage:
-        editor = unreal.get_editor_subsystem(unreal.StaticMeshEditorSubsystem)
-        settings = editor.get_nanite_settings(mesh)
+        # The static mesh editor subsystem isn't running in a commandlet.
+        settings = mesh.get_editor_property("nanite_settings")
         settings.set_editor_property("enabled", True)
         settings.set_editor_property("shape_preservation", unreal.NaniteShapePreservation.PRESERVE_AREA)
         settings.set_editor_property("fallback_target", unreal.NaniteFallbackTarget.PERCENT_TRIANGLES)
         settings.set_editor_property("fallback_percent_triangles", 0.02)
-        editor.set_nanite_settings(mesh, settings, True)
+        mesh.set_editor_property("nanite_settings", settings)
     if not ASSETS.duplicate_loaded_asset(mesh, path):
         raise RuntimeError(f"Could not register {name}")
     if not ASSETS.save_directory(DEST):
