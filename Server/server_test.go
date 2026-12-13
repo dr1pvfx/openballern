@@ -79,15 +79,19 @@ func (f *fixture) api(t *testing.T, path string, body any, token string, want in
 	}
 }
 
+func fixtureAccount(user identity, username string) accountRecord {
+	return accountRecord{identity: user, username: username, salt: make([]byte, 16), hash: make([]byte, 32)}
+}
+
 func TestAccounts(t *testing.T) {
 	f := local(t)
 	f.api(t, "/health", nil, "", 200, nil)
 	f.api(t, "/v1/me", nil, "", 401, nil)
-	f.api(t, "/v1/register", credentials{"bad@user", "example fixture", ""}, "", 400, nil)
-	f.api(t, "/v1/register", credentials{"rider", "short", ""}, "", 400, nil)
-	f.api(t, "/v1/register", credentials{"rider", "example fixture", "bad\nname"}, "", 400, nil)
-	f.api(t, "/v1/register", credentials{"rider", "example fixture", strings.Repeat("x", 2048)}, "", 400, nil)
-	c := credentials{"Indoor_1", "example fixture", "  Rivière  "}
+	f.api(t, "/v1/register", credentials{"bad@user", "example fixture", "", "rider@example.com"}, "", 400, nil)
+	f.api(t, "/v1/register", credentials{"rider", "short", "", "rider@example.com"}, "", 400, nil)
+	f.api(t, "/v1/register", credentials{"rider", "example fixture", "bad\nname", "rider@example.com"}, "", 400, nil)
+	f.api(t, "/v1/register", credentials{"rider", "example fixture", strings.Repeat("x", 2048), "rider@example.com"}, "", 400, nil)
+	c := credentials{"Indoor_1", "example fixture", "  Rivière  ", "Rider@example.com"}
 	var first, again ticket
 	f.api(t, "/v1/register", c, "", 200, &first)
 	if first.ID == "" || first.Name != "Rivière" || first.Guest || len(first.Token) != 43 {
@@ -95,7 +99,7 @@ func TestAccounts(t *testing.T) {
 	}
 	c.Username = "indoor_1"
 	f.api(t, "/v1/register", c, "", 409, nil)
-	f.api(t, "/v1/login", credentials{c.Username, "incorrect", ""}, "", 401, nil)
+	f.api(t, "/v1/login", credentials{c.Username, "incorrect", "", "rider@example.com"}, "", 401, nil)
 	f.api(t, "/v1/login", c, "", 200, &again)
 	if again.ID != first.ID || again.Token == first.Token {
 		t.Fatal("invalid login")
@@ -134,11 +138,11 @@ func TestWALAndRankPersistence(t *testing.T) {
 	}
 	one := identity{ID: "one", Name: "First"}
 	two := identity{ID: "two", Name: "Second"}
-	a, err := db.issue(one, "one", make([]byte, 16), make([]byte, 32), time.Now())
+	a, err := db.issue(fixtureAccount(one, "one"), true, time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = db.issue(two, "two", make([]byte, 16), make([]byte, 32), time.Now()); err != nil {
+	if _, err = db.issue(fixtureAccount(two, "two"), true, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	if err = db.save([]credit{
@@ -227,7 +231,7 @@ func sample(at float64) message {
 func TestWebSocketRide(t *testing.T) {
 	f := local(t)
 	var user, guest ticket
-	f.api(t, "/v1/register", credentials{"person", "example fixture", ""}, "", 200, &user)
+	f.api(t, "/v1/register", credentials{"person", "example fixture", "", "rider@example.com"}, "", 200, &user)
 	if user.Name == "" || user.Guest {
 		t.Fatal("missing random display name")
 	}
@@ -345,13 +349,13 @@ func TestSessionCap(t *testing.T) {
 	user := identity{ID: "limited", Name: "Rider"}
 	db := f.app.db
 	base := time.Now()
-	first, err := db.issue(user, "limited", make([]byte, 16), make([]byte, 32), base)
+	first, err := db.issue(fixtureAccount(user, "limited"), true, base)
 	if err != nil {
 		t.Fatal(err)
 	}
 	digest := sha256.Sum256([]byte(first.Token))
 	for i := range 8 {
-		token, err := db.issue(user, "limited", nil, nil, base)
+		token, err := db.issue(fixtureAccount(user, "limited"), false, base)
 		if err != nil {
 			t.Fatal(err)
 		}
