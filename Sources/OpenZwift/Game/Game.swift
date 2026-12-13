@@ -30,7 +30,10 @@ final class Game: ObservableObject {
     let roamControls = RoamControls()
     @Published var world: RideWorld = .azure {
         didSet {
-            if world != oldValue { setGraphics(.game) }
+            if world != oldValue {
+                scenery.mapStyle = nil
+                setGraphics(.game)
+            }
         }
     }
     // Streaming a map is a separate, route-specific choice from fetching
@@ -73,10 +76,12 @@ final class Game: ObservableObject {
     }
 
     private func updateEarth() {
-        guard !previewOnly, let track = ride.world.track, liveEarth, result == nil else { return }
+        guard !previewOnly, let track = ride.world.track, result == nil else { return }
         if !desktopActive || ride.roam != nil {
-            scenery.update(track: track, distance: ride.routeDistance, online: true, roam: ride.roam?.pose)
+            scenery.update(track: track, distance: ride.routeDistance, online: liveEarth,
+                            roam: ride.roam?.pose, server: online.mapServer)
         }
+        guard liveEarth else { return }
         installStreets()
         guard ride.roam?.ready != false else { return }
         conditions.update(track: track, distance: ride.routeDistance, location: ride.roam == nil ? nil : ride.location)
@@ -627,6 +632,7 @@ final class Game: ObservableObject {
             startFreeERG = false
         }
         if library.active != rider.id {
+            scenery.mapStyle = nil
             setGraphics(.game)
             rampProtocol = .standard
             resetSteering()

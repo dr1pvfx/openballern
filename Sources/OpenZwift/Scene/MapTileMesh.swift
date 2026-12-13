@@ -28,17 +28,14 @@ extension RealSceneryMesh {
         return merged
     }
 
-    /// The terrain is an unindexed triangle list. Sample the orthophoto
-    /// once per shared corner, then let Metal interpolate its RGB across
-    /// each face. Retain the game's materials for water, roads and models.
-    private static func drape(_ tiles: [RealTileID:MapTile], track: RealTrack,
-                              before end: Int, onto mesh: inout WorldMesh) {
-        typealias Cover = RealSceneryTerrain.Cover
-        let land: Set<UInt32> = [Cover.open.rgb,Cover.city.rgb,Cover.farm.rgb,Cover.sand.rgb,
-                                Cover.rock.rgb,Cover.grass.rgb,Cover.park.rgb,Cover.woodland.rgb]
+    /// Sample each shared corner once, then let Metal interpolate the image
+    /// across the terrain or roofs. Run before adding roads, trim and trees.
+    static func drape(_ tiles: [RealTileID:MapTile], track: RealTrack,
+                      from start: Int, onto mesh: inout WorldMesh) {
+        guard !tiles.isEmpty else { return }
         var sampled = [SIMD2<Float>:UInt32]()
         let missing = UInt32.max
-        for i in 0..<end where land.contains(mesh.vertices[i].rgb) {
+        for i in start..<mesh.vertices.count where mesh.vertices[i].rgb != RealSceneryTerrain.Cover.water.rgb {
             let v = mesh.vertices[i]
             let key = SIMD2(v.x,-v.z)
             if sampled[key] == nil {
@@ -47,25 +44,5 @@ extension RealSceneryMesh {
             }
             if let color = sampled[key], color != missing { mesh.vertices[i].rgb = color }
         }
-    }
-
-    static func build(track: RealTrack, distance: Double, features: [RealMapFeature],
-                      tiles: [RealTileID:RealHeightTile], mapped: Bool, partial: Bool,
-                      revision: Int, roam: RoamPose? = nil, coverage: Set<RealTileID>? = nil,
-                      enhancements: [RealTileID:MapTile]) -> RealScenerySnapshot? {
-        let combined = terrainTiles(tiles,adding:enhancements)
-        guard let scene = build(track:track,distance:distance,features:features,tiles:combined,
-                                mapped:mapped,partial:partial,revision:revision,roam:roam,
-                                coverage:coverage), !Task.isCancelled else { return nil }
-        guard !enhancements.isEmpty else { return scene }
-        let styles = Set(enhancements.values.map(\.style))
-        let photo = styles.contains(.realistic)
-        let style = styles.count > 1 ? "Mixed" : photo ? "Realistic" : "Game look"
-        var mesh = scene.context
-        if photo { drape(enhancements,track:track,before:scene.shadowStart,onto:&mesh) }
-        return RealScenerySnapshot(trackID:scene.trackID,revision:revision,context:mesh,shadowStart:scene.shadowStart,
-                                   mapRoads:scene.mapRoads,areaLabel:scene.areaLabel,
-                                   description:"AI · " + style + (partial ? " · partial" : ""),
-                                   partial:partial,buildingCount:scene.buildingCount,roamSurface:scene.roamSurface)
     }
 }

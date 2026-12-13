@@ -33,6 +33,7 @@ struct EarthHUD: View {
     @ObservedObject var conditions: LocalWeather
     @ObservedObject var online: Multiplayer
     let track: RealTrack
+    @State private var credits = false
     private var ride: Ride { game.ride }
 
     var body: some View {
@@ -77,12 +78,31 @@ struct EarthHUD: View {
                 } else {
                     Circle().fill(scenery.snapshot == nil ? Paint.gold : Paint.mint).frame(width:6,height:6)
                     Text(scenery.status).lineLimit(1).minimumScaleFactor(0.75)
+                    if let sources = scenery.snapshot?.mapCredits, !sources.isEmpty {
+                        Button { credits.toggle() } label: {
+                            Image(systemName: "info.circle").foregroundStyle(Paint.mint)
+                        }.buttonStyle(.plain).accessibilityLabel("Map credits").help(sources.joined(separator: "\n"))
+                        .popover(isPresented: $credits) {
+                            VStack(alignment: .leading, spacing: 8) {
+                                Text("Map credits").font(.headline)
+                                ForEach(sources, id: \.self) { Text($0).textSelection(.enabled) }
+                                if sources.contains(where: { $0.contains("EU-DEM") }) {
+                                    Text(MapLibrary.elevationCredit)
+                                }
+                            }.fixedSize(horizontal: false, vertical: true).frame(width: 320).padding()
+                        }
+                    }
                 }
                 Spacer()
                 if ride.roam?.ready != false {
                     Text(String(format:"%.0f m",ride.roam?.pose.elevation ?? track.elevation(at:ride.routeDistance)))
                 }
             }.font(.system(size:11,weight:.medium)).foregroundStyle(Paint.dim)
+            if game.graphicsMode == .game,
+               scenery.snapshot?.mapCredits.contains(where: { $0.contains(MapLibrary.satelliteCredit) }) == true {
+                Text(MapLibrary.satelliteCredit).font(.system(size: 10)).foregroundStyle(Paint.dim)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             GraphicsPicker(mode: game.graphicsMode, select: game.setGraphics)
         }.padding(13).frame(width:262).glass(15)
     }

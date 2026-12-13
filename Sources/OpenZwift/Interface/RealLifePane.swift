@@ -32,6 +32,11 @@ enum RealResources {
 struct RealLifePane: View {
     @ObservedObject var game: Game
     @State private var tracks = [RealTrack]()
+    @State private var premade = [RealTrack]()
+    @State private var studio: RealTrack?
+    @State private var mapStyle: MapStyle?
+    @State private var inspecting = false
+    @State private var refresh = 0
     @State private var selected: RealTrack?
     @State private var busy = false
     @State private var importing: Task<Void,Never>?
@@ -81,15 +86,27 @@ struct RealLifePane: View {
             // Roaming consent does not grant permission to upload GPX elevation samples.
             gpxLive = !roaming && game.liveEarth
             graphics = game.graphicsMode
+            mapStyle = game.scenery.mapStyle
             selected = roaming ? nil : game.world.track
-            let saved = game.previewOnly ? [] : await Task.detached { RealTrack.saved() }.value
+            let includeSaved = !game.previewOnly
+            let (saved, builtIn) = await Task.detached {
+                (includeSaved ? RealTrack.saved() : [], RealTrack.premade())
+            }.value
             guard !Task.isCancelled else { return }
             for t in saved where !t.isRoaming && !tracks.contains(t) { tracks.append(t) }
-            if let t = selected, !tracks.contains(t) { tracks.insert(t,at:0) }
-            if selected == nil { selected = tracks.first }
+            premade = builtIn
+            if let t = selected, !tracks.contains(t), !premade.contains(t) { tracks.insert(t,at:0) }
+            if selected == nil { selected = tracks.first ?? premade.first }
         }
         .onChange(of: gpxLive) { _, allow in
             if !allow && game.ride.roam == nil { game.liveEarth = false }
+        }
+        .sheet(item: $studio, onDismiss: { refresh &+= 1 }) { route in
+            MapStudio(track: route, online: game.online, premade: premade.contains(route), apply: { look in
+                graphics = .game
+                mapStyle = look
+                inspecting = true
+            }, style: mapStyle ?? .game)
         }
         .onDisappear { importing?.cancel() }
         .alert("Remove this route from this Mac?",isPresented:$confirm) {
@@ -99,48 +116,65 @@ struct RealLifePane: View {
                     if !game.previewOnly { try t.delete() }
                     game.forgetRoute(t)
                     tracks.removeAll { $0 == t }
-                    selected = tracks.first
+                    selected = tracks.first ?? premade.first
                 } catch { message = error.localizedDescription }
             }
             Button("Cancel",role:.cancel) {}
         } message: { Text("Past ride summaries and FIT files stay on this Mac, including any route maps saved with those rides.") }
     }
 
+    private func row(_ track: RealTrack) -> some View {
+        Button { selected = track; message = nil } label: {
+            HStack {
+                VStack(alignment:.leading,spacing:3) {
+                    Text(track.name).fontWeight(.semibold).lineLimit(1)
+                    Text(RideWorld.real(track).distanceLabel+"  ·  ↑ \(track.ascent) m")
+                        .foregroundStyle(Paint.dim).digits(12)
+                }
+                Spacer()
+                if selected == track { Image(systemName:"checkmark.circle.fill").foregroundStyle(Paint.orange) }
+            }.padding(9).tile(selected == track)
+        }.buttonStyle(.plain)
+    }
+
     private var routes: some View {
         HStack(alignment:.top,spacing:14) {
             VStack(alignment:.leading,spacing:8) {
-                HStack {
-                    Text("ROUTES ON THIS MAC").captionStyle()
-                    Spacer()
-                    if busy { ProgressView().controlSize(.small) }
-                }
                 ScrollView {
-                    LazyVStack(spacing:5) {
-                        if tracks.isEmpty {
+                    LazyVStack(alignment: .leading, spacing:5) {
+                        if !tracks.isEmpty || busy {
+                            HStack {
+                                Text("ROUTES ON THIS MAC").captionStyle()
+                                Spacer()
+                                if busy { ProgressView().controlSize(.small) }
+                            }
+                            ForEach(tracks) { row($0) }
+                        }
+                        if !premade.isEmpty {
+                            Text("PREMADE  ·  RSVE").captionStyle(Paint.mint).padding(.top, 4)
+                            ForEach(premade.filter { !tracks.contains($0) }) { row($0) }
+                        } else if tracks.isEmpty {
                             Text("Drop a GPX here, or try the Hamburg ride. Routes are saved locally for reuse.")
                                 .font(.system(size:13)).foregroundStyle(Paint.dim).frame(maxWidth:.infinity,alignment:.leading).padding(10).tile()
-                        }
-                        ForEach(tracks) { track in
-                            Button { selected = track; message = nil } label: {
-                                HStack {
-                                    VStack(alignment:.leading,spacing:3) {
-                                        Text(track.name).fontWeight(.semibold).lineLimit(1)
-                                        Text(RideWorld.real(track).distanceLabel+"  ·  ↑ \(track.ascent) m")
-                                            .foregroundStyle(Paint.dim).digits(12)
-                                    }
-                                    Spacer()
-                                    if selected == track { Image(systemName:"checkmark.circle.fill").foregroundStyle(Paint.orange) }
-                                }.padding(9).tile(selected == track)
-                            }.buttonStyle(.plain)
                         }
                     }
                 }
                 GraphicsPicker(mode: graphics) { graphics = $0 }.disabled(busy)
-                Text("Real streams this area from Apple Maps. 3D buildings are available in select cities.")
+                if graphics == .game && selected != nil {
+                    Picker("Map look", selection: $mapStyle) {
+                        Text("Auto").tag(MapStyle?.none)
+                        Text("Game look").tag(MapStyle?.some(.game))
+                        Text("Realistic").tag(MapStyle?.some(.realistic))
+                    }.labelsHidden().pickerStyle(.segmented).disabled(busy)
+                }
+                Text(graphics == .real ? "Real streams Apple Maps. 3D coverage varies." :
+                    (selected.map { premade.contains($0) } == true
+                     ? "Both looks included offline. Live adds approved community maps."
+                     : "Local tiles first. Live adds approved maps. Use AI to build missing areas."))
                     .font(.system(size: 11.5)).foregroundStyle(Paint.dim).fixedSize(horizontal: false, vertical: true)
                 Toggle(graphics == .real ? "Live streets & weather" : "Live scenery & weather",isOn:$gpxLive)
                     .toggleStyle(.switch).font(.system(size:14,weight:.bold)).disabled(busy)
-                Text("Online sends nearby tile IDs and approximate weather coordinates. Missing heights use route samples at Open-Meteo on import.")
+                Text("Live sends tile IDs to map providers and the game server. Open-Meteo gets approximate weather locations and route samples for missing heights on import.")
                     .font(.system(size:11.5)).foregroundStyle(Paint.dim).fixedSize(horizontal:false,vertical:true)
             }.frame(width:263)
             if let t = selected {
@@ -148,10 +182,22 @@ struct RealLifePane: View {
                     HStack {
                         Text(t.name).font(.system(size:17,weight:.bold)).lineLimit(1)
                         Spacer()
+                        if graphics == .game {
+                            Picker("Preview", selection: $inspecting) {
+                                Text("Route").tag(false)
+                                Text("3D").tag(true)
+                            }.pickerStyle(.segmented).labelsHidden().frame(width: 110)
+                        }
                         Button("Reverse") { reverse(t) }.buttonStyle(Press(small:true))
-                        IconButton(icon:"trash",label:"Remove local route",size:30) { confirm = true }
+                        if tracks.contains(t) {
+                            IconButton(icon:"trash",label:"Remove local route",size:30) { confirm = true }
+                        }
                     }
-                    TrackMapView(track:t,distance:0,overview:true)
+                    if inspecting && graphics == .game {
+                        MapOverview(track: t, style: mapStyle, refresh: refresh).id(t.id)
+                    } else {
+                        TrackMapView(track:t,distance:0,overview:true)
+                    }
                     HStack {
                         Text(RideWorld.real(t).distanceLabel+"   ↑ \(t.ascent) m").digits(15)
                         Spacer()
@@ -159,11 +205,18 @@ struct RealLifePane: View {
                     }
                     ProfileGraph(distance:0,world:.real(t),marker:false).frame(height:44)
                     HStack {
-                        Text("Auto-steer · Finish at the end of the GPX").font(.system(size:12)).foregroundStyle(Paint.dim)
+                        Button { studio = t } label: {
+                            Label("AI generate map look", systemImage: "sparkles")
+                        }.buttonStyle(Press(small:true)).disabled(busy)
+                        if premade.contains(t) && graphics == .game {
+                            Label("Offline 3D", systemImage: "checkmark.circle.fill")
+                                .foregroundStyle(Paint.mint).font(.system(size:12,weight:.semibold))
+                        }
                         Spacer()
                         Button("Use route") {
                             game.chooseWorld(.real(t))
                             if game.world.track == t {
+                                game.scenery.mapStyle = mapStyle
                                 game.liveEarth = gpxLive
                                 game.setGraphics(graphics)
                             }
@@ -216,6 +269,8 @@ struct RealLifePane: View {
                 tracks.removeAll { $0.id == route.id }
                 tracks.insert(route,at:0)
                 selected = route
+                inspecting = false
+                message = "GPX ready. Choose AI generate map look to build 3D scenery with your local assistant."
             } catch { if !Task.isCancelled { message = error.localizedDescription } }
         }
     }
@@ -280,7 +335,7 @@ struct EarthSettings: View {
                     }
                 }
                 Toggle(game.graphicsMode == .real ? "Live streets & weather" : "Live scenery & weather",isOn:$game.liveEarth).toggleStyle(.switch)
-                    .help("Fetch nearby map and terrain tiles and request weather using approximate virtual coordinates.")
+                    .help("Share nearby tile IDs with map providers and the game server, and approximate weather coordinates with Open-Meteo.")
             }
             if online.enabled && !online.room.isEmpty {
                 Toggle("Share virtual position in \(online.roomLabel)",isOn:$online.shareLocation)
