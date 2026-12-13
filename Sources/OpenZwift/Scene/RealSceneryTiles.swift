@@ -194,10 +194,13 @@ private struct TileReader {
 
 enum RealVectorTile {
     private static let layers: Set<String> = [
-        "building","transportation","water","waterway","landcover","landuse","park","place","poi"
+        "building","transportation","transportation_name","water","waterway","landcover","landuse","park","place","poi"
     ]
     private static let keys: Set<String> = [
-        "render_height","render_min_height","colour","hide_3d","class","subclass","name","brunnel","surface"
+        "render_height","render_min_height","colour","hide_3d","class","subclass","name","brunnel","surface","indoor"
+    ]
+    private static let streetObjects: Set<String> = [
+        "tree","bench","bicycle_parking","bus_stop","waste_basket","post_box","subway_entrance","bollard"
     ]
 
     static func decode(_ data: Data, tile: RealTileID, track: RealTrack) throws -> [RealMapFeature] {
@@ -246,7 +249,12 @@ enum RealVectorTile {
                     }
                 }
                 guard (1...3).contains(kind),tags["brunnel"] != "tunnel" else { continue }
-                if name == "poi" && tags["class"] != "tree" && tags["subclass"] != "tree" { continue }
+                if name == "poi" {
+                    guard kind == 1, tags["indoor"] != "1", tags["indoor"] != "true",
+                          streetObjects.contains(tags["subclass"] ?? tags["class"] ?? "") else { continue }
+                    tags.removeValue(forKey:"name")
+                }
+                if name == "transportation_name" && (kind != 2 || tags["name"] == nil) { continue }
                 if name == "building" && ["1","true"].contains(tags["hide_3d"]) { continue }
                 var geometry = TileReader(commands)
                 let paths = try geometry.geometry(extent:extent,tile:tile,track:track,budget:&budget)

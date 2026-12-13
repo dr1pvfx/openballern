@@ -103,24 +103,32 @@ struct RealSceneryTerrain: Sendable {
     let track: RealTrack
     let fallback: Double
     private var heights = [Double]()
-    private var cover = [Cover](repeating:.open,count:cells*cells)
+    // Store sixteen land samples per elevation cell. Nearby lawns, planted
+    // beds and paved areas often fit between streets only a few metres apart.
+    private typealias GroundCover = SIMD16<UInt8>
+    private var cover = [GroundCover](repeating:.zero,count:cells*cells)
+    private let rider: SceneryPoint
     // At riding speed a six-metre grid would put the apparent shore several
     // metres from the collision boundary. One 8 × 8 mask per cell gives a
     // sub-metre outline without tessellating the whole lake at that density.
     private var water = [UInt64]()
 
-    enum Cover: Int, Sendable {
-        case open, city, farm, sand, rock, grass, park, woodland, water
+    enum Cover: UInt8, Sendable {
+        case open, city, farm, sand, rock, grass, park, garden, scrub, flowers, woodland, pitch, water
         var rgb: UInt32 {
             switch self {
-            case .open: return 0x9bad78
-            case .city: return 0xb9b5a7
+            case .open: return 0x98b472
+            case .city: return 0xb8b3a5
             case .farm: return 0xc3bb5a
             case .sand: return 0xe9cb92
             case .rock: return 0x9b9792
-            case .grass: return 0x8dbf5e
-            case .park: return 0x81b958
-            case .woodland: return 0x467c4b
+            case .grass: return 0x87be62
+            case .park: return 0x73b965
+            case .garden: return 0x79a95d
+            case .scrub: return 0x54894b
+            case .flowers: return 0x929852
+            case .woodland: return 0x417850
+            case .pitch: return 0x6da875
             case .water: return 0x08249ac0
             }
         }
@@ -130,6 +138,7 @@ struct RealSceneryTerrain: Sendable {
          areas: [RealMapFeature]) {
         self.center = center
         self.track = track
+        rider = track.isRoaming ? center : track.roadXY(at:distance)
         source = RealTerrainSource(tiles:tiles)
         road = RealRoadbed(track,distance:distance)
         fallback = track.isRoaming ? source.elevation(track.map.unproject(center,elevation:0),extendEdges:true) ?? 0
@@ -153,8 +162,7 @@ struct RealSceneryTerrain: Sendable {
                 let t = blend*blend*(3-2*blend)
                 let apron = nearest.height-0.39
                 let level = apron+(base-apron)*t
-                let cell = min(Self.cells-1,j)*Self.cells+min(Self.cells-1,i)
-                heights.append(cover[cell] == .water ? min(level,base) : level)
+                heights.append(material(p) == .water ? min(level,base) : level)
             }
         }
         if track.isRoaming && !tiles.isEmpty {
@@ -177,9 +185,16 @@ struct RealSceneryTerrain: Sendable {
         case "water": return .water
         case "park": return .park
         case "landuse","landcover":
+            switch shape.tags["subclass"] {
+            case "garden","village_green": return .garden
+            case "shrubbery","scrub": return .scrub
+            case "flowerbed": return .flowers
+            default: break
+            }
             switch shape.category {
             case "wood","forest","orchard": return .woodland
-            case "wetland","grass","grassland","meadow","pitch","cemetery","park":
+            case "pitch": return .pitch
+            case "wetland","grass","grassland","meadow","cemetery","park":
                 return shape.tags["subclass"] == "park" || shape.category == "park" ? .park : .grass
             case "sand","beach": return .sand
             case "rock","bare_rock","scree": return .rock
@@ -192,9 +207,10 @@ struct RealSceneryTerrain: Sendable {
     }
 
     private mutating func rasterize(_ feature: RealMapFeature,_ kind: Cover) {
-        let shoreline = track.isRoaming && kind == .water
-        let samples = shoreline ? Self.cells * 8 : Self.cells
-        let step = shoreline ? Self.step / 8 : Self.step
+        let shoreline = kind == .water
+        let resolution = shoreline ? 8 : 4
+        let samples = Self.cells * resolution
+        let step = Self.step / Double(resolution)
         let first = max(0,Int(floor((feature.lo.y-origin.y)/step)))
         let last = min(samples,Int(ceil((feature.hi.y-origin.y)/step)))
         guard first < last else { return }
@@ -225,8 +241,10 @@ struct RealSceneryTerrain: Sendable {
                     }
                     continue
                 }
-                for i in lo..<hi where cover[j*Self.cells+i].rawValue < kind.rawValue {
-                    cover[j*Self.cells+i] = kind
+                let row = (j/4)*Self.cells, lane = (j%4)*4
+                for i in lo..<hi {
+                    let k = row+i/4, index = lane+i%4
+                    if cover[k][index] < kind.rawValue { cover[k][index] = kind.rawValue }
                 }
             }
         }
@@ -240,7 +258,8 @@ struct RealSceneryTerrain: Sendable {
             let bit = (Int(v.y*8)%8)*8+Int(v.x*8)%8
             if water[index] & (UInt64(1)<<bit) != 0 { return .water }
         }
-        return cover[index]
+        let lane = (Int(v.y*4)%4)*4+Int(v.x*4)%4
+        return Cover(rawValue:cover[index][lane]) ?? .open
     }
 
     func ground(_ p: SceneryPoint) -> Double {
@@ -258,19 +277,24 @@ struct RealSceneryTerrain: Sendable {
         V3(Float(p.x),Float(ground(p)+lift),-Float(p.y))
     }
 
-    private func bank(_ mask: UInt64,_ corner: SceneryPoint,land: UInt32,into mesh: inout WorldMesh) {
-        let step = Self.step / 8
-        for j in 0..<8 {
-            let bits = (mask >> (8*j)) & 255
+    private func patch(_ mask: UInt64,_ corner: SceneryPoint,land: GroundCover,into mesh: inout WorldMesh) {
+        let resolution = mask == 0 ? 4 : 8
+        let step = Self.step / Double(resolution)
+        for j in 0..<resolution {
+            func tint(_ i: Int) -> UInt32 {
+                if (mask >> (8*j+i)) & 1 != 0 { return Cover.water.rgb }
+                let lane = resolution == 4 ? j*4+i : (j/2)*4+i/2
+                return (Cover(rawValue:land[lane]) ?? .open).rgb
+            }
             var i = 0
-            while i < 8 {
-                let wet = (bits >> i) & 1
+            while i < resolution {
+                let color = tint(i)
                 var end = i+1
-                while end < 8 && (bits >> end) & 1 == wet { end += 1 }
+                while end < resolution && tint(end) == color { end += 1 }
                 let a = corner+SceneryPoint(Double(i),Double(j))*step
                 let b = corner+SceneryPoint(Double(end),Double(j))*step
                 let rise = SceneryPoint(0,step)
-                mesh.quad(point(a),point(b),point(b+rise),point(a+rise),wet == 1 ? Cover.water.rgb : land)
+                mesh.quad(point(a),point(b),point(b+rise),point(a+rise),color)
                 i = end
             }
         }
@@ -279,6 +303,7 @@ struct RealSceneryTerrain: Sendable {
     func draw(_ m: inout WorldMesh) {
         var row = [V3]()
         var shoreBudget = 48_000
+        var vergeBudget = 23_000
         for j in 0...Self.cells {
             var next = [V3]()
             next.reserveCapacity(Self.cells+1)
@@ -288,13 +313,19 @@ struct RealSceneryTerrain: Sendable {
                 guard i>0,j>0 else { continue }
                 let index = (j-1)*Self.cells+(i-1)
                 let mask = water.isEmpty ? 0 : water[index]
-                if mask != 0 && mask != .max && shoreBudget > 0 && length_squared(xy-center) <= 235*235 {
+                let sample = cover[index][10]
+                let d = length_squared(xy-rider)
+                let shore = mask != 0 && mask != .max && shoreBudget > 0 && d <= 235*235
+                let verge = mask == 0 && vergeBudget > 0 && d <= 155*155
+                    && cover[index] != GroundCover(repeating:sample)
+                if shore || verge {
                     let start = m.vertices.count
-                    bank(mask,xy-Self.step,land:cover[index].rgb,into:&m)
-                    shoreBudget -= m.vertices.count-start
+                    patch(mask,xy-Self.step,land:cover[index],into:&m)
+                    if shore { shoreBudget -= m.vertices.count-start }
+                    else { vergeBudget -= m.vertices.count-start }
                     continue
                 }
-                let tint = mask.nonzeroBitCount >= 32 ? Cover.water.rgb : cover[index].rgb
+                let tint = mask.nonzeroBitCount >= 32 ? Cover.water.rgb : (Cover(rawValue:sample) ?? .open).rgb
                 m.quad(row[i-1],row[i],next[i],next[i-1],tint)
             }
             row = next
