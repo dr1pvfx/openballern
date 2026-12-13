@@ -1,0 +1,97 @@
+package main
+
+import (
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"testing/fstest"
+)
+
+func testBundle() fstest.MapFS {
+	return fstest.MapFS{
+		"index.html":    {Data: []byte("ride")},
+		"ride.js":       {Data: []byte("start()")},
+		"scene.bin":     {Data: []byte{0, 1, 2}},
+		"font/ui.woff2": {Data: []byte("font")},
+		"physics.wasm":  {Data: []byte("wasm")},
+		".private.json": {Data: []byte("hidden")},
+		"README.md":     {Data: []byte("internal")},
+	}
+}
+
+func TestEmbeddedOnly(t *testing.T) {
+	const host = "127.0.0.1:8123"
+	serve := handler(testBundle(), host)
+	for _, tt := range []struct {
+		method, host, path string
+		status             int
+	}{
+		{"GET", host, "/", 200},
+		{"GET", host, "/index.html", 200},
+		{"HEAD", host, "/ride.js", 200},
+		{"GET", host, "/font/ui.woff2", 200},
+		{"GET", host, "/physics.wasm", 200},
+		{"GET", host, "/font/", 404},
+		{"GET", host, "/%2e%2e/index.html", 404},
+		{"GET", host, "/%2eprivate.json", 404},
+		{"GET", host, "/README.md", 404},
+		{"GET", host, "/missing.js", 404},
+		{"POST", host, "/", 405},
+		{"GET", "127.0.0.1:8124", "/", 403},
+		{"GET", "other.example", "/", 403},
+	} {
+		req := httptest.NewRequest(tt.method, tt.path, nil)
+		req.Host = tt.host
+		w := httptest.NewRecorder()
+		serve(w, req)
+		if w.Code != tt.status {
+			t.Errorf("%s %s%s returned %d, want %d", tt.method, tt.host, tt.path, w.Code, tt.status)
+		}
+		if w.Code != http.StatusOK {
+			continue
+		}
+		if tt.method == "HEAD" && w.Body.Len() != 0 || tt.path == "/" && w.Body.String() != "ride" {
+			t.Errorf("unexpected response body for %s %s", tt.method, tt.path)
+		}
+		csp := w.Header().Get("Content-Security-Policy")
+		if w.Header().Get("Cache-Control") != "no-store" || !strings.Contains(csp, "default-src 'none'") || strings.Contains(csp, "'unsafe-inline'") {
+			t.Errorf("unexpected headers for %s: %v", tt.path, w.Header())
+		}
+	}
+}
+
+func TestWasmPolicy(t *testing.T) {
+	files := testBundle()
+	for _, present := range []bool{true, false} {
+		if !present {
+			delete(files, "physics.wasm")
+		}
+		req := httptest.NewRequest("GET", "/", nil)
+		w := httptest.NewRecorder()
+		handler(files, req.Host)(w, req)
+		csp := w.Header().Get("Content-Security-Policy")
+		if strings.Contains(csp, "'wasm-unsafe-eval'") != present || strings.Contains(csp, "'unsafe-eval'") {
+			t.Errorf("physics.wasm present=%v with unexpected policy %q", present, csp)
+		}
+	}
+}
+
+func TestLoopbackCheck(t *testing.T) {
+	for _, invalid := range []string{"", "index.html", "ride.js", "scene.bin"} {
+		files := testBundle()
+		if invalid == "scene.bin" {
+			files[invalid].Data = nil
+		} else {
+			delete(files, invalid)
+		}
+		server := httptest.NewUnstartedServer(nil)
+		server.Config.Handler = handler(files, server.Listener.Addr().String())
+		server.Start()
+		err := checkAssets(server.URL + "/")
+		server.Close()
+		if invalid == "" && err != nil || invalid != "" && (err == nil || !strings.Contains(err.Error(), invalid)) {
+			t.Errorf("invalid file %q produced %v", invalid, err)
+		}
+	}
+}
