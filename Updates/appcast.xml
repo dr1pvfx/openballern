@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8" standalone="yes"?><!-- sparkle-sign-warning:
+IMPORTANT: This file was signed by Sparkle. Any modifications to this file requires re-signing this file with generate_appcast or sign_update! The signed signature will be embedded at the end of this file.
+--><rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle" version="2.0">
+  <channel>
+    <title>openballern updates</title>
+    <sparkle:bundleIdentifier>local.openzwift.ride</sparkle:bundleIdentifier>
+  </channel>
+</rss><!-- sparkle-signatures:
+edSignature: c5z6NPlMYtifbK7DH/dpQb02EnvtrEA5awTQHj7ccZAk0WuI2BlAJ7Q8L8w8sHK0Njl4Hc6JRotGqHvD1WaUDw==
+length: 527
+-->
