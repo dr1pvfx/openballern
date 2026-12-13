@@ -29,18 +29,19 @@ Use a GPX file of at most 16 MiB with track segments or route points. The defaul
 reduces bandwidth and storage. The range is 0–1000 metres.
 
 For the standalone builder exported by the app, run the script directly in the
-folder containing it. The area file is a JSON array of 1–32 zoom-14 Web Mercator
+folder containing it. The exported `tiles.json` is a JSON array of 1–32 zoom-14 Web Mercator
 tile pairs, for example `[[8647,5293],[8648,5293]]`. This option takes whole areas
 and needs no GPX. It can cover more ground and take longer than a buffered course.
 
 ```sh
 python3 -m venv .venv
 .venv/bin/python -m pip install requests numpy pillow
-.venv/bin/python photo-map.py --tiles areas.json --output "$HOME/Downloads/Hamburg-Area"
+.venv/bin/python photo-map.py --tiles tiles.json --output "$HOME/Downloads/Hamburg-Area"
 ```
 
-Choose the completed folder containing `manifest.json` when importing a photo
-map. Keep its numbered `.mesh` and `.jpg` files together. The builder refuses
+In **Real Life**, select the GPX route and open **Realistic → Local 3D maps →
+Import 3D map**. Choose the completed folder containing `manifest.json`.
+Keep its numbered `.mesh` and `.jpg` files together. The builder refuses
 to overwrite an existing folder. It only creates the final folder once all tiles
 have been converted.
 
