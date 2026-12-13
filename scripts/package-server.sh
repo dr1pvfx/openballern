@@ -13,7 +13,7 @@ stage=$(mktemp -d)
 trap 'rm -rf "$stage"' EXIT
 (cd Server && CGO_ENABLED=0 GOOS=linux GOARCH="$arch" go build -trimpath -buildvcs=false -ldflags="-s -w" -o "$stage/openballernd" .)
 install -d "$stage/Website/assets"
-install -m 644 Website/{index.html,style.css,ride.js} "$stage/Website/"
+install -m 644 Website/{index.html,connections.html,style.css,ride.js} "$stage/Website/"
 install -m 644 Website/assets/* "$stage/Website/assets/"
 install -m 644 deploy/{Caddyfile,openballern.service,README.md} "$stage/"
 install -m 755 deploy/install.sh "$stage/"
