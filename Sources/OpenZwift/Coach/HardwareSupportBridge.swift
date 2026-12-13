@@ -1,4 +1,5 @@
 import Combine
+import CoreFoundation
 import Foundation
 
 struct HardwareSupportBridge {
@@ -35,25 +36,19 @@ struct HardwareSupportBridge {
         ]
     }
 
-    private let port: LocalMCPPort
+    fileprivate let port: LocalToolPort
     init(directory: URL = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
         .appendingPathComponent("OpenZwift/HardwareSupport")) {
-        port = LocalMCPPort(directory: directory, namespace: "org.openzwift.hardware-support")
+        port = LocalToolPort(directory: directory, channelPrefix: "org.openzwift.hardware-support",
+                             inactive: Self.openPanel,
+                             timeout: "Hardware Support did not answer. Check hardware_status before retrying.")
     }
 
     func call(_ name: String, arguments: Object) -> Object {
-        guard Self.valid(name, arguments) else { return Self.failure("Unknown hardware support tool or argument.") }
-        if name == "hardware_guide" { return Self.success(Self.guide) }
-        return port.call(name, arguments: arguments) ?? Self.failure(Self.openPanel)
+        guard Self.valid(name, arguments) else { return LocalToolPort.failure("Unknown hardware support tool or argument.") }
+        if name == "hardware_guide" { return LocalToolPort.success(Self.guide) }
+        return port.call(name, arguments: arguments)
     }
-
-    @MainActor fileprivate func listen(_ session: HardwareSupportSession) throws -> LocalMCPPort.Endpoint {
-        try port.listen { [weak session] name, arguments in
-            session?.run(name, arguments) ?? Self.failure(Self.openPanel)
-        }
-    }
-
-    fileprivate func withdraw(_ endpoint: LocalMCPPort.Endpoint) { port.withdraw(endpoint) }
 
     private static let guide: Object = [
         "supported_bluetooth": [
@@ -96,18 +91,6 @@ struct HardwareSupportBridge {
             arguments.values.allSatisfy { $0 is String }
     }
 
-    fileprivate static func failure(_ text: String) -> Object {
-        ["isError": true, "content": [["type": "text", "text": text]]]
-    }
-
-    fileprivate static func success(_ value: Object) -> Object {
-        guard let data = try? JSONSerialization.data(withJSONObject: value, options: [.sortedKeys]) else {
-            return failure("Hardware support status is unavailable.")
-        }
-        return ["isError": false, "content": [["type": "text", "text": String(decoding: data, as: UTF8.self)]],
-                "structuredContent": value]
-    }
-
     fileprivate static func object<T: Encodable>(_ value: T) -> Object? {
         guard let data = try? JSONEncoder().encode(value) else { return nil }
         return (try? JSONSerialization.jsonObject(with: data)) as? Object
@@ -127,7 +110,8 @@ final class HardwareSupportSession: ObservableObject {
     @Published private(set) var available = false
     let probe: HardwareProbe
     private let bridge: HardwareSupportBridge
-    private var endpoint: LocalMCPPort.Endpoint?
+    private var endpoint: CFMessagePort?
+    private var nonce = UUID()
 
     init(bridge: HardwareSupportBridge = .init(), canProbe: @escaping (UUID) -> Bool) {
         self.bridge = bridge
@@ -136,12 +120,26 @@ final class HardwareSupportSession: ObservableObject {
 
     func start() {
         guard endpoint == nil else { return }
-        endpoint = try? bridge.listen(self)
-        available = endpoint != nil
+        let currentNonce = UUID()
+        guard let endpoint = bridge.port.listen(nonce: currentNonce, handle: { [weak self] name, args in
+            guard let self, self.nonce == currentNonce else { return LocalToolPort.failure(HardwareSupportBridge.openPanel) }
+            return self.run(name, args)
+        }) else { return }
+        do {
+            try bridge.port.publish(currentNonce)
+            nonce = currentNonce
+            self.endpoint = endpoint
+            available = true
+        } catch {
+            CFMessagePortInvalidate(endpoint)
+        }
     }
 
     func stop() {
-        if let endpoint { bridge.withdraw(endpoint) }
+        if let endpoint {
+            CFMessagePortInvalidate(endpoint)
+            bridge.port.withdraw(nonce)
+        }
         endpoint = nil
         available = false
         probe.close()
@@ -149,7 +147,10 @@ final class HardwareSupportSession: ObservableObject {
     }
 
     deinit {
-        if let endpoint { bridge.withdraw(endpoint) }
+        if let endpoint {
+            CFMessagePortInvalidate(endpoint)
+            bridge.port.withdraw(nonce)
+        }
     }
 
     func discard() {
@@ -194,20 +195,19 @@ final class HardwareSupportSession: ObservableObject {
         return result
     }
 
-    fileprivate func run(_ name: String, _ args: Object) -> Object {
-        let fail = HardwareSupportBridge.failure
-        let success = HardwareSupportBridge.success
-        guard available else { return fail(HardwareSupportBridge.openPanel) }
+    private func run(_ name: String, _ args: Object) -> Object {
+        let fail = LocalToolPort.failure
+        guard available, bridge.port.current == nonce else { return fail(HardwareSupportBridge.openPanel) }
         guard HardwareSupportBridge.valid(name, args) else { return fail("Unknown hardware support tool or argument.") }
         switch name {
         case "hardware_status":
-            return success(snapshot)
+            return LocalToolPort.success(snapshot)
         case "hardware_scan":
             guard stage == .noDraft, !probe.busy else {
                 return fail("Finish the current diagnostics or discard the current ticket in the app before scanning.")
             }
             probe.scan()
-            return success(snapshot)
+            return LocalToolPort.success(snapshot)
         case "hardware_prepare":
             guard [.noDraft, .prepared].contains(stage), !probe.busy else {
                 return fail("Finish diagnostics and resolve the current ticket in the app before preparing another.")
@@ -220,13 +220,13 @@ final class HardwareSupportSession: ObservableObject {
             }
             package = draft
             stage = .prepared
-            return success(snapshot)
+            return LocalToolPort.success(snapshot)
         case "hardware_submit":
             guard let raw = args["ticket_id"] as? String, let id = UUID(uuidString: raw), id == package?.id else {
                 return fail("The draft changed. Read hardware_status for its current ticket ID.")
             }
             if stage == .prepared { stage = .awaitingConfirmation }
-            return success(snapshot)
+            return LocalToolPort.success(snapshot)
         default:
             return fail("Unknown hardware support tool.")
         }
