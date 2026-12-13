@@ -1,3 +1,4 @@
+import CoreBluetooth
 import Foundation
 import XCTest
 @testable import OpenZwift
@@ -96,6 +97,16 @@ final class HardwareSupportTests: XCTestCase {
         let status = try await call("hardware_status")
         XCTAssertEqual(status["ticket_id"] as? String, prepared["ticket_id"] as? String)
         XCTAssertNil(old.package)
+    }
+
+    func testNotificationSamplingExcludesWritesAndUnrelatedStandardData() {
+        XCTAssertTrue(HardwareProbe.canSample(uuid: "2AD2", properties: .notify))
+        XCTAssertTrue(HardwareProbe.canSample(uuid: "FF01", properties: .indicate))
+        XCTAssertFalse(HardwareProbe.canSample(uuid: "FF01", properties: [.notify, .writeWithoutResponse]))
+        XCTAssertFalse(HardwareProbe.canSample(uuid: "2AD2", properties: [.notify, .authenticatedSignedWrites]))
+        XCTAssertFalse(HardwareProbe.canSample(uuid: "2AD9", properties: [.indicate, .write]))
+        XCTAssertFalse(HardwareProbe.canSample(uuid: "2A25", properties: .notify))
+        XCTAssertFalse(HardwareProbe.canSample(uuid: "FF01", properties: .read))
     }
 
     func testNonBluetoothReportOmitsCacheAndDeviceDetails() throws {

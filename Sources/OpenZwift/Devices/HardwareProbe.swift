@@ -127,20 +127,25 @@ final class HardwareProbe: NSObject, ObservableObject {
         }
     }
 
+    nonisolated static func canSample(uuid: String, properties: CBCharacteristicProperties) -> Bool {
+        guard !properties.intersection([.notify, .indicate]).isEmpty,
+              properties.intersection([.write, .writeWithoutResponse, .authenticatedSignedWrites]).isEmpty
+        else { return false }
+        let measurements = ["2AD2", "2A63", "2A5B", "2A37"]
+        if measurements.contains(uuid) || uuid.count == 36 || uuid.count == 8 { return true }
+        return UInt16(uuid, radix: 16).map { $0 >= 0xFE00 } == true
+    }
+
     private func startSampling(_ peripheral: CBPeripheral) {
         // Samples are opt-in. Exclude every writable characteristic and
         // standard data outside the cycling/heart-rate measurement services.
         if includeSamples, let capture {
-            let measurements = ["2AD2", "2A63", "2A5B", "2A37"]
             for (serviceIndex, service) in discovered.enumerated() {
                 let characteristics = (service.characteristics ?? []).prefix(16)
                 for (index, char) in characteristics.enumerated() {
-                    let uuid = char.uuid.uuidString
                     guard subscriptions.count < 8,
-                          !char.properties.intersection([.notify, .indicate]).isEmpty,
-                          char.properties.intersection([.write, .writeWithoutResponse, .authenticatedSignedWrites]).isEmpty,
                           capture.services[serviceIndex].characteristics.indices.contains(index),
-                          measurements.contains(uuid) || uuid.count == 36 else { continue }
+                          Self.canSample(uuid: char.uuid.uuidString, properties: char.properties) else { continue }
                     subscriptions[ObjectIdentifier(char)] = (serviceIndex, index)
                     peripheral.setNotifyValue(true, for: char)
                 }
