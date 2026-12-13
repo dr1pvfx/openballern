@@ -28,6 +28,11 @@ Use a GPX file of at most 16 MiB with track segments or route points. The defaul
 350 m buffer expands to whole cells, about 91 m wide. A smaller `--radius`
 reduces bandwidth and storage. The range is 0–1000 metres.
 
+The default filter removes small disconnected pieces of the scan, such as
+triangles suspended above roads. Some real details can also be isolated,
+including fragments cut by a tile boundary. Add `--keep-fragments` to preserve
+those pieces. Use a second output folder to compare both versions.
+
 For the standalone builder exported by the app, run the script directly in the
 folder containing it. The exported `tiles.json` is a JSON array of 1–32 zoom-14 Web Mercator
 tile pairs, for example `[[8647,5293],[8648,5293]]`. This option takes whole areas
@@ -74,6 +79,11 @@ if a job exceeds the cell or pack limits.
   Vertex offsets are rotated into local east, north and up. The survey’s local
   elevations are already encoded in these coordinates. Subtracting a second
   geoid offset would lower the scenery.
+- The filter groups triangles that share positions rounded to the nearest
+  millimetre, including vertices split at texture seams. It always keeps the
+  largest surface in each output tile. It removes other disconnected groups
+  only when they have at most 16 triangles and less than 160 m² of surface
+  area. The filter leaves the surviving vertices and texture coordinates intact.
 - Each JPEG atlas preserves the source pixel dimensions and UV seams. The encoder
   repacks the textures as RGB JPEG at quality 95. It drops zero-area triangles.
 - The UTF-8 manifest contains `version` 1, `name`, `credit` and an ordered `tiles`
@@ -90,7 +100,8 @@ Freie und Hansestadt Hamburg, Landesbetrieb Geoinformation und Vermessung (LGV).
 [Oberflächenmodelle Hamburg – 3D-Mesh, 2022](https://www.govdata.de/suche/daten/oberflachenmodelle-hamburg-3d-mesh).
 [Hamburg’s dataset and licence notice](https://suche.transparenz.hamburg.de/dataset/3d-mesh-hamburg3).
 [Datenlizenz Deutschland – Namensnennung – Version 2.0 (dl-de/by-2-0)](https://www.govdata.de/dl-de/by-2-0).
-The builder selects a geographic subset, converts coordinates and geometry, and
-repacks the original photographic textures. Keep the provider, dataset link,
+The builder selects a geographic subset, converts coordinates,
+filters isolated geometry by default, and repacks the original photographic
+textures. Keep the provider, dataset link,
 licence link and description of changes in the map credit. Downloaded source
 files and finished photo maps are local to the user.

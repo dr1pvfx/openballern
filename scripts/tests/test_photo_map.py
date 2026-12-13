@@ -107,6 +107,28 @@ class PhotoMapTests(unittest.TestCase):
             self.assertEqual(session.get.call_count, 1)
             self.assertEqual(session.get.call_args.kwargs['headers']['If-Match'], '"v1"')
 
+    @unittest.skipUnless(importlib.util.find_spec('numpy'), 'Mesh filtering needs NumPy')
+    def test_fragment_filter_welds_uv_seams_for_connectivity_but_leaves_textures_split(self):
+        import numpy as np
+        # The first two 100 m² faces share a seam with different UVs. Together
+        # they must survive alongside the 300 m² surface and a small dense patch.
+        vertices = np.array([
+            [0, 0, 1, 0, 0], [20, 0, 1, 1, 0], [0, 10, 1, 0, 1],
+            [20.0001, 0, 1, 0, 0], [20, 10, 1, 1, 0], [0, 10, 1, 1, 1],
+            [0, 0, 30, 0, 0], [2, 0, 30, 1, 0], [0, 1, 30, 0, 1],
+            [30, 0, 0, 0, 0], [60, 0, 0, 1, 0], [30, 20, 0, 0, 1],
+            [70, 0, 0, 0, 0], *[[70 + i, 1, 0, i / 17, 1] for i in range(18)]
+        ], dtype='<f4')
+        triangles = np.array([[0, 1, 2], [3, 4, 5], [6, 7, 8], [9, 10, 11],
+                              *[[12, 13 + i, 14 + i] for i in range(17)]], dtype='<u4')
+        result, indices = builder['remove_fragments'](vertices, triangles)
+        self.assertEqual(len(result), len(vertices) - 3)
+        self.assertEqual(indices.dtype, np.dtype('<u4'))
+        np.testing.assert_array_equal(result[indices], vertices[np.delete(triangles, 2, axis=0)])
+        # A small tile with only a tiny fragment still keeps its main component.
+        result, indices = builder['remove_fragments'](vertices, triangles[2:3])
+        np.testing.assert_array_equal(result[indices], vertices[triangles[2:3]])
+
     @unittest.skipUnless(importlib.util.find_spec('numpy') and importlib.util.find_spec('PIL'),
                          'Mesh generation needs NumPy and Pillow')
     def test_converts_local_offsets_and_merges_uv_islands_into_a_single_pack(self):
