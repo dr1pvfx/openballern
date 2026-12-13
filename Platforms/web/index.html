@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Azure Coast · openballern ride lab</title>
+  <link rel="icon" href="mark.svg">
+  <link rel="stylesheet" href="ride.css">
+  <script type="module" src="ride.js"></script>
+</head>
+<body>
+  <canvas aria-label="Animated 3D ride along Azure Coast"></canvas>
+  <header>
+    <div class="brand"><img alt="" src="mark.svg">openballern</div>
+    <div class="course">
+      <strong>Azure Coast</strong>
+      <span id="mode">Ride lab</span>
+    </div>
+  </header>
+  <main hidden>
+    <section aria-label="Ride data">
+      <div><small>Speed</small><b id="speed">0.0</b> km/h</div>
+      <div><small>Power</small><b id="watts">0</b> W</div>
+      <div><small>Cadence</small><b id="rpm">0</b> rpm</div>
+      <div><small>Grade</small><b id="grade">0.0</b> %</div>
+    </section>
+    <aside>
+      <span><b id="distance">0</b> / <span id="length"></span> m</span>
+      <progress aria-label="Distance ridden" value="0"></progress>
+    </aside>
+    <footer>
+      <div id="power" hidden>
+        <label for="effort">Simulated power</label>
+        <input id="effort" type="range" min="0" max="500" step="10" value="200">
+      </div>
+      <div class="controls">
+        <button id="restart" title="Restart" aria-label="Restart">
+          <svg viewBox="0 0 24 24"><path d="M4 10a8 8 0 1 1 1 7M4 4v6h6"/></svg>
+        </button>
+        <button id="play" title="Play or pause (space)">Pause</button>
+        <button id="camera" title="Switch camera (C)" aria-label="Switch camera">
+          <svg viewBox="0 0 24 24"><path d="M3 7h4l2-3h6l2 3h4v13H3Z"/><circle cx="12" cy="13" r="4"/></svg>
+          <span>Chase</span>
+        </button>
+      </div>
+    </footer>
+  </main>
+  <p role="status">Loading Azure Coast…</p>
+  <noscript>Enable JavaScript to run the WebGL ride.</noscript>
+</body>
+</html>

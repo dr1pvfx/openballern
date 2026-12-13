@@ -193,7 +193,9 @@ private struct HUD: View {
             }
             DesktopLauncher(game: game)
             BikeSoundButton(audio:game.bikeAudio)
-            IconButton(icon: "camera.fill", label: "Change camera  ·  C") { game.nextCamera() }
+            if game.graphicsMode == .game {
+                IconButton(icon: "camera.fill", label: "Change camera  ·  C") { game.nextCamera() }
+            }
             IconButton(icon: game.paused ? "play.fill" : "pause.fill", label: "Pause or resume  ·  Space") { game.pause() }
             IconButton(icon: "flag.checkered", label: "Finish ride  ·  F") { game.finish() }
         }.padding(8).glass(18)
