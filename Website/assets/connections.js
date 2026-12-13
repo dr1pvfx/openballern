@@ -1,0 +1,343 @@
+"use strict";
+
+const byID = id => document.getElementById(id);
+const auth = byID("auth");
+const notice = byID("notice");
+const receipt = byID("receipt");
+const calendarStatus = byID("calendar-status");
+const upload = byID("upload");
+const destination = byID("destination");
+const feed = byID("feed");
+const origins = new Map([
+  ["strava", "https://www.strava.com"],
+  ["intervals", "https://intervals.icu"],
+  ["ridewithgps", "https://ridewithgps.com"]
+]);
+
+// Keep account credentials, pending uploads and subscription URLs in this tab only.
+let token = "";
+let registering = false;
+let busy = false;
+let providers = [];
+let authorizing = "";
+let processing = null;
+let subscribed = false;
+
+function message(el, text, error = false) {
+  el.textContent = text;
+  el.classList.toggle("error", error);
+}
+
+async function request(path, data) {
+  const headers = {};
+  if (token) headers.Authorization = "Bearer " + token;
+  let body = data;
+  if (data && !(data instanceof FormData)) {
+    body = JSON.stringify(data);
+    headers["Content-Type"] = "application/json";
+  }
+  const response = await fetch("/v1/" + path, {
+    method: body ? "POST" : "GET", headers, body,
+    mode: "same-origin", redirect: "error", cache: "no-store"
+  });
+  const result = await response.json().catch(() => null);
+  if (!response.ok || !result) {
+    const error = new Error(result?.error || "Unexpected server response. Try again later.");
+    error.expired = response.status === 401 && !!token;
+    throw error;
+  }
+  return result;
+}
+
+// Serialize mutations with refreshes so a late response can't restore an old account.
+async function run(status, task, hint = "") {
+  if (busy) return;
+  busy = true;
+  const controls = document.querySelectorAll("main button:enabled, form input, form select");
+  for (const control of controls) control.disabled = true;
+  message(status, "");
+  try {
+    await task();
+  } catch (error) {
+    if (error.expired) {
+      clearAccount();
+      message(notice, "Your session expired. Sign in again.", true);
+    } else {
+      message(status, error.message + hint, true);
+    }
+  } finally {
+    for (const control of controls) control.disabled = false;
+    if (!token) byID("generate").disabled = true;
+    busy = false;
+  }
+}
+
+function clearAccount() {
+  token = authorizing = "";
+  providers = [];
+  processing = null;
+  auth.reset();
+  upload.reset();
+  byID("providers").replaceChildren();
+  destination.replaceChildren();
+  byID("identity").textContent = "";
+  byID("member").hidden = byID("calendar").hidden = upload.hidden = byID("pending").hidden = true;
+  calendar(false);
+  for (const status of [notice, receipt, calendarStatus]) message(status, "");
+  auth.hidden = false;
+}
+
+function mode(create) {
+  registering = create;
+  byID("rules").hidden = !create;
+  byID("auth-heading").textContent = byID("submit-auth").textContent = create ? "Create account" : "Sign in";
+  byID("switch-mode").textContent = create ? "Sign in instead" : "Create an account";
+  byID("password").autocomplete = create ? "new-password" : "current-password";
+  byID("password").value = "";
+  message(notice, "");
+  byID("username").focus();
+}
+
+byID("switch-mode").onclick = () => mode(!registering);
+auth.onsubmit = event => {
+  event.preventDefault();
+  run(notice, async () => {
+    const username = byID("username").value;
+    const password = byID("password").value;
+    byID("password").value = "";
+    message(notice, registering ? "Creating account…" : "Signing in…");
+    const result = await request(registering ? "register" : "login", {username, password});
+    if (!result.token) throw new Error("Missing session. Sign in again.");
+    token = result.token;
+    auth.hidden = true;
+    mode(false);
+    byID("member").hidden = false;
+    byID("identity").textContent = "@" + username;
+    byID("identity").focus();
+    await refresh();
+  });
+};
+byID("logout").onclick = () => run(notice, async () => {
+  await request("logout", {});
+  clearAccount();
+  message(notice, "Signed out.");
+});
+
+async function refresh() {
+  message(notice, "Checking connections…");
+  try {
+    const result = await request("connections");
+    renderProviders(result.providers);
+    const linked = providers.find(p => p.id === authorizing && p.connected);
+    if (linked) authorizing = "";
+    message(notice, linked ? linked.name + " connected." :
+      authorizing ? "Waiting for authorization. Choose Refresh when you’ve approved access." : "");
+  } finally {
+    try {
+      const result = await request("calendar");
+      if (subscribed !== result.active) calendar(result.active);
+      if (!feed.value) message(calendarStatus, "");
+      byID("generate").disabled = false;
+    } catch (error) {
+      if (error.expired) throw error;
+      message(calendarStatus, error.message, true);
+    }
+    byID("calendar").hidden = false;
+  }
+}
+byID("refresh").onclick = () => run(notice, refresh);
+function returned() {
+  if (token && authorizing && !document.hidden) run(notice, refresh);
+}
+window.addEventListener("pagehide", () => {
+  if (token) clearAccount();
+});
+window.addEventListener("focus", returned);
+document.addEventListener("visibilitychange", returned);
+
+function renderProviders(list) {
+  providers = list.filter(p => origins.has(p.id));
+  const rows = providers.map(p => {
+    const row = document.createElement("div");
+    row.className = "row";
+    const details = document.createElement("div");
+    const title = document.createElement("strong");
+    title.textContent = p.name;
+    const state = document.createElement("span");
+    if (p.connected) {
+      state.className = "connected";
+      state.textContent = "Connected · " + p.account;
+    } else if (p.available) {
+      state.textContent = p.id === "ridewithgps" ? "Requests read and modify access for uploads." : "Not connected";
+    }
+    if (!p.available) state.textContent += (p.connected ? " · " : "") + "Unavailable on this server";
+    details.append(title, state);
+    row.append(details);
+    if (p.available || p.connected) {
+      const button = document.createElement("button");
+      button.className = p.connected ? "link" : "secondary";
+      button.textContent = p.connected ? "Disconnect" : "Connect";
+      button.setAttribute("aria-label", button.textContent + " " + p.name);
+      button.onclick = () => p.connected ? disconnect(p) : connect(p);
+      row.append(button);
+    }
+    return row;
+  });
+  byID("providers").replaceChildren(...rows);
+  const linked = providers.filter(p => p.connected && p.available);
+  const previous = destination.selectedOptions[0];
+  const options = linked.map(p => new Option(p.name + " · " + p.account, p.id));
+  destination.replaceChildren(...options);
+  if (previous && options.some(o => o.text === previous.text)) {
+    destination.value = previous.value;
+  } else {
+    upload.reset();
+  }
+  if (processing && !linked.some(p => p.id === processing.id && p.account === processing.account)) {
+    processing = null;
+    byID("pending").hidden = true;
+    message(receipt, "");
+  }
+  upload.hidden = !linked.length || !!processing;
+}
+
+function externalLink(title, url) {
+  const link = document.createElement("a");
+  link.textContent = title;
+  link.href = url;
+  link.target = "_blank";
+  link.rel = "noopener noreferrer";
+  return link;
+}
+
+function connect(provider) {
+  run(notice, async () => {
+    // Open during the click, before waiting for a single-use authorization URL.
+    const tab = window.open("about:blank", "_blank");
+    if (tab) tab.opener = null;
+    try {
+      const {url} = await request("connections/" + provider.id + "/connect", {});
+      const target = new URL(url);
+      if (target.origin !== origins.get(provider.id) || target.username || target.password ||
+          target.pathname !== "/oauth/authorize") throw new Error("Unexpected authorization link.");
+      authorizing = provider.id;
+      if (tab && !tab.closed) {
+        tab.location.replace(target.href);
+        message(notice, "Approve access in the new tab, then return here and choose Refresh if needed.");
+      } else {
+        notice.append(externalLink("Continue to " + provider.name + " in a new tab", target.href));
+      }
+    } catch (error) {
+      tab?.close();
+      throw error;
+    }
+  });
+}
+
+function disconnect(provider) {
+  if (!confirm("Disconnect " + provider.name + "? Uploaded rides will stay in that account.")) return;
+  run(notice, async () => {
+    const result = await request("connections/" + provider.id + "/disconnect", {});
+    renderProviders(providers.map(p => p.id === provider.id ? {...p, connected: false, account: ""} : p));
+    if (!processing) message(receipt, "");
+    message(notice, result.revoked ? provider.name + " disconnected." :
+      "Disconnected here. Revoke openballern access in your " + provider.name + " settings too.", !result.revoked);
+  });
+}
+
+function showUpload(provider, result) {
+  const {status, activityURL, uploadID = provider.uploadID} = result;
+  if (status === "processing" && /^[0-9]+$/.test(uploadID)) {
+    processing = {...provider, uploadID};
+    upload.hidden = true;
+    byID("pending").hidden = false;
+    message(receipt, provider.name + " is processing your ride.");
+    return;
+  }
+  if (status !== "complete" && status !== "duplicate") throw new Error("Couldn’t confirm the upload.");
+  processing = null;
+  byID("pending").hidden = true;
+  upload.hidden = false;
+  byID("fit").value = "";
+  message(receipt, status === "duplicate" ? "This ride is already on " + provider.name + ". " : "Ride uploaded to " + provider.name + ". ");
+  const prefix = origins.get(provider.id) + (provider.id === "ridewithgps" ? "/trips/" : "/activities/");
+  if (activityURL?.startsWith(prefix) && /^i?[0-9]+$/.test(activityURL.slice(prefix.length))) {
+    receipt.append(externalLink("View on " + provider.name, activityURL));
+  }
+}
+
+upload.onsubmit = event => {
+  event.preventDefault();
+  const provider = providers.find(p => p.id === destination.value && p.connected && p.available);
+  if (!provider || processing) return;
+  const file = byID("fit").files[0];
+  const name = byID("activity").value.trim();
+  if (!file || !/\.fit$/i.test(file.name) || !file.size || file.size > 8 * 1024 * 1024) {
+    return message(receipt, "Choose a nonempty FIT file up to 8 MiB.", true);
+  }
+  if (!name) return message(receipt, "Enter an activity name.", true);
+  run(receipt, async () => {
+    const data = new FormData();
+    data.append("file", file, "ride.fit");
+    data.append("name", name);
+    data.append("account", provider.account);
+    message(receipt, "Uploading to " + provider.name + "…");
+    showUpload(provider, await request("connections/" + provider.id + "/uploads", data));
+  }, " Check " + provider.name + " before retrying.");
+};
+byID("check").onclick = () => run(receipt, async () => {
+  message(receipt, "Checking processing…");
+  showUpload(processing, await request("connections/" + processing.id + "/uploads/" + processing.uploadID));
+});
+
+byID("another").onclick = () => {
+  if (!confirm("Stop checking this upload? It may still finish. Check your activities before uploading it again.")) return;
+  processing = null;
+  byID("pending").hidden = true;
+  upload.reset();
+  upload.hidden = false;
+  message(receipt, "");
+};
+
+function calendar(active, path) {
+  subscribed = active;
+  byID("generate").textContent = active ? "Replace private link" : "Create private link";
+  byID("revoke").hidden = !active;
+  byID("subscription").hidden = !path;
+  feed.value = path ? location.origin + path : "";
+}
+byID("generate").onclick = () => {
+  if (subscribed && !confirm("Replace your calendar link? The old link will stop working immediately.")) return;
+  run(calendarStatus, async () => {
+    const {path} = await request("calendar", {action: "rotate"});
+    if (!/^\/calendar\.ics\?key=[A-Za-z0-9_-]{43}$/.test(path)) {
+      throw new Error("Unexpected calendar link. Refresh and revoke it.");
+    }
+    calendar(true, path);
+    message(calendarStatus, "Copy this link now and subscribe by URL in your calendar app. It’s only shown once.");
+  });
+};
+byID("revoke").onclick = () => {
+  if (!confirm("Revoke your private calendar link? Existing subscriptions will stop updating.")) return;
+  run(calendarStatus, async () => {
+    await request("calendar", {action: "revoke"});
+    calendar(false);
+    message(calendarStatus, "Calendar link revoked.");
+  });
+};
+byID("copy").onclick = async () => {
+  try {
+    await navigator.clipboard.writeText(feed.value);
+    message(calendarStatus, "Link copied. Subscribe by URL in your calendar app.");
+  } catch {
+    feed.select();
+    message(calendarStatus, "Copy the selected link manually.", true);
+  }
+};
+
+if (location.protocol === "https:" || (location.protocol === "http:" &&
+    ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname))) {
+  auth.hidden = false;
+} else {
+  message(notice, "Open this website over HTTPS to sign in.", true);
+}
