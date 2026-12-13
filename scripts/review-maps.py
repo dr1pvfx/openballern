@@ -7,6 +7,7 @@ import collections
 import http.client
 import json
 import os
+from pathlib import Path
 import re
 import struct
 import sys
@@ -59,6 +60,30 @@ def photo_url(rgb):
     return "data:image/png;base64," + base64.b64encode(png).decode("ascii")
 
 
+def with_bundled_baseline(pair, directory):
+    """Use local scenery for comparison only. The server still expects ID zero."""
+    if not directory or pair["current"] is not None or pair["currentID"] != 0:
+        return pair
+    proposal = pair["candidate"]
+    x, y = int(proposal["x"]), int(proposal["y"])
+    path = directory / f"{x}-{y}.map"
+    photo = path.with_suffix(".jpg")
+    realistic = proposal["style"] == "realistic"
+    if not path.is_file() or (realistic and not photo.is_file()):
+        return pair
+    decoder = zlib.decompressobj(-zlib.MAX_WBITS)
+    data = decoder.decompress(path.read_bytes(), 2 << 20)
+    if not decoder.eof or decoder.unused_data:
+        raise ValueError("Invalid bundled tile.")
+    baseline = json.loads(data)
+    if (baseline["version"], baseline["style"], baseline["x"], baseline["y"]) != (1, "game", x, y):
+        raise ValueError("Bundled tile does not match the candidate.")
+    if realistic:
+        baseline["style"] = "realistic"
+        baseline["jpeg"] = base64.b64encode(photo.read_bytes()).decode("ascii")
+    return dict(pair, current=baseline, bundled=True)
+
+
 def evidence(tile):
     # Keep the prompt small enough for a local model. Use geometry from
     # every feature. Never copy free text, URLs or attribution into prompts.
@@ -107,6 +132,9 @@ def recommendation(pair, model, port, vision, full=False):
         if vision and tile and tile.get("photo"):
             url = photo_url(base64.b64decode(tile["photo"], validate=True))
             content.append({"type": "image_url", "image_url": {"url": url}})
+        elif vision and tile and tile.get("jpeg"):
+            url = "data:image/jpeg;base64," + tile["jpeg"]
+            content.append({"type": "image_url", "image_url": {"url": url}})
     if not vision:
         content = "\n".join(item["text"] for item in content)
     result = request(f"http://127.0.0.1:{port}", "/v1/chat/completions", {
@@ -132,6 +160,9 @@ def review(args, token):
         if pair is None:
             print("No more candidates in this pass.")
             return
+        pair = with_bundled_baseline(pair, args.bundle)
+        if pair.get("bundled"):
+            print("Using bundled RSVE scenery for comparison. No approved tile exists yet.")
         after = int(pair["id"])
         for label in ("candidate", "current"):
             tile = pair[label]
@@ -164,13 +195,16 @@ def main():
     parser.add_argument("--vision", action="store_true", help="Include orthophotos for a vision model")
     parser.add_argument("--full", action="store_true", help="Include every height and vertex for large-context models")
     parser.add_argument("--save", help="Save full comparison pairs in this existing private directory")
+    parser.add_argument("--no-bundle", action="store_const", const=None, dest="bundle",
+                        default=Path(__file__).resolve().parents[1] / "Resources/RSVE/Maps",
+                        help="Skip local RSVE baselines for regions with no approved version")
     args = parser.parse_args()
     token = os.environ.get("OPENBALLERN_MAP_REVIEW_TOKEN", "")
     if not re.fullmatch(r"[A-Za-z0-9._~+/-]{32,512}={0,2}", token) or not 1 <= args.port <= 65535:
         parser.error("Provide OPENBALLERN_MAP_REVIEW_TOKEN and a valid local port.")
     try:
         review(args, token)
-    except (OSError, EOFError, http.client.HTTPException, ValueError, KeyError, TypeError, IndexError) as error:
+    except (OSError, EOFError, zlib.error, http.client.HTTPException, ValueError, KeyError, TypeError, IndexError) as error:
         print("Review stopped.", safe(str(error)), file=sys.stderr)
         return 1
 
