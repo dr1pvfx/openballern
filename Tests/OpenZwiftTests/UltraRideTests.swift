@@ -43,12 +43,22 @@ final class UltraRideTests: XCTestCase {
               output.contains("OBU1 road ready: samples=129 distance=94.00 speed=9.00") else {
             return XCTFail("Unreal did not confirm the road. See \(log.path)")
         }
-        if let materials = output.components(separatedBy: "\n").first(where: { $0.contains("OBU1 road materials") }) {
-            print(materials)
+        let materials = try XCTUnwrap(output.components(separatedBy: "\n").first { $0.contains("OBU1 road materials") })
+        print(materials)
+        let project = try XCTUnwrap(process.arguments?.first)
+        let root = URL(fileURLWithPath: project).deletingLastPathComponent()
+        if FileManager.default.fileExists(atPath: root.appendingPathComponent("Content/RoadKit/Tree.uasset").path) {
+            XCTAssertTrue(materials.contains("Asphalt Grass"))
+            XCTAssertFalse(materials.contains("rocks=0"))
+            XCTAssertFalse(materials.contains("trees=0"))
         }
         if capture {
-            let project = try XCTUnwrap(process.arguments?.first)
-            let file = URL(fileURLWithPath: project).deletingLastPathComponent().appendingPathComponent("Saved/UltraCheck.png")
+            let file = root.appendingPathComponent("Saved/UltraCheck.png")
+            if output.components(separatedBy: "\n").contains(where: {
+                $0.contains("/Game/RoadKit/") && ($0.contains("missing usage flag") || $0.contains("Failed to compile"))
+            }) {
+                return XCTFail("Unreal could not render the imported kit. See \(log.path)")
+            }
             let modified = try file.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
             XCTAssertGreaterThan(try XCTUnwrap(modified), started)
             XCTAssertTrue(try Data(contentsOf: file).starts(with: [137, 80, 78, 71]))

@@ -69,18 +69,29 @@ def surface(name, asset):
 def prop(name, relative, foliage=False):
     path = f"{DEST}/{name}"
     if ASSETS.does_asset_exist(path):
-        return
-    mesh = import_file(relative, unreal.StaticMesh)
-    if foliage:
-        # The static mesh editor subsystem isn't running in a commandlet.
-        settings = mesh.get_editor_property("nanite_settings")
-        settings.set_editor_property("enabled", True)
-        settings.set_editor_property("shape_preservation", unreal.NaniteShapePreservation.PRESERVE_AREA)
-        settings.set_editor_property("fallback_target", unreal.NaniteFallbackTarget.PERCENT_TRIANGLES)
-        settings.set_editor_property("fallback_percent_triangles", 0.02)
-        mesh.set_editor_property("nanite_settings", settings)
-    if not ASSETS.duplicate_loaded_asset(mesh, path):
-        raise RuntimeError(f"Could not register {name}")
+        mesh = ASSETS.load_asset(path)
+    else:
+        mesh = import_file(relative, unreal.StaticMesh)
+        if foliage:
+            # The static mesh editor subsystem isn't running in a commandlet.
+            settings = mesh.get_editor_property("nanite_settings")
+            settings.set_editor_property("enabled", True)
+            settings.set_editor_property("shape_preservation", unreal.NaniteShapePreservation.PRESERVE_AREA)
+            settings.set_editor_property("fallback_target", unreal.NaniteFallbackTarget.PERCENT_TRIANGLES)
+            settings.set_editor_property("fallback_percent_triangles", 0.02)
+            mesh.set_editor_property("nanite_settings", settings)
+        mesh = ASSETS.duplicate_loaded_asset(mesh, path)
+        if not mesh:
+            raise RuntimeError(f"Could not register {name}")
+
+    # Interchange shares an engine parent. Set flags only on our local instances.
+    for slot in mesh.get_editor_property("static_materials"):
+        material = slot.get_editor_property("material_interface")
+        if not isinstance(material, unreal.MaterialInstanceConstant) or not material.get_path_name().startswith(DEST + "/"):
+            raise RuntimeError(f"Unexpected material on {name}")
+        for usage in (unreal.MaterialUsage.MATUSAGE_NANITE, unreal.MaterialUsage.MATUSAGE_INSTANCED_STATIC_MESHES):
+            if not GRAPH.has_material_usage(material, usage):
+                GRAPH.set_material_usage_override(material, usage, True, True)
     if not ASSETS.save_directory(DEST):
         raise RuntimeError("Could not save the road kit")
 
