@@ -19,6 +19,7 @@ const siteCSP = "default-src 'none'; script-src 'self'; style-src 'self'; font-s
 func (a *app) website() {
 	a.HandleFunc("GET /download", a.download)
 	a.HandleFunc("GET /{$}", a.staticPage)
+	a.HandleFunc("GET /connections", a.staticPage)
 	a.HandleFunc("GET /assets/{file...}", a.staticPage)
 	for _, file := range []string{"index.html", "style.css", "ride.js", "favicon.svg", "favicon.png", "favicon.ico"} {
 		a.HandleFunc("GET /"+file, a.staticPage)
@@ -62,7 +63,9 @@ func (a *app) staticPage(w http.ResponseWriter, r *http.Request) {
 	if name == "" {
 		name = "index.html"
 	}
-	if name != "index.html" {
+	if name == "connections" {
+		name = "connections.html"
+	} else if name != "index.html" {
 		switch strings.ToLower(path.Ext(name)) {
 		case ".js", ".css", ".svg", ".png", ".ico", ".jpg", ".jpeg", ".webp", ".avif", ".woff2", ".woff", ".ttf", ".mp4", ".webm":
 		default:
@@ -78,7 +81,7 @@ func (a *app) staticPage(w http.ResponseWriter, r *http.Request) {
 	defer file.Close()
 	w.Header().Set("Content-Security-Policy", siteCSP)
 	w.Header().Set("Cache-Control", "public, max-age=300")
-	if name == "index.html" {
+	if name == "index.html" || name == "connections.html" {
 		w.Header().Set("Cache-Control", "no-cache")
 	}
 	http.ServeContent(w, r, name, info.ModTime(), file)

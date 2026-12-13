@@ -43,9 +43,43 @@ The proxy must replace [X-Forwarded-For](https://developer.mozilla.org/en-US/doc
 
 ### Website and download
 
-The optional `-site` points to a real directory containing only public files. Copy the contents of `Website/` there. The server exposes the index, `style.css`, `ride.js`, favicons and supported media, font, script and style files under `/assets/`. It rejects directory listings, dotfiles and symbolic links. Serve scripts and styles from the same origin. The embedded `/status` page and `/health` work without a website.
+The optional `-site` points to a real directory containing only public files. Copy the contents of `Website/` there. The server exposes the index, `/connections` (from `connections.html`), `style.css`, `ride.js`, favicons and supported media, font, script and style files under `/assets/`. It rejects directory listings, dotfiles and symbolic links. Serve scripts and styles from the same origin. The embedded `/status` page and `/health` work without a website.
 
 For local downloads place `openballern-macOS-arm64.zip` at the site root. Publish a finished archive by atomic rename to that exact filename. `GET` and `HEAD` on `/download` support HTTP byte ranges. With no local archive they redirect to the matching asset on GitHub release `v0.1.2-alpha.3`. Update the fallback tag in `site.go` before shipping a new release. The service opens its site root once, so restart after replacing the directory itself.
+
+## Connected apps
+
+Serve `Website/` with `-site` and open `/connections` on the same origin. Sign in with an openballern account. Each authorization opens a provider tab. Approve access, then return to the first tab. Use **Refresh** if necessary. Connect and disconnect are independent for each provider. Signing out ends the browser session and leaves the connections available to the same account on the Mac. Guests cannot manage links or upload.
+
+Providers are disabled by default. Manual import links and the group calendar work without provider credentials. For hosted uploads, set these environment variables on the server only.
+
+- `OPENBALLERN_ORIGIN` is the canonical HTTPS origin without a path. Plain HTTP is accepted only for localhost, 127.0.0.1 and ::1 development. Keep the port if nonstandard. The proxy must preserve the host.
+- `OPENBALLERN_CONNECTION_KEY` is 32 random bytes in standard base64. Generate it once with `openssl rand -base64 32`. Back it up separately from SQLite. Keep it stable across restarts. Losing it requires disconnecting the unreadable links, revoking app access with the providers and reconnecting.
+- For each enabled service set both `<PREFIX>_CLIENT_ID` and `<PREFIX>_CLIENT_SECRET` from its own registered OAuth application. Register the exact origin plus callback path below. For Strava set the authorization callback domain to the website host. Missing pairs or invalid shared configuration with an enabled service stop startup.
+
+| Service | Prefix | Callback path | Authorization |
+| --- | --- | --- | --- |
+| [Strava](https://developers.strava.com/docs/authentication/) | `OPENBALLERN_STRAVA` | `/v1/connections/strava/callback` | `activity:write`. Check the application's athlete capacity before inviting others. |
+| [Intervals.icu](https://forum.intervals.icu/t/intervals-icu-oauth-support/2759) | `OPENBALLERN_INTERVALS` | `/v1/connections/intervals/callback` | [Apply for approval](https://intervals.icu/oauth/apply) first. Use a confidential client with `ACTIVITY:WRITE` and S256 PKCE. |
+| [Ride with GPS](https://ridewithgps.com/api/v1/doc/authentication) | `OPENBALLERN_RIDEWITHGPS` | `/v1/connections/ridewithgps/callback` | Standard read and modify permission. The service uses trip upload and task status. |
+
+Keep secrets out of client builds, website files, shell history, logs and source control. Configure a dedicated application for each service and environment. A browser starts the flow with an authenticated POST. The server requires the matching browser cookie, provider, single-use state and a live session within ten minutes. It stores the external account ID and encrypts access and refresh tokens with AES-256-GCM bound to that account, provider and rider. One external account can belong to one openballern account per server. Disconnect removes credentials and receipts locally even if upstream revocation fails. In that case also remove access in the provider's settings.
+
+### Upload protocol
+
+Use the registered rider's bearer token. `GET /v1/connections` returns a `providers` array with `id`, `name`, `available`, `connected` and `account`. An unlinked destination has an empty account ID. On the website, POST an empty JSON object to `/v1/connections/{provider}/connect` for an authorization URL or `/v1/connections/{provider}/disconnect` to remove access.
+
+Only send a ride after explicit selection. POST multipart fields `file` (one FIT up to 8 MiB), `name` (1–200 characters) and `account` (the selected provider's linked ID) to `/v1/connections/{provider}/uploads`. The server passes through the entire file in memory. It can contain heart rate and location, including simulated starts and finishes. The Mac connected-app export omits the map. Strava uploads request Only Me and trainer classification. Check the destination's privacy settings before sharing. Neither linking nor finishing a ride uploads automatically.
+
+The result includes `status` of `complete`, `duplicate` or `processing`, with optional `activityURL` and `uploadID`. For processing, check `GET /v1/connections/{provider}/uploads/{uploadID}` after at least two seconds. A terminal processing failure returns HTTP 422. Check the provider before retrying an ambiguous failure. A repeated file returns the existing receipt while it is retained. The server keeps a file digest, job ID, status and activity link for seven days, without storing the FIT file or title. Four operations may run concurrently, one per account and destination. Each account can start ten uploads in a burst, replenishing one per minute.
+
+### Group calendar
+
+Signed-in riders can subscribe to the titles and UTC start times of rides they host or have accepted. `GET /v1/calendar` reports whether a private link is active. POST `{"action":"rotate"}` there to create or replace it. The response includes the path to `/calendar.ics` with a random read-only key, shown once. Subscribe to the full URL in a calendar client. Anyone holding that URL can see the feed. Keep query strings out of logs. Only the digest is stored. POST `{"action":"revoke"}` to stop future access. Replacing or revoking a link cannot erase events already copied by subscribers. The feed excludes room codes, routes, guest lists, pending invitations and declined rides. Entries expire twelve hours after their start.
+
+### Local verification
+
+From `Server/`, run `../scripts/heavy -- go test ./...` for provider fixtures. With Playwright on the Node module path and Chrome installed, run `../scripts/heavy -- go test -tags browsertest -count=1 -run TestConnectionWebsite` to exercise the page against a disposable loopback server and SQLite database. This intercepts Strava authorization, token exchange, upload, processing and revocation. No real provider account is used.
 
 ## Accounts and privacy
 
