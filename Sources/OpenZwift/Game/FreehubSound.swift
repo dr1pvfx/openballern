@@ -2,16 +2,16 @@ import Foundation
 
 enum HubVoice: String, CaseIterable, Sendable {
     case stock = "Stock"
-    case chrisKing = "Chris King"
-    case dtSwiss = "DT Swiss 240"
-    case hope = "Hope Pro 5"
-    case onyx = "Onyx Vesper"
-    case philWood = "Phil Wood"
+    case chrisKing = "Crownline 72"
+    case dtSwiss = "Tervik Star 36"
+    case hope = "Echoforge 108"
+    case onyx = "Nightglass Silent"
+    case philWood = "Ironbark 40"
 
     var description: String {
         switch self {
         case .stock: return "Light, spaced pawl clicks"
-        case .chrisKing: return "High, singing RingDrive buzz"
+        case .chrisKing: return "High, singing ratchet buzz"
         case .dtSwiss: return "Crisp, hollow star ratchet"
         case .hope: return "Fast, bright alternating pawls"
         case .onyx: return "Silent sprag clutch"
@@ -19,8 +19,7 @@ enum HubVoice: String, CaseIterable, Sendable {
         }
     }
 
-    /// Points around one turn of the shell relative to the cassette. Model
-    /// variants here are the King Boost, 240 Road EXP and standard Pro 5.
+    /// Points around one turn of the shell relative to the cassette.
     var engagements: Int {
         switch self {
         case .stock: return 24

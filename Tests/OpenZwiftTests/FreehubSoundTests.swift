@@ -3,8 +3,8 @@ import XCTest
 
 final class FreehubSoundTests: XCTestCase {
     func testOneSlowRevolutionHitsEachContactOnce() {
-        let expected = ["Stock": 24, "Chris King": 72, "DT Swiss 240": 36,
-                        "Hope Pro 5": 108, "Onyx Vesper": 0, "Phil Wood": 40]
+        let expected = ["Stock": 24, "Crownline 72": 72, "Tervik Star 36": 36,
+                        "Echoforge 108": 108, "Nightglass Silent": 0, "Ironbark 40": 40]
         XCTAssertEqual(Dictionary(uniqueKeysWithValues: HubVoice.allCases.map { ($0.rawValue, $0.engagements) }), expected)
         let samplesPerTurn = 40000
         for hub in HubVoice.allCases {
