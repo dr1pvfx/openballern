@@ -77,6 +77,33 @@ struct Profiles: View {
     }
 }
 
+private struct ShareRide: View {
+    let game: Game
+    let ride: RideSummary
+    var small = false
+    @State private var showConnections = false
+
+    var body: some View {
+        Menu {
+            Button("Connected apps…") { showConnections = true }
+            Button("Strava on this Mac…") { game.exportRide = ride }
+        } label: {
+            HStack(spacing: 5) {
+                Text("Share")
+                Image(systemName: "chevron.down").font(.caption.bold())
+            }
+            .font(.system(size: small ? 13 : 15, weight: .bold)).foregroundStyle(.white)
+            .padding(.horizontal, 12).frame(height: small ? 33 : 44)
+            .background(small ? Paint.orange : Color.white.opacity(0.09), in: RoundedRectangle(cornerRadius: 10))
+        }
+        .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+        .help("Share with connected apps or use personal Strava and FIT export options")
+        .sheet(isPresented: $showConnections) {
+            ConnectionsPane(ride: ride, online: game.online)
+        }
+    }
+}
+
 private struct GarminExport: View {
     let game: Game
     let ride: RideSummary
@@ -136,8 +163,7 @@ struct History: View {
                                 Text(durationText(item.duration)).digits(15)
                                 Text(String(format: "%.2f km", item.distance / 1000)).digits(15).frame(width: 100)
                                 Text("\(item.average) W").digits(15).frame(width: 69)
-                                Button("Strava") { game.exportRide = item }
-                                    .buttonStyle(Press(accent: true, small: true))
+                                ShareRide(game: game, ride: item, small: true)
                                 GarminExport(game:game,ride:item,small:true)
                                 Button("CSV") { NSWorkspace.shared.activateFileViewerSelecting([Library.csvURL(item)]) }
                                     .buttonStyle(Press(small: true))
@@ -201,7 +227,7 @@ struct FinishView: View {
             }
             HStack {
                 if game.library.history.contains(where: { $0.id == result.id }) {
-                    Button("Strava") { game.exportRide = result }.buttonStyle(Press())
+                    ShareRide(game: game, ride: result)
                     GarminExport(game:game,ride:result)
                     Button("CSV") { NSWorkspace.shared.activateFileViewerSelecting([Library.csvURL(result)]) }
                         .buttonStyle(Press())
