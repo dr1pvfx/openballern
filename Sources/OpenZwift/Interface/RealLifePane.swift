@@ -38,81 +38,31 @@ struct RealLifePane: View {
     @State private var message: String?
     @State private var confirm = false
     @State private var targeted = false
+    @State private var roaming = false
+    @State private var gpxLive = false
 
     var body: some View {
         VStack(spacing:10) {
             HStack {
                 Label("Real Life",systemImage:"map.fill").font(.system(size:22,weight:.heavy,design:.rounded))
+                Picker("Navigation", selection: $roaming) {
+                    Text("GPX route").tag(false)
+                    Text("Free roam").tag(true)
+                }.labelsHidden().pickerStyle(.segmented).frame(width: 223).disabled(busy)
                 Spacer()
                 Button("Worlds") { game.panel = .worlds }.buttonStyle(Press(small:true))
-                Button("Try Hamburg") { read(RealResources.url("Hamburg.gpx")) }.buttonStyle(Press(small:true)).disabled(busy)
-                Button { pick() } label: { Label("Import GPX",systemImage:"square.and.arrow.down") }
-                    .buttonStyle(Press(accent:true,small:true)).disabled(busy)
-            }
-            HStack(alignment:.top,spacing:14) {
-                VStack(alignment:.leading,spacing:8) {
-                    HStack {
-                        Text("ROUTES ON THIS MAC").captionStyle()
-                        Spacer()
-                        if busy { ProgressView().controlSize(.small) }
-                    }
-                    ScrollView {
-                        LazyVStack(spacing:5) {
-                            if tracks.isEmpty {
-                                Text("Drop a GPX here, or try the Hamburg ride. Routes are saved locally for reuse.")
-                                    .font(.system(size:13)).foregroundStyle(Paint.dim).frame(maxWidth:.infinity,alignment:.leading).padding(10).tile()
-                            }
-                            ForEach(tracks) { track in
-                                Button { selected = track; message = nil } label: {
-                                    HStack {
-                                        VStack(alignment:.leading,spacing:3) {
-                                            Text(track.name).fontWeight(.semibold).lineLimit(1)
-                                            Text(RideWorld.real(track).distanceLabel+"  ·  ↑ \(track.ascent) m")
-                                                .foregroundStyle(Paint.dim).digits(12)
-                                        }
-                                        Spacer()
-                                        if selected == track { Image(systemName:"checkmark.circle.fill").foregroundStyle(Paint.orange) }
-                                    }.padding(9).tile(selected == track)
-                                }.buttonStyle(.plain)
-                            }
-                        }
-                    }
-                    Toggle("Live scenery & weather",isOn:$game.liveEarth)
-                        .toggleStyle(.switch).font(.system(size:14,weight:.bold)).disabled(busy)
-                    Text("Online sends nearby tile IDs and approximate weather coordinates. Missing heights use route samples at Open-Meteo on import.")
-                        .font(.system(size:11.5)).foregroundStyle(Paint.dim).fixedSize(horizontal:false,vertical:true)
-                }.frame(width:263)
-                if let t = selected {
-                    VStack(alignment:.leading,spacing:8) {
-                        HStack {
-                            Text(t.name).font(.system(size:17,weight:.bold)).lineLimit(1)
-                            Spacer()
-                            Button("Reverse") { reverse(t) }.buttonStyle(Press(small:true))
-                            IconButton(icon:"trash",label:"Remove local route",size:30) { confirm = true }
-                        }
-                        TrackMapView(track:t,distance:0,overview:true)
-                        HStack {
-                            Text(RideWorld.real(t).distanceLabel+"   ↑ \(t.ascent) m").digits(15)
-                            Spacer()
-                            Text(t.elevationNote).foregroundStyle(Paint.dim).lineLimit(2).font(.system(size:11))
-                        }
-                        ProfileGraph(distance:0,world:.real(t),marker:false).frame(height:44)
-                        HStack {
-                            Text("One pass · Finish at the end of the GPX").font(.system(size:12)).foregroundStyle(Paint.dim)
-                            Spacer()
-                            Button("Use route") { game.chooseWorld(.real(t)) }.buttonStyle(Press(accent:true,small:true)).disabled(busy)
-                        }
-                    }
-                } else {
-                    VStack(spacing:12) {
-                        EarthMap(markers:[])
-                        Text("Bring your own route").font(.system(size:18,weight:.bold))
-                        Text("Ride a saved track in 3D. Live mode adds terrain, buildings, wind and weather. Offline mode follows the GPX alone.")
-                            .foregroundStyle(Paint.dim).multilineTextAlignment(.center).fixedSize(horizontal:false,vertical:true)
-                    }.padding(16).tile(targeted)
+                if !roaming {
+                    Button("Try Hamburg") { read(RealResources.url("Hamburg.gpx")) }.buttonStyle(Press(small:true)).disabled(busy)
+                    Button { pick() } label: { Label("Import GPX",systemImage:"square.and.arrow.down") }
+                        .buttonStyle(Press(accent:true,small:true)).disabled(busy)
                 }
-            }.frame(maxHeight:.infinity)
-            if let message {
+            }
+            if roaming {
+                RoamLaunch(game: game, route: selected)
+            } else {
+                routes
+            }
+            if !roaming, let message {
                 Text(message).font(.system(size:12,weight:.medium)).foregroundStyle(Paint.gold).lineLimit(2)
             } else {
                 EarthCredits()
@@ -121,15 +71,23 @@ struct RealLifePane: View {
         .overlay(RoundedRectangle(cornerRadius:16).stroke(targeted ? Paint.mint : Color.clear,lineWidth:2))
         .dropDestination(for:URL.self) { urls,_ in
             guard let url = urls.first, !busy else { return false }
+            if roaming { gpxLive = false }
+            roaming = false
             read(url); return true
         } isTargeted: { targeted = $0 }
         .task {
-            selected = game.world.track
+            roaming = game.world.track?.isRoaming == true
+            // Roaming consent does not grant permission to upload GPX elevation samples.
+            gpxLive = !roaming && game.liveEarth
+            selected = roaming ? nil : game.world.track
             let saved = game.previewOnly ? [] : await Task.detached { RealTrack.saved() }.value
             guard !Task.isCancelled else { return }
-            for t in saved where !tracks.contains(t) { tracks.append(t) }
+            for t in saved where !t.isRoaming && !tracks.contains(t) { tracks.append(t) }
             if let t = selected, !tracks.contains(t) { tracks.insert(t,at:0) }
             if selected == nil { selected = tracks.first }
+        }
+        .onChange(of: gpxLive) { _, allow in
+            if !allow && game.ride.roam == nil { game.liveEarth = false }
         }
         .onDisappear { importing?.cancel() }
         .alert("Remove this route from this Mac?",isPresented:$confirm) {
@@ -146,6 +104,75 @@ struct RealLifePane: View {
         } message: { Text("Past ride summaries and FIT files stay on this Mac, including any route maps saved with those rides.") }
     }
 
+    private var routes: some View {
+        HStack(alignment:.top,spacing:14) {
+            VStack(alignment:.leading,spacing:8) {
+                HStack {
+                    Text("ROUTES ON THIS MAC").captionStyle()
+                    Spacer()
+                    if busy { ProgressView().controlSize(.small) }
+                }
+                ScrollView {
+                    LazyVStack(spacing:5) {
+                        if tracks.isEmpty {
+                            Text("Drop a GPX here, or try the Hamburg ride. Routes are saved locally for reuse.")
+                                .font(.system(size:13)).foregroundStyle(Paint.dim).frame(maxWidth:.infinity,alignment:.leading).padding(10).tile()
+                        }
+                        ForEach(tracks) { track in
+                            Button { selected = track; message = nil } label: {
+                                HStack {
+                                    VStack(alignment:.leading,spacing:3) {
+                                        Text(track.name).fontWeight(.semibold).lineLimit(1)
+                                        Text(RideWorld.real(track).distanceLabel+"  ·  ↑ \(track.ascent) m")
+                                            .foregroundStyle(Paint.dim).digits(12)
+                                    }
+                                    Spacer()
+                                    if selected == track { Image(systemName:"checkmark.circle.fill").foregroundStyle(Paint.orange) }
+                                }.padding(9).tile(selected == track)
+                            }.buttonStyle(.plain)
+                        }
+                    }
+                }
+                Toggle("Live scenery & weather",isOn:$gpxLive)
+                    .toggleStyle(.switch).font(.system(size:14,weight:.bold)).disabled(busy)
+                Text("Online sends nearby tile IDs and approximate weather coordinates. Missing heights use route samples at Open-Meteo on import.")
+                    .font(.system(size:11.5)).foregroundStyle(Paint.dim).fixedSize(horizontal:false,vertical:true)
+            }.frame(width:263)
+            if let t = selected {
+                VStack(alignment:.leading,spacing:8) {
+                    HStack {
+                        Text(t.name).font(.system(size:17,weight:.bold)).lineLimit(1)
+                        Spacer()
+                        Button("Reverse") { reverse(t) }.buttonStyle(Press(small:true))
+                        IconButton(icon:"trash",label:"Remove local route",size:30) { confirm = true }
+                    }
+                    TrackMapView(track:t,distance:0,overview:true)
+                    HStack {
+                        Text(RideWorld.real(t).distanceLabel+"   ↑ \(t.ascent) m").digits(15)
+                        Spacer()
+                        Text(t.elevationNote).foregroundStyle(Paint.dim).lineLimit(2).font(.system(size:11))
+                    }
+                    ProfileGraph(distance:0,world:.real(t),marker:false).frame(height:44)
+                    HStack {
+                        Text("Auto-steer · Finish at the end of the GPX").font(.system(size:12)).foregroundStyle(Paint.dim)
+                        Spacer()
+                        Button("Use route") {
+                            game.chooseWorld(.real(t))
+                            if game.world.track == t { game.liveEarth = gpxLive }
+                        }.buttonStyle(Press(accent:true,small:true)).disabled(busy)
+                    }
+                }
+            } else {
+                VStack(spacing:12) {
+                    EarthMap(markers:[])
+                    Text("Bring your own route").font(.system(size:18,weight:.bold))
+                    Text("Ride a saved track in 3D. Live mode adds terrain, buildings, wind and weather. Offline mode follows the GPX alone.")
+                        .foregroundStyle(Paint.dim).multilineTextAlignment(.center).fixedSize(horizontal:false,vertical:true)
+                }.padding(16).tile(targeted)
+            }
+        }.frame(maxHeight:.infinity)
+    }
+
     private func pick() {
         let picker = NSOpenPanel()
         picker.allowedContentTypes = [UTType(filenameExtension:"gpx") ?? .xml]
@@ -156,7 +183,7 @@ struct RealLifePane: View {
     }
 
     private func read(_ url: URL) {
-        let live = game.liveEarth
+        let live = gpxLive
         load { try await RealResources.read(url,online:live) }
     }
 
@@ -215,19 +242,38 @@ struct EarthSettings: View {
                 Text(track.name).font(.system(size:17,weight:.bold)).lineLimit(1)
                 Spacer()
                 if game.preview {
-                    Button("Routes") { game.open(.realLife) }.buttonStyle(Press(small:true))
+                    Button(track.isRoaming ? "Change / GPX" : "Routes") { game.open(.realLife) }
+                        .buttonStyle(Press(small:true))
                 }
             }
-            HStack(spacing:15) {
-                TrackMapView(track:track,distance:0,overview:true).frame(width:171,height:84)
-                VStack(alignment:.leading,spacing:4) {
-                    Text(game.world.distanceLabel+"  ·  ↑ \(track.ascent) m").digits(15)
-                    ProfileGraph(distance:0,world:game.world,marker:false).frame(height:45)
-                    Text("Ends at the last GPX point").foregroundStyle(Paint.dim).font(.system(size:12))
+            if track.isRoaming {
+                HStack(spacing: 10) {
+                    if let roam = game.ride.roam {
+                        TrackMapView(track: track, distance: 0, streets: game.scenery.snapshot?.mapRoads ?? [], roam: roam)
+                            .frame(width: 92, height: 52)
+                    }
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Live map & weather on").fontWeight(.semibold).foregroundStyle(Paint.mint)
+                        if let point = game.ride.location, let roam = game.ride.roam {
+                            Text(String(format: "%.5f°, %.5f°  ·  ", point.latitude, point.longitude)
+                                 + RoamCompass.label(roam.pose.bearing * 180 / .pi)).digits(12)
+                        }
+                    }
                 }
+                RoamControlsGuide(controls: game.roamControls)
+                    .onChange(of: game.roamControls.clickSteering) { _, _ in game.objectWillChange.send() }
+            } else {
+                HStack(spacing:15) {
+                    TrackMapView(track:track,distance:0,overview:true).frame(width:171,height:84)
+                    VStack(alignment:.leading,spacing:4) {
+                        Text(game.world.distanceLabel+"  ·  ↑ \(track.ascent) m").digits(15)
+                        ProfileGraph(distance:0,world:game.world,marker:false).frame(height:45)
+                        Text("Auto-steer to the GPX finish").foregroundStyle(Paint.dim).font(.system(size:12))
+                    }
+                }
+                Toggle("Live scenery & weather",isOn:$game.liveEarth).toggleStyle(.switch)
+                    .help("Fetch nearby map and terrain tiles and request weather using approximate virtual coordinates.")
             }
-            Toggle("Live scenery & weather",isOn:$game.liveEarth).toggleStyle(.switch)
-                .help("Fetch nearby map and terrain tiles and request weather using approximate virtual coordinates.")
             if online.enabled && !online.room.isEmpty {
                 Toggle("Share virtual position in \(online.roomLabel)",isOn:$online.shareLocation)
                     .toggleStyle(.switch).lineLimit(1).help("For this ride only. Maps your route position for other riders sharing in the same room.")

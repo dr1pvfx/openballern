@@ -9,10 +9,12 @@ struct OnlineHUD: View {
         if online.riding {
             VStack(alignment: .leading, spacing: 7) {
                 HStack(spacing: 7) {
-                    Image(systemName: online.banded && !ride.mode.isTest ? "link" : "person.2.fill").foregroundStyle(Paint.mint)
+                    Image(systemName: online.banded && !ride.mode.isTest && ride.roam == nil ? "link" : "person.2.fill").foregroundStyle(Paint.mint)
                     Text(online.inScheduledRide ? "GROUP RIDE" : online.roomLabel.uppercased()).captionStyle(.white).lineLimit(1)
                     Spacer(minLength: 0)
-                    if let state = online.state {
+                    if ride.roam != nil {
+                        Text("Free roam").digits(12).foregroundStyle(Paint.dim)
+                    } else if let state = online.state {
                         Text(ride.world.track == nil ? "\(state.count) riding" : "\(state.count) on route")
                             .digits(12).foregroundStyle(Paint.dim)
                     }
@@ -24,8 +26,12 @@ struct OnlineHUD: View {
                     } else if let track = ride.world.track {
                         let left = max(0, track.length - ride.routeDistance)
                         HStack(spacing: 5) {
-                            Label(left < 1000 ? "\(Int(ceil(left))) m left" : String(format: "%.1f km left", left / 1000),
-                                  systemImage: "flag.checkered")
+                            if let roam = ride.roam {
+                                Label(RoamCompass.label(roam.pose.bearing * 180 / .pi), systemImage: "location.north")
+                            } else {
+                                Label(left < 1000 ? "\(Int(ceil(left))) m left" : String(format: "%.1f km left", left / 1000),
+                                      systemImage: "flag.checkered")
+                            }
                             Spacer(minLength: 0)
                             if online.shareLocation {
                                 Label(state.mapAvailable == true ? "\(online.locations.count) on map" : "Map unavailable",

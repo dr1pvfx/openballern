@@ -239,6 +239,50 @@ final class FITExportTests: XCTestCase {
         rejected(valid, [])
     }
 
+    func testFreeRoamWritesSteeredCoordinatesAndNeverFallsBackToTheAnchor() throws {
+        let start = RoamStart(name: "Public start", latitude: 53.55, longitude: 10, bearing: 0)
+        let track = try RealTrack(roam: start)
+        let street = RealMapFeature(layer: "transportation", kind: 2, tags: ["class": "minor"],
+                                    paths: [[SIMD2(0,-90), SIMD2(0,90)]])
+        var ride = Ride(rider: Rider(), source: .demo, mode: .free, world: .real(track))
+        ride.installScenery(RealSceneryMesh.build(track: track, distance: 0, features: [street],
+                                                  tiles: [:], mapped: true, partial: false, revision: 1,
+                                                  roam: ride.roam?.pose))
+        ride.advance(seconds: 4, sample: SensorSample())
+        ride.steer(1, brake: 0)
+        ride.advance(seconds: 1.2, sample: SensorSample())
+        ride.resetSteering()
+        ride.advance(seconds: 4.3, sample: SensorSample())
+        let summary = ride.summary, trace = try XCTUnwrap(ride.roamTrace)
+        XCTAssertGreaterThan(trace.end.longitude, trace.start.longitude)
+        XCTAssertEqual(summary.exportKind, .realLife)
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let files = ActivityFiles(directory: directory) { _ in XCTFail("No GPX lookup for free roam"); return nil }
+        let mapped = try files.write(summary, points: ride.points, track: track, kind: .realLife, roam: trace)
+        let messages = try decode(Data(contentsOf: mapped))
+        let records = messages.filter { $0.global == 20 }
+        XCTAssertEqual(records.count, ride.points.count + 1)
+        try check(XCTUnwrap(records.first), against: trace.start)
+        for (record, fix) in zip(records.dropFirst().dropLast(), trace.points) { try check(record, against: fix) }
+        try check(XCTUnwrap(records.last), against: trace.end)
+        XCTAssertEqual(try files.export(summary, kind: .realLife), mapped)
+        let virtual = try files.write(summary, points: ride.points, track: track, kind: .virtual, roam: trace)
+        XCTAssertNotEqual(virtual, mapped)
+        for record in try decode(Data(contentsOf: virtual)) where record.global == 20 {
+            XCTAssertNil(record.fields[0])
+            XCTAssertNil(record.fields[1])
+            XCTAssertNil(record.fields[2])
+        }
+        let wrong = RoamTrace(trackID: "different", start: trace.start, points: trace.points, end: trace.end)
+        XCTAssertTrue(ActivityFIT.encode(summary: summary, points: ride.points, roam: wrong).isEmpty)
+        let short = RoamTrace(trackID: trace.trackID, start: trace.start, points: [], end: trace.end)
+        XCTAssertTrue(ActivityFIT.encode(summary: summary, points: ride.points, roam: short).isEmpty)
+        XCTAssertTrue(ActivityFIT.encode(summary: summary, points: ride.points, track: track).isEmpty)
+        XCTAssertThrowsError(try files.write(summary, points: ride.points, track: track, kind: .realLife))
+    }
+
     private func check(_ message: Message, against fix: GeoPoint) throws {
         for (id, degrees) in [fix.latitude, fix.longitude].enumerated() {
             XCTAssertEqual(message.types[id], 0x85)

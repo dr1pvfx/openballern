@@ -14,15 +14,17 @@ struct EarthHUD: View {
                 VStack(spacing:7) {
                     HStack {
                         Image(systemName:"map.fill").foregroundStyle(Paint.mint)
-                        Text(scenery.snapshot?.areaLabel ?? "Real Life").font(.system(size:14,weight:.bold)).lineLimit(1)
+                        Text(scenery.snapshot?.areaLabel ?? ride.roam?.start.name ?? "Real Life")
+                            .font(.system(size:14,weight:.bold)).lineLimit(1)
                         Spacer()
                         if online.shareLocation { Label("\(online.locations.count+1)",systemImage:"person.2.fill").foregroundStyle(Paint.mint) }
                         Image(systemName:"arrow.up.left.and.arrow.down.right").font(.system(size:12))
                     }
-                    TrackMapView(track:track,distance:ride.routeDistance,streets:scenery.snapshot?.mapRoads ?? [],others:online.locations)
+                    TrackMapView(track:track,distance:ride.routeDistance,streets:scenery.snapshot?.mapRoads ?? [],
+                                 others:online.locations,roam:ride.roam)
                         .frame(height:105)
                 }.contentShape(Rectangle())
-            }.buttonStyle(.plain).help("Nearby roads, route and friends  ·  V")
+            }.buttonStyle(.plain).help(track.isRoaming ? "Nearby roads, recent trail and friends  ·  V" : "Nearby roads, route and friends  ·  V")
             if let weather = ride.weather {
                 let wind = weather.components(heading:ride.heading)
                 HStack(spacing:6) {
@@ -45,7 +47,9 @@ struct EarthHUD: View {
                 Circle().fill(scenery.snapshot == nil ? Paint.gold : Paint.mint).frame(width:6,height:6)
                 Text(scenery.status).lineLimit(1).minimumScaleFactor(0.75)
                 Spacer()
-                Text(String(format:"%.0f m",track.elevation(at:ride.routeDistance)))
+                if ride.roam?.ready != false {
+                    Text(String(format:"%.0f m",ride.roam?.pose.elevation ?? track.elevation(at:ride.routeDistance)))
+                }
             }.font(.system(size:11,weight:.medium)).foregroundStyle(Paint.dim)
         }.padding(13).frame(width:262).glass(15)
     }

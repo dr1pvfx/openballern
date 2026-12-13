@@ -24,7 +24,7 @@ enum OpenballernApp {
             try DesignPreview.render(to:URL(fileURLWithPath:CommandLine.arguments[2]))
             return
         }
-        if CommandLine.arguments.count == 3 && ["--snapshots","--traffic-previews","--real-previews","--training-previews"].contains(CommandLine.arguments[1]) {
+        if CommandLine.arguments.count == 3 && ["--snapshots","--traffic-previews","--real-previews","--roam-previews","--training-previews"].contains(CommandLine.arguments[1]) {
             application.setActivationPolicy(.prohibited)
             try snapshots(at: URL(fileURLWithPath: CommandLine.arguments[2]))
             return
@@ -79,6 +79,42 @@ enum OpenballernApp {
             guard let raw = image.tiffRepresentation, let rep = NSBitmapImageRep(data: raw),
                   let data = rep.representation(using: .png, properties: [:]) else { throw CocoaError(.fileWriteUnknown) }
             try data.write(to: directory.appendingPathComponent(name + ".png"))
+        }
+        if CommandLine.arguments[1] == "--roam-previews" {
+            // Exercise the same start gate, controls and Metal scene as a ride.
+            // Only request tiles for the public Hamburg preset.
+            game.chooseRoam(RoamDraft.presets[0])
+            guard let track = game.world.track else { throw RealTrackError.coordinates }
+            game.scenery.update(track: track, distance: 0, online: true, roam: game.ride.roam?.pose)
+            game.conditions.update(track: track, distance: 0)
+            let deadline = Date().addingTimeInterval(35)
+            while game.scenery.snapshot == nil && Date() < deadline {
+                RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+            }
+            game.installStreets()
+            guard game.canStart else {
+                print(game.scenery.status, game.ride.roam?.status ?? "")
+                throw URLError(.resourceUnavailable)
+            }
+            try capture("Roam-Setup")
+            game.panel = .realLife
+            try capture("Roam-Launch")
+            game.panel = .setup
+            game.start()
+            game.advancePreview(seconds: 9)
+            try capture("Free-Roam")
+            let before = game.ride.roam?.pose.bearing
+            _ = game.roamControls.keyDown(code: 124, characters: nil, repeating: false, shift: false, canSteer: game.canSteer)
+            game.advancePreview(seconds: 0.3)
+            _ = game.roamControls.keyUp(code: 124)
+            guard game.ride.distance > 0, game.ride.roam?.pose.bearing != before else { throw RealTrackError.distance }
+            try capture("Roam-Turn")
+            game.expandedMap = true
+            try capture("Roam-Map")
+            print("Hamburg free roam", game.scenery.status, "roads", game.scenery.snapshot?.mapRoads.count ?? 0,
+                  "buildings", game.scenery.snapshot?.buildingCount ?? 0, "metres", game.ride.distance,
+                  "heading", before ?? 0, "to", game.ride.roam?.pose.bearing ?? 0)
+            return
         }
         if CommandLine.arguments[1] == "--real-previews" {
             // Only the bundled public Hamburg example may trigger network
@@ -346,7 +382,17 @@ private final class RideApp: NSObject, NSApplicationDelegate {
         window.center()
         desktop = DesktopController(game: game, window: window)
         setupMenu()
-        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+        game.roamControls.focused = false
+        game.roamControls.enableGamepad()
+        let center = NotificationCenter.default
+        for name in [NSWindow.didResignKeyNotification, NSWindow.didBecomeKeyNotification] {
+            center.addObserver(self, selector: #selector(inputFocusChanged), name: name, object: window)
+        }
+        for name in [NSApplication.didResignActiveNotification, NSApplication.didBecomeActiveNotification,
+                     NSMenu.didBeginTrackingNotification, NSMenu.didEndTrackingNotification] {
+            center.addObserver(self, selector: #selector(inputFocusChanged), name: name, object: nil)
+        }
+        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp]) { [weak self] event in
             MainActor.assumeIsolated { self?.key(event) == true } ? nil : event
         }
         window.makeKeyAndOrderFront(nil)
@@ -380,7 +426,17 @@ private final class RideApp: NSObject, NSApplicationDelegate {
         if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
     }
 
+    @objc private func inputFocusChanged(_ note: Notification) {
+        game.roamControls.focused = window.isKeyWindow && NSApp.isActive &&
+            note.name != NSMenu.didBeginTrackingNotification
+    }
+
     private func key(_ event: NSEvent) -> Bool {
+        // Always release by physical key code, even when modifiers, sheets
+        // or the active panel changed since the corresponding press.
+        if event.type == .keyUp {
+            return game.roamControls.keyUp(code: event.keyCode) && game.canSteer && event.window === window
+        }
         guard !game.desktopActive, game.exportRide == nil, window.attachedSheet == nil else { return false }
         guard event.modifierFlags.intersection([.command, .control, .option]).isEmpty else { return false }
         if event.keyCode == 53 && game.usesControl {
@@ -397,6 +453,9 @@ private final class RideApp: NSObject, NSApplicationDelegate {
             return true
         }
         guard game.panel == nil && game.result == nil else { return false }
+        if game.roamControls.keyDown(code: event.keyCode, characters: event.charactersIgnoringModifiers,
+                                     repeating: event.isARepeat, shift: event.modifierFlags.contains(.shift),
+                                     canSteer: game.canSteer) { return true }
         if let shortcut = DriveShortcut(keyCode: event.keyCode, characters: event.charactersIgnoringModifiers,
                                         repeating: event.isARepeat) {
             shortcut.perform(in: game)
@@ -408,6 +467,7 @@ private final class RideApp: NSObject, NSApplicationDelegate {
         case " ": if !event.isARepeat { game.pause() }
         case "t":
             if !event.isARepeat {
+                if game.ride.roam != nil { game.flash("Traffic requires a fixed route"); return true }
                 game.setTraffic(!game.trafficEnabled)
                 game.flash(game.trafficEnabled ? (game.preview ? "Traffic on · Start a ride to play" : "Traffic on") : "Traffic off")
             }
@@ -425,7 +485,7 @@ private final class RideApp: NSObject, NSApplicationDelegate {
         case "b": game.openCareer(.garage, showBikes: true)
         case "o": if !event.isARepeat { desktop.enter() }
         case "m": game.open(.setup)
-        case "d": game.open(.devices)
+        case "d": if !event.isARepeat { game.open(.devices) }
         case "h": if !event.isARepeat { game.minimal.toggle() }
         case "c": if !event.isARepeat { game.nextCamera() }
         case "n": if game.active && !event.isARepeat { game.skip() }

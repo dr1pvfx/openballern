@@ -95,7 +95,12 @@ struct DesktopHUD: View {
                         Spacer()
                         Text(ride.courseProgressLabel).captionStyle(Paint.mint).fixedSize()
                     }
-                    ProfileGraph(distance: ride.routeDistance, world: ride.world).frame(height: 52)
+                    if let roam = ride.roam, let track = ride.world.track {
+                        TrackMapView(track: track, distance: 0, streets: game.scenery.snapshot?.mapRoads ?? [], roam: roam)
+                            .frame(height: 52)
+                    } else {
+                        ProfileGraph(distance: ride.routeDistance, world: ride.world).frame(height: 52)
+                    }
                 }.padding(14).frame(width: 390).desktopCard(prefs.opacity)
             }
             if items.contains(.mission), ride.source == .bluetooth,

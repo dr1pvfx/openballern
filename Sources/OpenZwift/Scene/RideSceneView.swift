@@ -13,8 +13,22 @@ final class RideSceneView: MTKView, MTKViewDelegate {
             // Reimporting a route can improve its elevation without changing
             // the shared route ID. Refresh its geometry in that case too.
             guard world != oldValue || world.track !== oldValue.track else { return }
+            if oldValue.track?.isRoaming == true { frameState.roam = nil }
             frameState.world = world
             frameState.slope = Float(world.grade(at:frameState.distance)/100)
+            needsDisplay = true
+        }
+    }
+    var roam: RoamPose? {
+        get { frameState.roam }
+        set {
+            if let p = newValue {
+                guard length_squared(p.xy).isFinite, p.elevation.isFinite, p.bearing.isFinite,
+                      p.grade.isFinite, p.curvature.isFinite else { return }
+                if let old = frameState.roam, old.xy == p.xy, old.elevation == p.elevation,
+                   old.bearing == p.bearing, old.grade == p.grade, old.curvature == p.curvature { return }
+            } else if frameState.roam == nil { return }
+            frameState.roam = newValue
             needsDisplay = true
         }
     }
@@ -62,7 +76,7 @@ final class RideSceneView: MTKView, MTKViewDelegate {
     /// Reuse the active camera projection, including the lap seam. Cull labels
     /// that would collide with the dashboard, the local rider or another name.
     func tags(in size: CGSize, workout: Bool) -> [Tag] {
-        guard !pack.isEmpty, cameraMode != 4, size.width >= 620, size.height >= 400 else { return [] }
+        guard !frameState.isRoaming, !pack.isEmpty, cameraMode != 4, size.width >= 620, size.height >= 400 else { return [] }
         let projection = frameState.transforms(Float(size.width / size.height)).0.projection
         var tags = [Tag]()
         for rider in pack.sorted(by: { $0.gap < $1.gap }) where (0.5...38).contains(rider.gap) {
@@ -180,7 +194,7 @@ final class RideSceneView: MTKView, MTKViewDelegate {
                 phase: Double = 0.92, effort: Double = 0.5) {
         let now = CACurrentMediaTime()
         defer { lastTime = now }
-        if frameState.distance == distance, speed == 0, cadence == 0, frameState.cadence == 0 { return }
+        if frameState.distance == distance, speed == 0, frameState.speed == 0, cadence == 0, frameState.cadence == 0 { return }
         let dt = min(now - (lastTime ?? now), 0.1)
         frameState.phase = Float(phase)
         frameState.effort = Float(min(2, max(0, effort)))
@@ -248,6 +262,7 @@ enum RiderMotion {
 
 private struct RideCamera {
     var scenery: RealScenerySnapshot?
+    var roam: RoamPose?
     var weather: RideWeather?
     var world: RideWorld = .azure
     var pack = [PackPose]()
@@ -269,10 +284,11 @@ private struct RideCamera {
     var ghost: LapGhostPose?
     var focus = StudioFocus.full
     var azimuth: Float = 1.16
+    var isRoaming: Bool { world.track?.isRoaming == true }
     var meters: Float { Float(world.track == nil ? distance.truncatingRemainder(dividingBy: world.length) : distance) }
 
     func ghostJoints() -> [simd_float4x4]? {
-        guard mode != 3, let ghost, ghost.phase.isFinite, ghost.cadence.isFinite,
+        guard mode != 3, !isRoaming, let ghost, ghost.phase.isFinite, ghost.cadence.isFinite,
               ghost.speed.isFinite else { return nil }
         let gap = ghost.distance - distance
         guard (-7...100).contains(gap) else { return nil }
@@ -320,20 +336,23 @@ private struct RideCamera {
 
     func transforms(_ aspect: Float) -> (SceneFrame, [simd_float4x4]) {
         if mode == 3 { return showroom(aspect) }
-        let r = world.sample(meters)
+        let steering = isRoaming ? roam : nil
+        let r = steering?.roadPoint ?? world.sample(meters)
         let fwd = r.forward
-        let rider = r.point(1.48)
+        let rider = isRoaming ? r.p : r.point(1.48)
         let terrainUp = normalize(cross(r.right, fwd))
-        let ahead = world.sample(meters + 5)
-        let bend = dot(ahead.forward, r.right) / 5
-        let lean = min(0.23,max(-0.23,bend * speed * speed / 9.81))
+        let bend: Float
+        if isRoaming { bend = Float(steering?.curvature ?? 0) }
+        else { bend = dot(world.sample(meters+5).forward,r.right) / 5 }
+        let load = bend * speed * speed / 9.81
+        let lean = isRoaming ? min(0.43,max(-0.43,atan(load))) : min(0.23,max(-0.23,load))
         let bike = pose(rider, x:r.right, y:terrainUp, z:-fwd) * spin(-lean,south)
         let wide = mode == 1, cockpit = mode == 2, profile = mode == 4
         let back: Float = cockpit ? -0.61 : (wide ? 7.6 : 5.32)
         let height: Float = cockpit ? 1.56 : (wide ? 3.24 : 2.13)
         let side: Float = wide ? -2.35 : (cockpit ? 0 : -0.72)
         // Stay just inside the road edge, away from guardrails and trees.
-        let eye: V3, look: V3
+        var eye: V3, look: V3
         if profile {
             let offset = r.right * Float(2.15) - fwd * Float(0.28)
             eye = rider + offset + terrainUp * Float(1.03)
@@ -343,7 +362,25 @@ private struct RideCamera {
             eye = rider - fwd*back + r.right*side + terrainUp*height
             let h = normalize(cross(up,r.right))
             let pitch: Float = cockpit ? 0.044 : (wide ? 0.153 : 0.105)
-            look = normalize(h + up*(slope - pitch) + r.right*(bend*1.6-side/(wide ? 9 : 5.5)))
+            let incline = steering.map { Float($0.grade/100) } ?? slope
+            let turn = isRoaming ? min(0.16,max(-0.16,bend*1.6)) : bend*1.6
+            look = normalize(h + up*(incline - pitch) + r.right*(turn-side/(wide ? 9 : 5.5)))
+        }
+        let surface = isRoaming && scenery?.trackID == world.track?.id ? scenery?.roamSurface : nil
+        if let surface, !cockpit {
+            // Pull in and lift the chase camera before a turn would put it
+            // inside a building. The rider's true position never changes.
+            let offset = eye-rider
+            let count = max(1,Int(ceil(length(offset)/0.38)))
+            for i in 1...count {
+                let p = rider+offset*(Float(i)/Float(count))
+                if surface.insideBuilding(SceneryPoint(Double(p.x),-Double(p.z))) {
+                    let t = max(0,Float(i-1)/Float(count)-0.055)
+                    eye = rider + offset*t + up*(3.25*(1-t))
+                    look = normalize(rider + up*0.91 + fwd*0.25 - eye)
+                    break
+                }
+            }
         }
         let right = normalize(cross(look,up))
         let above = cross(right,look)
@@ -367,7 +404,11 @@ private struct RideCamera {
                                eye: .init(eye,1), sun: .init(sun,time),
                                across: .init(right*(tangent*aspect),0), above: .init(above*tangent,RiderMotion.blink(at: time)),
                                forward: .init(look,0))
-        let horizon = pose(.init(eye.x,0,eye.z))
+        // The GPX horizon is 55 m below the route. An anchor has no minimum
+        // elevation. Keep the floor under the wheels until the first map
+        // arrives, then below even a steep valley or a below-sea-level ride.
+        let horizonY: Float = isRoaming ? rider.y + (surface == nil ? 54.99 : -480) : 0
+        let horizon = pose(.init(eye.x,horizonY,eye.z))
         var joints = [matrix_identity_float4x4, horizon, horizon, horizon]
         joints += Cyclist.skeleton(bike, phase: phase, roll: Float(distance / Double(model.fit.wheelRadius)),
                                    activity: min(1.6,cadence/90), model: model, effort: effort, body: body,
@@ -539,7 +580,7 @@ private final class RideRenderer {
         }
         let block = Int(floor(state.meters / Float(Coast.block)))
         let range = (block-1)...(block+5)
-        if state.mode != 3 && activeBlock != block {
+        if state.mode != 3 && !state.isRoaming && activeBlock != block {
             activeBlock = block
             terrain = terrain.filter { range.contains($0.key) }
             for i in range where terrain[i] == nil {
@@ -566,7 +607,7 @@ private final class RideRenderer {
             }
         }
         var carBones = [simd_float4x4]()
-        if state.mode != 3, let pass = state.traffic {
+        if state.mode != 3, !state.isRoaming, let pass = state.traffic {
             if carMesh?.car != pass.car {
                 carMesh = Batch(gpu,pass.car.mesh()).map { (pass.car,$0) }
             }
@@ -633,7 +674,7 @@ private final class RideRenderer {
             }
             var builtDesign = false
             var peerFrame = frame
-            for rider in state.pack {
+            for rider in state.pack where !state.isRoaming {
                 if let kit = rider.kit, designs[rider.id] == nil, !builtDesign {
                     builtDesign = true
                     if let batch = Batch(gpu,Cyclist.mesh(kit:kit)) { designs[rider.id] = (kit,batch) }

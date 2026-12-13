@@ -54,6 +54,7 @@ final class BikeDevices: NSObject, ObservableObject {
     var onGearResponse: ((Int) -> Void)?
     private var shiftSent: (when: Double, target: TrainerControl.Target)?
     var onShift: ((Int) -> Void)?
+    var onSteer: ((Int) -> Void)?
 
     private var central: CBCentralManager?
     private var peripherals: [UUID: CBPeripheral] = [:]
@@ -450,6 +451,7 @@ extension BikeDevices: @preconcurrency CBPeripheralDelegate {
             }
             click = ClickSession(peripheral: peripheral, model: models[peripheral.identifier] ?? .unknown,
                 onShift: { [weak self] in self?.onShift?($0) },
+                onSteer: { [weak self] in self?.onSteer?($0) },
                 onStatus: { [weak self] in self?.status = $0 })
         }
         for service in services {

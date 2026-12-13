@@ -9,71 +9,103 @@ struct TrackMapView: View {
     var overview = false
     var streets = [[SIMD2<Double>]]()
     var others = [RealLocation]()
+    var roam: RoamState?
 
     var body: some View {
         Canvas { context,size in
+            draw(&context, size: size)
+        }.background(sea).clipShape(RoundedRectangle(cornerRadius:10))
+    }
+
+    private func draw(_ context: inout GraphicsContext, size: CGSize) {
+        let here: SIMD2<Double>, forward: SIMD2<Double>
+        var points = [SIMD2<Double>]()
+        var showFinish = false
+        if track.isRoaming {
+            guard let roam else { return }
+            here = roam.pose.xy
+            forward = roam.pose.forward
+            // Free roam has no route polyline. Draw only the ridden trail,
+            // including the latest portion since its last recorded point.
+            points = roam.trail
+        } else {
             let pos = track.sample(Float(distance))
-            func xy(_ p: SIMD3<Float>) -> SIMD2<Double> { SIMD2(Double(p.x),-Double(p.z)) }
-            let here = xy(pos.p)
-            var center = here
-            var scale = min(size.width/460,size.height/255)
-            var points = [SIMD2<Double>]()
+            here = .init(Double(pos.p.x), -Double(pos.p.z))
+            forward = .init(Double(pos.forward.x), -Double(pos.forward.z))
             let from = overview ? 0 : max(0,distance-850)
             let to = overview ? track.length : min(track.length,distance+850)
             let steps = min(1800,max(8,Int((to-from)/4)))
-            for i in 0...steps { points.append(xy(track.sample(Float(from+(to-from)*Double(i)/Double(steps))).p)) }
-            if overview {
-                var low = here, high = here
-                for p in points { low = simd_min(low,p); high = simd_max(high,p) }
-                center = (low+high)*0.5
-                scale = min((size.width-35)/max(10,high.x-low.x),(size.height-29)/max(10,high.y-low.y))
+            for i in 0...steps {
+                points.append(track.roadXY(at: from+(to-from)*Double(i)/Double(steps)))
             }
-            func project(_ p: SIMD2<Double>) -> CGPoint {
-                CGPoint(x:size.width*0.5+(p.x-center.x)*scale,y:size.height*0.5-(p.y-center.y)*scale)
+            showFinish = to == track.length
+        }
+        var center = here
+        var scale = min(size.width/460,size.height/255)
+        if overview {
+            var low = here, high = here
+            for p in points { low = simd_min(low,p); high = simd_max(high,p) }
+            center = (low+high)*0.5
+            scale = min((size.width-35)/max(10,high.x-low.x),(size.height-29)/max(10,high.y-low.y))
+            if track.isRoaming { scale = min(scale, size.height / 120) }
+        }
+        func project(_ p: SIMD2<Double>) -> CGPoint {
+            CGPoint(x:size.width*0.5+(p.x-center.x)*scale,y:size.height*0.5-(p.y-center.y)*scale)
+        }
+        var grid = Path()
+        let step = max(25,pow(10,ceil(log10(26/max(0.001,scale))))*scale*0.5)
+        let origin = project(.zero)
+        for x in stride(from:origin.x.truncatingRemainder(dividingBy:step),through:size.width,by:step) {
+            grid.move(to:CGPoint(x:x,y:0)); grid.addLine(to:CGPoint(x:x,y:size.height))
+        }
+        for y in stride(from:origin.y.truncatingRemainder(dividingBy:step),through:size.height,by:step) {
+            grid.move(to:CGPoint(x:0,y:y)); grid.addLine(to:CGPoint(x:size.width,y:y))
+        }
+        context.stroke(grid,with:.color(.white.opacity(0.06)),lineWidth:1)
+        var roads = Path()
+        for road in streets {
+            guard let p = road.first else { continue }
+            roads.move(to:project(p))
+            for q in road.dropFirst() { roads.addLine(to:project(q)) }
+        }
+        context.stroke(roads,with:.color(Color(red:0.26,green:0.38,blue:0.47)),lineWidth:1.75)
+        var path = Path()
+        path.addLines(points.map(project))
+        if track.isRoaming && !points.isEmpty { path.addLine(to: project(here)) }
+        for (color,width) in [(Paint.ink,6.0),(Paint.mint,3.0)] {
+            context.stroke(path,with:.color(color),style:StrokeStyle(lineWidth:width,lineCap:.round,lineJoin:.round))
+        }
+        func dot(_ p: CGPoint,_ color: Color,_ r: Double) {
+            let pin = Path(ellipseIn:CGRect(x:p.x-r,y:p.y-r,width:r*2,height:r*2))
+            context.fill(pin,with:.color(color))
+            context.stroke(pin,with:.color(.white),lineWidth:1.5)
+        }
+        if showFinish, let last = points.last { dot(project(last),.black,4.5) }
+        for friend in others {
+            let point = project(track.project(latitude:friend.latitude,longitude:friend.longitude))
+            dot(point,Color.purple,5)
+            if size.width > 330 {
+                context.draw(Text(String(friend.name.prefix(15))).font(.system(size:12,weight:.bold)).foregroundColor(.white),at:CGPoint(x:point.x,y:point.y-14))
             }
-            var grid = Path()
-            let step = max(25,pow(10,ceil(log10(26/max(0.001,scale))))*scale*0.5)
-            let origin = project(.zero)
-            for x in stride(from:origin.x.truncatingRemainder(dividingBy:step),through:size.width,by:step) {
-                grid.move(to:CGPoint(x:x,y:0)); grid.addLine(to:CGPoint(x:x,y:size.height))
-            }
-            for y in stride(from:origin.y.truncatingRemainder(dividingBy:step),through:size.height,by:step) {
-                grid.move(to:CGPoint(x:0,y:y)); grid.addLine(to:CGPoint(x:size.width,y:y))
-            }
-            context.stroke(grid,with:.color(.white.opacity(0.06)),lineWidth:1)
-            var roads = Path()
-            for road in streets {
-                guard let p = road.first else { continue }
-                roads.move(to:project(p))
-                for q in road.dropFirst() { roads.addLine(to:project(q)) }
-            }
-            context.stroke(roads,with:.color(Color(red:0.26,green:0.38,blue:0.47)),lineWidth:1.75)
-            var path = Path()
-            path.addLines(points.map(project))
-            for (color,width) in [(Paint.ink,6.0),(Paint.mint,3.0)] {
-                context.stroke(path,with:.color(color),style:StrokeStyle(lineWidth:width,lineCap:.round,lineJoin:.round))
-            }
-            func dot(_ p: CGPoint,_ color: Color,_ r: Double) {
-                let pin = Path(ellipseIn:CGRect(x:p.x-r,y:p.y-r,width:r*2,height:r*2))
-                context.fill(pin,with:.color(color))
-                context.stroke(pin,with:.color(.white),lineWidth:1.5)
-            }
-            if to == track.length { dot(project(points.last!),.black,4.5) }
-            for friend in others {
-                let point = project(track.project(latitude:friend.latitude,longitude:friend.longitude))
-                dot(point,Color.purple,5)
-                if size.width > 330 {
-                    context.draw(Text(String(friend.name.prefix(15))).font(.system(size:12,weight:.bold)).foregroundColor(.white),at:CGPoint(x:point.x,y:point.y-14))
-                }
-            }
-            let current = project(here)
+        }
+        let current = project(here)
+        if track.isRoaming {
+            var arrow = Path()
+            arrow.addLines([CGPoint(x:0,y:-13), CGPoint(x:8,y:9), CGPoint(x:0,y:5), CGPoint(x:-8,y:9)])
+            arrow.closeSubpath()
+            let transform = CGAffineTransform(translationX: current.x, y: current.y)
+                .rotated(by: atan2(forward.x, forward.y))
+            arrow = arrow.applying(transform)
+            context.fill(arrow, with: .color(Paint.orange))
+            context.stroke(arrow, with: .color(.white), style: StrokeStyle(lineWidth: 1.8, lineJoin: .round))
+        } else {
             dot(current,Paint.orange,6)
-            let arrow = CGPoint(x:current.x+Double(pos.forward.x)*12,y:current.y+Double(pos.forward.z)*12)
+            let arrow = CGPoint(x:current.x+forward.x*12,y:current.y-forward.y*12)
             var line = Path()
             line.move(to:current); line.addLine(to:arrow)
             context.stroke(line,with:.color(.white),style:StrokeStyle(lineWidth:2,lineCap:.round))
-            context.draw(Text("N").font(.system(size:10,weight:.bold)).foregroundColor(Paint.dim),at:CGPoint(x:size.width-12,y:12))
-        }.background(sea).clipShape(RoundedRectangle(cornerRadius:10))
+        }
+        context.draw(Text("N").font(.system(size:10,weight:.bold)).foregroundColor(Paint.dim),at:CGPoint(x:size.width-12,y:12))
     }
 }
 
@@ -132,7 +164,7 @@ struct RideAtlas: View {
     @State private var tab = 0
 
     var body: some View {
-        let p = track.coordinate(at:game.ride.routeDistance)
+        let p = game.ride.location ?? track.coordinate(at:game.ride.routeDistance)
         let me = RealLocation(id:"me",name:"You",latitude:p.latitude,longitude:p.longitude,trackID:track.id)
         let rows = [me]+online.locations
         VStack(spacing:13) {
@@ -141,7 +173,8 @@ struct RideAtlas: View {
                 Spacer()
                 ForEach(0..<3,id:\.self) { i in
                     Button { tab = i } label: {
-                        Text(["Nearby","Route","World"][i]).fontWeight(.semibold).padding(.horizontal,15).frame(height:30).tile(tab == i)
+                        Text(["Nearby",track.isRoaming ? "Recent trail" : "Route","World"][i])
+                            .fontWeight(.semibold).padding(.horizontal,15).frame(height:30).tile(tab == i)
                     }.buttonStyle(.plain)
                 }
                 Spacer()
@@ -151,7 +184,7 @@ struct RideAtlas: View {
                 if tab == 2 { EarthMap(markers:rows,selected:selected) }
                 else {
                     TrackMapView(track:track,distance:game.ride.routeDistance,overview:tab == 1,
-                                 streets:scenery.snapshot?.mapRoads ?? [],others:online.locations)
+                                 streets:scenery.snapshot?.mapRoads ?? [],others:online.locations,roam:game.ride.roam)
                 }
                 VStack(alignment:.leading,spacing:9) {
                     Text(online.shareLocation ? "ROOM  ·  "+online.roomLabel : "PRIVATE VIEW").captionStyle(Paint.mint)
@@ -165,7 +198,7 @@ struct RideAtlas: View {
                                         Spacer()
                                     }
                                     Text(String(format:"%.4f°, %.4f°",user.latitude,user.longitude)).digits(12).foregroundStyle(Paint.dim)
-                                    Text(user.trackID == track.id ? track.name : "Another GPX route").font(.caption).lineLimit(1)
+                                    Text(user.trackID == track.id ? track.name : "Another ride").font(.caption).lineLimit(1)
                                 }.padding(9).tile(user.id == selected)
                             }.buttonStyle(.plain)
                         }
@@ -179,12 +212,26 @@ struct RideAtlas: View {
                     }
                 }.frame(width:193)
             }
-            HStack {
-                Text(track.name).fontWeight(.bold).lineLimit(1)
-                Spacer()
-                Text(String(format:"%.2f km left  ·  %d W",(track.length-game.ride.routeDistance)/1000,game.ride.watts)).digits(14)
+            if let roam = game.ride.roam {
+                HStack(spacing: 12) {
+                    RoamCompass(degrees: roam.pose.bearing * 180 / .pi, size: 44)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(roam.status).fontWeight(.bold).lineLimit(1)
+                        Text("← → or A / D to steer  ·  X to brake").font(.caption).foregroundStyle(Paint.dim)
+                    }
+                    Spacer()
+                    Text(RoamCompass.label(roam.pose.bearing * 180 / .pi)).digits(15).foregroundStyle(Paint.mint)
+                    Text(String(format: "%.2f km ridden  ·  %.0f m elevation",game.ride.distance/1000,roam.pose.elevation)).digits(14)
+                }
+            } else {
+                HStack {
+                    Text(track.name).fontWeight(.bold).lineLimit(1)
+                    Spacer()
+                    Text(String(format:"%.2f km left  ·  %d W",(track.length-game.ride.routeDistance)/1000,game.ride.watts)).digits(14)
+                }
+                ProfileGraph(distance:game.ride.routeDistance,world:.real(track)).frame(height:36)
             }
-            ProfileGraph(distance:game.ride.routeDistance,world:.real(track)).frame(height:36)
+            EarthCredits()
         }.padding(18).frame(width:792,height:452).glass(22)
     }
 }

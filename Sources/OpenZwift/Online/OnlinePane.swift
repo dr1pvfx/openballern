@@ -20,7 +20,10 @@ struct OnlinePane: View {
     private var invitation: some View {
         VStack(alignment: .leading, spacing: 13) {
             OnlineRoute(world: world)
-            if world.track != nil {
+            if world.track?.isRoaming == true {
+                summary("map.fill", "Ride on the same map", "Share a room code and opt in to show your virtual position to friends.")
+                summary("location.north.fill", "Steer independently", "Open the map with V. Group pacing and drafting require a shared route.")
+            } else if world.track != nil {
                 summary("person.3.fill", "Ride together", "Choose the same GPX route and room to see nearby riders. Your route ID and progress go online.")
                 summary("map.fill", "Friends on other routes", "Use a private room code and opt in each ride to share your virtual position.")
             } else {
@@ -82,7 +85,9 @@ struct OnlinePane: View {
                             if value.allSatisfy(\.isASCII) { online.room = value.uppercased() }
                         }
                 }
-                if (game.preview ? game.mode : game.ride.mode).isTest {
+                if world.track?.isRoaming == true {
+                    Text("Free roam · Individual pacing").foregroundStyle(Paint.dim).padding(.top, 6)
+                } else if (game.preview ? game.mode : game.ride.mode).isTest {
                     Text("Stay together is off for FTP tests.").foregroundStyle(Paint.dim).padding(.top, 6)
                 } else {
                     Toggle("Stay together", isOn: $online.banded).padding(.top, 6)
@@ -97,6 +102,8 @@ struct OnlinePane: View {
                     Text("Your next ride will be offline.")
                 } else if !game.preview {
                     Text("You’ll join this room at the start of your next ride.")
+                } else if world.track?.isRoaming == true {
+                    Text("Opt in to map sharing during setup. Anyone with the room code can join.")
                 } else if world.track != nil {
                     Text("Nearby riders share the same route. Anyone with your room code can join.")
                 } else {

@@ -44,7 +44,9 @@ final class Multiplayer: ObservableObject {
         return code.utf8.count == 16 && code.hasPrefix("OZE") &&
             code.utf8.dropFirst(3).allSatisfy { (65...90).contains($0) || (50...55).contains($0) }
     }
+    private var roaming = false
     private var friendAccess: Bool? {
+        guard !roaming else { return nil }
         guard identity?.guest == false, !inScheduledRide else { return nil }
         return allowFriendsToJoin
     }
@@ -153,6 +155,7 @@ final class Multiplayer: ObservableObject {
             shareLocation = false
             return
         }
+        roaming = ride.roam != nil
         mapRoom = room.uppercased()
         mapTrackID = mapRoom.isEmpty ? nil : ride.world.track?.id
         if mapTrackID == nil { shareLocation = false }
@@ -261,8 +264,8 @@ final class Multiplayer: ObservableObject {
         var tick = OnlineTick(ride:ride,paused:paused)
         tick.friends = friendAccess
         if state?.designs == true { tick.design = designSender.update(ride.rider) }
-        if sharing, state?.mapAvailable == true, let track = ride.world.track, track.id == mapTrackID {
-            let point = track.coordinate(at: ride.routeDistance)
+        if sharing, state?.mapAvailable == true, let track = ride.world.track, track.id == mapTrackID,
+           let point = ride.location {
             if (-90...90).contains(point.latitude), (-180...180).contains(point.longitude) {
                 tick.latitude = point.latitude
                 tick.longitude = point.longitude
@@ -308,6 +311,7 @@ final class Multiplayer: ObservableObject {
         }
         shareLocation = false
         mapRoom = ""
+        roaming = false
         mapTrackID = nil
         guard riding else { return }
         riding = false

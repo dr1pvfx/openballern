@@ -46,6 +46,7 @@ enum ClickModel {
 struct ClickButtons {
     let model: ClickModel
     private var held = (plus: false, minus: false)
+    fileprivate(set) var steering = 0
 
     init(model: ClickModel = .unknown) {
         self.model = model
@@ -65,6 +66,7 @@ struct ClickButtons {
                   (fields[1] ?? 0) <= 1, (fields[2] ?? 0) <= 1 else { return nil }
             plus = (fields[1] ?? 0) == 0
             minus = (fields[2] ?? 0) == 0
+            steering = 0
         } else {
             guard model != .v1, let mask = fields[1] else { return nil }
             // Active-low digital bitmap. The paired left anchor reports both
@@ -73,6 +75,9 @@ struct ClickButtons {
             // A peripheral already connected to macOS may lack advertisement
             // data, so its side can remain unknown even after a valid frame.
             minus = mask & 0x0100 == 0 || (model != .left && mask & 0x0020 == 0)
+            // The v2 left pod's arrows are separate from both shifters.
+            let left = mask & 0x01 == 0, right = mask & 0x04 == 0
+            steering = left == right ? 0 : (left ? -1 : 1)
         }
 
         defer { held = (plus, minus) }
@@ -152,6 +157,7 @@ final class ClickSession {
 
     private let peripheral: CBPeripheral
     private let onShift: (Int) -> Void
+    private let onSteer: (Int) -> Void
     private let onStatus: (String) -> Void
     private var buttons: ClickButtons
     private var writer: CBCharacteristic?
@@ -161,10 +167,12 @@ final class ClickSession {
     private var stopped = false
 
     init(peripheral: CBPeripheral, model: ClickModel = .unknown,
-         onShift: @escaping (Int) -> Void, onStatus: @escaping (String) -> Void) {
+         onShift: @escaping (Int) -> Void, onSteer: @escaping (Int) -> Void,
+         onStatus: @escaping (String) -> Void) {
         self.peripheral = peripheral
         self.buttons = ClickButtons(model: model)
         self.onShift = onShift
+        self.onSteer = onSteer
         self.onStatus = onStatus
     }
 
@@ -214,6 +222,7 @@ final class ClickSession {
         guard !stopped, started, subscriptions.contains(characteristic),
               let data = characteristic.value else { return }
         if data.starts(with: [0xff, 0x05]) {
+            releaseArrows()
             receiving = false
             onStatus("Click paused. Wake it or use the right pod.")
             return
@@ -222,7 +231,9 @@ final class ClickSession {
             onStatus("If silent, activate in Zwift or use the right pod")
             return
         }
+        let previous = buttons.steering
         guard let delta = buttons.receive(data) else { return }
+        if buttons.steering != previous { onSteer(buttons.steering) }
         if !receiving {
             receiving = true
             let singlePod = buttons.model == .right || (buttons.model == .unknown && data.first == 0x23)
@@ -231,8 +242,14 @@ final class ClickSession {
         if delta != 0 { onShift(delta) }
     }
 
+    private func releaseArrows() {
+        if buttons.steering != 0 { onSteer(0) }
+        buttons.steering = 0
+    }
+
     func stop() {
         stopped = true
+        releaseArrows()
         writer = nil
         subscriptions.removeAll()
     }

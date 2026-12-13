@@ -80,7 +80,7 @@ final class RealTrackStore: @unchecked Sendable {
     }
 
     func save(_ track: RealTrack) throws {
-        guard valid(track.id), valid(track.reverseID) else { throw RealTrackError.storage }
+        guard !track.isRoaming, valid(track.id), valid(track.reverseID) else { throw RealTrackError.storage }
         let fm = FileManager.default
         try fm.createDirectory(at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         let target = url(track.id)

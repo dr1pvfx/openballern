@@ -154,6 +154,7 @@ struct RideSummary: Identifiable, Codable {
     // Samples always start at zero. Retain the course position separately
     // so history can recover true start-line crossings from those samples.
     var routeOffset: Double? = nil
+    var freeRoam: Bool? = nil
     var course: RideWorld? = nil
     var courseName: String { routeName ?? world.name }
     var courseID: String { routeID.map { "gpx-" + $0 } ?? world.rawValue }
@@ -177,6 +178,27 @@ struct RideSummary: Identifiable, Codable {
 struct Ride {
     var rider: Rider
     let world: RideWorld
+    private(set) var roam: RoamState?
+    var location: GeoPoint? {
+        guard let track = world.track else { return nil }
+        if let roam {
+            guard roam.startFix != nil else { return nil }
+            return track.map.unproject(roam.pose.xy, elevation: roam.pose.elevation)
+        }
+        return track.coordinate(at: routeDistance)
+    }
+
+    mutating func installScenery(_ scene: RealScenerySnapshot?) {
+        guard let track = world.track, track.isRoaming else { return }
+        roam?.install(scene, track: track)
+        if roam?.ready == false { speed = 0 }
+    }
+
+    mutating func steer(_ value: Double, brake: Double) {
+        roam?.input(steer: value, brake: brake)
+    }
+
+    mutating func resetSteering() { roam?.resetInput() }
     let routeOffset: Double
     private(set) var sprint = SprintClock()
     var traffic = TrafficFlow()
@@ -238,9 +260,9 @@ struct Ride {
         guard let block = current, block.percent > 0 else { return nil }
         return block.watts(ftp: rider.ftp, bias: bias)
     }
-    var routeComplete: Bool { world.track != nil && distance >= world.length - routeOffset }
+    var routeComplete: Bool { roam == nil && world.track != nil && distance >= world.length - routeOffset }
     var finished: Bool { routeComplete || (!blocks.isEmpty && index >= blocks.count) }
-    var grade: Double { world.roadProfile(at: routeDistance).grade }
+    var grade: Double { roam?.pose.grade ?? world.roadProfile(at: routeDistance).grade }
     var meanPower: Int { elapsed > 0 ? Int((joules / elapsed).rounded()) : 0 }
     var inTest: Bool { (mode == .twenty && current?.percent == 0) || (mode == .ramp && index > 0 && !finished) }
 
@@ -248,6 +270,7 @@ struct Ride {
          world: RideWorld = .azure, routeOffset: Double = 0, ramp: RampProtocol = .standard,
          freeERG: Int? = nil) {
         self.world = world
+        roam = world.track?.roamStart.map(RoamState.init(start:))
         let start = routeOffset.isFinite ? max(0,routeOffset) : 0
         self.routeOffset = world.track == nil ? start.truncatingRemainder(dividingBy: world.length) : min(world.length,start)
         self.rider = rider
@@ -318,11 +341,16 @@ struct Ride {
     }
 
     private mutating func record() {
+        if roam != nil, let location { roam?.record(location) }
         points.append(RidePoint(second: Int(elapsed.rounded()), watts: watts, cadence: rpm, heart: heart, distance: distance,
                                 speed: speed, grade: grade, gear: target == nil ? gear : nil, erg: target))
     }
 
     func roadLoad(at position: Double, drafting: Bool = false) -> RoadLoad {
+        if let pose = roam?.pose {
+            let air = RoadAir(elevation: pose.elevation, weather: weather, heading: pose.bearing)
+            return physics.load(grade: pose.grade, air: air)
+        }
         let road = world.roadProfile(at:position)
         let conditions = world.track == nil ? nil : weather
         let air = RoadAir(elevation:road.elevation, weather:conditions,
@@ -334,6 +362,14 @@ struct Ride {
     /// tow cannot carry into a competitive sprint. The group speed target
     /// applies only in an explicitly banded ride.
     private mutating func move(seconds dt: inout Double, groupPace: Double, drafting: Bool) -> Double {
+        if roam != nil {
+            let load = roadLoad(at: routeDistance)
+            let path = roam!.step(road: load, speed: speed, power: Double(watts) * physics.efficiency,
+                                  dt: dt, ascent: &ascent)
+            speed = path.speed
+            brakeWatts = path.brakeWatts
+            return path.meters
+        }
         let racing = world.track == nil && (world.sprintStart - 50 ... world.sprintEnd).contains(lapDistance)
         let eligible = !mode.isTest && !racing && watts > 0 && (rpm ?? 0) > 0
         let banded = eligible && groupPace.isFinite && groupPace > 0
@@ -402,7 +438,7 @@ struct Ride {
         var dt = seconds
         // GPX bends and short elevation changes can span just a few metres.
         let stepLimit = world.track == nil ? 0.1 : 1.0/30.0
-        while dt > 1e-8 && !finished {
+        while dt > 1e-8 && !finished && roam?.ready != false {
             let remaining = current.map { Double($0.seconds) - blockElapsed } ?? .infinity
             var slice = min(dt, stepLimit, floor(elapsed) + 1 - elapsed, remaining)
             if source == .demo {
@@ -427,7 +463,7 @@ struct Ride {
             if source == .bluetooth && inTest {
                 assessment.measure(mode, power: sample.watts, duration: slice)
             }
-            if world.track != nil && movement >= toFinish {
+            if roam == nil && world.track != nil && movement >= toFinish {
                 distance = world.length - routeOffset
             } else {
                 distance += movement
@@ -440,10 +476,10 @@ struct Ride {
                     lapStart = crossing
                 }
             }
-            if trafficVisible && rider.trafficEnabled == true {
+            if roam == nil && trafficVisible && rider.trafficEnabled == true {
                 traffic.advance(slice, demo:source == .demo, moving:speed > 0.5 && watts > 0)
             }
-            ascent += max(0, world.elevation(at: routeDistance) - world.elevation(at: old))
+            if roam == nil { ascent += max(0, world.elevation(at: routeDistance) - world.elevation(at: old)) }
             joules += Double(watts) * slice
             peak = max(peak, watts)
             elapsed += slice
@@ -467,6 +503,7 @@ struct Ride {
                     customWorkout: customWorkout, analytics: RideAnalytics(points: points, world: world, routeOffset: routeOffset),
                     routeID: world.track?.id, routeName: world.track?.name, routeLength: world.track?.length,
                     routeOffset: routeOffset > 0 ? routeOffset : nil,
+                    freeRoam: roam == nil ? nil : true,
                     course: world.track == nil ? world : nil, bestSprint: sprint.best, assisted: assisted,
                     trafficReports: traffic.reports > 0 ? traffic.reports : nil)
     }

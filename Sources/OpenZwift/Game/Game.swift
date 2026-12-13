@@ -27,6 +27,7 @@ enum Panel: String, CaseIterable {
 final class Game: ObservableObject {
     let devices = BikeDevices()
     let online = Multiplayer()
+    let roamControls = RoamControls()
     @Published var world: RideWorld = .azure
     let scenery = RealScenery()
     let conditions = LocalWeather()
@@ -49,10 +50,22 @@ final class Game: ObservableObject {
 
     private func updateEarth() {
         guard !previewOnly, let track = ride.world.track, liveEarth, result == nil else { return }
-        if !desktopActive { scenery.update(track:track,distance:ride.routeDistance,online:true) }
-        conditions.update(track:track,distance:ride.routeDistance)
+        if !desktopActive || ride.roam != nil {
+            scenery.update(track: track, distance: ride.routeDistance, online: true, roam: ride.roam?.pose)
+        }
+        installStreets()
+        guard ride.roam?.ready != false else { return }
+        conditions.update(track: track, distance: ride.routeDistance, location: ride.roam == nil ? nil : ride.location)
         ride.weather = conditions.current
     }
+
+    func installStreets() {
+        guard ride.roam != nil else { return }
+        let ready = ride.roam?.ready, status = ride.roam?.status
+        ride.installScenery(scenery.snapshot)
+        if ready != ride.roam?.ready || status != ride.roam?.status { objectWillChange.send() }
+    }
+
     private var pack = RiderPack()
     private(set) var drafting = false
     private var sprintRecord: Double = .infinity
@@ -75,15 +88,31 @@ final class Game: ObservableObject {
         save()
     }
 
+    /// The start point is session-only. Roaming requires explicit consent
+    /// in Real Life, and does not replace the rider's saved course.
+    func chooseRoam(_ start: RoamStart) {
+        guard preview, result == nil, let track = try? RealTrack(roam: start) else { return }
+        stopEarth()
+        online.shareLocation = false
+        liveEarth = true
+        mode = .free
+        world = .real(track)
+        ride = Ride(rider: library.rider, source: .demo, mode: .free, world: world)
+        pedalClock = PedalClock()
+        panel = .setup
+    }
+
     func chooseWorld(_ choice: RideWorld) {
-        guard preview else { return }
+        guard preview, choice.track?.isRoaming != true else { return }
+        if ride.roam != nil { liveEarth = false }
         if world != choice || choice.track != nil {
             stopEarth()
             online.shareLocation = false
         }
         var rider = library.rider
         rider.preferredWorld = choice
-        saveRider(rider)
+        guard saveRider(rider) else { return }
+        world = choice
         ride = Ride(rider: rider, source: .demo, mode: .free, world: choice)
         pedalClock = PedalClock()
         panel = .setup
@@ -133,6 +162,7 @@ final class Game: ObservableObject {
     @Published var panel: Panel? {
         didSet {
             guard panel != oldValue else { return }
+            resetSteering()
             bikeAudio.stop()
             coach.stopPreview()
         }
@@ -197,16 +227,36 @@ final class Game: ObservableObject {
         world = course
         ride = Ride(rider: library.rider, source: .demo, mode: .free, world: course)
         problem = error
+        devices.onSteer = { [weak self] value in
+            guard let self, self.canSteer else { return }
+            self.roamControls.steerClick(value)
+        }
         devices.onShift = { [weak self] direction in
             guard let self else { return }
             self.clickStatus = direction > 0 ? "+  Harder" : "−  Easier"
+            if self.canSteer && self.roamControls.clickSteering {
+                self.roamControls.click(direction)
+                return
+            }
             guard self.ride.source == .bluetooth else { return }
             self.shift(direction)
         }
     }
 
     var active: Bool { panel == nil && result == nil && !paused }
-    var canStart: Bool {
+    var canSteer: Bool { active && !preview && ride.roam?.ready == true && !ride.finished }
+    private func resetSteering() {
+        roamControls.reset()
+        ride.resetSteering()
+    }
+    private func sampleSteering() {
+        guard canSteer else { return }
+        let input = roamControls.sample()
+        ride.steer(input.steer, brake: input.brake)
+    }
+
+    var canStart: Bool { inputReady && (ride.roam == nil || (liveEarth && ride.roam?.ready == true)) }
+    var inputReady: Bool {
         source != .bluetooth || (devices.trainerName != nil && devices.canControl)
     }
     var inputLabel: String {
@@ -217,6 +267,10 @@ final class Game: ObservableObject {
     }
     func advancePreview(seconds: Double) {
         guard ride.source == .demo else { return }
+        if ride.roam != nil {
+            guard canSteer else { return }
+            sampleSteering()
+        }
         ride.advance(seconds: seconds, sample: SensorSample(), trafficVisible: !desktopActive && !preview)
     }
 
@@ -262,6 +316,11 @@ final class Game: ObservableObject {
     }
 
     private func previewRide() {
+        resetSteering()
+        if ride.roam != nil {
+            liveEarth = false
+            online.shareLocation = false
+        }
         preview = true
         rewards = nil
         wasPaused = false
@@ -275,11 +334,18 @@ final class Game: ObservableObject {
     /// Only start from an explicit confirmation on the Friends tab. A late
     /// network reply must never take over a ride or request trainer control.
     func start(join: RideJoin? = nil) {
-        guard preview, canStart, result == nil else { return }
+        guard preview, inputReady, result == nil else { return }
+        // A map update can arrive between rendering the start button and
+        // pressing it. Recheck the surface before acquiring trainer control.
+        if join == nil && ride.roam != nil {
+            installStreets()
+            guard liveEarth, canStart else { return }
+        }
         if let join {
             guard panel == .friends, online.identity?.guest == false, !online.riding else { return }
-            stopEarth()
             guard online.apply(join) else { return }
+            if ride.roam != nil { liveEarth = false }
+            stopEarth()
             world = join.world
         }
         devices.stopScan()
@@ -291,6 +357,8 @@ final class Game: ObservableObject {
         ride = Ride(rider: library.rider, source: source, mode: mode, workout: selected, world: world,
                     routeOffset: join?.distance ?? 0, ramp: rampProtocol,
                     freeERG: startFreeERG ? freeERGStartWatts : nil)
+        if ride.roam != nil { ride.installScenery(scenery.snapshot) }
+        resetSteering()
         startFreeERG = false
         chosenERG = nil
         sprintRecord = source == .demo ? .infinity : library.history.filter {
@@ -325,6 +393,8 @@ final class Game: ObservableObject {
 
     func pause() {
         guard panel == nil, result == nil else { return }
+        if paused && ride.roam?.ready == false { flash("Waiting for streets to load"); return }
+        resetSteering()
         if paused && usesControl && !devices.controlling {
             if !devices.canControl { flash("Reconnect the trainer in Devices"); return }
             requestedAt = ProcessInfo.processInfo.systemUptime
@@ -398,6 +468,7 @@ final class Game: ObservableObject {
 
     func finish() {
         guard result == nil else { return }
+        resetSteering()
         horn.stop()
         bikeAudio.stop()
         scene?.traffic = nil
@@ -416,7 +487,7 @@ final class Game: ObservableObject {
             let before = progress
             do {
                 if previewOnly { library.appendRide(summary, points: ride.points) }
-                else { try library.record(summary, points: ride.points, track:ride.world.track) }
+                else { try library.record(summary, points: ride.points, track: ride.world.track, roam: ride.roamTrace) }
             }
             catch {
                 let message = library.history.first?.id == summary.id
@@ -519,6 +590,8 @@ final class Game: ObservableObject {
         }
         if library.active != rider.id {
             rampProtocol = .standard
+            resetSteering()
+            roamControls.clickSteering = false
             liveEarth = false
             coach.enabled = false
             online.reset()
@@ -527,7 +600,7 @@ final class Game: ObservableObject {
         }
         library = next
         if preview {
-            world = rider.preferredWorld ?? .azure
+            if ride.roam == nil || ride.rider.id != rider.id { world = rider.preferredWorld ?? .azure }
             if ride.world == world { ride.updatePreviewRider(rider) }
             else { ride = Ride(rider: rider, source: .demo, mode: .free, world: world) }
         }
@@ -597,7 +670,17 @@ final class Game: ObservableObject {
             online.tick(ride: ride, paused: !active || spinningUp)
         }
         updateEarth()
-        if !active { updateScene(moving: false); return }
+        if !active || (preview && ride.roam != nil) {
+            updateScene(moving: false)
+            return
+        }
+        if ride.roam?.ready == false {
+            pause()
+            flash("Map coverage lost · Resume when ready")
+            updateScene(moving: false)
+            return
+        }
+        sampleSteering()
         if gap > 2 && !preview { pause(); flash("Ride paused after interruption"); return }
         let dt = min(1, max(0, gap))
         var sample = SensorSample()
@@ -655,7 +738,7 @@ final class Game: ObservableObject {
             coach.suspend()
             stall("Power lost · Check Devices, then resume")
         } else {
-            let together = !preview && online.riding && !ride.mode.isTest
+            let together = !preview && online.riding && !ride.mode.isTest && ride.roam == nil
             drafting = together && !online.banded && (ride.world.track != nil || ride.lapDistance < ride.world.sprintStart - 50 ||
                 ride.lapDistance > ride.world.sprintEnd) && ride.watts > 0 && online.riders.contains {
                     $0.demo == (ride.source == .demo) && $0.speed > 1 && (2...12).contains($0.gap(from: ride.routeDistance, world: ride.world))
@@ -703,11 +786,12 @@ final class Game: ObservableObject {
         }
         guard !desktopActive else { return }
         scene?.world = ride.world
+        scene?.roam = ride.roam?.pose
         scene?.scenery = scenery.snapshot
         scene?.weather = ride.weather
         scene?.green = green
         scene?.traffic = !preview && result == nil && trafficEnabled ? ride.traffic.pass : nil
-        scene?.pack = pack.update(online.enabled && !preview && result == nil ? online.riders : [],
+        scene?.pack = pack.update(ride.roam == nil && online.enabled && !preview && result == nil ? online.riders : [],
                                   distance: ride.routeDistance, world: ride.world, now: now)
         scene?.cameraMode = camera
         scene?.ghost = ghost?.pose(lap: ride.routeLap, elapsed: ride.lapElapsed)

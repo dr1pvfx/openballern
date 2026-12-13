@@ -3,7 +3,7 @@ import Combine
 import simd
 
 /// Only immutable batches cross onto the display thread. The active view is
-/// refreshed after 135 m of travel, independently of the 60 Hz render clock.
+/// refreshed by route distance or displacement, independently of the 60 Hz clock.
 @MainActor
 final class RealScenery: ObservableObject {
     @Published private(set) var status = "GPX only"
@@ -11,27 +11,33 @@ final class RealScenery: ObservableObject {
     private let source = RealScenerySource()
     private var task: Task<Void,Never>?
     private var activeID: String?
-    private var lastDistance: Double?
-    private var displayedDistance: Double?
+    private var lastPosition: SceneryPoint?
+    private var displayedPosition: SceneryPoint?
+    private var latestPosition = SceneryPoint.zero
     private var earliest = Date.distantPast
     private var retry = Date.distantFuture
     private var revision = 0
 
-    func update(track: RealTrack, distance: Double, online: Bool) {
+    func update(track: RealTrack, distance: Double, online: Bool, roam: RoamPose? = nil) {
         guard online, distance.isFinite else { stop(); return }
         if activeID != track.id {
             stop()
             activeID = track.id
         }
         let current = min(track.length,max(0,distance))
-        let moved = abs(current-(lastDistance ?? current))
-        if let displayedDistance, abs(current-displayedDistance) > 325 {
+        // Backtracking and tight turns must not page new tiles each time the
+        // odometer rolls over. The anchor has no distance or route samples.
+        let position = track.isRoaming ? roam?.xy ?? .zero : SceneryPoint(current,0)
+        guard length_squared(position).isFinite else { return }
+        latestPosition = position
+        let moved = length(position-(lastPosition ?? position))
+        if let displayedPosition, length(position-displayedPosition) > (track.isRoaming ? 390 : 325) {
             // An outage, seeking or a long desktop-mode interval can leave
             // the entire previous patch behind the rider. Restore the GPX
             // verge until a valid area for the new position is ready.
             snapshot = nil
-            self.displayedDistance = nil
-            status = "GPX only"
+            self.displayedPosition = nil
+            status = track.isRoaming ? "Loading streets…" : "GPX only"
         }
         if task != nil && moved > 325 {
             task?.cancel()
@@ -39,24 +45,27 @@ final class RealScenery: ObservableObject {
         }
         guard task == nil else { return }
         let now = Date()
-        guard now >= earliest, lastDistance == nil || moved >= 135 || now >= retry else { return }
+        guard now >= earliest, lastPosition == nil || moved >= (track.isRoaming ? 110 : 135) || now >= retry else { return }
         revision &+= 1
         let request = revision
-        lastDistance = current
+        lastPosition = position
         earliest = now.addingTimeInterval(4)
-        if snapshot == nil { status = "Loading scenery…" }
+        if snapshot == nil { status = track.isRoaming ? "Loading streets…" : "Loading scenery…" }
         task = Task { [weak self,source] in
-            let scene = await source.load(track:track,distance:current,revision:request)
+            let scene = await source.load(track:track,distance:current,revision:request,roam:roam)
             guard !Task.isCancelled, let self, self.revision == request else { return }
             self.task = nil
-            if let scene {
-                self.displayedDistance = current
+            if let scene, !track.isRoaming || scene.roamSurface?.contains(self.latestPosition) == true {
+                self.displayedPosition = position
                 self.snapshot = scene
                 self.status = scene.description
                 self.retry = scene.partial ? Date().addingTimeInterval(45) : .distantFuture
             } else {
-                self.status = self.snapshot == nil ? "GPX only · offline" : "Scenery paused"
-                self.retry = Date().addingTimeInterval(45)
+                let offline = track.isRoaming ? "No streets loaded · retrying" : "GPX only · offline"
+                self.status = self.snapshot == nil ? offline : "Scenery paused"
+                // A slow partial response may no longer cover the rider.
+                // Retain the previous usable patch and page the current one.
+                self.retry = Date().addingTimeInterval(scene == nil ? 45 : 4)
             }
         }
     }
@@ -66,8 +75,8 @@ final class RealScenery: ObservableObject {
         task?.cancel()
         task = nil
         activeID = nil
-        lastDistance = nil
-        displayedDistance = nil
+        lastPosition = nil
+        displayedPosition = nil
         earliest = .distantPast
         retry = .distantFuture
         snapshot = nil
@@ -85,6 +94,7 @@ struct RealScenerySnapshot: Sendable {
     let description: String
     let partial: Bool
     let buildingCount: Int
+    private(set) var roamSurface: RoamSurface? = nil
 
     func segment(_ index: Int,track: RealTrack) -> (WorldMesh,Int) {
         Self.road(index,track:track,offline:track.id != trackID)
@@ -98,6 +108,7 @@ struct RealScenerySnapshot: Sendable {
     /// on bridges, at intersections, or when the map and GPS disagree.
     private static func road(_ index: Int,track: RealTrack,offline: Bool) -> (WorldMesh,Int) {
         var mesh = WorldMesh()
+        guard !track.isRoaming else { return (mesh,0) }
         mesh.vertices.reserveCapacity(9400)
         let start = Float(index)*100
         var a = track.sample(start)
@@ -223,17 +234,19 @@ actor RealScenerySource {
         return result
     }
 
-    func load(track: RealTrack,distance: Double,revision: Int) async -> RealScenerySnapshot? {
+    func load(track: RealTrack,distance: Double,revision: Int,roam: RoamPose? = nil) async -> RealScenerySnapshot? {
         if track.id != mapID {
             vectors.removeAll()
             mapID = track.id
         }
-        let point = track.coordinate(at:min(track.length,distance+90))
+        let point = track.isRoaming ? track.map.unproject(roam?.xy ?? .zero,elevation:0)
+                                    : track.coordinate(at:min(track.length,distance+90))
         guard abs(point.latitude) <= 85.051128 else { return nil }
         let maps = RealTileID.nearby(point,zoom:14,meters:495)
         let terrain = RealTileID.nearby(point,zoom:12,meters:770)
         var tiles = [RealTileID:RealHeightTile]()
         var features = [RealMapFeature]()
+        var coverage = Set<RealTileID>()
         var hasMap = false, partial = false
         unavailable = unavailable.filter { $0.value > Date() }
         let order = Array(maps.prefix(1))+terrain+Array(maps.dropFirst())
@@ -244,6 +257,7 @@ actor RealScenerySource {
                 if tile.z == 14 {
                     features += try await vector(tile,track:track)
                     hasMap = true
+                    coverage.insert(tile)
                 } else {
                     tiles[tile] = try await height(tile)
                 }
@@ -261,7 +275,10 @@ actor RealScenerySource {
             }
         }
         guard hasMap || !tiles.isEmpty, !Task.isCancelled else { return nil }
+        if track.isRoaming {
+            guard let center = maps.first, coverage.contains(center) else { return nil }
+        }
         return RealSceneryMesh.build(track:track,distance:distance,features:features,tiles:tiles,
-                                      mapped:hasMap,partial:partial,revision:revision)
+                                      mapped:hasMap,partial:partial,revision:revision,roam:roam,coverage:coverage)
     }
 }

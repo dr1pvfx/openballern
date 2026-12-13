@@ -1,8 +1,8 @@
 # openballern
 
-**0.1.1 alpha · Apple silicon · macOS 14+**
+**0.1.2 alpha · Apple silicon · macOS 14+**
 
-[Download the Mac app](https://github.com/dr1pvfx/openballern/releases/download/v0.1.1-alpha.2/openballern-macOS-arm64.zip) · [Website](https://ballern.finn.wtf) · [Build from source](#build-and-verification)
+[Download the Mac app](https://github.com/dr1pvfx/openballern/releases/download/v0.1.2-alpha.3/openballern-macOS-arm64.zip) · [Website](https://ballern.finn.wtf) · [Build from source](#build-and-verification)
 
 > Start with the offline demo. Early hardware tests exposed excessive trainer resistance. The revised controls still need verification on a physical trainer. See [First ride](#first-ride) before pairing.
 
@@ -38,6 +38,25 @@ Speed follows the [road cycling power balance](https://collections.lib.utah.edu/
 
 **Reference check.** At 200 W at the hub, 84 kg total, CdA 0.32 m² and Crr 0.004 in calm air at sea level, the model settles at 34.14 km/h on level ground, 15.01 km/h up 5% and 57.57 km/h down 5%. The stock 75 kg rider on the loaded Terra Race has gravel tyres and gives 33.36 km/h on the same flat road. The tests also compare force terms against the published example on pp. 290–291. The presets and grip budgets are estimates. Rider position, pressure, road condition, cornering technique and shelter can change outdoor results.
 
+## Real Life · Free roam
+
+1. Open **Ride setup → Real Life → Free roam**. Choose Hamburg, Berlin or Amsterdam, enter coordinates, or select a GPX first and use **Use GPX start**. That option takes only its first point and heading. To follow the full course automatically, stay on **GPX route**.
+2. Set the preferred heading. Turn on **Allow live scenery and weather**, then choose **Use free roam**. This sends nearby map and terrain tile requests and approximate virtual coordinates for weather. The app places you on the nearest mapped street within 260 m. Choose a different start if there is no street nearby.
+3. Choose **Start demo** to try steering without a trainer. For a recorded ride, choose Bluetooth and start with your usual gears or ERG target. Press **V** to see nearby streets, your recent trail or friends on the world map. **F** ends the ride. Free roam has no finish line.
+
+| Input | Steer | Brake |
+| --- | --- | --- |
+| Gamepad connected to macOS | Left stick or D-pad | Either trigger |
+| Keyboard | Hold ← / → or A / D | Hold X |
+| Zwift Click v2 | Dedicated left and right arrows | Use X |
+| Two-button Click | Enable **Zwift Click steering** for short − / + turns | Use X |
+
+Keep the ride window in focus and centre the stick after a pause. The Click shifts by default. When its two buttons steer, use ↑ / ↓ for gears or ERG and Shift+D for Devices. Braking slows the virtual bike and leaves the ERG target unchanged.
+
+The rider gently follows the street direction when you release steering near the centreline. You can turn at junctions, leave the road or turn around by holding the brake and steering at a stop. Mapped buildings and open water block travel. Bridges, paths and terrain depend on local coverage. If streets stop loading, the ride pauses at the edge of coverage. Resume once new tiles arrive.
+
+![Steering across Hamburg in free roam](Preview/Free-Roam.png)
+
 ## Real Life · GPX routes
 
 [Watch a Hamburg ride](Preview/Hamburg.mp4) · [Import screen](Preview/Real-Routes.png) · [Nearby roads](Preview/Real-Map.png) · [Friends map](Preview/World-Friends.png)
@@ -51,9 +70,9 @@ Speed follows the [road cycling power balance](https://collections.lib.utah.edu/
 
 ### Riding with friends
 
-For invite-only GPX rides see [Friends and group rides](#friends-and-group-rides). For a room you can share by code, join **Multiplayer** as a guest or with an account. Use the same nonempty alphanumeric room code and enable **Ride online**. Choose the same GPX file and direction to see each other on the road, cheer, draft or use **Stay together**. Different routes in the same room can still share map positions.
+For invite-only GPX rides see [Friends and group rides](#friends-and-group-rides). For a room you can share by code, join **Multiplayer** as a guest or with an account. Use the same nonempty alphanumeric room code and enable **Ride online**. Choose the same GPX file and direction to see each other on the road, cheer, draft or use **Stay together**. Different routes in the same room can still share map positions. Free roam uses this map sharing, with independent steering and pacing. Drafting, traffic events and scheduled group starts require a fixed course.
 
-Each rider opts in with **Share virtual position** in Free ride setup or **Share my position** on the expanded map. This displays up to 64 other sharing riders in the room. Selecting a rider highlights their location on the world map. Sharing suspends on pause and resets on finish. Anyone who knows an ordinary room code and can reach the server can join that room. Use a hard-to-guess code. The app uses your simulated position along the GPX, without accessing the Mac’s physical location.
+Each rider opts in with **Share virtual position** in Free ride setup or **Share my position** on the expanded map. This displays up to 64 other sharing riders in the room. Selecting a rider highlights their location on the world map. Sharing suspends on pause and resets on finish. Anyone who knows an ordinary room code and can reach the server can join that room. Use a hard-to-guess code. The app uses your simulated position on the GPX or your steered position in free roam. It never requests the Mac’s physical location.
 
 ### What stays local
 
@@ -145,7 +164,7 @@ The native game and Go server run independently. A server hosts the [landing pag
 | M / D | Ride menu / devices |
 | R / L | Choose a world in the demo / open Multiplayer |
 | J | Friends, live joins and scheduled rides |
-| I / V | Import or select a GPX in the demo / toggle the live map on a Real Life ride |
+| I / V | Choose GPX or free roam in the demo / toggle the live map on a Real Life ride |
 | P / G | Career / Garage |
 | B | Choose a bike |
 | O | Switch the moving demo or current ride to the desktop HUD |
@@ -321,9 +340,9 @@ Choose **Free ride → ERG target** and set a starting wattage, or switch during
 
 Recorded rides are saved under `~/Library/Application Support/OpenZwift` as a local library, CSV and FIT files. Activities include time, speed, distance, ascent, power, cadence and available heart rate. Demo sessions stay out of history. Saving a ride does not send it to either service.
 
-**Real Life** defaults to **Road cycling**. The mapped FIT uses the GPX route and elevation profile, includes the start and finish and follows only the section you rode, including reverse routes and mid-ride joins. Coordinates come from simulated progress on the course. The file identifies openballern as the source and labels the GPX trainer session. Your actual sensor samples and ride clock replace any data from the GPX creator. The eight built-in worlds and stationary efforts stay **Virtual cycling** without map coordinates.
+**Real Life** defaults to **Road cycling**. In free roam, the mapped FIT records the path you steered, with elevation. Keep this file if you want to share the route later. The CSV and history contain no coordinates to rebuild a free-roam map. For GPX rides, the mapped FIT uses the route and elevation profile, includes the start and finish and follows only the section you rode, including reverse routes and mid-ride joins. Coordinates come from simulated progress on the course. The file identifies openballern as the source and labels the indoor trainer session. Your actual sensor samples and ride clock replace any data from the GPX creator. The eight built-in worlds and stationary efforts stay **Virtual cycling** without map coordinates.
 
-- In the [Strava sheet](Preview/Real-Life-Strava.png), turn off **Include the ridden GPX route and elevation** to export without a map. Direct mapped uploads request [Only Me visibility](https://developers.strava.com/docs/reference/#api-Uploads-createUpload) and describe the indoor trainer effort. For a manual upload, choose **Only Me** in Strava. This keeps simulated times off public road leaderboards under [Strava’s virtual trainer guidance](https://support.strava.com/en-us/articles/15401857-virtual-trainer-activities-on-strava). Check the processed activity for Strava’s final classification and privacy settings.
+- In the [Strava sheet](Preview/Real-Life-Strava.png), turn off **Include the ridden GPX route and elevation** or **Include your steered path and elevation** to export without a map. Direct mapped uploads request [Only Me visibility](https://developers.strava.com/docs/reference/#api-Uploads-createUpload) and describe the indoor trainer effort. For a manual upload, choose **Only Me** in Strava. This keeps simulated times off public road leaderboards under [Strava’s virtual trainer guidance](https://support.strava.com/en-us/articles/15401857-virtual-trainer-activities-on-strava). Check the processed activity for Strava’s final classification and privacy settings.
 - On the Garmin button, the map icon indicates a mapped FIT. The adjacent menu offers **Virtual cycling without a map**. Garmin Connect applies its own privacy and activity settings.
 
 Mapped files use the suffix `-Real-Life.fit`. Older map-free FIT files and CSVs remain intact. History can rebuild a mapped file for a past GPX effort if the original route and CSV are available. If the track is missing, reimport the same GPX in the same direction or use the map-free option. Previously uploaded activities are unchanged.
@@ -364,6 +383,8 @@ swift test -c release
 ./scripts/build.sh
 open dist/openballern.app
 ```
+
+Run `dist/openballern.app/Contents/MacOS/openballern --roam-previews /tmp/openballern-roam` to test steering with live map data at the public Hamburg start. This performs network requests and uses synthetic rider input.
 
 Generate offline previews with `dist/openballern.app/Contents/MacOS/openballern --snapshots /tmp/openballern-previews`. Replace `--snapshots` with `--traffic-previews` to capture a reproducible pass, report and reward. The app uses synthetic data and a Metal-capable GPU. The test suite uses simulated device packets, a loopback OAuth callback and mock upload responses. Tests do not connect to real sensors or publish activities.
 

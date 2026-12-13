@@ -237,15 +237,15 @@ private struct JoinControl: View {
     let join: () -> Void
     var body: some View {
         Button {
-            if game.canStart { join() } else { game.open(.devices) }
+            if game.inputReady { join() } else { game.open(.devices) }
         } label: {
-            Label(waiting ? "Joining…" : title, systemImage: game.canStart ? "play.fill" : "antenna.radiowaves.left.and.right")
+            Label(waiting ? "Joining…" : title, systemImage: game.inputReady ? "play.fill" : "antenna.radiowaves.left.and.right")
                 .frame(maxWidth: .infinity)
         }.buttonStyle(Press(accent: true))
     }
 
     private var title: String {
-        if !game.canStart { return "Pair devices" }
+        if !game.inputReady { return "Pair devices" }
         if game.source == .demo { return "Join & start demo" }
         if game.mode == .free && game.startFreeERG { return "Join with ERG · \(game.freeERGStartWatts) W" }
         return game.mode == .free ? "Join & start free shifting" : "Join & start ERG"

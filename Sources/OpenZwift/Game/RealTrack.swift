@@ -68,6 +68,26 @@ final class RealTrack: Hashable, Identifiable, Sendable {
     let map: TrackMap
     let samples: [SIMD3<Double>]
     private let spacing: Double
+    let roamStart: RoamStart?
+    var isRoaming: Bool { roamStart != nil }
+
+    /// Projection only. A free-roam session has no route polyline or finish.
+    /// The random room identifier contains no information about the start.
+    init(roam: RoamStart) throws {
+        guard roam.valid else { throw RealTrackError.coordinates }
+        roamStart = roam
+        map = TrackMap(latitude: roam.latitude, longitude: roam.longitude)
+        name = "Free roam · " + roam.name
+        elevationNote = "Live terrain"
+        id = UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased()
+        reverseID = id
+        samples = []
+        length = 0
+        spacing = 0
+        ascent = 0
+        minElevation = 0
+        maxElevation = 0
+    }
 
     static func == (lhs: RealTrack, rhs: RealTrack) -> Bool { lhs.id == rhs.id }
     func hash(into hasher: inout Hasher) { hasher.combine(id) }
@@ -97,6 +117,7 @@ final class RealTrack: Hashable, Identifiable, Sendable {
     }
 
     init(name: String, note: String, map: TrackMap, ids: (String, String), length: Double, samples: [SIMD3<Double>]) throws {
+        roamStart = nil
         guard (20...500_000).contains(length), (6...125_001).contains(samples.count) else { throw RealTrackError.distance }
         let step = length / Double(samples.count - 1)
         guard (3.3...4.01).contains(step) else { throw RealTrackError.storage }
@@ -166,12 +187,16 @@ final class RealTrack: Hashable, Identifiable, Sendable {
         let right = simd_normalize(SIMD3<Float>(-f.z, 0, f.x))
         // Continue a little before and beyond the route for the camera,
         // road mesh and finish animation. Geographic lookups stay on course.
-        let extra = max(-500, min(500, distance - min(length, max(0, distance))))
+        let extra = isRoaming ? 0 : max(-500, min(500, distance - min(length, max(0, distance))))
         let p = SIMD3<Float>(point) + f * Float(extra)
-        return RoadPoint(p: p, forward: f, right: right, phase: Float(2 * .pi * distance / length))
+        return RoadPoint(p: p, forward: f, right: right, phase: isRoaming ? 0 : Float(2 * .pi * distance / length))
     }
 
     private func evaluate(_ meters: Double) -> (point: SIMD3<Double>, tangent: SIMD3<Double>, risePerMeter: Double) {
+        if let roamStart {
+            let a = roamStart.bearing * .pi / 180
+            return (.zero, .init(sin(a), 0, -cos(a)), 0)
+        }
         let u = (meters.isFinite ? max(0, min(length, meters)) : 0) / spacing
         let i = min(Int(u), samples.count - 2)
         let t = min(1.0, u - Double(i))

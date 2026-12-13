@@ -80,7 +80,7 @@ struct SetupPanel: View {
                 if !game.preview {
                     Button(game.usesControl ? "End & release  ·  Esc" : "Finish ride") { game.finish() }.buttonStyle(Press())
                     Spacer()
-                    if game.panel == .setup { TrafficControls(game:game) }
+                    if game.panel == .setup && game.ride.roam == nil { TrafficControls(game:game) }
                     else { Text(game.panel == .coach ? "Applies when you resume." : "Setup changes apply to your next ride.").foregroundStyle(Paint.dim) }
                     Spacer()
                     Button("Back to ride") { game.close() }.buttonStyle(Press(accent: true))
@@ -92,13 +92,18 @@ struct SetupPanel: View {
                     Toggle("Desktop HUD", isOn: $game.startOnDesktop).toggleStyle(.switch)
                         .help("Start directly over your desktop. Use the bike in the menu bar for controls.")
                     Divider().frame(height:22)
-                    TrafficControls(game:game)
+                    if game.ride.roam == nil { TrafficControls(game:game) }
                     Spacer()
-                    Button {
-                        if game.canStart { game.start() } else { game.open(.devices) }
-                    } label: {
-                        Label(game.canStart ? startTitle : "Pair devices", systemImage: game.canStart ? "play.fill" : "antenna.radiowaves.left.and.right")
-                    }.buttonStyle(Press(accent: true))
+                    if let roam = game.ride.roam, !roam.ready {
+                        RoamLoadStatus(scenery: game.scenery, status: roam.status)
+                        Button("Change start") { game.open(.realLife) }.buttonStyle(Press())
+                    } else {
+                        Button {
+                            if game.canStart { game.start() } else { game.open(.devices) }
+                        } label: {
+                            Label(game.canStart ? startTitle : "Pair devices", systemImage: game.canStart ? "play.fill" : "antenna.radiowaves.left.and.right")
+                        }.buttonStyle(Press(accent: true))
+                    }
                 }
             }
         }.padding(24).frame(width: 828, height: 610).glass(25)
@@ -208,7 +213,7 @@ private struct SetupPane: View {
                         .digits(15).foregroundStyle(Paint.mint)
                     Text("Resume and press E to switch control.").foregroundStyle(Paint.dim)
                 }
-                if game.world.track != nil && game.mode != .free {
+                if game.world.track?.isRoaming == false && game.mode != .free {
                     Text("GPX · Ends at route finish or plan end.").font(.system(size:12,weight:.medium)).foregroundStyle(Paint.mint)
                 }
                 switch game.source {
@@ -345,5 +350,16 @@ extension Workout {
             (blocks.contains(where: \.absolute) ? "FTP + fixed" : "Scales with FTP")
         let range = low == high ? "\(high) W" : "\(low)–\(high) W"
         return "\(range)  ·  \(units)"
+    }
+}
+
+private struct RoamLoadStatus: View {
+    @ObservedObject var scenery: RealScenery
+    let status: String
+
+    var body: some View {
+        let waiting = scenery.snapshot == nil && scenery.status != "GPX only"
+        Label(waiting ? scenery.status : status, systemImage: "map")
+            .font(.system(size: 13, weight: .semibold)).foregroundStyle(Paint.gold).lineLimit(2)
     }
 }

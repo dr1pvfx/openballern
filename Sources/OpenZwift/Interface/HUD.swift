@@ -92,7 +92,11 @@ private struct HUD: View {
                         }
                         Spacer()
                         VStack(spacing: 10) {
-                            ElevationCard(ride: ride, ghost: game.ghost)
+                            if let roam = ride.roam {
+                                RoamSteeringHUD(game: game, roam: roam)
+                            } else {
+                                ElevationCard(ride: ride, ghost: game.ghost)
+                            }
                             if !game.preview && game.online.enabled {
                                 OnlineHUD(game:game, online:game.online)
                             }
@@ -175,7 +179,9 @@ private struct HUD: View {
             Button { game.open(.setup) } label: {
                 Label("Ride menu", systemImage: "square.grid.2x2.fill")
             }.buttonStyle(Press(accent: true)).help("Ride menu  ·  M")
-            IconButton(icon: "antenna.radiowaves.left.and.right", label: "Devices  ·  D") { game.open(.devices) }
+            IconButton(icon: "antenna.radiowaves.left.and.right", label: ride.roam == nil ? "Devices  ·  D" : "Devices  ·  ⇧D") {
+                game.open(.devices)
+            }
             DesktopLauncher(game: game)
             BikeSoundButton(audio:game.bikeAudio)
             IconButton(icon: "camera.fill", label: "Change camera  ·  C") { game.nextCamera() }
@@ -272,6 +278,7 @@ struct ProfileGraph: View {
 
     var body: some View {
         Canvas { context, size in
+            guard world.track?.isRoaming != true else { return }
             let w = size.width - 14, h = size.height
             let loc = (world.track == nil ? distance.truncatingRemainder(dividingBy: world.length) : min(world.length,distance)) / world.length
             func point(_ f: Double) -> CGPoint {
@@ -303,6 +310,7 @@ struct ProfileGraph: View {
 
 extension Ride {
     var courseProgressLabel: String {
+        if let roam { return RoamCompass.label(roam.pose.bearing * 180 / .pi) }
         let remaining = world.length - lapDistance
         let left = remaining < 1000 ? "\(Int(ceil(remaining))) M" : String(format: "%.2f KM", remaining / 1000)
         if world.track != nil { return "\(left) TO GO" }
@@ -451,7 +459,9 @@ private struct GearPanel: View {
                 }
             } else if let percentage = ride.freeERGFTPLabel {
                 Text(percentage + "  ·  ±5 W").captionStyle(.white).monospacedDigit()
-                    .help("Use ↑ and ↓ or the Click buttons to adjust your target by 5 watts")
+                    .help(ride.roam != nil && game.roamControls.clickSteering
+                          ? "Use ↑ and ↓ to adjust your target by 5 watts"
+                          : "Use ↑ and ↓ or the Click buttons to adjust your target by 5 watts")
             } else if let estimate = ride.rampEstimateLabel {
                 Divider()
                 Text(estimate).digits(17).foregroundStyle(Paint.mint)

@@ -45,6 +45,7 @@ enum RideWorld: RawRepresentable, Hashable, Codable, CaseIterable, Identifiable 
     }
 
     var distanceLabel: String {
+        if track?.isRoaming == true { return "Free roam" }
         if track == nil { return "\(Int(length/1000)) km" }
         return length < 1000 ? "\(Int(length.rounded())) m" : String(format:"%.2f km",length/1000)
     }

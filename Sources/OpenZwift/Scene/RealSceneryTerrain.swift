@@ -6,18 +6,32 @@ typealias SceneryPoint = SIMD2<Double>
 
 /// Sample across tile boundaries. Terrarium pixels are cell centres, so the
 /// two half pixels along any shared border use neighbours from both tiles.
-struct RealTerrainSource {
+struct RealTerrainSource: Sendable {
     let tiles: [RealTileID:RealHeightTile]
 
-    func elevation(_ p: GeoPoint) -> Double? {
+    func elevation(_ p: GeoPoint, extendEdges: Bool = false) -> Double? {
         guard !tiles.isEmpty else { return nil }
         let uv = RealTileID.position(p,zoom:12)*256-0.5
         let x = Int(floor(uv.x)), y = Int(floor(uv.y))
         let dx = uv.x-Double(x), dy = uv.y-Double(y)
         func pixel(_ i: Int,_ j: Int) -> Double? {
             let key = RealTileID(z:12,x:(i>>8)&4095,y:j>>8)
-            guard let tile = tiles[key] else { return nil }
-            let value = Double(tile.heights[(j&255)*256+(i&255)])
+            let value: Double
+            if let tile = tiles[key] {
+                value = Double(tile.heights[(j&255)*256+(i&255)])
+            } else if extendEdges {
+                // A failed neighbour must not introduce a cliff down to
+                // sea level. Continue the closest resident boundary pixel.
+                var nearest = Int.max, height = Double.nan
+                for (id,tile) in tiles {
+                    let x = ((i-id.x*256+524288) & 1048575)-524288
+                    let y = j-id.y*256
+                    let a = min(255,max(0,x)), b = min(255,max(0,y))
+                    let dist = (x-a)*(x-a)+(y-b)*(y-b)
+                    if dist < nearest { nearest = dist; height = Double(tile.heights[b*256+a]) }
+                }
+                value = height
+            } else { return nil }
             return (-600...9200).contains(value) ? value : nil
         }
         guard let a = pixel(x,y), let b = pixel(x+1,y),
@@ -29,8 +43,8 @@ struct RealTerrainSource {
 /// A spatial index keeps GPX queries local, even on a 500 km route.
 /// Only the narrow verge is fitted to the track. Heights further out come
 /// directly from the DEM, including on folded and winding routes.
-struct RealRoadbed {
-    private struct Span {
+struct RealRoadbed: Sendable {
+    private struct Span: Sendable {
         let start, delta: SceneryPoint
         let y, rise, scale: Double
     }
@@ -38,6 +52,7 @@ struct RealRoadbed {
     private static let width = 64.0
 
     init(_ track: RealTrack, distance: Double) {
+        guard !track.isRoaming else { return }
         let lo = Int(floor((distance-320)/6))*6
         let hi = Int(min(track.length+180,distance+880))
         var previous = track.sample(Float(lo)).p
@@ -78,7 +93,7 @@ struct RealRoadbed {
 
 /// A shared six-metre grid for map polygons and relief. Sampling a road or
 /// a wall uses the same triangle diagonal as the corresponding terrain cell.
-struct RealSceneryTerrain {
+struct RealSceneryTerrain: Sendable {
     static let step = 6.5
     static let cells = 160
     let origin: SceneryPoint
@@ -89,8 +104,12 @@ struct RealSceneryTerrain {
     let fallback: Double
     private var heights = [Double]()
     private var cover = [Cover](repeating:.open,count:cells*cells)
+    // At riding speed a six-metre grid would put the apparent shore several
+    // metres from the collision boundary. One 8 × 8 mask per cell gives a
+    // sub-metre outline without tessellating the whole lake at that density.
+    private var water = [UInt64]()
 
-    enum Cover: Int {
+    enum Cover: Int, Sendable {
         case open, city, farm, sand, rock, grass, park, woodland, water
         var rgb: UInt32 {
             switch self {
@@ -113,7 +132,8 @@ struct RealSceneryTerrain {
         self.track = track
         source = RealTerrainSource(tiles:tiles)
         road = RealRoadbed(track,distance:distance)
-        fallback = track.elevation(at:distance)
+        fallback = track.isRoaming ? source.elevation(track.map.unproject(center,elevation:0),extendEdges:true) ?? 0
+                                   : track.elevation(at:distance)
         let grid = center/Self.step
         origin = (SceneryPoint(floor(grid.x),floor(grid.y))-Double(Self.cells/2))*Self.step
         for shape in areas where shape.kind == 3 {
@@ -123,7 +143,11 @@ struct RealSceneryTerrain {
         for j in 0...Self.cells {
             for i in 0...Self.cells {
                 let p = origin+SceneryPoint(Double(i),Double(j))*Self.step
-                let base = source.elevation(track.map.unproject(p,elevation:0)) ?? fallback
+                let base = source.elevation(track.map.unproject(p,elevation:0),extendEdges:track.isRoaming) ?? fallback
+                if track.isRoaming {
+                    heights.append(base)
+                    continue
+                }
                 let nearest = road.nearest(p)
                 let blend = min(1,max(0,(nearest.distance-12)/46))
                 let t = blend*blend*(3-2*blend)
@@ -131,6 +155,19 @@ struct RealSceneryTerrain {
                 let level = apron+(base-apron)*t
                 let cell = min(Self.cells-1,j)*Self.cells+min(Self.cells-1,i)
                 heights.append(cover[cell] == .water ? min(level,base) : level)
+            }
+        }
+        if track.isRoaming && !tiles.isEmpty {
+            // A fixed-kernel filter removes stepped DEM pixels without
+            // changing the elevation when a page recentres around the rider.
+            let width = Self.cells+1
+            let source = heights
+            for j in 1..<Self.cells {
+                for i in 1..<Self.cells {
+                    let k = j*width+i
+                    func row(_ n: Int) -> Double { source[n-1]+2*source[n]+source[n+1] }
+                    heights[k] = (row(k-width)+2*row(k)+row(k+width))/16
+                }
             }
         }
     }
@@ -155,14 +192,18 @@ struct RealSceneryTerrain {
     }
 
     private mutating func rasterize(_ feature: RealMapFeature,_ kind: Cover) {
-        let first = max(0,Int(floor((feature.lo.y-origin.y)/Self.step)))
-        let last = min(Self.cells,Int(ceil((feature.hi.y-origin.y)/Self.step)))
+        let shoreline = track.isRoaming && kind == .water
+        let samples = shoreline ? Self.cells * 8 : Self.cells
+        let step = shoreline ? Self.step / 8 : Self.step
+        let first = max(0,Int(floor((feature.lo.y-origin.y)/step)))
+        let last = min(samples,Int(ceil((feature.hi.y-origin.y)/step)))
         guard first < last else { return }
+        if shoreline && water.isEmpty { water = [UInt64](repeating:0,count:cover.count) }
         var scan = [[Double]](repeating:[],count:last-first)
         for ring in feature.paths {
             for index in ring.indices {
-                let a = (ring[index]-origin)/Self.step-0.5
-                let b = (ring[(index+1)%ring.count]-origin)/Self.step-0.5
+                let a = (ring[index]-origin)/step-0.5
+                let b = (ring[(index+1)%ring.count]-origin)/step-0.5
                 let lo = max(first,Int(ceil(min(a.y,b.y)))), hi = min(last,Int(ceil(max(a.y,b.y))))
                 guard lo < hi else { continue }
                 let slope = (b.x-a.x)/(b.y-a.y)
@@ -174,8 +215,16 @@ struct RealSceneryTerrain {
         for j in first..<last {
             let row = scan[j-first].sorted()
             for k in stride(from:1,to:row.count,by:2) {
-                let lo = max(0,Int(ceil(row[k-1]))), hi = min(Self.cells,Int(ceil(row[k])))
+                let lo = max(0,Int(ceil(row[k-1]))), hi = min(samples,Int(ceil(row[k])))
                 guard lo < hi else { continue }
+                if shoreline {
+                    for col in (lo/8)...((hi-1)/8) {
+                        let start = max(0,lo-col*8), stop = min(8,hi-col*8)
+                        let bits = (UInt64(1) << (stop-start)) - 1
+                        water[(j/8)*Self.cells+col] |= bits << ((j%8)*8+start)
+                    }
+                    continue
+                }
                 for i in lo..<hi where cover[j*Self.cells+i].rawValue < kind.rawValue {
                     cover[j*Self.cells+i] = kind
                 }
@@ -186,7 +235,12 @@ struct RealSceneryTerrain {
     func material(_ p: SceneryPoint) -> Cover {
         let v = (p-origin)/Self.step
         guard v.x >= 0,v.y >= 0,v.x < Double(Self.cells),v.y < Double(Self.cells) else { return .open }
-        return cover[Int(v.y)*Self.cells+Int(v.x)]
+        let index = Int(v.y)*Self.cells+Int(v.x)
+        if !water.isEmpty {
+            let bit = (Int(v.y*8)%8)*8+Int(v.x*8)%8
+            if water[index] & (UInt64(1)<<bit) != 0 { return .water }
+        }
+        return cover[index]
     }
 
     func ground(_ p: SceneryPoint) -> Double {
@@ -204,8 +258,27 @@ struct RealSceneryTerrain {
         V3(Float(p.x),Float(ground(p)+lift),-Float(p.y))
     }
 
+    private func bank(_ mask: UInt64,_ corner: SceneryPoint,land: UInt32,into mesh: inout WorldMesh) {
+        let step = Self.step / 8
+        for j in 0..<8 {
+            let bits = (mask >> (8*j)) & 255
+            var i = 0
+            while i < 8 {
+                let wet = (bits >> i) & 1
+                var end = i+1
+                while end < 8 && (bits >> end) & 1 == wet { end += 1 }
+                let a = corner+SceneryPoint(Double(i),Double(j))*step
+                let b = corner+SceneryPoint(Double(end),Double(j))*step
+                let rise = SceneryPoint(0,step)
+                mesh.quad(point(a),point(b),point(b+rise),point(a+rise),wet == 1 ? Cover.water.rgb : land)
+                i = end
+            }
+        }
+    }
+
     func draw(_ m: inout WorldMesh) {
         var row = [V3]()
+        var shoreBudget = 48_000
         for j in 0...Self.cells {
             var next = [V3]()
             next.reserveCapacity(Self.cells+1)
@@ -213,8 +286,15 @@ struct RealSceneryTerrain {
                 let xy = origin+SceneryPoint(Double(i),Double(j))*Self.step
                 next.append(V3(Float(xy.x),Float(heights[j*(Self.cells+1)+i]),-Float(xy.y)))
                 guard i>0,j>0 else { continue }
-                let kind = cover[(j-1)*Self.cells+(i-1)]
-                let tint = kind.rgb
+                let index = (j-1)*Self.cells+(i-1)
+                let mask = water.isEmpty ? 0 : water[index]
+                if mask != 0 && mask != .max && shoreBudget > 0 && length_squared(xy-center) <= 235*235 {
+                    let start = m.vertices.count
+                    bank(mask,xy-Self.step,land:cover[index].rgb,into:&m)
+                    shoreBudget -= m.vertices.count-start
+                    continue
+                }
+                let tint = mask.nonzeroBitCount >= 32 ? Cover.water.rgb : cover[index].rgb
                 m.quad(row[i-1],row[i],next[i],next[i-1],tint)
             }
             row = next

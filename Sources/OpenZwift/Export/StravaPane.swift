@@ -55,7 +55,7 @@ struct StravaPane: View {
                 .font(.system(size: 15, weight: .semibold)).foregroundStyle(Paint.mint)
             if ride.exportKind == .realLife && receipt == nil {
                 Toggle(isOn:$includeRoute) {
-                    Label("Include the ridden GPX route and elevation",systemImage:"map.fill")
+                    Label(ride.freeRoam == true ? "Include your steered path and elevation" : "Include the ridden GPX route and elevation",systemImage:"map.fill")
                         .font(.system(size:14,weight:.semibold))
                 }
                 .toggleStyle(.switch).disabled(busy)
@@ -148,7 +148,7 @@ struct StravaPane: View {
             note = "Uploading FIT…"
             let data = try Data(contentsOf: Library.exportFIT(ride,kind:kind))
             let status = try await api.upload(fit: data, name: String(title.prefix(200)),
-                                              externalID: ride.id.uuidString + ".fit", accessToken: token, kind:kind)
+                                              externalID: ride.id.uuidString + ".fit", accessToken: token, kind:kind, freeRoam: ride.freeRoam == true)
             try accept(status)
             if status.activityID != nil || status.error != nil { return }
         }

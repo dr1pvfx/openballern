@@ -19,9 +19,10 @@ struct ActivityFiles {
     static let local = ActivityFiles(directory:Library.folder, loadTrack:RealTrack.load(id:))
 
     enum Failure: LocalizedError {
-        case missingTrack, mismatchedTrack
+        case missingTrack, mismatchedTrack, missingTrace
         var errorDescription: String? {
             switch self {
+            case .missingTrace: return "The recorded free-roam map is unavailable. Choose Virtual cycling to export without a map."
             case .missingTrack: return "Reimport the original GPX in the same direction, or choose Virtual cycling without a map."
             case .mismatchedTrack: return "The recorded distances don’t match this route. Choose Virtual cycling to export without a map."
             }
@@ -36,16 +37,21 @@ struct ActivityFiles {
     /// Recording passes the exact in-memory road, even if a different GPX
     /// has since been imported under the same name.
     @discardableResult
-    func write(_ ride: RideSummary, points: [RidePoint], track: RealTrack?, kind: RideExportKind) throws -> URL {
+    func write(_ ride: RideSummary, points: [RidePoint], track: RealTrack?, kind: RideExportKind,
+               roam: RoamTrace? = nil) throws -> URL {
         let route: RealTrack?
         switch kind {
         case .virtual: route = nil
+        case .realLife where ride.freeRoam == true:
+            guard let roam else { throw Failure.missingTrace }
+            guard roam.trackID == ride.routeID, track == nil || track?.id == roam.trackID else { throw Failure.mismatchedTrack }
+            route = nil
         case .realLife:
             guard let id = ride.routeID, let selected = track ?? loadTrack(id) else { throw Failure.missingTrack }
             guard selected.id == id else { throw Failure.mismatchedTrack }
             route = selected
         }
-        let data = ActivityFIT.encode(summary:ride,points:points,track:route)
+        let data = ActivityFIT.encode(summary:ride,points:points,track:route,roam:kind == .realLife ? roam : nil)
         guard !data.isEmpty else {
             if kind == .realLife { throw Failure.mismatchedTrack }
             throw CocoaError(.fileReadCorruptFile)

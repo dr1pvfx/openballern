@@ -83,7 +83,7 @@ struct FriendsPane: View {
                         return list
                     }.value
                     guard !Task.isCancelled else { return }
-                    for t in [game.world.track].compactMap({ $0 }) + saved where !tracks.contains(t) {
+                    for t in [game.world.track].compactMap({ $0 }) + saved where !t.isRoaming && !tracks.contains(t) {
                         tracks.append(t)
                     }
                 }
@@ -104,7 +104,7 @@ struct FriendsPane: View {
             }
         case .plan(let username):
             RidePlanner(online: online, friends: data.friends.filter { $0.status == "friend" },
-                        initial: game.world, username: username, tracks: $tracks,
+                        initial: game.ride.roam == nil ? game.world : .azure, username: username, tracks: $tracks,
                         preview: game.previewOnly, page: $page)
         case .friend(let username):
             if let friend = data.friends.first(where: { $0.username == username && $0.status == "friend" }) {

@@ -42,7 +42,7 @@ struct OnlineServer {
         request("/v1/ride", token: token, query: [
             .init(name: "world", value: ride.world.rawValue),
             .init(name: "room", value: room.uppercased()),
-            .init(name: "band", value: banded && !ride.mode.isTest ? "1" : "0"),
+            .init(name: "band", value: banded && ride.roam == nil && !ride.mode.isTest ? "1" : "0"),
             .init(name: "demo", value: ride.source == .demo ? "1" : "0")
         ], socket: true)
     }

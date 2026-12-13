@@ -90,14 +90,14 @@ final class LocalWeather: ObservableObject {
         failed = false
     }
 
-    func update(track: RealTrack, distance: Double) {
+    func update(track: RealTrack, distance: Double, location: GeoPoint? = nil) {
         if track.id != trackID { stop(); trackID = track.id }
         let now = Date()
         if let sample = current, now.timeIntervalSince(sample.time) > 3600 || abs(distance-at) > 15000 { current = nil }
         let age = now.timeIntervalSince(stamp)
         guard request == nil, age >= (failed ? 120 : 900) || (!failed && age >= 60 && abs(distance-at) >= 5000) else { return }
         stamp = now
-        let coordinate = track.coordinate(at:distance)
+        let coordinate = location ?? track.coordinate(at:distance)
         status = "Updating weather…"
         request = Task { [weak self] in
             do {
@@ -121,6 +121,7 @@ extension Ride {
     var heading: Double { heading(at:routeDistance) }
 
     func heading(at distance: Double) -> Double {
+        if let roam { return roam.pose.bearing }
         let f = world.sample(Float(distance)).forward
         return atan2(Double(f.x),-Double(f.z))
     }
@@ -136,7 +137,7 @@ extension Ride {
 
     var simulationGrade: Double {
         guard world.track != nil else { return grade }
-        let slope = min(18,max(-18,world.grade(at:routeDistance)))
+        let slope = min(18,max(-18,roam?.pose.grade ?? world.grade(at:routeDistance)))
         guard let weather, gear > 1, target == nil, !mode.isTest else { return slope }
         let still = 0.5 * 1.225 * 0.32 * speed * speed
         let delta = (trainerAirResistance(at:speed)-still) / ((rider.weight+9)*9.80665)

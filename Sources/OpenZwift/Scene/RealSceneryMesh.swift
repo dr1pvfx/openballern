@@ -6,11 +6,18 @@ import simd
 enum RealSceneryMesh {
     static func build(track: RealTrack, distance: Double, features: [RealMapFeature],
                       tiles: [RealTileID:RealHeightTile], mapped: Bool, partial: Bool,
-                      revision: Int) -> RealScenerySnapshot? {
-        let fix = track.coordinate(at:min(track.length,distance+90))
-        let center = track.project(latitude:fix.latitude,longitude:fix.longitude)
-        let location = track.sample(Float(distance)).p
-        let rider = SceneryPoint(Double(location.x),-Double(location.z))
+                      revision: Int, roam: RoamPose? = nil, coverage: Set<RealTileID>? = nil) -> RealScenerySnapshot? {
+        let rider, center: SceneryPoint
+        if track.isRoaming {
+            guard mapped else { return nil }
+            rider = roam?.xy ?? .zero
+            center = rider
+        } else {
+            let fix = track.coordinate(at:min(track.length,distance+90))
+            center = track.project(latitude:fix.latitude,longitude:fix.longitude)
+            let location = track.sample(Float(distance)).p
+            rider = SceneryPoint(Double(location.x),-Double(location.z))
+        }
         var local = [RealMapFeature](), place: String?
         var best = 1_500.0
         for item in features {
@@ -24,6 +31,10 @@ enum RealSceneryMesh {
         }
         guard !Task.isCancelled else { return nil }
         let terrain = RealSceneryTerrain(track:track,distance:distance,at:center,tiles:tiles,areas:local)
+        var surface = track.isRoaming ? RoamSurface(land:terrain,coverage:coverage) : nil
+        if track.isRoaming {
+            for shape in local where shape.layer == "water" && shape.kind == 3 { surface?.addObstacle(shape) }
+        }
         var mesh = WorldMesh()
         mesh.vertices.reserveCapacity(470_000)
         terrain.draw(&mesh)
@@ -36,18 +47,25 @@ enum RealSceneryMesh {
         let streets = local.filter { $0.kind == 2 && ($0.layer == "transportation" || $0.layer == "waterway") }
             .compactMap { item -> (Double,RealMapFeature,Way)? in
                 guard let way = Way(item) else { return nil }
-                return (range(item)+(way.path ? 110_000 : 0),item,way)
+                return (range(item)+(way.path ? (track.isRoaming ? 1_600 : 110_000) : 0),item,way)
             }.sorted { $0.0 < $1.0 }
         var roads = [[SceneryPoint]]()
-        let pavingLimit = mesh.vertices.count + 95_000
+        let pavingLimit = mesh.vertices.count + (track.isRoaming ? 142_000 : 95_000)
+        var markings = WorldMesh()
         for (_,item,way) in streets {
             guard !Task.isCancelled else { return nil }
             for line in item.paths where line.count > 1 {
-                if !way.water && roads.count < 300 { roads.append(line) }
+                if !way.water && roads.count < 300 && (!track.isRoaming || mesh.vertices.count < pavingLimit) {
+                    roads.append(line)
+                }
                 if mesh.vertices.count < pavingLimit {
-                    way.draw(line,on:terrain,into:&mesh,limit:pavingLimit)
+                    way.draw(line,on:terrain,into:&mesh,limit:pavingLimit,surface:&surface,markings:&markings)
                 }
             }
+        }
+        if track.isRoaming {
+            guard surface?.hasRoads == true, surface?.contains(rider) == true else { return nil }
+            mesh.vertices.append(contentsOf:markings.vertices)
         }
         let shadowStart = mesh.vertices.count
         let buildings = local.filter { $0.layer == "building" && $0.kind == 3 }
@@ -56,16 +74,19 @@ enum RealSceneryMesh {
         var seen = Set<[SceneryPoint]>()
         for (d,building) in buildings {
             guard !Task.isCancelled else { return nil }
-            if mesh.vertices.count >= 477_000 { break }
+            if mesh.vertices.count >= (track.isRoaming ? shadowStart+205_000 : 477_000) { break }
             guard let exterior = building.paths.first, seen.insert(exterior).inserted else { continue }
-            if extrude(building,near:sqrt(d),on:terrain,detail:&detail,into:&mesh) { count += 1 }
+            if extrude(building,near:sqrt(d),on:terrain,detail:&detail,into:&mesh) {
+                count += 1
+                surface?.addObstacle(building)
+            }
         }
         guard !Task.isCancelled else { return nil }
-        vegetation(local,on:terrain,rider:rider,into:&mesh)
+        vegetation(local,on:terrain,rider:rider,surface:surface,into:&mesh)
         let label = mapped ? (tiles.isEmpty ? "Map only" : "Map + terrain") : "Terrain only"
         return RealScenerySnapshot(trackID:track.id,revision:revision,context:mesh,shadowStart:shadowStart,
                                    mapRoads:roads,areaLabel:place,description:label+(partial ? " · partial" : ""),
-                                   partial:partial,buildingCount:count)
+                                   partial:partial,buildingCount:count,roamSurface:surface)
     }
 
     private struct Way {
@@ -93,8 +114,11 @@ enum RealSceneryMesh {
             }
         }
 
-        func draw(_ line: [SceneryPoint],on land: RealSceneryTerrain,into mesh: inout WorldMesh,limit: Int) {
-            let paint: UInt32 = water ? 0x28a1c3 : path ? 0xd8c6a9 : arterial ? 0x707681 : 0x81858a
+        func draw(_ line: [SceneryPoint],on land: RealSceneryTerrain,into mesh: inout WorldMesh,limit: Int,
+                  surface: inout RoamSurface?, markings: inout WorldMesh) {
+            let roam = land.track.isRoaming
+            let asphalt: UInt32 = roam ? (arterial ? 0x5c6572 : 0x6a727b) : (arterial ? 0x707681 : 0x81858a)
+            let paint: UInt32 = water ? 0x28a1c3 : path ? 0xd8c6a9 : asphalt
             let height = water ? 0.055 : bridge ? 0.23 : path ? 0.085 : arterial ? 0.15 : 0.12
             var previous: SceneryPoint?
             for i in 1..<line.count {
@@ -114,7 +138,7 @@ enum RealSceneryMesh {
                     }
                 }
                 previous = right
-                let steps = min(512,max(1,Int(ceil(span/5))))
+                let steps = min(512,max(1,Int(ceil(span/(roam ? 3.8 : 5)))))
                 let half = width*0.5
                 func edge(_ k: Int) -> (SceneryPoint,SceneryPoint) {
                     let t = Double(k)/Double(steps)
@@ -127,9 +151,16 @@ enum RealSceneryMesh {
                     let next = edge(k)
                     defer { e = next }
                     guard length_squared(next.0-land.center)<510*510 else { continue }
-                    mesh.quad(land.point(e.0,height),land.point(e.1,height),
-                              land.point(next.1,height),land.point(next.0,height),paint)
-                    if arterial && length_squared(next.0-land.center) < 280*280 {
+                    let a = land.point(e.0,height), b = land.point(e.1,height)
+                    let c = land.point(next.1,height), d = land.point(next.0,height)
+                    mesh.quad(a,b,c,d,paint)
+                    if roam {
+                        surface?.addDeck(e,next,heights:SIMD4(Double(a.y),Double(b.y),Double(c.y),Double(d.y)),
+                                         water:water,bridge:bridge)
+                        if !water, markings.vertices.count < 64_000, length_squared(next.0-land.center) < 220*220 {
+                            trim(a,b,c,d,mark:k.isMultiple(of:3),into:&markings)
+                        }
+                    } else if arterial && length_squared(next.0-land.center) < 280*280 {
                         for fraction in [0.025,0.96] {
                             let s = e.1-e.0, t = next.1-next.0
                             let h = height+0.026
@@ -137,6 +168,34 @@ enum RealSceneryMesh {
                                       land.point(next.0+t*(fraction+0.016),h),land.point(next.0+t*fraction,h),0xf3ebd3)
                         }
                     }
+                }
+            }
+        }
+
+        /// Details follow the real way edges. Keep this budget separate from
+        /// the paving budget so a dense junction never loses a nearby street.
+        private func trim(_ a: V3,_ b: V3,_ c: V3,_ d: V3,mark: Bool,into mesh: inout WorldMesh) {
+            let side = b-a, end = c-d
+            func stripe(_ lo: Float,_ hi: Float,_ color: UInt32) {
+                let lift = up * 0.016
+                mesh.quad(a+side*lo+lift,a+side*hi+lift,d+end*hi+lift,d+end*lo+lift,color)
+            }
+            let edge: UInt32 = path ? 0xb69b77 : 0xa39e92
+            let band: Float = path ? 0.07 : 0.035
+            stripe(0,band,edge)
+            stripe(1-band,1,edge)
+            let drop = up * 0.30
+            mesh.quad(a-drop,a,d,d-drop,0x646363,-side)
+            mesh.quad(b-drop,b,c,c-drop,0x646363,side)
+            if arterial {
+                stripe(0.047,0.062,0xfff7dd)
+                stripe(0.938,0.953,0xfff7dd)
+                if mark { stripe(0.49,0.51,0xfff7dd) }
+            }
+            if bridge {
+                for (p,q) in [(a,d),(b,c)] where length_squared(q-p) > 0.001 {
+                    mesh.tube(p,p+up*0.82,0.044,0x677782,n:4)
+                    mesh.tube(p+up*0.82,q+up*0.82,0.052,0xb7c9c8,n:4)
                 }
             }
         }
@@ -158,7 +217,7 @@ enum RealSceneryMesh {
         let base = land.ground(midpoint)
         // Keep the GPX passable through GPS errors, arcades and underpasses.
         // No made-up replacement building is placed beside the road.
-        if lower < 4 {
+        if lower < 4 && !land.track.isRoaming {
             if land.road.nearest(midpoint).distance < 3.9 { return false }
             for line in shape.paths {
                 for i in line.indices {
@@ -264,7 +323,7 @@ enum RealSceneryMesh {
     }
 
     private static func vegetation(_ local: [RealMapFeature],on land: RealSceneryTerrain,
-                                   rider: SceneryPoint,into mesh: inout WorldMesh) {
+                                   rider: SceneryPoint,surface: RoamSurface?,into mesh: inout WorldMesh) {
         var trees = local.filter { $0.layer == "poi" && $0.kind == 1 }.map(\.lo)
         // Tree groups represent mapped forest cover. Cell IDs are stable
         // while riding. Bare land and unmapped areas stay bare.
@@ -280,7 +339,7 @@ enum RealSceneryMesh {
         let limit = mesh.vertices.count+64_000
         for p in trees.sorted(by:{ length_squared($0-rider) < length_squared($1-rider) }) {
             if mesh.vertices.count >= limit { break }
-            guard land.road.nearest(p).distance>6 else { continue }
+            guard land.road.nearest(p).distance>6, surface?.nearestRoad(to:p,within:5.5) == nil else { continue }
             var rng = LandscapeRandom(Int(p.x)*37+Int(p.y)*47)
             let h = rng.between(6,15)
             let base = land.point(p,-0.23)

@@ -5,7 +5,8 @@ import Foundation
 /// Passing the matching track explicitly includes its geometry in the file.
 /// https://developer.garmin.com/fit/file-types/activity/
 enum ActivityFIT {
-    static func encode(summary: RideSummary, points: [RidePoint], track: RealTrack? = nil) -> Data {
+    static func encode(summary: RideSummary, points: [RidePoint], track: RealTrack? = nil,
+                       roam: RoamTrace? = nil) -> Data {
         // FIT date_time counts seconds from 1989-12-31 UTC.
         let seconds = summary.duration
         guard !points.isEmpty, (1...4_294_967).contains(seconds),
@@ -15,10 +16,16 @@ enum ActivityFIT {
         let ms = seconds * 1000
         let offset = summary.routeOffset ?? 0
         let endpoints: (start: Position, end: Position)?
-        if let track {
+        if let roam {
+            guard track == nil, summary.freeRoam == true, summary.routeID == roam.trackID,
+                  summary.distance.isFinite, summary.distance > 0, offset == 0,
+                  roam.points.count == points.count, points.count == seconds,
+                  let a = Position(roam.start), let b = Position(roam.end) else { return Data() }
+            endpoints = (a, b)
+        } else if let track {
             // Validate before interpolating. RealTrack.coordinate clamps to
             // the ends, which would otherwise mask invalid offsets or lengths.
-            guard !track.id.isEmpty, summary.routeID == track.id, summary.routeLength == track.length,
+            guard summary.freeRoam != true, !track.isRoaming, !track.id.isEmpty, summary.routeID == track.id, summary.routeLength == track.length,
                   summary.course == nil || summary.course?.track?.id == track.id,
                   (0..<track.length).contains(offset), summary.distance > 0,
                   summary.distance <= track.length - offset + track.length.ulp,
@@ -70,13 +77,13 @@ enum ActivityFIT {
         var maxSpeed = 0.0
         var last = -1
         var previousDistance = 0.0
-        for point in points {
+        for (index, point) in points.enumerated() {
             guard point.second > last, point.second <= seconds else { return Data() }
             last = point.second
             heart.add(point.heart)
             cadence.add(point.cadence)
             maxSpeed = max(maxSpeed, point.speed)
-            if let track {
+            if let endpoints {
                 // Saved CSV distances are rounded to centimetres. The ride
                 // may also have advanced a fraction of a second beyond its
                 // last sample. Use the actual finish at the final timestamp.
@@ -85,7 +92,14 @@ enum ActivityFIT {
                       point.second != 0 || point.distance == 0 else { return Data() }
                 previousDistance = point.distance
                 let d = point.second == seconds ? summary.distance : min(point.distance, summary.distance)
-                guard let fix = Position(track.coordinate(at: offset + d)) else { return Data() }
+                let fix: Position?
+                if let roam {
+                    guard point.second == index + 1 else { return Data() }
+                    fix = point.second == seconds ? endpoints.end : Position(roam.points[index])
+                } else {
+                    fix = track.flatMap { Position($0.coordinate(at: offset + d)) }
+                }
+                guard let fix else { return Data() }
                 record(at: last, distance: d, sample: point, position: fix)
             } else {
                 record(at: last, distance: point.distance, sample: point, position: nil)
@@ -124,7 +138,8 @@ enum ActivityFIT {
             let first = endpoints.start.coordinates(from: 3)
             lap += first + endpoints.end.coordinates(from: 5)
             session += first + endpoints.end.coordinates(from: 38)
-            session.append((110, .text("\(AppIdentity.name) GPX trainer")))
+            let label = roam == nil ? "GPX trainer" : "Free roam trainer"
+            session.append((110, .text("\(AppIdentity.name) \(label)")))
         }
         file.message(.lap, lap)
         file.message(.session, session)

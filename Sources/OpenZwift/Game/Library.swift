@@ -77,7 +77,7 @@ struct Library: Codable {
         try JSONEncoder().encode(self).write(to: Self.location, options: .atomic)
     }
 
-    mutating func record(_ summary: RideSummary, points: [RidePoint], track: RealTrack? = nil) throws {
+    mutating func record(_ summary: RideSummary, points: [RidePoint], track: RealTrack? = nil, roam: RoamTrace? = nil) throws {
         try FileManager.default.createDirectory(at: Self.folder, withIntermediateDirectories: true)
         var csv = "time_s,power_W,cadence_rpm,heart_rate_bpm,distance_m,speed_kph,grade_percent,gear,target_W\n"
         for point in points {
@@ -95,7 +95,7 @@ struct Library: Codable {
             ghosts = previousGhosts
             throw error
         }
-        try ActivityFiles.local.write(summary, points:points, track:track, kind:summary.exportKind)
+        try ActivityFiles.local.write(summary, points:points, track:track, kind:summary.exportKind, roam:roam)
     }
 }
 

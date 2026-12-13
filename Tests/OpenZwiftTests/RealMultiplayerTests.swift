@@ -94,6 +94,57 @@ final class RealMultiplayerTests: XCTestCase {
     }
 
     @MainActor
+    func testLoopbackFreeRoamSharesTheSteeredFixOnlyWithConsent() async throws {
+        let address = try localEndpoint()
+        let start = RoamStart(name: "Free roam", latitude: 53.55, longitude: 10, bearing: 0)
+        let track = try RealTrack(roam: start)
+        let street = RealMapFeature(layer: "transportation", kind: 2, tags: ["class": "minor"],
+                                    paths: [[SIMD2(0,-90), SIMD2(0,90)]])
+        var ride = Ride(rider: Rider(), source: .demo, mode: .free, world: .real(track))
+        ride.installScenery(RealSceneryMesh.build(track: track, distance: 0, features: [street],
+                                                  tiles: [:], mapped: true, partial: false, revision: 1,
+                                                  roam: ride.roam?.pose))
+        ride.advance(seconds: 4, sample: SensorSample())
+        ride.steer(1, brake: 0)
+        ride.advance(seconds: 1.5, sample: SensorSample())
+        let point = try XCTUnwrap(ride.location)
+        XCTAssertGreaterThan(point.longitude, start.longitude)
+        let other = Ride(rider: Rider(), source: .demo, mode: .free, world: .real(try await fixtureTrack()))
+        let a = Multiplayer(), b = Multiplayer()
+        defer { a.reset(); b.reset() }
+        let code = String(UUID().uuidString.prefix(8))
+        for client in [a, b] {
+            client.address = address
+            await client.join(.guest)
+            guard client.enabled else { return XCTFail("Guest connection failed") }
+            client.room = code
+            client.banded = true
+            client.shareLocation = client === b
+            client.start(ride: client === a ? ride : other)
+        }
+        func waitForState(_ ready: () -> Bool) async throws {
+            for _ in 0..<50 {
+                a.tick(ride: ride, paused: false)
+                b.tick(ride: other, paused: false)
+                if ready() { return }
+                try await Task.sleep(for: .milliseconds(100))
+            }
+            XCTFail("Timed out waiting for free-roam positions")
+        }
+        try await waitForState { a.state != nil && b.state != nil }
+        XCTAssertTrue(b.locations.isEmpty)
+        a.shareLocation = true
+        try await waitForState { b.locations.first?.trackID == track.id }
+        let seen = try XCTUnwrap(b.locations.first)
+        XCTAssertEqual(seen.latitude, point.latitude, accuracy: 1e-8)
+        XCTAssertEqual(seen.longitude, point.longitude, accuracy: 1e-8)
+        XCTAssertTrue(a.riders.isEmpty)
+        XCTAssertEqual(a.pace, 0)
+        a.shareLocation = false
+        try await waitForState { b.locations.isEmpty }
+    }
+
+    @MainActor
     func testLoopbackFriendsAcrossRoutes() async throws {
         let address = try localEndpoint()
         let track = try await fixtureTrack()
