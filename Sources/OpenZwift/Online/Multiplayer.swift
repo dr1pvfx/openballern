@@ -87,7 +87,15 @@ final class Multiplayer: ObservableObject {
     init(session: URLSession = .multiplayerSession()) { self.session = session }
     deinit { session.invalidateAndCancel() }
 
-    func join(_ mode: OnlineAccess, username: String = "", password: String = "", name: String = "") async {
+    // Pin both the website and authenticated requests to the server that
+    // issued this session, even if the editable lobby address changes.
+    var connectedUpload: ConnectedUpload? {
+        guard let server, let identity, !identity.guest else { return nil }
+        return ConnectedUpload(server: server, session: session, identity: identity)
+    }
+
+    func join(_ mode: OnlineAccess, username: String = "", password: String = "", name: String = "",
+              participateOnJoin: Bool = true) async {
         guard identity == nil, !connecting else { return }
         guard let host = OnlineServer(address) else {
             error = "Use HTTPS for public servers. HTTP is limited to loopback and Tailscale addresses."
@@ -113,7 +121,7 @@ final class Multiplayer: ObservableObject {
             guard account.valid else { throw OnlineError.badResponse }
             server = host
             identity = account
-            participate = true
+            participate = participateOnJoin
         } catch {
             if current == generation { self.error = Self.reason(error) }
         }
