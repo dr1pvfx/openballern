@@ -26,16 +26,17 @@ type message struct {
 	Friends    *bool    `json:"friends,omitempty"`
 	Voice      bool     `json:"voice,omitempty"`
 	VoiceToken bool     `json:"voiceToken,omitempty"`
+	LiveMap    bool     `json:"liveMap,omitempty"`
 	Latitude   *float64 `json:"latitude,omitempty"`
 	Longitude  *float64 `json:"longitude,omitempty"`
 }
 
 func (m message) valid() bool {
-	if m.Friends != nil && m.Type != "tick" {
+	if (m.Friends != nil || m.LiveMap) && m.Type != "tick" {
 		return false
 	}
 	if m.Latitude != nil || m.Longitude != nil {
-		if m.Type != "tick" || m.Paused || m.Latitude == nil || m.Longitude == nil ||
+		if m.Type != "tick" || (m.Paused && !m.LiveMap) || m.Latitude == nil || m.Longitude == nil ||
 			!(math.Abs(*m.Latitude) <= 90 && math.Abs(*m.Longitude) <= 180) {
 			return false
 		}

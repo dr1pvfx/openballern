@@ -118,7 +118,7 @@ enum DesignCatalog {
 
     static func values(_ kit: RiderKit) -> [String:String] {
         var result = kit.design ?? [:]
-        for (key, value) in result { result[key] = bikeOption(value, for:key) }
+        for (key, value) in result { result[key] = canonicalOption(value, for:key) }
         for field in base.joined() { result[field.key] = field.read?(kit) }
         return result
     }
@@ -136,21 +136,28 @@ enum DesignCatalog {
             for key in overrides[f.key] ?? [] { kit.design?[key] = nil }
         }
         var values = kit.design ?? [:]
+        for (key, value) in values where byKey[key]?.kind == .logo {
+            values[key] = KitDecal.normalizedLogo(value)
+        }
         for (key, raw) in changes {
             guard let f = byKey[key] else { throw DesignError.invalid(key) }
             guard f.write == nil else { continue }
-            let value = try f.validated(bikeOption(raw, for:key))
+            let value = try f.validated(canonicalOption(raw, for:key))
             values[key] = value.isEmpty ? nil : value
         }
         kit.design = values.isEmpty ? nil : values
         return kit
+    }
+
+    fileprivate static func canonicalOption(_ value: String, for key: String) -> String {
+        byKey[key]?.kind == .logo ? KitDecal.normalizedLogo(value) : bikeOption(value, for:key)
     }
 }
 
 extension RiderKit {
     var jerseyRGB: UInt32 { designRGB("jerseyColor") ?? jersey.rgb }
     func designValue(_ key: String) -> String? {
-        design?[key].map { DesignCatalog.bikeOption($0, for:key) }
+        design?[key].map { DesignCatalog.canonicalOption($0, for:key) }
     }
     func designRGB(_ key: String) -> UInt32? {
         guard let value = design?[key], value.utf8.count == 7, value.first == "#" else { return nil }
@@ -167,10 +174,11 @@ extension DesignCatalog {
                  "groupset":"Larm Blue","frontWheel":"Kivaro D58","rearWheel":"Kivaro Wave 85","bars":"Aero",
                  "frameLogo":"Peak","logoColor":"#FF5B28","rimDecalColor":"#FFF4E6","hubColor":"#FF5B28"],
         "Aurora": ["jerseyColor":"#4833A9","graphicColor":"#1FE1CC","accentColor":"#B4FE42","jerseyPattern":"Pulse",
-                   "sleeveColor":"#312366","cuffColor":"#1FE1CC","cuffStyle":"Tricolor","jerseyLogo":"Bolt",
+                   "sleeveColor":"#312366","cuffColor":"#1FE1CC","cuffStyle":"Tricolor","jerseyLogo":KitDecal.openballern,
                    "helmetColor":"#1FE1CC","frameColor":"#5837AF","frameAccent":"#22E2C6","framePattern":"Fade",
                    "groupset":"Baniyes Pura-Base","frontWheel":"Velune Arc 50/56","rearWheel":"Velune Arc 60/67",
-                   "bars":"Gravel flare","frameLogo":"Bolt","logoColor":"#B4FE42","hubColor":"#1FE1CC","rimDecalColor":"#76FFDE"],
+                   "bars":"Gravel flare","frameLogo":KitDecal.openballern,"logoColor":"#B4FE42",
+                   "hubColor":"#1FE1CC","rimDecalColor":"#76FFDE"],
         "Sunset": ["jerseyColor":"#862644","graphicColor":"#FF7449","accentColor":"#FFCF67","jerseyPattern":"Sunrise",
                    "sleeveColor":"#862644","cuffColor":"#FFCF67","cuffStyle":"Plain","jerseyLogo":"Sun",
                    "helmetColor":"#FFCF67","frameColor":"#FFCF67","frameAccent":"#D83455","framePattern":"Split",

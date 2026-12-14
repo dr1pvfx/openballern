@@ -5,8 +5,12 @@ import Foundation
 /// untrusted even when it comes from our own server.
 enum SharedDesign {
     static func encode(_ kit: RiderKit) -> String? {
-        let values = DesignCatalog.values(kit)
+        var values = DesignCatalog.values(kit)
         guard (try? DesignCatalog.applying(values,to:.standard)) != nil else { return nil }
+        // Earlier clients can render the new mark through the existing mask format.
+        for field in DesignCatalog.fields where field.kind == .logo && values[field.key] == KitDecal.openballern {
+            values[field.key] = KitDecal.openballernMask
+        }
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys,.withoutEscapingSlashes]
         guard let data = try? encoder.encode(values), data.count <= 4608 else { return nil }

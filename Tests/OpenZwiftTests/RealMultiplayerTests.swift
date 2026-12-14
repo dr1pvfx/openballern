@@ -39,26 +39,6 @@ final class RealMultiplayerTests: XCTestCase {
         XCTAssertFalse(RealLocation(id: "a", name: "A", latitude: 0, longitude: 0, trackID: "azure").valid)
     }
 
-    @MainActor
-    func testPermissionDoesNotCarryOver() async throws {
-        let client = Multiplayer()
-        XCTAssertFalse(client.shareLocation)
-        client.room = "TEST"
-        client.shareLocation = true
-        client.room = "OTHER"
-        XCTAssertFalse(client.shareLocation)
-        client.shareLocation = true
-        client.participate = false
-        XCTAssertFalse(client.shareLocation)
-        client.shareLocation = true
-        client.finish()
-        XCTAssertFalse(client.shareLocation)
-        client.shareLocation = true
-        client.reset()
-        XCTAssertFalse(client.shareLocation)
-        XCTAssertTrue(client.locations.isEmpty)
-    }
-
     private func localEndpoint() throws -> String {
         guard let address = ProcessInfo.processInfo.environment["OPENZWIFT_TEST_SERVER"],
               OnlineServer(address)?.url.host == "127.0.0.1" else {
@@ -68,33 +48,56 @@ final class RealMultiplayerTests: XCTestCase {
     }
 
     @MainActor
-    func testLoopbackPublicOrBuiltInRouteSuppressesMap() async throws {
+    func testLoopbackBuiltInCourseMapIncludesDistantAndPausedRiders() async throws {
         let address = try localEndpoint()
-        let track = try await fixtureTrack()
-        for (code, world) in [("", RideWorld.real(track)), ("FRIENDS", .azure)] {
-            let client = Multiplayer()
-            defer { client.reset() }
+        let a = Multiplayer(), b = Multiplayer()
+        defer { a.reset(); b.reset() }
+        let code = String(UUID().uuidString.prefix(8))
+        let first = Ride(rider: Rider(), source: .demo, mode: .free, world: .azure)
+        var second = first
+        second.distance = 4150
+        for (client, ride) in [(a, first), (b, second)] {
             client.address = address
             await client.join(.guest)
             guard client.enabled else { return XCTFail("Guest connection failed") }
             client.room = code
-            client.shareLocation = true
-            let ride = Ride(rider: Rider(), source: .demo, mode: .free, world: world)
             client.start(ride: ride)
-            XCTAssertFalse(client.shareLocation)
-            for _ in 0..<20 {
-                client.tick(ride: ride, paused: false)
-                if client.state != nil { break }
-                try await Task.sleep(for: .milliseconds(100))
-            }
-            XCTAssertNotNil(client.state)
-            XCTAssertFalse(client.state?.mapAvailable == true)
-            XCTAssertTrue(client.locations.isEmpty)
+        }
+        try await waitForMap {
+            a.tick(ride: first, paused: false)
+            b.tick(ride: second, paused: true)
+            return a.courseLocations.first?.distance == 4150 && b.courseLocations.first?.distance == 0
+        }
+        XCTAssertTrue(a.riders.isEmpty)
+        XCTAssertTrue(a.locations.isEmpty)
+        second.distance = 4250
+        try await waitForMap {
+            a.tick(ride: first, paused: false)
+            b.tick(ride: second, paused: false)
+            return a.courseLocations.first?.distance == 4250
+        }
+        b.participate = false
+        b.start(ride: second)
+        XCTAssertFalse(b.riding)
+        XCTAssertTrue(b.courseLocations.isEmpty)
+        try await waitForMap {
+            a.tick(ride: first, paused: false)
+            b.tick(ride: second, paused: false)
+            return a.courseLocations.isEmpty
         }
     }
 
     @MainActor
-    func testLoopbackFreeRoamSharesTheSteeredFixOnlyWithConsent() async throws {
+    private func waitForMap(_ ready: () -> Bool) async throws {
+        for _ in 0..<50 {
+            if ready() { return }
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        XCTFail("Timed out waiting for live map state")
+    }
+
+    @MainActor
+    func testLoopbackPublicFreeRoamAndPremadeTrackSharePositions() async throws {
         let address = try localEndpoint()
         let start = RoamStart(name: "Free roam", latitude: 53.55, longitude: 10, bearing: 0)
         let track = try RealTrack(roam: start)
@@ -109,17 +112,15 @@ final class RealMultiplayerTests: XCTestCase {
         ride.advance(seconds: 1.5, sample: SensorSample())
         let point = try XCTUnwrap(ride.location)
         XCTAssertGreaterThan(point.longitude, start.longitude)
-        let other = Ride(rider: Rider(), source: .demo, mode: .free, world: .real(try await fixtureTrack()))
+        let premade = try XCTUnwrap(RealTrack.premade().first)
+        let other = Ride(rider: Rider(), source: .demo, mode: .free, world: .real(premade))
         let a = Multiplayer(), b = Multiplayer()
         defer { a.reset(); b.reset() }
-        let code = String(UUID().uuidString.prefix(8))
         for client in [a, b] {
             client.address = address
             await client.join(.guest)
             guard client.enabled else { return XCTFail("Guest connection failed") }
-            client.room = code
             client.banded = true
-            client.shareLocation = client === b
             client.start(ride: client === a ? ride : other)
         }
         func waitForState(_ ready: () -> Bool) async throws {
@@ -131,17 +132,20 @@ final class RealMultiplayerTests: XCTestCase {
             }
             XCTFail("Timed out waiting for free-roam positions")
         }
-        try await waitForState { a.state != nil && b.state != nil }
-        XCTAssertTrue(b.locations.isEmpty)
-        a.shareLocation = true
-        try await waitForState { b.locations.first?.trackID == track.id }
-        let seen = try XCTUnwrap(b.locations.first)
+        try await waitForState {
+            b.locations.contains { $0.id == a.identity?.id } &&
+            a.locations.contains { $0.id == b.identity?.id && $0.trackID == premade.id }
+        }
+        let seen = try XCTUnwrap(b.locations.first { $0.id == a.identity?.id })
+        XCTAssertEqual(seen.trackID, track.id)
         XCTAssertEqual(seen.latitude, point.latitude, accuracy: 1e-8)
         XCTAssertEqual(seen.longitude, point.longitude, accuracy: 1e-8)
         XCTAssertTrue(a.riders.isEmpty)
         XCTAssertEqual(a.pace, 0)
-        a.shareLocation = false
-        try await waitForState { b.locations.isEmpty }
+        a.participate = false
+        XCTAssertFalse(a.riding)
+        XCTAssertTrue(a.locations.isEmpty)
+        try await waitForState { !b.locations.contains { $0.id == a.identity?.id } }
     }
 
     @MainActor
@@ -167,7 +171,6 @@ final class RealMultiplayerTests: XCTestCase {
             guard client.enabled else { return XCTFail("Guest connection failed") }
             client.room = room
             client.banded = true
-            client.shareLocation = client !== b
             client.start(ride: rides[index])
         }
         func waitForState(pauseC: Bool = false, until ready: () -> Bool) async throws {
@@ -181,32 +184,29 @@ final class RealMultiplayerTests: XCTestCase {
             XCTFail("Timed out waiting for shared map state")
         }
         try await waitForState {
-            a.locations.count == 1 && c.locations.count == 1 && b.state != nil && a.riders.count == 1
+            clients.allSatisfy { $0.locations.count == 2 } && a.riders.count == 1
         }
-        XCTAssertEqual(a.locations.first?.trackID, reverse.id)
-        XCTAssertEqual(a.locations.first?.id, c.identity?.id)
+        let marker = try XCTUnwrap(a.locations.first { $0.id == c.identity?.id })
+        XCTAssertEqual(marker.trackID, reverse.id)
         XCTAssertEqual(a.riders.first?.id, b.identity?.id)
         XCTAssertEqual(a.state?.count, 2)
-        XCTAssertTrue(b.locations.isEmpty)
         XCTAssertTrue(c.riders.isEmpty)
         XCTAssertEqual(c.pace, 0)
         XCTAssertGreaterThan(a.pace, 0)
         XCTAssertNil(a.state?.locations)
         let point = reverse.coordinate(at: 6)
-        XCTAssertTrue(a.locations.first?.latitude == point.latitude && a.locations.first?.longitude == point.longitude)
+        XCTAssertEqual(marker.latitude, point.latitude)
+        XCTAssertEqual(marker.longitude, point.longitude)
 
-        b.shareLocation = true
-        try await waitForState { clients.allSatisfy { $0.locations.count == 2 } }
-        try await waitForState(pauseC: true) { c.locations.isEmpty && a.locations.count == 1 && b.locations.count == 1 }
-        b.shareLocation = false
+        try await waitForState(pauseC: true) { clients.allSatisfy { $0.locations.count == 2 } }
+        b.participate = false
         XCTAssertTrue(b.locations.isEmpty)
-        try await waitForState(pauseC: true) { a.locations.isEmpty }
-        try await waitForState { a.locations.first?.id == c.identity?.id && c.locations.count == 1 }
+        try await waitForState(pauseC: true) {
+            a.locations.count == 1 && a.locations.first?.id == c.identity?.id && c.locations.count == 1
+        }
         for client in clients {
             client.finish()
-            XCTAssertFalse(client.shareLocation)
             XCTAssertTrue(client.locations.isEmpty)
         }
-        try await Task.sleep(for: .milliseconds(300))
     }
 }
