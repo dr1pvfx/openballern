@@ -218,7 +218,7 @@ struct Garage: View {
                 } else {
                     Button("Check Rider → Body to preview weight and drag") { section = .rider; select("Body") }
                         .buttonStyle(.plain).foregroundStyle(Paint.gold).frame(maxWidth: .infinity)
-                        .frame(height: 76).tile()
+                        .frame(height: RideSetupSummary.height).tile()
                 }
             }
             HStack(spacing:6) {

@@ -74,8 +74,8 @@ struct RoadsidePrompt: View {
 
     var body: some View {
         let hit = item.impactAge != nil
-        let action = item.scooter ? "Push scooter" : "Kick door off"
-        let result = item.scooter ? "Scooter down!" : "Door off!"
+        let action = item.scooter ? "Push scooter" : "Kick mirror off"
+        let result = item.scooter ? "Scooter down!" : "Mirror off!"
         HStack(spacing:12) {
             Image(systemName:item.scooter ? "scooter" : "car.side.fill")
                 .font(.title2).foregroundStyle(Paint.mint)
