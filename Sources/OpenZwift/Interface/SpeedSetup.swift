@@ -123,6 +123,8 @@ struct SpeedSetup: View {
         var rider = game.library.rider
         rider.speedSettings = draft.settings
         let model = SpeedModel(rider:rider,source:.bluetooth)
+        let hubLabel = "KICKR watts are measured after the chain." +
+            (game.allowsDemoRides ? " Demo uses pedal power." : "")
         let rows: [(String,Double,Color)] = [("−5%",-5,.cyan),("Flat",0,Paint.mint),("+5%",5,Paint.orange),("+10%",10,Paint.pink)]
         let speeds = rows.map { model.steadySpeed(watts:watts,grade:$0.1)*3.6 }
         return VStack(alignment:.leading,spacing:10) {
@@ -147,7 +149,7 @@ struct SpeedSetup: View {
             Text(String(format:"%.2f kg  ·  %@  ·  CdA %.3f m²",model.mass,model.position.rawValue,model.cda))
                 .lineLimit(1).minimumScaleFactor(0.85)
                 .font(.system(size:14,weight:.bold))
-            Text(model.meter == .hub ? "KICKR watts are measured after the chain. Demo uses pedal power." :
+            Text(model.meter == .hub ? hubLabel :
                     String(format:"Pedal power includes %.1f%% drivetrain loss.",100*(1-model.efficiency)))
                 .font(.system(size:12)).foregroundStyle(Paint.dim).fixedSize(horizontal:false,vertical:true)
             Text("Dry road · sea level · calm air").captionStyle()
