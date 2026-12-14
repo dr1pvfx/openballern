@@ -52,8 +52,9 @@ struct TrafficFlow {
     private(set) var honks = 0
     var xp: Int { reports * Self.reportXP }
 
-    init(seed: Int = Int.random(in: 0...Int.max)) {
+    init(seed: Int = Int.random(in: 0...Int.max), reports: Int = 0) {
         random = LandscapeRandom(seed)
+        self.reports = reports
     }
 
     mutating func clear() {

@@ -142,7 +142,7 @@ struct History: View {
                 Text((rides.count == 1 ? "1 ride" : "\(rides.count) rides") + "  ·  " + String(format: "%.1f km", rides.reduce(0) { $0 + $1.distance } / 1000))
                     .digits(17).foregroundStyle(Paint.mint)
             }
-            if rides.isEmpty {
+            if rides.isEmpty && game.recoveredRides.isEmpty {
                 VStack(spacing: 10) {
                     Image(systemName: "flag.checkered").font(.largeTitle).foregroundStyle(Paint.mint)
                     Text("No recorded rides for this rider yet.").font(.headline)
@@ -150,7 +150,12 @@ struct History: View {
                 }.frame(maxWidth: .infinity, maxHeight: .infinity).tile()
             } else {
                 ScrollView {
-                    VStack {
+                    VStack(alignment: .leading, spacing: 10) {
+                        if !game.recoveredRides.isEmpty {
+                            Label("Interrupted rides", systemImage: "arrow.counterclockwise.circle")
+                                .font(.headline).foregroundStyle(Paint.mint)
+                            ForEach(game.recoveredRides) { item in RecoveredRideRow(game: game, item: item) }
+                        }
                         ForEach(rides) { item in
                             HStack {
                                 VStack(alignment: .leading, spacing: 4) {
@@ -173,6 +178,40 @@ struct History: View {
                 }
             }
         }
+    }
+}
+
+private struct RecoveredRideRow: View {
+    @ObservedObject var game: Game
+    let item: RideRecovery.Entry
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(item.header.courseName + " · " + item.header.title).font(.headline).lineLimit(1)
+                    Text(item.header.rider.name + " · " +
+                         item.header.startedAt.formatted(date: .abbreviated, time: .shortened))
+                        .foregroundStyle(Paint.dim)
+                }
+                Spacer()
+                Text(durationText(item.duration)).digits(15)
+                Text(String(format: "%.2f km", item.state.distance / 1000)).digits(15)
+            }
+            HStack {
+                Button("Save FIT…") { game.exportRecoveredFIT(item) }
+                    .buttonStyle(Press(small: true))
+                    .help("Save a standalone FIT with recorded sensors and available route data")
+                Spacer()
+                Button("Save & share to Strava") { game.shareRecoveredRide(item) }
+                    .buttonStyle(Press(small: true))
+                if item.canContinue {
+                    Button("Continue ride") { game.resumeRecoveredRide(item) }
+                        .buttonStyle(Press(accent: true, small: true))
+                        .disabled(!game.preview)
+                }
+            }
+        }.padding(14).tile()
     }
 }
 
@@ -231,6 +270,8 @@ struct FinishView: View {
                     GarminExport(game:game,ride:result)
                     Button("CSV") { NSWorkspace.shared.activateFileViewerSelecting([Library.csvURL(result)]) }
                         .buttonStyle(Press())
+                } else if game.ride.source == .bluetooth && !game.ride.points.isEmpty {
+                    Button("Save FIT…") { game.exportFIT(result, from: game.ride) }.buttonStyle(Press())
                 }
                 if game.rewards == nil {
                     Button("Career") { game.openCareer() }.buttonStyle(Press())

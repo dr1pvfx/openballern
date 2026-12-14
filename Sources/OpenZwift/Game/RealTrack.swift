@@ -1,7 +1,7 @@
 import Foundation
 import simd
 
-struct GeoPoint: Equatable, Sendable {
+struct GeoPoint: Codable, Equatable, Sendable {
     let latitude, longitude, elevation: Double
 }
 
@@ -71,15 +71,20 @@ final class RealTrack: Hashable, Identifiable, Sendable {
     let roamStart: RoamStart?
     var isRoaming: Bool { roamStart != nil }
 
+    static func validID(_ id: String) -> Bool {
+        id.utf8.count == 32 && id.utf8.allSatisfy { (48...57).contains($0) || (97...102).contains($0) }
+    }
+
     /// Projection only. A free-roam session has no route polyline or finish.
     /// The random room identifier contains no information about the start.
-    init(roam: RoamStart) throws {
+    init(roam: RoamStart, recoveryID: String? = nil) throws {
         guard roam.valid else { throw RealTrackError.coordinates }
+        if let recoveryID, !Self.validID(recoveryID) { throw RealTrackError.storage }
         roamStart = roam
         map = TrackMap(latitude: roam.latitude, longitude: roam.longitude)
         name = "Free roam · " + roam.name
         elevationNote = "Live terrain"
-        id = UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased()
+        id = recoveryID ?? UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased()
         reverseID = id
         samples = []
         length = 0

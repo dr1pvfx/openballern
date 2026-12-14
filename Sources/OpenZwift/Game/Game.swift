@@ -1,5 +1,6 @@
 import AppKit
 import Combine
+import UniformTypeIdentifiers
 
 enum Panel: String, CaseIterable {
     case setup = "Ride setup", devices = "Devices", workouts = "Builder", riders = "Riders", friends = "Friends", history = "History", coach = "AI Trainer"
@@ -176,6 +177,11 @@ final class Game: ObservableObject {
     }
     var requestDesktop: (() -> Void)?
     @Published var exportRide: RideSummary?
+    @Published private(set) var recoveredRides = [RideRecovery.Entry]()
+    private let recoveryStore = RideRecovery.Store.local
+    private var rideBackup: RideBackup?
+    private var autosaveProblem: String?
+    private var sleepObserver: NSObjectProtocol?
     private(set) var library: Library
     private(set) var ride: Ride
     var trainingPlans: [Workout] { library.workouts + Workout.presets }
@@ -309,6 +315,15 @@ final class Game: ObservableObject {
     }
 
     func startClock() {
+        if !previewOnly {
+            findRecoveredRides(onLaunch: true)
+            if !recoveredRides.isEmpty { open(.history) }
+            sleepObserver = NSWorkspace.shared.notificationCenter.addObserver(
+                forName: NSWorkspace.willSleepNotification, object: nil, queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated { self?.prepareForSleep() }
+            }
+        }
         let timer = Timer(timeInterval: 1.0 / 60, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.tick() }
         }
@@ -336,6 +351,7 @@ final class Game: ObservableObject {
             if !preview { ride.invalidateInterruptedTest() }
         }
         panel = destination
+        checkpointRide(flush: true)
     }
 
     func close() {
@@ -344,7 +360,7 @@ final class Game: ObservableObject {
             panel = nil
             return
         }
-        paused = wasPaused
+        paused = wasPaused || rideBackup?.needsPause(ride) == true
         panel = nil
         lastTick = 0
     }
@@ -386,16 +402,29 @@ final class Game: ObservableObject {
             stopEarth()
             world = join.world
         }
+        let next = Ride(rider: library.rider, source: source, mode: mode, workout: selected, world: world,
+                        routeOffset: join?.distance ?? 0, ramp: rampProtocol,
+                        freeERG: startFreeERG ? freeERGStartWatts : nil)
+        beginRide(next)
+    }
+
+    private func beginRide(_ next: Ride, recovered: RideRecovery? = nil) {
         devices.stopScan()
         preview = false
         pedalClock = PedalClock()
         milestones = RideMilestones()
         refreshProgress()
-        usesControl = source == .bluetooth
-        ride = Ride(rider: library.rider, source: source, mode: mode, workout: selected, world: world,
-                    routeOffset: join?.distance ?? 0, ramp: rampProtocol,
-                    freeERG: startFreeERG ? freeERGStartWatts : nil)
-        if ride.roam != nil { ride.installScenery(scenery.snapshot) }
+        ride = next
+        world = next.world
+        source = next.source
+        mode = next.mode
+        usesControl = next.source == .bluetooth
+        rideBackup = recovered.map { RideBackup(store: recoveryStore, recovered: $0) }
+        clearAutosaveProblem()
+        if next.roam != nil {
+            if recovered != nil { liveEarth = true }
+            ride.installScenery(scenery.snapshot)
+        }
         resetSteering()
         startFreeERG = false
         chosenERG = nil
@@ -404,22 +433,25 @@ final class Game: ObservableObject {
         }.compactMap(\.bestSprint).min() ?? .infinity
         pack = RiderPack()
         drafting = false
-        if !previewOnly && online.enabled { online.start(ride: ride) }
+        if recovered == nil && !previewOnly && online.enabled { online.start(ride: ride) }
         requestedAt = nil
         lastTick = 0
         lastControl = 0
         feedback = nil
         result = nil
         panel = nil
-        paused = false
+        paused = recovered != nil
+        wasPaused = paused
         minimal = false
         if usesControl {
             resetGate()
             devices.shiftStrength = strength
-            requestedAt = ProcessInfo.processInfo.systemUptime
-            devices.requestControl()
+            if !paused {
+                requestedAt = ProcessInfo.processInfo.systemUptime
+                devices.requestControl()
+            }
         }
-        if startOnDesktop { requestDesktop?() }
+        if recovered == nil && startOnDesktop { requestDesktop?() }
     }
 
     private func resetGate() {
@@ -431,6 +463,10 @@ final class Game: ObservableObject {
 
     func pause() {
         guard panel == nil, result == nil else { return }
+        if paused && rideBackup?.needsPause(ride) == true {
+            flash("Waiting for the local ride backup")
+            return
+        }
         if paused && ride.roam?.ready == false { flash("Waiting for streets to load"); return }
         resetSteering()
         if paused && usesControl && !devices.controlling {
@@ -445,6 +481,7 @@ final class Game: ObservableObject {
             coach.suspend()
             ride.invalidateInterruptedTest()
             if usesControl { devices.pause(); resetGate() }
+            checkpointRide(flush: true)
         }
         lastTick = 0
     }
@@ -518,19 +555,33 @@ final class Game: ObservableObject {
         spinningUp = false
         feedback = nil
         online.finish()
-        let summary = ride.summary
+        let backup = backupForRide()
+        let summary = backup?.journal.summary(for: ride) ?? ride.summary
+        var savedBackup = false
+        var archived = false
+        if let backup {
+            do {
+                try backup.journal.checkpoint(ride, finished: summary)
+                savedBackup = true
+                clearAutosaveProblem()
+            } catch { showAutosaveProblem(error) }
+        }
         if ride.source != .demo && !ride.points.isEmpty && (canWrite || previewOnly) {
             // Compare against the same calendar instant even when a ride spans midnight.
             refreshProgress(now: summary.date)
             let before = progress
             do {
                 if previewOnly { library.appendRide(summary, points: ride.points) }
-                else { try library.record(summary, points: ride.points, track: ride.world.track, roam: ride.roamTrace) }
+                else {
+                    try library.record(summary, points: ride.points, track: ride.world.track, roam: ride.roamTrace)
+                    archived = true
+                    clearAutosaveProblem()
+                }
             }
             catch {
-                let message = library.history.first?.id == summary.id
-                    ? "Ride saved. Couldn’t write FIT. Retry export from History."
-                    : "Couldn’t save the ride."
+                let message = savedBackup
+                    ? "Ride backup saved. Retry saving the ride from History."
+                    : "Couldn’t save the ride. Use Save FIT to choose another location."
                 problem = message + " " + error.localizedDescription
             }
             if library.history.first?.id == summary.id {
@@ -540,6 +591,9 @@ final class Game: ObservableObject {
                 }
             }
         }
+        if !canWrite, savedBackup { problem = "Ride backup saved. Open History to recover the FIT file." }
+        rideBackup = nil
+        if backup != nil && !archived { findRecoveredRides() }
         result = summary
         panel = nil
         paused = true
@@ -685,6 +739,147 @@ final class Game: ObservableObject {
         } catch { problem = error.localizedDescription }
     }
 
+    private func findRecoveredRides(onLaunch: Bool = false) {
+        do {
+            let pending = try recoveryStore.pending(in: library, cleanArchived: onLaunch && canWrite)
+            recoveredRides = pending.entries.filter { $0.id != rideBackup?.journal.id }
+            if pending.unreadable > 0 {
+                problem = "Some ride backups couldn’t be read. The original files are still in Ride Recovery."
+            }
+        } catch { problem = "Couldn’t open local ride backups. " + error.localizedDescription }
+    }
+
+    private func backupForRide() -> RideBackup? {
+        guard !previewOnly, !preview, result == nil, ride.source == .bluetooth, !ride.points.isEmpty else { return nil }
+        if rideBackup == nil { rideBackup = RideBackup(store: recoveryStore, elapsed: ride.elapsed) }
+        return rideBackup
+    }
+
+    private func checkpointRide(now: Double = ProcessInfo.processInfo.systemUptime, flush: Bool = false) {
+        guard let backup = backupForRide() else { return }
+        backup.checkpoint(ride, now: now, flush: flush) { [weak self, weak backup] status in
+            guard let self, let backup, self.rideBackup === backup else { return }
+            switch status {
+            case .success: self.clearAutosaveProblem()
+            case .failure(let error): self.showAutosaveProblem(error)
+            }
+        }
+        if active && backup.needsPause(ride) {
+            if autosaveProblem == nil {
+                autosaveProblem = "Ride paused while the Mac finishes writing the local backup."
+                problem = autosaveProblem
+            }
+            pause()
+        }
+    }
+
+    private func prepareForSleep() {
+        guard let backup = backupForRide() else { return }
+        if active { pause() }
+        do {
+            try backup.flush(ride)
+            clearAutosaveProblem()
+        } catch { showAutosaveProblem(error) }
+    }
+
+    private func showAutosaveProblem(_ error: Error) {
+        let note = "Ride autosave couldn’t write to this Mac. " + error.localizedDescription
+        autosaveProblem = note
+        problem = note
+    }
+
+    private func clearAutosaveProblem() {
+        if let autosaveProblem, problem == autosaveProblem { problem = nil }
+        autosaveProblem = nil
+    }
+
+    func resumeRecoveredRide(_ item: RideRecovery.Entry) {
+        guard preview, result == nil else { return }
+        if updateInProgress?() == true {
+            flash("Finish or close the update first")
+            return
+        }
+        guard devices.trainerName != nil, devices.canControl else {
+            open(.devices)
+            problem = "Reconnect your trainer, then choose Continue ride in History."
+            return
+        }
+        do {
+            let recovery = try recoveryStore.load(item.id)
+            guard recovery.state.finished == nil else {
+                findRecoveredRides()
+                return
+            }
+            let restored = try Ride(recovery: recovery)
+            if restored.finished {
+                shareRecoveredRide(item)
+                return
+            }
+            if library.active != restored.rider.id {
+                let profile = library.riders.first(where: { $0.id == restored.rider.id }) ?? restored.rider
+                guard saveRider(profile) else { return }
+            }
+            stopEarth()
+            liveEarth = false
+            online.shareLocation = false
+            recoveredRides.removeAll { $0.id == item.id }
+            beginRide(restored, recovered: recovery)
+            flash("Ride recovered · Press Space to resume")
+        } catch { problem = "Couldn’t continue the recovered ride. " + error.localizedDescription }
+    }
+
+    func shareRecoveredRide(_ item: RideRecovery.Entry) {
+        guard item.id != rideBackup?.journal.id else { return }
+        guard canWrite else {
+            problem = "The ride library is unavailable. Use Save FIT to export the recovery file."
+            return
+        }
+        do {
+            let recovery = try recoveryStore.load(item.id)
+            let (restored, summary) = try recovery.restore()
+            if recovery.state.finished == nil {
+                let journal = RideAutosave(store: recoveryStore, startedAt: recovery.header.startedAt, recovered: recovery)
+                try journal.checkpoint(restored, finished: summary)
+            }
+            var next = library
+            if !next.riders.contains(where: { $0.id == restored.rider.id }) { next.riders.append(restored.rider) }
+            try next.record(summary, points: restored.points, track: restored.world.track, roam: restored.roamTrace)
+            library = next
+            refreshProgress()
+            recoveredRides.removeAll { $0.id == item.id }
+            exportRide = summary
+        } catch {
+            findRecoveredRides()
+            problem = "Couldn’t save the recovered ride to History. The local backup is still available. " + error.localizedDescription
+        }
+    }
+
+    func exportRecoveredFIT(_ item: RideRecovery.Entry) {
+        do {
+            let (restored, summary) = try recoveryStore.load(item.id).restore()
+            exportFIT(summary, from: restored)
+        } catch { problem = "Couldn’t read the ride backup. " + error.localizedDescription }
+    }
+
+    func exportFIT(_ summary: RideSummary, from ride: Ride) {
+        var data = Data()
+        if summary.exportKind == .realLife {
+            data = ActivityFIT.encode(summary: summary, points: ride.points,
+                                      track: ride.roam == nil ? ride.world.track : nil, roam: ride.roamTrace)
+        }
+        if data.isEmpty { data = ActivityFIT.encode(summary: summary, points: ride.points) }
+        guard !data.isEmpty else {
+            problem = "Couldn’t create the FIT file."
+            return
+        }
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [UTType(filenameExtension: "fit") ?? .data]
+        panel.nameFieldStringValue = "Recovered ride.fit"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do { try data.write(to: url, options: .atomic) }
+        catch { problem = "Couldn’t save the FIT file. " + error.localizedDescription }
+    }
+
     private func save() {
         objectWillChange.send()
         guard canWrite else { return }
@@ -692,6 +887,8 @@ final class Game: ObservableObject {
     }
 
     func shutdown() {
+        if let sleepObserver { NSWorkspace.shared.notificationCenter.removeObserver(sleepObserver) }
+        prepareForSleep()
         stopEarth()
         horn.stop()
         bikeAudio.stop()
@@ -703,6 +900,7 @@ final class Game: ObservableObject {
 
     private func tick() {
         let now = ProcessInfo.processInfo.systemUptime
+        defer { checkpointRide(now: now) }
         let gap = lastTick == 0 ? 0 : now - lastTick
         lastTick = now
         if feedback != nil && now > clearFeedback { feedback = nil }
