@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>openballern · Explore</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#b9dbe6;color:#fff;font:14px -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;overflow:hidden}
+#world{display:block;touch-action:none;cursor:grab}#world:active{cursor:grabbing}
+.panel,dialog{background:rgba(15,31,34,.88);border:1px solid #ffffff27;box-shadow:0 6px 24px #10272026;backdrop-filter:blur(14px);border-radius:18px;color:white}
+.panel{position:fixed;display:flex;align-items:center;gap:12px;padding:12px 16px}
+#place{left:22px;top:22px;pointer-events:none}
+#place svg{width:37px;stroke:#cdff78;fill:none;stroke-width:2}
+small{display:block;font-size:10px;font-weight:650;letter-spacing:1.75px;text-transform:uppercase;color:#c6d6d5}
+h1{font-size:21px;margin:3px 0 0;letter-spacing:-.6px}
+#nav{top:22px;right:22px;flex-direction:column;gap:8px;padding:8px;border-radius:20px}
+#map{border-radius:12px;width:154px;height:154px;cursor:crosshair}
+#metrics{width:100%;display:flex;justify-content:space-around;font:12px ui-monospace,monospace;padding:3px}
+#dock{left:50%;bottom:26px;transform:translateX(-50%);white-space:nowrap;gap:4px;padding:6px;border-radius:24px}
+button{color:white;background:none;border:0;border-radius:18px;padding:10px 15px;font:inherit;font-weight:600;cursor:pointer}
+button:hover{background:#ffffff21}button.active{background:#cdff78;color:#162721}
+#help{width:38px;border:1px solid #ffffff33;padding:8px}
+#guide{position:fixed;bottom:84px;left:50%;transform:translateX(-50%);padding:7px 13px;font-size:12px;white-space:nowrap;background:#102527a8;border-radius:12px;pointer-events:none}
+#progress{position:fixed;bottom:115px;left:50%;transform:translateX(-50%);width:min(380px,78vw);accent-color:#caff71}
+#loading{position:fixed;inset:0;display:grid;place-content:center;background:#152727;color:#cdff78;font-size:20px;letter-spacing:.5px}
+dialog{max-width:min(460px,92vw);line-height:1.55;padding:26px}dialog::backdrop{background:#12232366}
+dialog h2{margin:0}dialog p{margin:10px 0}#credits{font-size:11px;color:#c4d5d4;overflow-wrap:anywhere;white-space:pre-line}
+#close{background:#cdff78;color:#152727;margin-top:12px}
+@media(max-width:680px){#place{left:9px;top:9px;padding:10px}#place svg{display:none}h1{font-size:17px}small{font-size:9px}
+#nav{right:9px;top:9px}#map{width:103px;height:103px}#metrics{font-size:10px}
+#dock{bottom:12px}button{padding:10px;font-size:12px}#guide{bottom:70px;font-size:10px}}
+</style>
+<canvas id="world"></canvas>
+<header class="panel" id="place">
+<svg viewBox="0 0 40 40"><path d="M3 16 20 6l17 10-17 10zM3 22l17 10 17-10M3 28l17 10 17-10M12 16l8-5 8 5-8 5z"/></svg>
+<div><small>openballern &nbsp; / &nbsp; Atlas</small><h1 id="title"></h1></div></header>
+<aside class="panel" id="nav"><canvas id="map" width="360" height="360" title="Click to fly here"></canvas><div id="metrics"></div></aside>
+<input id="progress" type="range" min="0" max="1000" value="0" aria-label="Ride position" hidden>
+<div id="guide"></div>
+<nav class="panel" id="dock">
+<button id="fly">Fly</button><button id="ride">Ride</button><button id="home">Reset</button><button id="light">Sunset</button><button id="help" aria-label="Controls and sources">?</button>
+</nav>
+<dialog id="info"><h2>Explore the landscape</h2>
+<p>Drag to look around. Move with WASD or the arrow keys. Use Q and E to descend and climb, Shift to speed up, and the wheel to fly forward or back. Click the map to jump.</p>
+<p id="rideHelp">Ride follows the supplied track at eye height. Press Space to pause or resume. Drag the slider to jump along the track. Switch to Fly to take control.</p>
+<p>Facades, windows, trees and unmeasured road widths are stylized. Tree crowns and colours are estimates. Bridges and tunnels can meet the ground.</p>
+<div id="credits"></div><button id="close">Back to map</button></dialog>
+<div id="loading">Building the landscape…</div>
+<script id="data" type="application/json">__DATA__</script>
+<script>__CODE__</script>
+</html>
