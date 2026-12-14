@@ -292,6 +292,7 @@ struct Garage: View {
 
     private var footer: some View {
         HStack(spacing:10) {
+            #if os(macOS)
             Button { showHelp.toggle() } label: {
                 Label(editor.available ? "MCP ready" : "MCP",systemImage:"terminal")
                     .foregroundStyle(editor.available ? Paint.mint : Paint.dim)
@@ -304,6 +305,7 @@ struct Garage: View {
                         .foregroundStyle(Paint.dim)
                 }.padding(18).frame(width:305)
             }
+            #endif
             Divider().frame(height:20)
             Toggle("Share design online",isOn:Binding(get:{ rider.shareDesign == true },set:{ enabled in
                 game.updateGarage { $0.shareDesign = enabled }

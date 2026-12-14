@@ -29,7 +29,7 @@ struct VoicePeer: Equatable {
 /// Keep physical inputs independent. A lost key-up cannot leave the mic live
 /// indefinitely. After an interruption only a new press can begin transmission.
 struct TalkHold {
-    enum Source: Hashable { case keyboard(UInt16), click }
+    enum Source: Hashable { case keyboard(UInt16), click, touch }
     private var sources = Set<Source>()
     private var deadline = 0.0
     var held: Bool { !sources.isEmpty }

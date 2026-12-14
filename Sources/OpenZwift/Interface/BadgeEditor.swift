@@ -108,9 +108,17 @@ struct BadgeEditor: View {
     }
 
     private func chooseImage() {
+        #if os(macOS)
         let picker = NSOpenPanel()
         picker.allowedContentTypes = [.png,.jpeg,.heic,.tiff]
         guard picker.runModal() == .OK, let url = picker.url else { return }
+        loadImage(url)
+        #else
+        iPadFiles.pick([.png, .jpeg, .heic, .tiff]) { loadImage($0[0]) }
+        #endif
+    }
+
+    private func loadImage(_ url: URL) {
         do {
             work = try KitDecal.badge(from:url).pixels
             selected = ""

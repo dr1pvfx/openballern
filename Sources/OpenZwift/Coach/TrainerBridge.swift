@@ -54,7 +54,7 @@ struct CoachFrame: Codable {
             return "Your self-paced effort starts in \(n)s. Ease into a rhythm you can sustain."
         }
         if let cadence, cadence > 0 && cadence < 58 {
-            return gear != nil ? "Cadence is low. Try an easier gear or take a break." : "Ease off if the load feels heavy. You can pause with Space."
+            return gear != nil ? "Cadence is low. Try an easier gear or take a break." : "Ease off if the load feels heavy. Pause for a break if needed."
         }
         if let last = recent.last, let targetW {
             return "Recent average \(last.watts) W against a \(targetW) W target. Keep your pedal stroke smooth."

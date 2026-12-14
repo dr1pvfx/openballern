@@ -141,7 +141,7 @@ struct SocialRideDetail: View {
             if case .event(let ride) = target, !ride.routeName.isEmpty {
                 Text(ride.routeName).font(.headline).lineLimit(2)
             }
-            Text("You need the same GPX on this Mac. Ask for the file and import it here. We’ll check the route and direction.")
+            Text("You need the same GPX on this device. Ask for the file and import it here. We’ll check the route and direction.")
                 .foregroundStyle(Paint.dim).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
             if let other = tracks.first(where: { "gpx-" + $0.reverseID == target.routeID }) {
                 Button("Use local route in reverse") {

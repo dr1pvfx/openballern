@@ -159,7 +159,24 @@ final class RideSceneView: MTKView, MTKViewDelegate {
         }
     }
 
-    init(frame: NSRect) {
+    #if os(iOS)
+    private var needsDisplay: Bool {
+        get { layer.needsDisplay() }
+        set { if newValue { setNeedsDisplay() } }
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        // Bound color/depth bandwidth on Retina displays. SwiftUI stays native.
+        let longest = max(bounds.width, bounds.height)
+        guard longest > 0 else { return }
+        let scale = min(contentScaleFactor, 1600 / longest)
+        let size = CGSize(width: (bounds.width * scale).rounded(), height: (bounds.height * scale).rounded())
+        if size != drawableSize { drawableSize = size }
+    }
+    #endif
+
+    init(frame: CGRect) {
         let gpu = MTLCreateSystemDefaultDevice()
         super.init(frame: frame, device: gpu)
         isPaused = true
@@ -168,7 +185,13 @@ final class RideSceneView: MTKView, MTKViewDelegate {
         colorPixelFormat = .bgra8Unorm
         depthStencilPixelFormat = .depth32Float
         clearDepth = 0
+        #if os(macOS)
         sampleCount = gpu.supportsTextureSampleCount(4) ? 4 : 1
+        #else
+        autoResizeDrawable = false
+        sampleCount = 1
+        preferredFramesPerSecond = 30
+        #endif
         do {
             renderer = try RideRenderer(gpu: gpu, samples: sampleCount)
             delegate = self
@@ -179,9 +202,17 @@ final class RideSceneView: MTKView, MTKViewDelegate {
     required init(coder: NSCoder) { fatalError() }
 
     private func showError(_ message: String) {
+        #if os(macOS)
         let label = NSTextField(wrappingLabelWithString: message)
         label.frame = bounds.insetBy(dx: 30,dy: 30)
         label.autoresizingMask = [.width,.height]
+        #else
+        let label = UILabel(frame: bounds.insetBy(dx: 30, dy: 30))
+        label.text = message
+        label.numberOfLines = 0
+        label.textColor = .white
+        label.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        #endif
         addSubview(label)
     }
 
@@ -224,8 +255,12 @@ final class RideSceneView: MTKView, MTKViewDelegate {
 
     /// Synchronous offscreen frame, for previews and deterministic visual checks.
     func snapshot() -> NSImage {
+        #if os(macOS)
         guard let image = renderer?.snapshot(frameState, size: bounds.size) else { return NSImage(size: bounds.size) }
         return image
+        #else
+        return renderer?.snapshot(frameState, size: bounds.size) ?? UIImage()
+        #endif
     }
 }
 
@@ -494,7 +529,11 @@ private struct SurveyBatch {
         let w = surface.width, h = surface.height
         let image = MTLTextureDescriptor.texture2DDescriptor(pixelFormat:.rgba8Unorm_srgb,
                                                              width:w,height:h,mipmapped:true)
+        #if os(macOS)
         image.storageMode = gpu.hasUnifiedMemory ? .shared : .managed
+        #else
+        image.storageMode = .shared
+        #endif
         image.usage = .shaderRead
         guard let texture = gpu.makeTexture(descriptor:image),
               let vertices = gpu.makeBuffer(bytes:surface.vertices, length:surface.vertices.count *
@@ -568,8 +607,13 @@ private final class RideRenderer {
         let depthDesc = MTLDepthStencilDescriptor()
         depthDesc.depthCompareFunction = .greater
         depthDesc.isDepthWriteEnabled = true
+        #if os(iOS)
+        let shadowSize = 1024, bikeShadowSize = 768
+        #else
+        let shadowSize = 2048, bikeShadowSize = 1280
+        #endif
         let texture = MTLTextureDescriptor.texture2DDescriptor(pixelFormat:.depth32Float,
-                                width:2048,height:2048,mipmapped:false)
+                                width:shadowSize,height:shadowSize,mipmapped:false)
         texture.storageMode = .private
         texture.usage = [.renderTarget,.shaderRead]
         guard let q = gpu.makeCommandQueue(), let depth = gpu.makeDepthStencilState(descriptor:depthDesc),
@@ -583,8 +627,8 @@ private final class RideRenderer {
         guard let equalDepth = gpu.makeDepthStencilState(descriptor:depthDesc) else { throw CocoaError(.coderValueNotFound) }
         self.equalDepth = equalDepth
         self.atlas = atlas
-        texture.width = 1280
-        texture.height = 1280
+        texture.width = bikeShadowSize
+        texture.height = bikeShadowSize
         guard let bikeAtlas = gpu.makeTexture(descriptor:texture) else { throw CocoaError(.coderValueNotFound) }
         self.bikeAtlas = bikeAtlas
         self.backdrop = backdrop
@@ -852,6 +896,10 @@ private final class RideRenderer {
                                space:CGColorSpace(name:CGColorSpace.sRGB)!,bitmapInfo:.init(rawValue:info),
                                provider:provider,decode:nil,shouldInterpolate:false,intent:.defaultIntent)
         else { return nil }
+        #if os(macOS)
         return NSImage(cgImage:cg,size:size)
+        #else
+        return UIImage(cgImage: cg)
+        #endif
     }
 }

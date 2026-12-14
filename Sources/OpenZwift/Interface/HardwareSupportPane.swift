@@ -26,10 +26,14 @@ struct HardwareSupportPane: View {
             if let package = support.package {
                 ticket(package)
             } else {
+                #if os(macOS)
                 Text(support.available
                      ? "Ask your connected assistant to help with your device or prepare a support ticket."
                      : "The assistant connection is unavailable. Reopen this panel to try again.")
                     .foregroundStyle(Paint.dim)
+                #else
+                TicketDraft(session: support, probe: support.probe)
+                #endif
                 HardwareDiagnostics(probe: support.probe)
             }
         }
@@ -39,7 +43,9 @@ struct HardwareSupportPane: View {
         .background(Paint.ink)
         .preferredColorScheme(.dark)
         .interactiveDismissDisabled(support.stage == .uploading)
+        #if os(macOS)
         .onAppear { support.start() }
+        #endif
         .onDisappear { support.stop() }
     }
 
@@ -122,8 +128,13 @@ private struct HardwareDiagnostics: View {
             if probe.candidates.isEmpty {
                 VStack(alignment: .leading, spacing: 8) {
                     if probe.busy { ProgressView().controlSize(.small) }
+                    #if os(macOS)
                     Text("Your assistant can read diagnostics from the device you select. Nearby device names stay in this panel.")
                     Text("For USB or ANT+ hardware, tell your assistant the model, firmware if known, and what happens when you try to connect.")
+                    #else
+                    Text("Select your own Bluetooth device to inspect it. Nearby names stay on this iPad. Optional notification samples may include heart rate.")
+                    Text("You can also prepare a ticket without scanning. You’ll see the entire report before you decide whether to upload it.")
+                    #endif
                 }
                 .foregroundStyle(Paint.dim)
                 .padding(12)

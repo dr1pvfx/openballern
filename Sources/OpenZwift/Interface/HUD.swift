@@ -179,7 +179,16 @@ private struct HUD: View {
             IconButton(icon: "antenna.radiowaves.left.and.right", label: ride.roam == nil ? "Devices  ·  D" : "Devices  ·  ⇧D") {
                 game.open(.devices)
             }
+            #if os(macOS)
             DesktopLauncher(game: game)
+            #else
+            TouchControls(game: game, voice: game.online.voice)
+            #endif
+            #if os(iOS)
+            if !game.canSteer {
+                IconButton(icon: "eye.slash", label: "Hide HUD") { game.minimal = true }
+            }
+            #endif
             BikeSoundButton(audio:game.bikeAudio)
             IconButton(icon: "camera.fill", label: "Change camera  ·  C") { game.nextCamera() }
             IconButton(icon: game.paused ? "play.fill" : "pause.fill", label: "Pause or resume  ·  Space") { game.pause() }

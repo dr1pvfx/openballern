@@ -1,12 +1,24 @@
+#if os(macOS)
 import AppKit
+#else
+import AVFoundation
+#endif
 
 /// One quiet twin-tone pip, synthesized once and played asynchronously.
 @MainActor
 final class TrafficHorn {
+    #if os(macOS)
     private var sound: NSSound?
 
+    #else
+    private var sound: AVAudioPlayer?
+    #endif
     func play() {
+        #if os(macOS)
         if sound == nil { sound = NSSound(data: Self.wave) }
+        #else
+        if sound == nil { sound = try? AVAudioPlayer(data: Self.wave) }
+        #endif
         guard let sound, !sound.isPlaying else { return }
         sound.currentTime = 0
         sound.play()
