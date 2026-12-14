@@ -259,18 +259,18 @@ private struct OnlineRankings: View {
     @ObservedObject var online: Multiplayer
     let world: RideWorld
     private enum Board: String, CaseIterable {
-        case sprint = "Sprint", distance = "Distance", profile = "My stats"
+        case sprint = "Sprint", distance = "Distance", profile = "My stats", voice = "Voice"
     }
     @State private var board = Board.sprint
     private var selected: Board { board == .sprint && world.track != nil ? .distance : board }
-    private var choices: [Board] { world.track == nil ? Board.allCases : [.distance, .profile] }
+    private var choices: [Board] { world.track == nil ? Board.allCases : [.distance, .profile, .voice] }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 13) {
             HStack(spacing: 6) {
                 ForEach(choices, id: \.self) { choice in
                     Button { board = choice } label: {
-                        Text(choice.rawValue).font(.system(size: 13, weight: .bold))
+                        Text(choice.rawValue).font(.system(size: 13, weight: .bold)).lineLimit(1)
                             .frame(maxWidth: .infinity).frame(height: 34).tile(selected == choice)
                     }.buttonStyle(.plain)
                 }
@@ -278,7 +278,10 @@ private struct OnlineRankings: View {
                     Task { await online.refresh(world: world) }
                 }.disabled(online.refreshing)
             }
-            if let message = online.error {
+            if selected == .voice {
+                VoiceSettings(voice: online.voice, roaming: world.track?.isRoaming == true,
+                              unavailable: online.state != nil && online.state?.voiceAvailable != true)
+            } else if let message = online.error {
                 empty("wifi.exclamationmark", message)
             } else if online.refreshing {
                 ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -288,9 +291,11 @@ private struct OnlineRankings: View {
             } else {
                 standings
             }
-            Text("Only signed-in trainer rides count. Guest and demo rides are unranked.")
-                .font(.system(size: 12, weight: .medium)).foregroundStyle(Paint.dim)
-                .fixedSize(horizontal: false, vertical: true)
+            if selected != .voice {
+                Text("Only signed-in trainer rides count. Guest and demo rides are unranked.")
+                    .font(.system(size: 12, weight: .medium)).foregroundStyle(Paint.dim)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }.padding(16).frame(maxWidth: .infinity, maxHeight: .infinity).tile()
             .task(id: world) { await online.refresh(world: world) }
     }

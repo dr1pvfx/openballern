@@ -5,6 +5,7 @@ import Foundation
 /// only for a ride started after explicitly joining the lobby.
 @MainActor
 final class Multiplayer: ObservableObject {
+    let voice = VoiceChat()
     @Published var address = OnlineServer.suggested
     @Published var room = "" {
         didSet {
@@ -16,7 +17,7 @@ final class Multiplayer: ObservableObject {
     }
     @Published var banded = false
     @Published var participate = false {
-        didSet { if !participate { shareLocation = false; allowFriendsToJoin = false } }
+        didSet { if !participate { shareLocation = false; allowFriendsToJoin = false; voice.stop() } }
     }
     @Published var shareLocation = false {
         didSet {
@@ -283,6 +284,9 @@ final class Multiplayer: ObservableObject {
 
     private func receive(_ event: OnlineEvent) {
         switch event {
+        case .voice(let ticket):
+            guard !inactive, state?.voiceAvailable == true, now - lastPacket < 3 else { return }
+            voice.accept(ticket)
         case .cheer(let name):
             cheerMessage = name + " cheered you!"
             cheerUntil = now + 3
@@ -333,7 +337,7 @@ final class Multiplayer: ObservableObject {
         reconnecting = true
     }
 
-    func tick(ride: Ride, paused: Bool) {
+    func tick(ride: Ride, paused: Bool, desktop: Bool = false) {
         guard riding else { return }
         let time = now
         if cheerMessage != nil && time >= cheerUntil { cheerMessage = nil }
@@ -344,11 +348,15 @@ final class Multiplayer: ObservableObject {
         if time - lastPacket > 7 { lost(channel); return }
         let changed = inactive != paused
         inactive = paused
+        let canChat = !paused && !desktop && !roaming && enabled && voice.preferences.enabled &&
+            state?.voiceAvailable == true && time - lastPacket < 3
+        if !canChat { voice.stop() }
         if (paused || time - lastPacket >= 3) && !locations.isEmpty { locations = [] }
         guard !sending, changed || time - lastSent >= 0.25 else { return }
         lastSent = time
         sending = true
         var tick = OnlineTick(ride:ride,paused:paused)
+        if canChat { voice.prepare(&tick, ride: ride, riders: riders, now: time) }
         tick.friends = friendAccess
         if state?.designs == true { tick.design = designSender.update(ride.rider) }
         if sharing, state?.mapAvailable == true, let track = ride.world.track, track.id == mapTrackID,
@@ -415,6 +423,7 @@ final class Multiplayer: ObservableObject {
     }
 
     private func close(finished: Bool) {
+        voice.stop()
         let channel = socket
         let reader = receiver
         socket = nil

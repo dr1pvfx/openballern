@@ -36,6 +36,7 @@ type app struct {
 	downloads           chan struct{}
 	db                  *store
 	hub                 *hub
+	voice               *voiceConfig
 	workers             chan struct{}
 	sendCode            codeSender
 	mailWorkers         chan struct{}

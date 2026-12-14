@@ -20,6 +20,9 @@ struct OnlineHUD: View {
                     }
                 }
                 if let state = online.state {
+                    if ride.roam == nil {
+                        VoiceStatus(voice: online.voice, available: state.voiceAvailable == true)
+                    }
                     if let cheer = online.cheerMessage {
                         Label(cheer, systemImage: "hands.clap.fill")
                             .font(.system(size: 13, weight: .bold)).foregroundStyle(Paint.orange).lineLimit(1)

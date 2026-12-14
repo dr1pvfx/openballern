@@ -40,6 +40,9 @@ type peer struct {
 	design                      string
 	visible                     [maxNearby]visibleDesign
 	hasDesigns                  bool
+	voice                       *voiceConfig
+	voiceID                     string
+	voiceBudget                 bucket
 }
 
 func (p *peer) moving() bool {
@@ -55,8 +58,9 @@ func (p *peer) class() int {
 }
 
 type room struct {
-	peers map[string]*peer
-	order []*peer
+	peers     map[string]*peer
+	order     []*peer
+	voiceRoom string
 }
 
 type event struct {
@@ -199,6 +203,9 @@ func (h *hub) apply(e event) {
 			}
 		}
 		r.peers[p.ID] = p
+		if p.voice != nil {
+			p.voiceID = randomID(16)
+		}
 		h.users[p.ID] = p
 		p.joined = e.when
 		p.nextSave = e.when.Add(30 * time.Second)
@@ -240,6 +247,9 @@ func (h *hub) apply(e event) {
 				p.pending.wins++
 			}
 			h.save(p, nil)
+		}
+		if e.msg.VoiceToken && p.voice != nil {
+			h.rooms[p.key].offerVoice(p, e.when)
 		}
 	case "cheer":
 		target := h.rooms[p.key].peers[e.msg.ID]
@@ -412,8 +422,11 @@ func (r *room) publish(now time.Time, lap float64, markers ...mapMarker) {
 				b = appendLocations(b, markers, p.ID)
 			}
 		}
+		if p.voice != nil {
+			b = append(b, `,"voiceAvailable":true`...)
+		}
 		b = append(b, `,"riders":[`...)
-		b = neighbors(b, r.order, i, lap)
+		b = neighbors(b, r.order, i, lap, now)
 		b = append(b, ']', '}')
 		select {
 		case p.frames <- b:
@@ -422,7 +435,7 @@ func (r *room) publish(now time.Time, lap float64, markers ...mapMarker) {
 	}
 }
 
-func neighbors(b []byte, order []*peer, i int, lap float64) []byte {
+func neighbors(b []byte, order []*peer, i int, lap float64, now time.Time) []byte {
 	n := len(order)
 	me := order[i]
 	var visible [maxNearby]visibleDesign
@@ -432,6 +445,7 @@ func neighbors(b []byte, order []*peer, i int, lap float64) []byte {
 		return b
 	}
 	written := 0
+	voice := me.inVoice(now)
 	left, right := (i+n-1)%n, (i+1)%n
 	for k := 0; k < min(maxNearby, n-1); k++ {
 		back := order[i].position - order[left].position
@@ -469,6 +483,12 @@ func neighbors(b []byte, order []*peer, i int, lap float64) []byte {
 		}
 		written++
 		b = append(b, p.public...)
+		if voice && min(back, ahead) <= voiceRange && p.inVoice(now) {
+			// voiceID is server-generated, URL-safe base64.
+			b = append(b[:len(b)-1], `,"voiceID":"`...)
+			b = append(b, p.voiceID...)
+			b = append(b, '"', '}')
+		}
 		if p.design == "" && !me.hasDesigns {
 			continue
 		}

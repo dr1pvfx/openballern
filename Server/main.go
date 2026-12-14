@@ -38,6 +38,9 @@ func main() {
 	defer db.Close()
 	app := newApp(db)
 	app.sendCode = sendCode
+	if app.voice, err = voiceFromEnv(); err != nil {
+		log.Printf("Voice disabled. %v", err)
+	}
 	app.trustProxy, app.maxRiders, app.maxPerIP = *trustProxy, *riders, *perIP
 	if *site != "" {
 		app.site, err = os.OpenRoot(*site)

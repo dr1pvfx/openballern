@@ -40,3 +40,29 @@ grep -q '^age1pq1' service.pub
 - Run `backup.sh` first and test recovery off-host. It uses SQLite online backup into a private tmpfs directory, checks integrity and foreign keys, and encrypts the self-contained database into `/var/backups/openballern/`. Protect backups as personal data. Plan retention and monitor available space. The installer takes another snapshot immediately before the switch and defers if riders are connected.
 - Start the candidate on a separate loopback port with a disposable copy of the database, the same credential directives and `-trust-proxy`. Check the health endpoint, the signup page, session handling and download checksum. Confirm the previous executable can reopen this migrated copy. The companion migration adds tables and keeps the original schema compatible.
 - On a failed install, the installer switches the release symlink, unit and managed mail drop-in back together. For a manual rollback, stop the service, restore those three entries from the last working release, remove the managed `40-mail.conf` drop-in if the previous release predates mail, reload systemd and start the service. Check the HTTPS endpoints and a fresh download. Preserve the current database for compatible rollbacks to avoid losing writes. For an incompatible migration stop writes, preserve the current database and sidecars, and restore only a verified matching backup.
+
+## Optional proximity voice and video
+
+The regular installer leaves media off. For a single host, use the separate LiveKit service in the archive’s `voice/` directory. Caddy terminates WSS on a second hostname on the same machine. The Go service signs short-lived join tokens. Neither the Mac client nor the website needs a server key.
+
+1. Use systemd 247+, Caddy 2.8+ and OpenSSL. Install the `livekit-server` executable from the [LiveKit v1.14.0 Linux release](https://github.com/livekit/livekit/releases/tag/v1.14.0) at `/usr/local/bin/livekit-server` as root, mode 0755. Select the host architecture and verify the archive against the published checksums before extracting it.
+2. Point a DNS record such as `voice.example.org` to this host. Allow direct inbound **TCP 7881** and **UDP 7882** through the host and provider firewalls. Forward these same ports if using NAT. Keep TCP 7880 on loopback. Copy the block in `voice/Caddyfile` into Caddy’s configuration with your media hostname, validate and reload. Keep debug and request logging off for signaling, since WebSocket URLs can contain access tokens.
+3. From the extracted archive, run `sudo ./voice/configure.sh voice.example.org` once. To include the external TURN relay, use the command in the next section instead. The script creates root-only files in `/etc/openballern/voice` and refuses to replace them. The ride service reads `LIVEKIT_URL`, `LIVEKIT_API_KEY` and `LIVEKIT_API_SECRET` from `voice.env`. Only the media service needs `livekit.yaml`.
+4. Install and start the media service, then check its local health before restarting multiplayer. The restart interrupts active rides.
+
+```sh
+sudo install -m 644 voice/openballern-voice.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now openballern-voice
+curl --retry 5 --retry-connrefused -fsS http://127.0.0.1:7880/
+# Expect OK before continuing
+sudo systemctl restart openballern
+```
+
+Test from two Macs on different networks. Enable voice, ride close together in the same room and hold push-to-talk. Verify the optional video, release, ride out of range and switch voice off. Check that signaling never exposes LiveKit’s management API. The public media hostname should return 404 for `/`. See [LiveKit deployment](https://docs.livekit.io/transport/self-hosting/deployment/) and the [configuration reference](https://github.com/livekit/livekit/blob/v1.14.0/config-sample.yaml).
+
+To disable media, move `voice.env` outside the configured path, restart `openballern`, then run `sudo systemctl disable --now openballern-voice`. Keep both private files out of archives and source control. Rotate the API credentials in both files together.
+
+### Optional external TURN
+
+For riders behind restrictive firewalls, run `sudo ./voice/configure.sh voice.example.org turn.example.org` in step 3. Replace the second hostname with the authorized coturn host. Enter its REST shared secret at the hidden prompt. The generated `rtc.turn_servers` entries match Streamsite’s relay defaults of TLS 443 and 5349, UDP 3478, and a 14,400-second credential lifetime. Adjust them in `livekit.yaml` if the relay uses different ports. Only LiveKit receives the shared secret and generates expiring credentials for riders. Use a separate LiveKit API key pair for this game even when sharing a TURN relay.

@@ -173,6 +173,17 @@ Open **Ride menu → Friends**, or press **J** while the demo or a ride is on sc
 
 [Plan a ride](Preview/Ride-Planner.png) · [Join a friend](Preview/Join-Friend.png) · [Scheduled GPX ride](Preview/Group-Ride.png)
 
+### Proximity voice and video
+
+Sign in or join as a guest. Press **L → Voice** in the game and turn on **Proximity voice chat**. It starts off for each local rider. This Mac remembers your choice. You can listen without granting microphone or camera access.
+
+- **Hold K** to speak. On Zwift Click v2, hold **A** on the right pod. On Click v1, press and hold **+ and − together**. Release to mute. If macOS asks for access, grant it and press again. The HUD shows when your microphone or camera is live.
+- You hear the closest riders in your world and room within **50 m** along the course. Volume fades after the first 10 m. Virtual courses wrap at the lap line. GPX rides use distance along the same route. Free roam and the desktop HUD stay silent.
+- **Show video above riders** displays a small camera view in place of a visible rider's name while they talk in Game graphics. **Share my camera while talking** is a separate choice. Your camera targets 640 × 360 at 30 fps. Both video switches start off.
+- To silence everyone, use the speaker button on the multiplayer HUD or turn off **Proximity voice chat**. This also stops sharing and disconnects media. Pausing, opening a menu or leaving the ride disconnects media. Losing focus releases the talk button. A single press cuts off after 60 seconds.
+
+Anyone nearby in the public room can listen if they have voice enabled. Use a scheduled ride for invite-only participation. Participants can record what they receive. Voice requires a [configured LiveKit server](deploy/README.md#optional-proximity-voice-and-video). Riding works when chat is unavailable.
+
 ### Discord on Mac
 
 While the app is running, open **Discord → User Settings → Registered Games**. Choose **Add it**, select the running app and set the display name to **openBallern**. This is a local Discord setting. Check your activity sharing preferences in Discord to choose who can see it.
@@ -186,6 +197,7 @@ The native game and Go server run independently. A server hosts the [landing pag
 | Control | Action |
 | --- | --- |
 | E | Switch between gears and ERG during a free ride |
+| Hold K, Click v2 A, or Click v1 + and − together | Push to talk when proximity voice chat is on |
 | Click + / −, arrow keys, or + / − | Shift gears, adjust free-ride ERG by 5 W or change workout intensity by 5 percentage points |
 | Space | Pause or resume |
 | Esc | End and release an active Bluetooth ride, including while its menu is open. In the demo, open or close setup. |
@@ -278,7 +290,7 @@ Press **G → Rider → Body** to see a [live fitting preview](Preview/Body.png)
 * **Estimate** uses your height, weight, age and the sex input used in the [Deurenberg et al. adult equation](https://www.cambridge.org/core/journals/british-journal-of-nutrition/article/body-mass-index-as-a-measure-of-body-fatness-age-and-sexspecific-prediction-formulas/9C03B18E1A0E4CDB0441644EE64D9AA2). The game offers the estimate for ages 18–83 and BMI 13.9–40.9. The study reported a standard error of 4.1 percentage points. Individual errors can be larger. Height and weight alone cannot separate fat and muscle.
 * **Enter %** uses a value you supply and needs no age or sex. Changing this value affects the avatar’s waist, limbs, face and muscle definition. **Build** remains available for styling.
 
-**Save rider** applies your measurements and kit together. **Reset → Revert to equipped** discards the draft. The same measurements are available in **Ride menu → Riders**. Weight and height affect your next ride’s [speed estimate](#road-speed). Body composition only affects appearance. Measurements stay in your local profile, outside shared designs, saved looks and MCP fields. Only the active local rider and lap ghost use this fit.
+**Save rider** applies your measurements and kit together. **Reset → Revert to equipped** discards the draft. The same measurements are available in **Ride menu → Riders**. Weight and height affect your next ride’s [speed estimate](#road-speed). Body composition only affects appearance. Measurements stay outside shared designs, saved looks and MCP fields. Sending a profile to Companion includes height and weight. Only the active local rider and lap ghost use this fit.
 
 [Watch the rider and drivetrain in motion](Preview/Rider-Studio.mp4) · [Compare the original and updated models](Preview/Graphics-Comparison.png)
 
@@ -405,7 +417,7 @@ The local cache in `~/Library/Caches/OpenZwift/Trainer` is cleared on pause, fin
 
 ## Build and verification
 
-Requires macOS 14 or newer and Xcode with a Swift toolchain. The build has no third-party package dependencies. The build script creates an ad-hoc signed app for local use. The public alpha ZIP is signed with Developer ID and has not been notarized. macOS may block it. The original bundle identifier, Keychain service and application support directories are retained for upgrades from OpenZwift. Launch the bundle for Bluetooth permission prompts.
+Requires macOS 14 or newer and Xcode with Swift 6.2 or newer. SwiftPM downloads the [LiveKit Swift SDK](https://github.com/livekit/client-sdk-swift) and its WebRTC and FFI frameworks on the first build. The build script embeds the frameworks and creates an ad-hoc signed app for local use. The public alpha ZIP is signed with Developer ID and has not been notarized. macOS may block it. The original bundle identifier, Keychain service and application support directories are retained for upgrades from OpenZwift. Launch the bundle for Bluetooth, microphone and camera permission prompts.
 
 ```sh
 swift test -c release

@@ -66,6 +66,7 @@ func (a *app) ride(w http.ResponseWriter, r *http.Request, s session) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	p := &peer{session: s, key: key, schedule: schedule, friends: friends, demo: q.Get("demo") == "1", band: q.Get("band") == "1", cancel: cancel, frames: make(chan []byte, 1), notices: make(chan []byte, 4)}
+	p.voice = a.voice
 	submit := func(kind string, m message, ack chan bool) bool {
 		select {
 		case a.hub.events <- event{kind: kind, p: p, when: time.Now(), msg: m, ack: ack}:

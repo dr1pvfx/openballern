@@ -14,6 +14,9 @@ install -m 644 Website/{index.html,companion.html,style.css,ride.js} "$stage/Web
 install -m 644 Website/assets/* "$stage/Website/assets/"
 install -m 644 deploy/{Caddyfile,openballern.service,mail.conf,README.md} "$stage/"
 install -m 755 deploy/{install,backup}.sh "$stage/"
+install -d "$stage/voice"
+install -m 644 deploy/voice/{Caddyfile,openballern-voice.service} "$stage/voice/"
+install -m 755 deploy/voice/configure.sh "$stage/voice/"
 if [[ -n ${1:-} ]]; then
     install -m 644 "$1" "$stage/Website/openballern-macOS-arm64.zip"
 fi
@@ -22,5 +25,5 @@ if [[ $(tar --version) == *bsdtar* ]]; then
 else
     owners=(--owner=0 --group=0 --numeric-owner)
 fi
-COPYFILE_DISABLE=1 tar "${owners[@]}" -czf "$out" -C "$stage" openballernd Website Caddyfile openballern.service mail.conf install.sh backup.sh README.md
+COPYFILE_DISABLE=1 tar "${owners[@]}" -czf "$out" -C "$stage" openballernd Website Caddyfile openballern.service mail.conf install.sh backup.sh README.md voice
 echo "$out"

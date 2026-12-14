@@ -76,15 +76,7 @@ private struct HUD: View {
             }
             if !game.minimal {
                 if game.online.riding && game.graphicsMode == .game {
-                    GeometryReader { geo in
-                        ForEach(game.scene?.tags(in:geo.size,workout:ride.current != nil) ?? []) { tag in
-                            HStack(spacing:5) {
-                                Circle().fill(RiderKit.color(tag.color)).frame(width:8,height:8)
-                                Text(tag.name).font(.system(size:12,weight:.bold)).lineLimit(1).frame(maxWidth:99)
-                            }.padding(.horizontal,8).frame(height:23).background(Paint.ink.opacity(0.82),in:Capsule())
-                             .position(tag.point)
-                        }
-                    }.allowsHitTesting(false)
+                    RiderTags(game: game, voice: game.online.voice)
                 }
                 VStack {
                     HStack(alignment: .top) {
@@ -143,6 +135,7 @@ private struct HUD: View {
             } else {
                 VStack {
                     Spacer()
+                    VoiceStatus(voice: game.online.voice, available: true, compact: true)
                     Button { game.minimal = false } label: {
                         Label("Show HUD", systemImage: "eye").padding(11).glass(12)
                     }.buttonStyle(.plain)

@@ -75,18 +75,36 @@ final class RideSceneView: MTKView, MTKViewDelegate {
 
     /// Reuse the active camera projection, including the lap seam. Cull labels
     /// that would collide with the dashboard, the local rider or another name.
-    func tags(in size: CGSize, workout: Bool) -> [Tag] {
-        guard !frameState.isRoaming, !pack.isEmpty, cameraMode != 4, size.width >= 620, size.height >= 400 else { return [] }
+    func tags(in size: CGSize, workout: Bool, videoIDs: Set<String> = []) -> [Tag] {
+        guard !frameState.isRoaming, !pack.isEmpty, size.width >= 620, size.height >= 400 else { return [] }
         let projection = frameState.transforms(Float(size.width / size.height)).0.projection
         var tags = [Tag]()
-        for rider in pack.sorted(by: { $0.gap < $1.gap }) where (0.5...38).contains(rider.gap) {
-            let r = world.sample(frameState.meters + rider.gap)
-            let p = projection * SIMD4<Float>(r.point(rider.lane,1.81),1)
+        var frames = [CGRect]()
+        let ordered = pack.sorted {
+            let a = videoIDs.contains($0.id), b = videoIDs.contains($1.id)
+            return a == b ? $0.gap < $1.gap : a
+        }
+        for rider in ordered {
+            let video = videoIDs.contains(rider.id)
+            let p: SIMD4<Float>
+            if video {
+                // PackPose reserves four scenery slots before the skeleton.
+                let head = rider.joints(world: world, meters: frameState.meters)[4 + 11].columns.3
+                p = projection * (head + SIMD4<Float>(0, 0.21, 0, 0))
+            } else {
+                guard cameraMode != 4, (0.5...38).contains(rider.gap) else { continue }
+                let r = world.sample(frameState.meters + rider.gap)
+                p = projection * SIMD4<Float>(r.point(rider.lane,1.81),1)
+            }
             guard p.w > 0.1 else { continue }
-            let point = CGPoint(x:CGFloat(1+p.x/p.w)*size.width/2, y:CGFloat(1-p.y/p.w)*size.height/2-12)
+            let height: CGFloat = video ? 78 : 27
+            let point = CGPoint(x: CGFloat(1+p.x/p.w)*size.width/2,
+                                y: CGFloat(1-p.y/p.w)*size.height/2 - height/2)
+            let frame = CGRect(x: point.x-65, y: point.y-height/2, width: 130, height: height)
             guard (310...size.width-310).contains(point.x),
-                  ((workout ? CGFloat(246) : 126)...size.height*0.68).contains(point.y),
-                  !tags.contains(where: { abs($0.point.x-point.x)<130 && abs($0.point.y-point.y)<27 }) else { continue }
+                  frame.minY >= (workout ? 232 : 112), point.y <= size.height*0.68,
+                  !frames.contains(where: { $0.intersects(frame) }) else { continue }
+            frames.append(frame)
             tags.append(Tag(id:rider.id,name:rider.name,color:rider.color,point:point))
             if tags.count == 4 { break }
         }

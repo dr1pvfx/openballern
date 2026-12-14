@@ -46,10 +46,11 @@ struct OnlineRider: Decodable, Identifiable {
     let color: UInt32
     let green, demo: Bool
     var design: String?
+    var voiceID: String?
     var sharedKit: RiderKit?
 
     enum CodingKeys: String, CodingKey {
-        case id, name, distance, speed, watts, rpm, bike, color, green, demo, design
+        case id, name, distance, speed, watts, rpm, bike, color, green, demo, design, voiceID
     }
 
     mutating func resolveDesign(previous: RiderKit?) {
@@ -87,6 +88,7 @@ struct OnlineState: Decodable {
     var designs: Bool?
     var mapAvailable: Bool?
     var roamJoin: Bool?
+    var voiceAvailable: Bool?
     var locations: [RealLocation]?
 
     var valid: Bool {
@@ -108,6 +110,7 @@ struct OnlineTick: Encodable {
     var latitude, longitude: Double?
     var friends: Bool?
     var roamBearing: Double?
+    var voice, voiceToken: Bool?
 
     init(ride: Ride, paused: Bool) {
         let kit = ride.rider.kit ?? .standard
@@ -125,8 +128,29 @@ struct OnlineTick: Encodable {
     }
 }
 
+struct VoiceTicket: Decodable {
+    let url, token, identity: String
+
+    static func validID(_ value: String) -> Bool {
+        value.utf8.count == 22 && value.allSatisfy {
+            $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-" || $0 == "_")
+        }
+    }
+
+    var valid: Bool {
+        guard Self.validID(identity), (1...4096).contains(token.utf8.count),
+              token.utf8.allSatisfy({ (33...126).contains($0) }),
+              let parts = URLComponents(string: url, encodingInvalidCharacters: false),
+              let host = parts.host, !host.isEmpty, parts.user == nil, parts.password == nil,
+              parts.fragment == nil, parts.query == nil, parts.path.isEmpty || parts.path == "/",
+              parts.port.map({ (1...65535).contains($0) }) ?? true else { return false }
+        return parts.scheme == "wss" ||
+            (parts.scheme == "ws" && ["127.0.0.1", "[::1]", "localhost"].contains(host.lowercased()))
+    }
+}
+
 enum OnlineEvent {
-    case state(OnlineState), cheer(String)
+    case state(OnlineState), cheer(String), voice(VoiceTicket?)
     static func decode(_ data: Data) throws -> OnlineEvent {
         struct Header: Decodable {
             let type: String
@@ -135,6 +159,10 @@ enum OnlineEvent {
         let decoder = JSONDecoder()
         let header = try decoder.decode(Header.self, from: data)
         switch header.type {
+        case "voice":
+            // A broken media configuration must never disconnect the ride.
+            let ticket = try? decoder.decode(VoiceTicket.self, from: data)
+            return .voice(ticket?.valid == true ? ticket : nil)
         case "state":
             let state = try decoder.decode(OnlineState.self, from: data)
             guard state.valid else { throw OnlineError.badResponse }

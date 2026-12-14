@@ -67,7 +67,7 @@ func socialReply(w http.ResponseWriter, v any, err error) {
 func (a *app) member(next func(http.ResponseWriter, *http.Request, session)) http.HandlerFunc {
 	return a.auth(func(w http.ResponseWriter, r *http.Request, s session) {
 		if s.Guest {
-			fail(w, 403, "Sign in to use friends and scheduled rides.")
+			fail(w, 403, "Sign in with a rider account to use this feature.")
 			return
 		}
 		next(w, r, s)
