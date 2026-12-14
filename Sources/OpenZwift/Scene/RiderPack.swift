@@ -1,15 +1,20 @@
 import Foundation
 import simd
 
-/// Interpolate the bounded nearby list on the display clock. Remote cyclists
-/// only affect presentation. Raw network data is never used for joint indices.
+/// Interpolate the bounded nearby list on the display clock. Use these same
+/// lane and distance estimates for the local rider’s slipstream.
 struct PackPose: Equatable {
     let id, name: String
     let model: ClubBike
     let color: UInt32
     let kit: RiderKit?
-    let green: Bool
+    let green, demo: Bool
     let gap, lane, phase, roll, activity, effort, speed: Float
+
+    func draftReduction(demo localDemo: Bool) -> Double {
+        guard demo == localDemo, speed > 1 else { return 0 }
+        return Drafting.rider(gap:Double(gap),offset:Double(lane)-Drafting.lane)
+    }
 
     func joints(world: RideWorld, meters: Float, time: Float = 0) -> [simd_float4x4] {
         let r = world.sample(meters+gap)
@@ -59,14 +64,20 @@ struct RiderPack {
             let relative = Float(gap+t.position-rider.distance)
             // Prefer a stable lane. Avoid overlap when entering in a bunch.
             let occupied = poses.filter { abs($0.gap-relative) < 1.94 }.map(\.lane)
-            if occupied.contains(t.lane) {
-                guard let lane = lanes.first(where: { !occupied.contains($0) }) else { continue }
-                t.lane = lane
+            // Line up behind the first moving rider in each group. Peel
+            // sideways before wheels overlap. Keep the others side by side.
+            func available(_ lane: Float) -> Bool { !occupied.contains { abs($0 - lane) < 0.9 } }
+            let blend = rider.speed > 1 ? min(1,max(0,(relative-1.4)/0.6)) : 0
+            var lane = t.lane + (Float(Drafting.lane) - t.lane) * blend
+            if !available(lane) {
+                guard let side = available(t.lane) ? t.lane : lanes.first(where:available) else { continue }
+                t.lane = side
+                lane = side
             }
             active[rider.id] = t
             let roll = (t.position / Double(model.fit.wheelRadius)).truncatingRemainder(dividingBy:2 * .pi)
             poses.append(PackPose(id:rider.id, name:rider.name, model:model, color:rider.green ? Self.jersey : rider.color,
-                                  kit:rider.sharedKit, green:rider.green, gap:relative, lane:t.lane, phase:Float(t.phase), roll:Float(roll),
+                                  kit:rider.sharedKit, green:rider.green, demo:rider.demo, gap:relative, lane:lane, phase:Float(t.phase), roll:Float(roll),
                                   activity:min(1.6,Float(rider.rpm)/90), effort:Float(rider.watts)/245,
                                   speed:Float(rider.speed)))
             if poses.count == 12 { break }

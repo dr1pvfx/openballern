@@ -85,9 +85,9 @@ final class BikeCatalogueTests: XCTestCase {
 
     func testCanopyPowerScalesWithProjectedWindDensityAndArea() {
         func road(_ diameter: Int, head: Double = 0, cross: Double = 0, density: Double = 1.225,
-                  drafting: Bool = false) -> RoadLoad {
+                  draftReduction: Double = 0) -> RoadLoad {
             RoadLoad(mass: 84, rotatingMass: 1.8, grade: 0, cda: 0.32, crr: 0.004,
-                     air: RoadAir(density: density, head: head, cross: cross), drafting: drafting,
+                     air: RoadAir(density: density, head: head, cross: cross), draftReduction: draftReduction,
                      windbreakCda: Windbreak(diameter).dragArea)
         }
         let speed = 10.0
@@ -99,7 +99,7 @@ final class BikeCatalogueTests: XCTestCase {
         XCTAssertEqual(road(30, cross: 5).windbreakWatts(at: speed), actual * hypot(10, 5) / 10, accuracy: 1e-8)
         XCTAssertEqual(road(30, head: -12, cross: 5).windbreakWatts(at: speed), 0)
         XCTAssertEqual(road(30, density: 1).windbreakWatts(at: speed), actual / 1.225, accuracy: 1e-8)
-        XCTAssertEqual(road(30, drafting: true).windbreakWatts(at: speed), actual)
+        XCTAssertEqual(road(30, draftReduction: 0.22).windbreakWatts(at: speed), actual)
         XCTAssertEqual((road(30).total(at: speed) - road(0).total(at: speed)) * speed, actual, accuracy: 1e-8)
         XCTAssertLessThan(road(30).step(speed: speed, wheelWatts: 200, seconds: 1).speed,
                           road(0).step(speed: speed, wheelWatts: 200, seconds: 1).speed)

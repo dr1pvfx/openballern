@@ -99,7 +99,6 @@ final class Game: ObservableObject {
     }
 
     private var pack = RiderPack()
-    private(set) var drafting = false
     private var sprintRecord: Double = .infinity
     var green: Bool {
         guard !preview, result == nil else { return false }
@@ -178,6 +177,7 @@ final class Game: ObservableObject {
             horn.stop()
             ride.traffic.clear()
             scene?.traffic = nil
+            scene?.parked = nil
         }
         saveRider(rider)
     }
@@ -187,6 +187,12 @@ final class Game: ObservableObject {
         rider.hornMuted = !hornMuted
         if rider.hornMuted == true { horn.stop() }
         saveRider(rider)
+    }
+
+    func interactWithTraffic(_ id: Int) {
+        guard active, trafficVisible, !spinningUp, trafficEnabled,
+              ride.traffic.interact(id) else { return }
+        objectWillChange.send()
     }
 
     func reportCar(_ id: Int) {
@@ -505,7 +511,6 @@ final class Game: ObservableObject {
             $0.riderID == library.active && $0.courseID == world.rawValue && $0.input == RideInput.bluetooth.rawValue
         }.compactMap(\.bestSprint).min() ?? .infinity
         pack = RiderPack()
-        drafting = false
         if recovered == nil && !previewOnly && online.enabled { online.start(ride: ride) }
         requestedAt = nil
         lastTick = 0
@@ -620,6 +625,7 @@ final class Game: ObservableObject {
         horn.stop()
         bikeAudio.stop()
         scene?.traffic = nil
+        scene?.parked = nil
         expandedMap = false
         if usesControl { devices.stop() }
         coach.enabled = false
@@ -1084,13 +1090,12 @@ final class Game: ObservableObject {
             stall("Power lost · Check Devices, then resume")
         } else {
             let together = !preview && online.riding && !ride.mode.isTest && ride.roam == nil
-            drafting = together && !online.banded && (ride.world.track != nil || ride.lapDistance < ride.world.sprintStart - 50 ||
-                ride.lapDistance > ride.world.sprintEnd) && ride.watts > 0 && online.riders.contains {
-                    $0.demo == (ride.source == .demo) && $0.speed > 1 && (2...12).contains($0.gap(from: ride.routeDistance, world: ride.world))
-                }
+            let peers = nearbyRiders(now:now)
+            let reduction = together && !online.banded
+                ? peers.reduce(0.0) { max($0, $1.draftReduction(demo:ride.source == .demo)) } : 0
             let pace = together && online.banded ? online.pace : 0
             let honks = ride.traffic.honks
-            ride.advance(seconds: dt, sample: sample, groupPace: pace, drafting: drafting,
+            ride.advance(seconds: dt, sample: sample, groupPace: pace, draftReduction: reduction,
                          trafficVisible: trafficVisible)
             if ride.traffic.honks != honks && !hornMuted && !previewOnly && !ride.finished { horn.play() }
             if ride.finished {
@@ -1103,7 +1108,7 @@ final class Game: ObservableObject {
                 else { devices.setSimulation(gradePercent: ride.simulationGrade, gear: ride.gear) }
             }
             if !preview && coach.enabled { coach.tick(ride: ride, now: now) }
-            updateScene(moving: true)
+            updateScene(moving: true, peers:peers)
         }
 
         if now - lastHUD >= 0.125 {
@@ -1120,7 +1125,12 @@ final class Game: ObservableObject {
         problem = text
     }
 
-    func updateScene(moving: Bool) {
+    private func nearbyRiders(now: Double) -> [PackPose] {
+        pack.update(ride.roam == nil && online.enabled && !preview && result == nil ? online.riders : [],
+                    distance: ride.routeDistance, world: ride.world, now: now)
+    }
+
+    func updateScene(moving: Bool, peers: [PackPose]? = nil) {
         let now = ProcessInfo.processInfo.systemUptime
         let live = ride.source == .bluetooth && !previewOnly
         pedalClock.update(now: now, rpm: live ? devices.animationRPM : ride.rpm.map(Double.init),
@@ -1134,9 +1144,10 @@ final class Game: ObservableObject {
         scene.roam = ride.roam?.pose
         scene.scenery = scenery.snapshot
         scene.weather = ride.weather
-        scene.traffic = trafficVisible && result == nil && trafficEnabled ? ride.traffic.pass : nil
-        scene.pack = pack.update(ride.roam == nil && online.enabled && !preview && result == nil ? online.riders : [],
-                                 distance: ride.routeDistance, world: ride.world, now: now)
+        let showTraffic = trafficVisible && result == nil && trafficEnabled
+        scene.traffic = showTraffic ? ride.traffic.pass : nil
+        scene.parked = showTraffic ? ride.traffic.parked : nil
+        scene.pack = peers ?? nearbyRiders(now:now)
         scene.cameraMode = camera
         scene.ghost = ghost?.pose(lap: ride.routeLap, elapsed: ride.lapElapsed)
         scene.green = green

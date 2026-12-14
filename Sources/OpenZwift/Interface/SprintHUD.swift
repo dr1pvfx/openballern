@@ -29,9 +29,7 @@ struct SprintHUD: View {
             row(game.green ? "Green jersey" : "Sprint time", "tshirt.fill", String(format:"%.2f s",last))
         } else if until <= 150 {
             row("Sprint ahead","flag.checkered","\(Int(ceil(until))) m")
-        } else if game.drafting {
-            row("Drafting", "wind","−22% drag")
-        } else if !game.online.riding, game.green, let record = ride.sprint.best {
+        } else if ride.assistance != .draft, !game.online.riding, game.green, let record = ride.sprint.best {
             row(ride.source == .demo ? "Demo best" : "Sprint PB","tshirt.fill",String(format:"%.2f s",record))
         }
     }

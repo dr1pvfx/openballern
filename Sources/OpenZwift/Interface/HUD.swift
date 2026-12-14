@@ -82,6 +82,7 @@ private struct HUD: View {
                             if let track = ride.world.track {
                                 EarthHUD(game:game,scenery:game.scenery,conditions:game.conditions,online:game.online,track:track)
                             } else if !game.preview { SprintHUD(game:game) }
+                            if ride.assistance == .draft { DraftHUD(ride:ride) }
                         }
                         Spacer()
                         VStack(spacing: 8) {
@@ -144,9 +145,15 @@ private struct HUD: View {
                     Spacer()
                 }.padding(.horizontal, 24)
             }
-            if game.active, !game.preview, !game.spinningUp, game.trafficEnabled,
-               let pass = ride.traffic.pass, pass.canReport || pass.showReceipt {
-                TrafficPrompt(game:game,pass:pass)
+            if game.active, !game.preview, !game.spinningUp, game.trafficEnabled {
+                VStack(alignment:.trailing,spacing:8) {
+                    if let pass = ride.traffic.pass, pass.canReport || pass.showReceipt {
+                        TrafficPrompt(game:game,pass:pass)
+                    }
+                    if let item = ride.traffic.parked, item.canAct || item.armed {
+                        RoadsidePrompt(game:game,item:item)
+                    }
+                }
                     .padding(.trailing,24)
                     .padding(.bottom,game.usesControl ? (game.minimal ? 82 : 144) : (game.minimal ? 24 : 107))
                     .frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.bottomTrailing)
@@ -244,6 +251,27 @@ private struct PowerPanel: View {
     }
 }
 
+private struct DraftHUD: View {
+    let ride: Ride
+    var body: some View {
+        VStack(spacing:8) {
+            HStack {
+                Label(ride.draftingCar ? "Car draft" : "Rider draft",systemImage:"wind")
+                    .font(.system(size:14,weight:.bold)).foregroundStyle(Paint.mint)
+                Spacer()
+                Text("−\(ride.draftPercent)% drag").digits(15)
+            }
+            if ride.draftingCar, let pass = ride.traffic.pass, pass.leading {
+                HStack {
+                    Text(String(format:"Lead car  %.1f km/h",pass.leadSpeed*3.6))
+                    Spacer()
+                    Text("\(Int(ceil(TrafficPass.leadLength-pass.leadMeters))) m left")
+                }.font(.system(size:13,weight:.medium)).monospacedDigit().foregroundStyle(Paint.dim)
+            }
+        }.padding(14).frame(width:262).glass(15)
+    }
+}
+
 private struct RideStats: View {
     let ride: Ride
     @State private var showSpeed = false
@@ -258,10 +286,13 @@ private struct RideStats: View {
             line
             stat("point.topleft.down.to.point.bottomright.curvepath", "DISTANCE", String(format: "%.2f", ride.distance / 1000), "km")
             line
+            stat("wind", "CdA 3s", String(format:"%.3f",ride.cda3s), "m²")
+                .help("Effective drag area averaged over the last three seconds, including drafting")
+            line
             stat("mountain.2.fill", "CLIMB", String(Int(ride.ascent)), "m")
             line
             stat("stopwatch.fill", "TIME", durationText(Int(ride.elapsed)), "")
-        }.padding(.horizontal, 9).padding(.vertical, 13).frame(width: 510).glass()
+        }.padding(.horizontal, 9).padding(.vertical, 13).frame(width: 570).glass()
     }
 
     var line: some View { Rectangle().fill(Paint.line).frame(width: 1, height: 34) }

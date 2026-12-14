@@ -163,7 +163,7 @@ struct SpeedBreakdown: View {
     let ride: Ride
     var body: some View {
         let model = ride.physics
-        let road = ride.roadLoad(at:ride.routeDistance,drafting:ride.assistance == .draft)
+        let road = ride.roadLoad(at:ride.routeDistance,draftReduction:ride.dragReduction)
         let speed = ride.speed
         let wheel = Double(ride.drivingWatts) * model.efficiency
         let windbreak = road.windbreakWatts(at: speed)
@@ -191,9 +191,9 @@ struct SpeedBreakdown: View {
                 Text(String(format:"Stay together · solo %.1f km/h",ride.unassistedSpeed*3.6)).foregroundStyle(Paint.gold)
             } else {
                 row("Net power",balance)
-                if ride.assistance == .draft { Text("Drafting · 22% drag reduction").foregroundStyle(Paint.mint) }
+                if ride.assistance == .draft { Text("Drafting · \(ride.draftPercent)% drag reduction").foregroundStyle(Paint.mint) }
             }
-            Text(String(format:"CdA %.3f m²  ·  Crr %.4f  ·  %.3f kg/m³",model.cda,model.crr+road.air.wetCrr,road.air.density))
+            Text(String(format:"CdA 3s %.3f m²  ·  Crr %.4f  ·  %.3f kg/m³",ride.cda3s,model.crr+road.air.wetCrr,road.air.density))
                 .font(.system(size:12)).foregroundStyle(Paint.dim)
             if ride.weather != nil {
                 Text(String(format:"At rider height · %.1f km/h %@ · %.1f km/h crosswind",

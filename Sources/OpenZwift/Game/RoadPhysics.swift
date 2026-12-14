@@ -89,9 +89,9 @@ struct SpeedModel {
         efficiency = meter == .hub ? 1 : equipment.efficiency
     }
 
-    func load(grade: Double, air: RoadAir = .standard, drafting: Bool = false) -> RoadLoad {
+    func load(grade: Double, air: RoadAir = .standard, draftReduction: Double = 0) -> RoadLoad {
         RoadLoad(mass:mass, rotatingMass:rotatingMass, grade:grade, cda:cda-noveltyDrag,
-                 crr:crr, air:air, drafting:drafting, windbreakCda:windbreak.dragArea, noveltyCda:noveltyDrag)
+                 crr:crr, air:air, draftReduction:draftReduction, windbreakCda:windbreak.dragArea, noveltyCda:noveltyDrag)
     }
 
     /// The positive equilibrium on a uniform road. Used for the settings
