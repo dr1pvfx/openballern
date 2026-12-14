@@ -36,7 +36,10 @@ struct RealLifePane: View {
     @State private var browsingPremade = true
     @State private var download: RealTrack?
     @State private var studio: RealTrack?
-    @State private var mapStyle: MapStyle?
+    @State private var mapStyle: RideMapLook?
+    @State private var survey: RealTrack?
+    @State private var coverage: (trackID: String, meters: Double)?
+    @State private var lastQuality: MapStyle?
     @State private var inspecting = false
     @State private var refresh = 0
     @State private var selected: RealTrack?
@@ -93,6 +96,7 @@ struct RealLifePane: View {
             // Roaming consent does not grant permission to upload GPX elevation samples.
             gpxLive = !roaming && game.liveEarth
             mapStyle = game.scenery.mapStyle
+            lastQuality = mapStyle?.quality
             selected = roaming ? nil : game.world.track
             let includeSaved = !game.previewOnly
             let (saved, builtIn) = await Task.detached {
@@ -112,15 +116,26 @@ struct RealLifePane: View {
         .onChange(of: gpxLive) { _, allow in
             if !allow && game.ride.roam == nil { game.liveEarth = false }
         }
+        .task(id: selected?.id) { await checkCoverage() }
+        .sheet(item: $survey, onDismiss: {
+            refresh &+= 1
+            Task { await checkCoverage() }
+        }) { route in
+            PhotoMapSheet(track: route) { distance in
+                coverage = (route.id, distance)
+                mapStyle = .realistic
+                inspecting = true
+            }
+        }
         .sheet(item: $studio, onDismiss: { refresh &+= 1 }) { route in
             MapStudio(track: route, online: game.online, premade: isPremade(route), apply: { look in
-                mapStyle = look
+                mapStyle = look.map(RideMapLook.game)
                 inspecting = true
-            }, style: mapStyle ?? .game)
+            }, style: mapStyle?.quality ?? .normal)
         }
         .sheet(item: $download, onDismiss: { refresh &+= 1 }) { route in
             OfflineMapSheet(track: route) {
-                mapStyle = .game
+                mapStyle = .game(.normal)
                 inspecting = true
             }
         }
@@ -143,28 +158,70 @@ struct RealLifePane: View {
 
     private func isPremade(_ route: RealTrack) -> Bool { premade.contains { $0.covers(route) } }
 
+    private var scanStart: Double? {
+        guard let coverage, coverage.trackID == selected?.id else { return nil }
+        return coverage.meters
+    }
+
+    private func checkCoverage() async {
+        guard let route = selected else { coverage = nil; return }
+        let start = await PhotoMapLibrary.shared.firstDistance(on: route)
+        guard !Task.isCancelled, selected == route else { return }
+        coverage = start.map { (route.id, $0) }
+    }
+
+    private var lookPicker: some View {
+        HStack(spacing: 7) {
+            Picker("Map look", selection: Binding(get: { mapStyle == .realistic }, set: { realistic in
+                if realistic {
+                    lastQuality = mapStyle?.quality
+                    mapStyle = .realistic
+                    if scanStart == nil { survey = selected }
+                    else { inspecting = true }
+                } else {
+                    mapStyle = lastQuality.map(RideMapLook.game)
+                }
+            })) {
+                Text("Game").tag(false)
+                Text("Realistic").tag(true)
+            }.labelsHidden().pickerStyle(.segmented)
+            if mapStyle == .realistic {
+                Label("Local", systemImage: "lock.fill").foregroundStyle(Paint.mint)
+                    .frame(width: 96)
+            } else {
+                Picker("Game quality", selection: $mapStyle) {
+                    Text("Auto").tag(RideMapLook?.none)
+                    Text("Normal").tag(RideMapLook?.some(.game(.normal)))
+                    Text("High").tag(RideMapLook?.some(.game(.high)))
+                }.labelsHidden().pickerStyle(.menu).frame(width: 96)
+            }
+        }.disabled(busy)
+    }
+
+    private var lookHint: String {
+        if mapStyle == .realistic {
+            return scanStart == nil ? "Import a survey in Local 3D maps." :
+                "Local scan · Offline scenery fills gaps."
+        }
+        if selected.map(isPremade) == true { return "Normal and High are ready offline." }
+        return mapStyle == .game(.high) ? "High uses satellite imagery where available." :
+            "Download low-poly scenery or import an AI map. Live adds approved maps."
+    }
+
     private var routes: some View {
         HStack(alignment:.top,spacing:14) {
             VStack(alignment:.leading,spacing:8) {
                 RouteLibrary(premade: premade, saved: tracks, busy: busy, browsingPremade: $browsingPremade,
                              selected: $selected, message: $message)
-                if selected != nil {
-                    Picker("Map look", selection: $mapStyle) {
-                        Text("Auto").tag(MapStyle?.none)
-                        Text("Game look").tag(MapStyle?.some(.game))
-                        Text("Realistic").tag(MapStyle?.some(.realistic))
-                    }.labelsHidden().pickerStyle(.segmented).disabled(busy)
-                }
-                Text(selected.map(isPremade) == true
-                     ? "Both map looks are ready offline."
-                     : mapStyle == .realistic
-                         ? "Realistic uses aerial imagery. Areas without imagery use low-poly scenery when available."
-                         : "Download a low-poly map or import an AI look. Live adds approved community maps.")
+                if selected != nil { lookPicker }
+                Text(lookHint)
                     .font(.system(size: 11.5)).foregroundStyle(Paint.dim).fixedSize(horizontal: false, vertical: true)
-                Toggle(!gpxLive && game.useRealWeather ? "Live scenery & weather" : "Live scenery",isOn:$gpxLive)
+                Toggle(mapStyle == .realistic ? "Live data" : (!gpxLive && game.useRealWeather ? "Live scenery & weather" : "Live scenery"),isOn:$gpxLive)
                     .toggleStyle(.switch).font(.system(size:14,weight:.bold)).disabled(busy)
                 if gpxLive { RealWeatherToggle(game:game).disabled(busy) }
-                Text("Live sends tile IDs to map services and the game server. Open-Meteo gets positions for weather and missing GPX heights.")
+                Text(mapStyle == .realistic ?
+                     "Live can send positions to Open-Meteo for weather and missing GPX heights. 3D surveys stay local." :
+                     "Live sends tile IDs to map services and the game server. Open-Meteo gets positions for weather and missing GPX heights.")
                     .font(.system(size:11.5)).foregroundStyle(Paint.dim).fixedSize(horizontal:false,vertical:true)
             }.frame(width:263)
             if let t = selected {
@@ -182,7 +239,8 @@ struct RealLifePane: View {
                         }
                     }
                     if inspecting {
-                        MapOverview(track: t, style: mapStyle, refresh: refresh).id(t.id)
+                        MapOverview(track: t, style: mapStyle, refresh: refresh,
+                                    initialDistance: mapStyle == .realistic ? scanStart ?? 0 : 0).id(t.id)
                     } else {
                         TrackMapView(track:t,distance:0,overview:true)
                     }
@@ -193,15 +251,25 @@ struct RealLifePane: View {
                     }
                     ProfileGraph(distance:0,world:.real(t),marker:false).frame(height:44)
                     HStack {
-                        if isPremade(t) {
-                            Label("Offline 3D", systemImage: "checkmark.circle.fill")
-                                .foregroundStyle(Paint.mint).font(.system(size:12,weight:.semibold))
+                        if mapStyle == .realistic {
+                            Button { survey = t } label: {
+                                Label("Local 3D maps", systemImage: "cube.transparent.fill")
+                            }.buttonStyle(Press(accent: scanStart == nil, small: true)).disabled(busy)
+                            if scanStart != nil {
+                                Label("Installed", systemImage: "checkmark.circle.fill")
+                                    .foregroundStyle(Paint.mint).font(.system(size:12,weight:.semibold))
+                            }
                         } else {
-                            OfflineMapButton(track: t, refresh: refresh) { download = t }.id(t.id).disabled(busy)
+                            if isPremade(t) {
+                                Label("Offline 3D", systemImage: "checkmark.circle.fill")
+                                    .foregroundStyle(Paint.mint).font(.system(size:12,weight:.semibold))
+                            } else {
+                                OfflineMapButton(track: t, refresh: refresh) { download = t }.id(t.id).disabled(busy)
+                            }
+                            Button { studio = t } label: {
+                                Label("AI generate map look", systemImage: "sparkles")
+                            }.buttonStyle(Press(small:true)).disabled(busy)
                         }
-                        Button { studio = t } label: {
-                            Label("AI generate map look", systemImage: "sparkles")
-                        }.buttonStyle(Press(small:true)).disabled(busy)
                         Spacer()
                         Button("Use route") {
                             game.chooseWorld(.real(t))
@@ -209,7 +277,7 @@ struct RealLifePane: View {
                                 game.scenery.mapStyle = mapStyle
                                 game.liveEarth = gpxLive
                             }
-                        }.buttonStyle(Press(accent:true,small:true)).disabled(busy)
+                        }.buttonStyle(Press(accent:true,small:true)).disabled(busy || (mapStyle == .realistic && scanStart == nil))
                     }
                 }
             } else {

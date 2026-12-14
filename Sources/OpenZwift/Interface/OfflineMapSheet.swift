@@ -74,9 +74,9 @@ struct OfflineMapSheet: View {
             } else if status?.total == 0 {
                 Text("This course is outside the available map area.").foregroundStyle(Paint.gold)
             } else if let status, ready && status.downloaded == 0 {
-                Text("This area is included with the app. Both looks work offline.").foregroundStyle(Paint.mint)
+                Text("This area is included with the app. Both game quality levels work offline.").foregroundStyle(Paint.mint)
             } else if ready {
-                Text("Ready offline in Auto and Game look. Other routes use these tiles too.").foregroundStyle(Paint.mint)
+                Text("Ready offline in Game at Normal quality. Other routes use these tiles too.").foregroundStyle(Paint.mint)
             } else {
                 Text("Up to 50 MB per download. You can stop and resume without losing saved tiles.").foregroundStyle(Paint.dim)
             }

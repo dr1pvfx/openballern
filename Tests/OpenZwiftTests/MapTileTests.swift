@@ -24,7 +24,7 @@ final class MapTileTests: XCTestCase {
     func testTileValidationAndRoundTrip() throws {
         let tile = try decode()
         XCTAssertEqual(tile.id,RealTileID(z:14,x:8646,y:5295))
-        XCTAssertEqual(tile.style,.game)
+        XCTAssertEqual(tile.style,.normal)
         XCTAssertNil(tile.photo)
         let saved = try MapTile.decode(JSONEncoder().encode(tile))
         XCTAssertEqual(saved.objects.first?.points,tile.objects.first?.points)
@@ -131,7 +131,7 @@ final class MapTileTests: XCTestCase {
         XCTAssertNil(height(3.5))
     }
 
-    func testRealisticDrapesAerialColorOn3DGroundAndKeepsGPXProfile() throws {
+    func testGameHighDrapesAerialColorOn3DGroundAndKeepsGPXProfile() throws {
         let game = try decode()
         var pixels = Data(count:256*256*3)
         for i in 0..<65536 {
@@ -154,8 +154,8 @@ final class MapTileTests: XCTestCase {
         }
         let lowPoly = try scene(game)
         let photo = try scene(realistic)
-        XCTAssertEqual(lowPoly.description,"AI · Game look")
-        XCTAssertEqual(photo.description,"AI · Realistic")
+        XCTAssertEqual(lowPoly.description,"AI · Game · Normal")
+        XCTAssertEqual(photo.description,"AI · Game · High")
         XCTAssertEqual(lowPoly.buildingCount,1)
         XCTAssertEqual(photo.buildingCount,1)
         let ground = photo.context.vertices.prefix(photo.shadowStart)

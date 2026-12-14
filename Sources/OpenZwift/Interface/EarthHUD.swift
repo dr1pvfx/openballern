@@ -7,6 +7,7 @@ struct EarthHUD: View {
     @ObservedObject var online: Multiplayer
     let track: RealTrack
     @State private var credits = false
+    @State private var aerial = false
     private var ride: Ride { game.ride }
 
     var body: some View {
@@ -80,10 +81,31 @@ struct EarthHUD: View {
                     Text(String(format:"%.0f m",ride.roam?.pose.elevation ?? track.elevation(at:ride.routeDistance)))
                 }
             }.font(.system(size:11,weight:.medium)).foregroundStyle(Paint.dim)
+            if scenery.snapshot?.context.photogrammetry.isEmpty == false {
+                Button {
+                    aerial.toggle()
+                    game.scene?.aerialPreview = aerial
+                } label: {
+                    Label(aerial ? "Back to road" : "Aerial view",
+                          systemImage: aerial ? "bicycle" : "airplane")
+                        .font(.system(size: 12, weight: .semibold))
+                        .frame(maxWidth: .infinity).padding(.vertical, 5)
+                        .background(Paint.mint.opacity(0.10), in: RoundedRectangle(cornerRadius: 7))
+                }
+                .buttonStyle(.plain).foregroundStyle(Paint.mint)
+                .onChange(of: game.camera) { _, _ in endAerial() }
+                .onDisappear { endAerial() }
+            }
             if scenery.snapshot?.mapCredits.contains(where: { $0.contains(MapLibrary.satelliteCredit) }) == true {
                 Text(MapLibrary.satelliteCredit).font(.system(size: 10)).foregroundStyle(Paint.dim)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }.padding(13).frame(width:262).glass(15)
+    }
+
+    private func endAerial() {
+        guard aerial else { return }
+        aerial = false
+        game.scene?.aerialPreview = false
     }
 }

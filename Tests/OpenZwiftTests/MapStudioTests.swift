@@ -99,10 +99,10 @@ final class MapStudioTests: XCTestCase {
         let track = try track()
         let area = MapRegion(track: track)
         XCTAssertTrue(area.ids.contains(fixtureID))
-        XCTAssertEqual(area.prompt(.game), MapRegion(track: try track.reversed()).prompt(.game))
-        XCTAssertTrue(area.prompt(.game).contains("[8678,5295]"))
-        XCTAssertTrue(area.prompt(.realistic).contains("196608"))
-        XCTAssertFalse(area.prompt(.game).contains("196608"))
+        XCTAssertEqual(area.prompt(.normal), MapRegion(track: try track.reversed()).prompt(.normal))
+        XCTAssertTrue(area.prompt(.normal).contains("[8678,5295]"))
+        XCTAssertTrue(area.prompt(.high).contains("196608"))
+        XCTAssertFalse(area.prompt(.normal).contains("196608"))
         for style in MapStyle.allCases {
             let text = area.prompt(style)
             XCTAssertFalse(text.contains(track.name))
@@ -120,11 +120,23 @@ final class MapStudioTests: XCTestCase {
             XCTAssertEqual(names.sorted(), ["map-tiles.py", "prompt.txt", "tiles.json"])
             let instructions = try String(contentsOf: folder.appendingPathComponent("prompt.txt"), encoding: .utf8)
             XCTAssertTrue(instructions.hasSuffix(region.prompt(style)))
-            XCTAssertEqual(instructions.contains("--photos photos"), style == .realistic)
+            XCTAssertEqual(instructions.contains("--photos photos"), style == .high)
             XCTAssertFalse(instructions.contains(track.name))
             let json = try Data(contentsOf: folder.appendingPathComponent("tiles.json"))
             XCTAssertEqual(try JSONDecoder().decode([[Int]].self, from: json), region.sorted.map { [$0.x, $0.y] })
         }
+    }
+
+    func testRealisticCoverageGapNeverQueriesCommunityMapsEvenWhenLive() async throws {
+        let track = try XCTUnwrap(RealTrack.premade().first)
+        let source = RealScenerySource(library: MapLibrary(directory: directory),
+                                        community: CommunityMaps(session: session()),
+                                        photoMaps: PhotoMapLibrary(directory: directory))
+        let fallback = await source.load(track: track, distance: 0, revision: 1, online: true,
+                                         look: .realistic, server: server)
+        XCTAssertEqual(fallback?.description, "Premade · Game · High · no 3D scan")
+        XCTAssertEqual(fallback?.context.photogrammetry.count, 0)
+        XCTAssertTrue(MapFixture.requests.withLock { $0.isEmpty })
     }
 
     @MainActor
@@ -135,7 +147,7 @@ final class MapStudioTests: XCTestCase {
         let track = try XCTUnwrap(RealTrack.premade().first)
         defer { scenery.stop() }
         for style in MapStyle.allCases {
-            scenery.mapStyle = style
+            scenery.mapStyle = .game(style)
             XCTAssertNil(scenery.snapshot)
             scenery.update(track: track, distance: 0, online: false, server: server)
             for _ in 0..<200 {
@@ -148,16 +160,16 @@ final class MapStudioTests: XCTestCase {
         XCTAssertTrue(MapFixture.requests.withLock { $0.isEmpty })
     }
 
-    func testRealisticTileRoundTripsThroughLocalImport() async throws {
+    func testLegacyRealisticTileRoundTripsAsGameHigh() async throws {
         let region = MapRegion(track: try XCTUnwrap(RealTrack.premade().first))
         let library = MapLibrary(directory: directory.appendingPathComponent("tiles"))
         let id = try XCTUnwrap(region.sorted.first)
-        let original = await library.bundled(id, style: .realistic)
+        let original = await library.bundled(id, style: .high)
         let tile = try XCTUnwrap(original)
         let file = directory.appendingPathComponent("realistic.json")
         try JSONEncoder().encode(tile).write(to: file)
-        _ = try await library.install([file], in: region, style: .realistic)
-        let records = await library.records(in: region, style: .realistic)
+        _ = try await library.install([file], in: region, style: .high)
+        let records = await library.records(in: region, style: .high)
         let restored = try await library.reviewedTile(XCTUnwrap(records.first))
         XCTAssertEqual(restored.photo, tile.photo)
         XCTAssertEqual(restored.heights, tile.heights)
@@ -172,28 +184,28 @@ final class MapStudioTests: XCTestCase {
         let foreign = directory.appendingPathComponent("foreign.json")
         try mapData().write(to: input)
         try mapData(RealTileID(z: 14, x: 45, y: 90)).write(to: foreign)
-        for (urls, style) in [([input, foreign], MapStyle.game), ([input], .realistic), ([input, input], .game)] {
+        for (urls, style) in [([input, foreign], MapStyle.normal), ([input], .high), ([input, input], .normal)] {
             do {
                 _ = try await library.install(urls, in: area, style: style)
                 XCTFail("Wrong region, style or duplicate should fail")
             } catch MapLibraryError.mismatch {}
         }
-        let before = await library.local(fixtureID, style: .game)
+        let before = await library.local(fixtureID, style: .normal)
         XCTAssertNil(before)
-        _ = try await library.install([input], in: area, style: .game)
-        let records = await library.records(in: area, style: .game)
+        _ = try await library.install([input], in: area, style: .normal)
+        let records = await library.records(in: area, style: .normal)
         let old = try XCTUnwrap(records.first)
         let first = try await library.reviewedTile(old)
         XCTAssertEqual(first.objects.first?.points.count, 2)
         try mapData(height: 32).write(to: input)
-        _ = try await library.install([input], in: area, style: .game)
+        _ = try await library.install([input], in: area, style: .normal)
         do {
             _ = try await library.reviewedTile(old)
             XCTFail("Reviewed tile has been replaced")
         } catch MapLibraryError.changed {}
-        let updated = await library.records(in: area, style: .game)
+        let updated = await library.records(in: area, style: .normal)
         try await library.remove(updated)
-        let after = await library.local(fixtureID, style: .game)
+        let after = await library.local(fixtureID, style: .normal)
         XCTAssertNil(after)
     }
 
@@ -203,14 +215,14 @@ final class MapStudioTests: XCTestCase {
         let source = RealScenerySource(library: library, community: CommunityMaps(session: session()))
         let input = directory.appendingPathComponent("local.json")
         try mapData().write(to: input)
-        _ = try await library.install([input], in: MapRegion(track: track), style: .game)
+        _ = try await library.install([input], in: MapRegion(track: track), style: .normal)
         for route in [track, try track.reversed()] {
             let scene = await source.load(track: route, distance: 0, revision: 1, online: false, server: server)
             XCTAssertEqual(scene?.trackID, route.id)
             XCTAssertEqual(scene?.mapCredits, ["Local survey"])
             XCTAssertFalse(scene?.context.vertices.isEmpty ?? true)
         }
-        let absent = await source.load(track: track, distance: 0, revision: 2, online: false, style: .realistic, server: server)
+        let absent = await source.load(track: track, distance: 0, revision: 2, online: false, style: .high, server: server)
         XCTAssertNil(absent)
         XCTAssertTrue(MapFixture.requests.withLock { $0.isEmpty })
     }
@@ -231,7 +243,7 @@ final class MapStudioTests: XCTestCase {
         let updated = String(decoding: try mapData(), as: UTF8.self)
             .replacingOccurrences(of: "Local survey", with: "My edits")
         try Data(updated.utf8).write(to: input)
-        _ = try await library.install([input], in: MapRegion(track: try track()), style: .game)
+        _ = try await library.install([input], in: MapRegion(track: try track()), style: .normal)
         let edited = await source.load(track: route, distance: 0, revision: 2, server: server)
         XCTAssertEqual(edited?.mapCredits, ["My edits"])
         XCTAssertEqual(MapFixture.requests.withLock { $0 }, ["/v1/maps/auto/8678/5295"])
@@ -244,10 +256,10 @@ final class MapStudioTests: XCTestCase {
             XCTAssertEqual(tile?.id, fixtureID)
         }
         XCTAssertEqual(MapFixture.requests.withLock { $0.count }, 1)
-        let wrongStyle = await community.approved(fixtureID, style: .realistic, server: server)
+        let wrongStyle = await community.approved(fixtureID, style: .high, server: server)
         XCTAssertNil(wrongStyle)
         let wrongRegion = await CommunityMaps(session: session()).approved(
-            RealTileID(z: 14, x: 8679, y: 5295), style: .game, server: server)
+            RealTileID(z: 14, x: 8679, y: 5295), style: .normal, server: server)
         XCTAssertNil(wrongRegion)
     }
 
@@ -274,9 +286,9 @@ final class MapStudioTests: XCTestCase {
         for id in ids {
             let tile = await library.bundled(id)
             XCTAssertEqual(tile?.id, id, "Missing or malformed tile \(id)")
-            let photo = await library.bundled(id, style: .realistic)
+            let photo = await library.bundled(id, style: .high)
             XCTAssertEqual(photo?.photo?.count, 196608)
-            XCTAssertEqual(photo?.style, .realistic)
+            XCTAssertEqual(photo?.style, .high)
             XCTAssertEqual(photo?.heights, tile?.heights)
             XCTAssertLessThanOrEqual(photo?.credit.utf8.count ?? Int.max, 240)
         }
@@ -284,7 +296,7 @@ final class MapStudioTests: XCTestCase {
         for track in tracks {
             let scene = await source.load(track: track, distance: 0, revision: 1, online: false)
             XCTAssertEqual(scene?.partial, false)
-            XCTAssertEqual(scene?.description, "Premade · Game look")
+            XCTAssertEqual(scene?.description, "Premade · Game · Normal")
             XCTAssertFalse(scene?.mapRoads.isEmpty ?? true)
             XCTAssertFalse(scene?.mapCredits.isEmpty ?? true)
         }
@@ -347,7 +359,13 @@ final class MapStudioTests: XCTestCase {
         let track = try XCTUnwrap(RealTrack.premade().first)
         game.chooseWorld(.real(track))
         game.panel = .realLife
-        let studio = MapStudio(track: track, online: game.online, premade: true, apply: { _ in }, style: .realistic)
+        game.scenery.mapStyle = .game(.normal)
+        let city = try XCTUnwrap(RealTrack.premade().first { $0.name == "Hamburg · Außenalster" })
+        let survey = Game(previewOnly: true)
+        survey.chooseWorld(.real(city))
+        survey.panel = .realLife
+        survey.scenery.mapStyle = .realistic
+        let studio = MapStudio(track: track, online: game.online, premade: true, apply: { _ in }, style: .high)
         let personal = try RealTrack(name: "Berlin morning ride", coordinates: [
             GeoPoint(latitude: 52.516999, longitude: 13.386507, elevation: 35),
             GeoPoint(latitude: 52.51714, longitude: 13.3894, elevation: 35),
@@ -358,11 +376,14 @@ final class MapStudioTests: XCTestCase {
         imported.chooseWorld(.real(personal))
         imported.panel = .realLife
         let offline = OfflineMapSheet(track: personal, store: OfflineMaps(directory: directory), preview: {})
+        let photo = PhotoMapSheet(track: track, store: PhotoMapLibrary(directory: directory), apply: { _ in })
         for (name, panel, size) in [
             ("routes", AnyView(SetupPanel(game: game, devices: game.devices)), CGSize(width: 828, height: 610)),
+            ("survey", AnyView(SetupPanel(game: survey, devices: survey.devices)), CGSize(width: 828, height: 610)),
             ("imports", AnyView(SetupPanel(game: imported, devices: imported.devices)), CGSize(width: 828, height: 610)),
             ("offline", AnyView(offline), CGSize(width: 528, height: 427)),
-            ("studio", AnyView(studio), CGSize(width: 635, height: 553))
+            ("studio", AnyView(studio), CGSize(width: 635, height: 553)),
+            ("photo", AnyView(photo), CGSize(width: 615, height: 515))
         ] {
             let rect = NSRect(origin: .zero, size: size)
             let window = NSWindow(contentRect: rect, styleMask: [.borderless], backing: .buffered, defer: false)
