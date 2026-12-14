@@ -57,12 +57,12 @@ Use `--allow-partial` to build just the surveyed sections. List several files
 after `--gpx` to download overlapping areas once. Each path and track segment
 is sampled independently.
 
-The five [RSVE courses](Resources/RSVE/Tracks/README.md) cross the survey
-boundary. For the 270 m buffer below, Hamburg publishes mesh fragments for
-6,903 of 17,408 requested zoom-18 cells. These include the courses around
-Süderelbe and the Nikolausfahrt, the Hamburg ends of both northwestern loops
-and part of the 100 km Sunday ride. Mesh availability in a cell does not
-guarantee that every point in it has a surface.
+Together, the five [RSVE courses](Resources/RSVE/Tracks/README.md) extend
+beyond the survey. For the 270 m buffer below, Hamburg publishes mesh fragments
+for 6,903 of 17,408 requested zoom-18 cells. These include Deichrundfahrt and
+Nikolausfahrt, the Hamburg ends of both northwestern loops and part of the
+100 km Sunday ride. Mesh availability in a cell does not guarantee that
+every point in it has a surface.
 
 From the repository root, cache the survey ranges first. Allow about 1.5 GiB
 of network traffic and several gigabytes of free disk space for this example.
@@ -92,6 +92,10 @@ inside nominally covered cells by intersecting the finished triangles with
 the GPX line at intervals of at most 5 m in Hamburg. The output gaps file
 contains zoom-18 pairs with at least one uncovered sample. Combine that list
 with `missing` to identify where another scenery source may be needed.
+For these five routes, the 2022 survey has ten such cells along the sampled
+lines. Nine are on the 100 km ride and one is shared by Hausrunde and
+Sonntagsrunde 50. Deichrundfahrt and Nikolausfahrt have continuous sampled
+coverage.
 
 ```sh
 scripts/heavy -- .build/photo-env/bin/python scripts/rsve-heights.py \
