@@ -13,7 +13,8 @@ enum RealSceneryMesh {
     static func build(track: RealTrack, distance: Double, features: [RealMapFeature],
                       tiles: [RealTileID:RealHeightTile], mapped: Bool, partial: Bool,
                       revision: Int, roam: RoamPose? = nil, coverage: Set<RealTileID>? = nil,
-                      enhancements: [RealTileID:MapTile] = [:], mapSource: MapSource = .custom) -> RealScenerySnapshot? {
+                      enhancements: [RealTileID:MapTile] = [:], mapSource: MapSource = .custom,
+                      surveys: [SurveyDetails] = []) -> RealScenerySnapshot? {
         let rider, center: SceneryPoint
         if track.isRoaming {
             guard mapped else { return nil }
@@ -105,7 +106,7 @@ enum RealSceneryMesh {
         guard !Task.isCancelled else { return nil }
         street.occupied = occupied
         street.furniture(local,distance:distance,into:&mesh)
-        street.vegetation(local,into:&mesh)
+        street.vegetation(local,surveys:surveys,into:&mesh)
         let label: String
         if enhancements.isEmpty && mapSource != .downloaded {
             label = mapped ? (tiles.isEmpty ? "Map only" : "Map + terrain") : "Terrain only"
@@ -261,6 +262,14 @@ enum RealSceneryMesh {
     /// Even/odd trapezoid decomposition handles concave footprints and
     /// courtyards. Never cap a courtyard with a triangle fan.
     static func roof(_ rings: [[SceneryPoint]],y: Float,tint: UInt32,into mesh: inout WorldMesh) {
+        roofCells(rings) { a,b,c,d in
+            func point(_ p: SceneryPoint) -> V3 { V3(Float(p.x),y,-Float(p.y)) }
+            mesh.quad(point(a),point(b),point(c),point(d),tint)
+        }
+    }
+
+    static func roofCells(_ rings: [[SceneryPoint]],
+                          _ draw: (SceneryPoint,SceneryPoint,SceneryPoint,SceneryPoint) -> Void) {
         let heights = Set(rings.flatMap { $0.map(\.y) }).sorted()
         guard heights.count >= 2 else { return }
         var scan = [[SceneryPoint]](repeating:[],count:heights.count-1)
@@ -278,10 +287,10 @@ enum RealSceneryMesh {
         }
         for r in scan.indices {
             let row = scan[r].sorted { $0.x+$0.y < $1.x+$1.y }
-            let z = -Float(heights[r]), end = -Float(heights[r+1])
+            let y = heights[r], end = heights[r+1]
             for i in stride(from:1,to:row.count,by:2) {
                 let l = row[i-1], h = row[i]
-                mesh.quad(V3(Float(l.x),y,z),V3(Float(h.x),y,z),V3(Float(h.y),y,end),V3(Float(l.y),y,end),tint)
+                draw(SceneryPoint(l.x,y),SceneryPoint(h.x,y),SceneryPoint(h.y,end),SceneryPoint(l.y,end))
             }
         }
     }

@@ -342,15 +342,20 @@ actor RealScenerySource {
         var hasMap = false, partial = false
         unavailable = unavailable.filter { $0.value > Date() }
         var enhancements = [RealTileID:MapTile]()
+        var surveys = [SurveyDetails]()
         var bundled = 0, downloaded = false, surveyed = false
         for id in maps {
             guard !Task.isCancelled else { return nil }
             var tile = await library.local(id, style: style ?? .normal)
             if tile == nil && style == nil { tile = await library.local(id, style: .high) }
             if tile == nil && online { tile = await community.approved(id, style: style, server: server) }
+            var measurements: SurveyDetails?
             if tile == nil {
                 tile = await library.bundled(id, style: style ?? .normal)
-                if tile != nil { bundled += 1 }
+                if tile != nil {
+                    bundled += 1
+                    if !track.isRoaming { measurements = await library.survey(id) }
+                }
                 if let survey = await library.vegetation(id) {
                     features += survey.features(track: track)
                     surveyed = true
@@ -362,7 +367,12 @@ actor RealScenerySource {
             // Simplified geometry can omit bridge tags and courtyard holes.
             // The improved terrain and imagery still apply to this area.
             if !track.isRoaming {
-                features += tile.features(track: track)
+                var mapped = tile.features(track:track)
+                if let measurements {
+                    measurements.apply(to:&mapped,from:tile)
+                    surveys.append(measurements)
+                }
+                features += mapped
                 hasMap = true
                 coverage.insert(id)
             }
@@ -423,8 +433,9 @@ actor RealScenerySource {
         }
         var scene = RealSceneryMesh.build(track:track,distance:distance,features:features,tiles:tiles,
                                           mapped:hasMap,partial:partial,revision:revision,roam:roam,
-                                          coverage:coverage,enhancements:enhancements,mapSource:source)
+                                          coverage:coverage,enhancements:enhancements,mapSource:source,surveys:surveys)
         var credits = Set(enhancements.values.map(\.credit))
+        credits.formUnion(surveys.map(\.credit))
         if downloaded {
             credits.insert("OpenFreeMap · © OpenMapTiles · © OpenStreetMap contributors (ODbL) · Mapzen terrain on AWS")
         } else if surveyed && bundled == 0 {
