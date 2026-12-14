@@ -56,6 +56,11 @@ func TestImportPostgres(t *testing.T) {
 	_, err = src.Exec(`
  INSERT INTO accounts VALUES('A','alpha','Müller',x'00FF',x'FB22',40.75,3.8,90.23,1,1),('z','beta','Other',x'0100',x'FF00',0,0,0,0,0);
  INSERT INTO account_emails VALUES('A','alpha@example.org');
+ INSERT INTO clubs VALUES('team','Club','A');
+ INSERT INTO club_members VALUES('team','A');
+ INSERT INTO calendar_feeds VALUES('A',x'FF00');
+ INSERT INTO map_tiles(id,style,x,y,digest,tile,uploader) VALUES(23,'game',1,2,x'0001',x'7B7D','A');
+ DROP TABLE hardware_support_tickets;
  INSERT INTO sprints VALUES('A','azure',12.46);
  INSERT INTO friendships VALUES('A','z','A',1);
  INSERT INTO planned VALUES('event','XYZ','A',2000000000,'Test','azure','',1);
@@ -72,11 +77,18 @@ func TestImportPostgres(t *testing.T) {
 	if _, err = src.Exec("INSERT INTO sessions VALUES($1,'A',$2)", digest[:], time.Now().Unix()+3600); err != nil {
 		t.Fatal(err)
 	}
-	if n, err := importSQLite(ctx, dst, path); err != nil || n != 11 {
+	if n, err := importSQLite(ctx, dst, path); err != nil || n != 15 {
 		t.Fatalf("imported %d: %v", n, err)
 	}
 	if _, err = importSQLite(ctx, dst, path); err == nil {
 		t.Fatal("duplicate migration succeeded")
+	}
+	var oldID, newID int64
+	if err := dst.QueryRow("SELECT id FROM map_tiles WHERE uploader='A'").Scan(&oldID); err != nil || oldID != 23 {
+		t.Fatal("map review ID changed", err)
+	}
+	if err := dst.QueryRow("INSERT INTO map_tiles(style,x,y,digest,tile) VALUES('game',3,4,$1,$2) RETURNING id", []byte("new"), []byte("{}")).Scan(&newID); err != nil || newID <= oldID {
+		t.Fatal("reused map review ID", err)
 	}
 	session, err := dst.lookup(digest, time.Now())
 	if err != nil || session.ID != "A" || session.Name != "Müller" {

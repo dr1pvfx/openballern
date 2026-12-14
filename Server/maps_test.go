@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/base64"
 	"encoding/json"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -47,7 +48,7 @@ func TestMapReview(t *testing.T) {
 		bytes.Contains(first.Candidate, []byte("mapper@example.invalid")) {
 		t.Fatal("wrong initial map pair")
 	}
-	next := reviews + "?after=1"
+	next := reviews + "?after=" + strconv.FormatInt(first.ID, 10)
 	f.api(t, next, nil, key, 204, nil) // duplicate did not create an extra review
 	tile["credit"] = "Example B"
 	f.api(t, maps, tile, user.Token, 202, nil)

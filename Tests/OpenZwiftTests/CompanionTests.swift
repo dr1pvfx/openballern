@@ -108,7 +108,7 @@ final class CompanionTests: XCTestCase {
         XCTAssertEqual(updated.bodyProfile?.age, 40)
         XCTAssertEqual(updated.bodyProfile?.height, 178)
         XCTAssertEqual(updated.kit?.model, .vanyon)
-        XCTAssertEqual(updated.kit?.design?["groupset"], "SRAM RED AXS")
+        XCTAssertEqual(updated.kit?.design?["groupset"], "Larm Blue")
         XCTAssertEqual(updated.looks, local.rider.looks)
         let game = Game(previewOnly:true, previewLibrary:local)
         XCTAssertTrue(game.saveRider(updated, addingWorkouts:data.workouts))
