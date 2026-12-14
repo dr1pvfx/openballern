@@ -78,6 +78,12 @@ async function garage(page) {
     return painted > 5000;
   });
   const group = name => page.locator("#fields summary").getByText(name, { exact:true }).click();
+  await group("Frames");
+  await page.locator("#kit-catalogueBike").selectOption("ballern67");
+  await page.locator("#kit-bonusBike").selectOption("brff");
+  assert.equal(await page.locator("#kit-catalogueBike").inputValue(), "");
+  await page.locator("#kit-catalogueBike").selectOption("ballern67");
+  assert.equal(await page.locator("#kit-bonusBike").inputValue(), "");
   await group("Drive");
   await page.locator("#kit-groupset").selectOption("Baniyes Strata");
   await page.locator("#kit-crankset").selectOption("Larm Blue");
@@ -111,6 +117,8 @@ async function garage(page) {
   const kit = await commit(page, "#garage-form button.hot", "companion/garage");
   assert.equal(kit.jerseyLogo, drawn);
   assert.equal(kit.clubBike, "brff");
+  assert.equal(kit.catalogueBike, "ballern67");
+  assert(!kit.bonusBike);
   assert.equal(kit.crankName, "Fast Club");
   assert.equal(kit.frontRimName, "Night Shift");
   await page.reload();
