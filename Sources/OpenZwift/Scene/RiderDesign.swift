@@ -39,6 +39,7 @@ extension DesignCatalog {
         .choice("expression", "Expression", "Face", ["Smile", "Focused", "Grin"]),
         .color("lipColor", "Lips", "Face", 0x73382d),
         .choice("freckles", "Freckles", "Face", ["Light", "Dense"]),
+        .choice("cigarette", "Cigarette & ashtray", "Face", ["Equipped"]),
 
         .choice("hair", "Hair style", "Hair", ["Shaved", "Crop", "Curls", "Ponytail", "Braid", "Long", "Bun"]),
         .color("hairColor", "Hair", "Hair", 0x352331),

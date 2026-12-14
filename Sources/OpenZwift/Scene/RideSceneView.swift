@@ -358,7 +358,7 @@ private struct RideCamera {
                                             .init(0,0,0.13,0), .init(0,0,0.5,1))
         let frame = SceneFrame(projection: projection * view, light: matrix_identity_float4x4,
                                bikeLight: projectionLight * lightView, bike: bike.inverse,
-                               eye: .init(eye,0), sun: .init(sun,0),
+                               eye: .init(eye,0), sun: .init(sun,time),
                                across: .init(east*(tangent*aspect),0), above: .init(above*tangent,RiderMotion.blink(at: time)),
                                forward: .init(look,0),
                                atmosphere: .init(0,0,model.fit.rear.z,model.fit.front.z), underglow: underglow)
@@ -584,8 +584,8 @@ private final class RideRenderer {
     private let gpu: MTLDevice
     private let queue: MTLCommandQueue
     private let opaque, sky, shadows, survey: MTLRenderPipelineState
-    private let ghostMask, ghostSurface: MTLRenderPipelineState
-    private let depth, equalDepth: MTLDepthStencilState
+    private let ghostMask, ghostSurface, smoke: MTLRenderPipelineState
+    private let depth, equalDepth, smokeDepth: MTLDepthStencilState
     private let atlas, bikeAtlas: MTLTexture
     private var backdrop: Batch
     private var world: RideWorld = .azure
@@ -593,6 +593,7 @@ private final class RideRenderer {
     private var clubMeshes = [ClubBike:Batch]()
     private var designs = [String:(RiderKit,Batch)]()
     private var cyclist: Batch
+    private var hasCigarette = false
     private let samples: Int
     private var terrain: [Int: Batch] = [:]
     private var activeBlock: Int?
@@ -622,8 +623,10 @@ private final class RideRenderer {
         else { throw CocoaError(.coderValueNotFound) }
         self.queue = q
         self.depth = depth
-        depthDesc.depthCompareFunction = .equal
         depthDesc.isDepthWriteEnabled = false
+        guard let smokeDepth = gpu.makeDepthStencilState(descriptor:depthDesc) else { throw CocoaError(.coderValueNotFound) }
+        self.smokeDepth = smokeDepth
+        depthDesc.depthCompareFunction = .equal
         guard let equalDepth = gpu.makeDepthStencilState(descriptor:depthDesc) else { throw CocoaError(.coderValueNotFound) }
         self.equalDepth = equalDepth
         self.atlas = atlas
@@ -662,6 +665,7 @@ private final class RideRenderer {
         opaque = try pipeline("scene", "scene")
         survey = try pipeline("survey", "survey")
         shadows = try pipeline("shadow",depthOnly:true)
+        smoke = try pipeline("smoke", "smoke", blend:true)
         ghostMask = try pipeline("scene")
         ghostSurface = try pipeline("scene", "ghost", blend:true)
     }
@@ -670,7 +674,10 @@ private final class RideRenderer {
         var mesh = WorldMesh()
         if bikeOnly { BikeMesh.append(to: &mesh, kit: kit, body: body) }
         else { mesh = Cyclist.mesh(kit: kit, body: body) }
-        if let model = Batch(gpu,mesh) { cyclist = model }
+        if let model = Batch(gpu,mesh) {
+            cyclist = model
+            hasCigarette = !bikeOnly && kit.hasCigarette
+        }
     }
 
     func draw(_ state: RideCamera, _ pass: MTLRenderPassDescriptor, _ size: CGSize) -> MTLCommandBuffer? {
@@ -789,7 +796,11 @@ private final class RideRenderer {
         draw.drawPrimitives(type:.triangle,vertexStart:0,vertexCount:3)
         draw.setRenderPipelineState(opaque)
         draw.setDepthStencilState(depth)
-        if state.mode != 2 || state.aerialPreview { cyclist.draw(draw) }
+        var smokeSources = [RiderCigarette.SmokeSource]()
+        if state.mode != 2 || state.aerialPreview {
+            cyclist.draw(draw)
+            if hasCigarette { smokeSources.append(.init(joints: joints, speed: drawWorld ? state.speed : 0)) }
+        }
         if drawWorld {
             if showRoad {
                 for i in range { terrain[i]?.draw(draw) }
@@ -828,6 +839,9 @@ private final class RideRenderer {
                     clubMeshes[rider.model] = Batch(gpu,Cyclist.mesh(kit:stock))
                 }
                 let bones = rider.joints(world:world, meters:state.meters)
+                if custom != nil && rider.kit?.hasCigarette == true {
+                    smokeSources.append(.init(joints: bones, speed: rider.speed))
+                }
                 peerFrame.jersey.x = custom == nil || rider.green ? rider.color | 0x01000000 : 0
                 draw.setVertexBytes(&peerFrame, length:MemoryLayout<SceneFrame>.stride, index:1)
                 bones.withUnsafeBytes { bytes in
@@ -848,6 +862,17 @@ private final class RideRenderer {
             draw.setDepthStencilState(equalDepth)
             draw.setRenderPipelineState(ghostSurface)
             cyclist.draw(draw)
+        }
+        if !smokeSources.isEmpty {
+            // One instanced draw for the visible riders. Test against the scene
+            // depth without writing it, allowing overlapping wisps to blend.
+            draw.setDepthStencilState(smokeDepth)
+            draw.setRenderPipelineState(smoke)
+            smokeSources.withUnsafeBytes { bytes in
+                draw.setVertexBytes(bytes.baseAddress!, length: bytes.count, index: 0)
+            }
+            draw.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 2 * 32 * 6,
+                                instanceCount: smokeSources.count)
         }
         draw.endEncoding()
         return cmd
