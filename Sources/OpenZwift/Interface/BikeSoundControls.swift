@@ -70,6 +70,7 @@ struct BikeSoundControls: View {
 struct HubAudition: View {
     @Binding var kit: RiderKit
     @ObservedObject var audio: BikeAudio
+    let level: Int
     private var current: HubVoice { kit.hubVoice }
 
     var body: some View {
@@ -86,7 +87,11 @@ struct HubAudition: View {
                         let name = hub == .stock ? "" : hub.rawValue
                         if let next = try? DesignCatalog.applying(["hubs":name],to:kit) { kit = next }
                     } label: {
-                        Text(hub.rawValue).font(.system(size:13,weight:.semibold))
+                        let hubs = HubVoice.allCases.filter { $0 != .stock }.map(\.rawValue)
+                        let required = BikeCatalogue.levels(for: "hubs", options: hubs)[hub.rawValue] ?? 1
+                        let locked = kit.catalogueBike != nil && required > level
+                        Text(locked ? "\(hub.rawValue) · Lv \(required)" : hub.rawValue)
+                            .font(.system(size:13,weight:.semibold))
                             .lineLimit(1).minimumScaleFactor(0.82)
                             .foregroundStyle(hub == current ? .white : Paint.dim)
                             .frame(maxWidth:.infinity).frame(height:34).tile(hub == current)

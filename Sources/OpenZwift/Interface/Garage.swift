@@ -168,13 +168,13 @@ struct Garage: View {
                             .frame(width:size.width,height:size.height).allowsHitTesting(false)
                     }
                     Color.clear.contentShape(Rectangle()).help("Drag to rotate")
-                        .accessibilityLabel("Rotatable 3D preview of \(draft.model.name) and kit")
+                        .accessibilityLabel("Rotatable 3D preview of \(draft.bikeName) and kit")
                         .gesture(DragGesture().updating($drag) { value, offset, _ in
                             offset = value.translation.width / 80
                         }.onEnded { value in rotation += value.translation.width / 80 })
                     VStack {
                         HStack {
-                            Label(section == .bike ? draft.model.name : "\(section.title) studio",systemImage:"cube")
+                            Label(section == .bike ? draft.bikeName : "\(section.title) studio",systemImage:"cube")
                                 .lineLimit(1).minimumScaleFactor(0.75).studioLabel()
                             Spacer()
                             if section == .bike {
@@ -247,9 +247,13 @@ struct Garage: View {
                 }
             }
             if group == "Frames" {
-                BikeSelector(draft:$editor.draft)
+                BikeSelector(draft:$editor.draft, level:level, distance:game.progress.distance)
+            } else if group == "Extras" {
+                ScrollView {
+                    BikeCatalogueControls(kit:$editor.draft, level:level)
+                }.scrollBounceBehavior(.basedOnSize)
             } else {
-                let fields = group == "Originals" ? DesignCatalog.base[section.rawValue].filter { $0.key != "clubBike" }
+                let fields = group == "Originals" ? DesignCatalog.base[section.rawValue].filter { !["clubBike", "catalogueBike"].contains($0.key) }
                     : section.fields.filter { $0.group == group }
                 ScrollView {
                     VStack(alignment:.leading,spacing:0) {
@@ -267,7 +271,7 @@ struct Garage: View {
                             Text(text).font(.system(size:12)).foregroundStyle(Paint.dim).padding(.vertical,8)
                         }
                         if group == "Hubs" {
-                            HubAudition(kit:$editor.draft,audio:audio).padding(.bottom,5)
+                            HubAudition(kit:$editor.draft,audio:audio,level:level).padding(.bottom,5)
                         }
                         ForEach(fields.filter { $0.key != "hubs" }) { field in
                             DesignRow(field:field,kit:$editor.draft,level:level)
@@ -325,11 +329,18 @@ struct Garage: View {
                 }.disabled(draft == saved && !bodyChanged)
                 Button("Reset \(section.title.lowercased())") {
                     let keys = DesignCatalog.base[section.rawValue]+section.fields
-                    var changes = Dictionary(uniqueKeysWithValues:keys.map { ($0.key,"") })
-                    if section == .bike { changes["clubBike"] = draft.model.rawValue }
+                    let changes = Dictionary(uniqueKeysWithValues:keys.map { ($0.key,"") })
+                    if section == .bike {
+                        if let reward = draft.catalogueBike {
+                            editor.draft.select(reward)
+                        } else {
+                            editor.draft.select(draft.model)
+                        }
+                        return
+                    }
                     if let reset = try? DesignCatalog.applying(changes,to:draft) { editor.draft = reset }
                 }
-                Button("Factory defaults") { editor.draft = .standard }
+                Button("Factory defaults") { editor.draft = .starter }
             }.fixedSize()
             Button(bodyChanged ? "Save rider" : "Save kit") {
                 if bodyChanged {

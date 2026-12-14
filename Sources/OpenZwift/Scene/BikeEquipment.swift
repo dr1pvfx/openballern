@@ -63,6 +63,7 @@ extension BikeMesh {
         let style = kit.designValue("tape")
         let trim = kit.designRGB("frameAccent") ?? contrast(wrap)
         let stemStyle = kit.designValue("stem")
+        let split = kit.catalogueBike == .colnavaJ1RS && stemStyle == "Integrated" && bars == "Aero"
         let computer = kit.designValue("computer")
         let width: Float = g.x
         let ride = model == .zwiftRide
@@ -74,7 +75,19 @@ extension BikeMesh {
         m.tube(base-up*0.016,base+up*0.019,0.022,graphite,n:12,caps:true)
         switch stemStyle {
         case "Integrated":
-            m.solid(base,bar,stem,[V3(0,0.027,0.021),V3(0.51,0.032,0.016),V3(1,0.060,0.017)],n:10)
+            if split {
+                let origin = f.head - south * 0.046 - up * 0.021
+                for side: Float in [-1, 1] {
+                    let root = origin + east * (0.020 * side)
+                    let end = bar + east * (0.091 * side)
+                    m.solid(root,end,stem,[V3(0,0.018,0.020),V3(0.47,0.024,0.014),
+                                            V3(1,0.028,0.014)],n:12,right:south)
+                }
+                m.solid(f.crown-south*0.044,origin,kit.paintRGB,
+                        [V3(0,0.019,0.024),V3(0.56,0.022,0.029),V3(1,0.018,0.019)],n:12)
+            } else {
+                m.solid(base,bar,stem,[V3(0,0.027,0.021),V3(0.51,0.032,0.016),V3(1,0.060,0.017)],n:10)
+            }
         case "Classic quill":
             curve(&m,base-up*0.032,base+up*0.024,bar,bar,0.013,stem)
         case "Adjustable":
@@ -91,8 +104,10 @@ extension BikeMesh {
                 }
             }
         }
-        m.tube(bar-east*0.023,bar+east*0.023,0.022,steering,n:10,caps:true)
-        stemHardware(&m,base:base,bar:bar,integrated:ride || stemStyle == "Integrated")
+        if !split {
+            m.tube(bar-east*0.023,bar+east*0.023,0.022,steering,n:10,caps:true)
+            stemHardware(&m,base:base,bar:bar,integrated:ride || stemStyle == "Integrated")
+        }
         if ride {
             let center = bar + V3(0,0.062,-0.047)
             m.box(center,V3(0.298,0.018,0.171),graphite)
@@ -139,13 +154,14 @@ extension BikeMesh {
             }
             let turn = bar+x*(width-0.057)
             if bars == "Aero" {
-                m.solid(bar,turn,steering,[V3(0,0.038,0.014),V3(0.83,0.029,0.012),V3(1,0.022,0.015)],
+                let root = split ? bar + x * 0.090 : bar
+                m.solid(root,turn,steering,[V3(0,0.038,0.014),V3(0.83,0.029,0.012),V3(1,0.022,0.015)],
                         n:10,right:south)
             } else {
                 m.tube(bar,turn,ride ? 0.019 : 0.015,steering,n:12)
             }
             wrapped(&m,turn,turn+x*0.079,grip+south*0.081-up*0.025,grip,0.016,wrap,trim,style)
-            if bars == "Bullhorn" {
+            if bars == "Bullhorn" || bars == "TT extensions" {
                 let end = grip-south*0.049+up*0.043
                 m.tube(grip,end,0.018,wrap,caps:true)
                 m.tube(end,end-south*0.052-up*0.061,0.006,steering)

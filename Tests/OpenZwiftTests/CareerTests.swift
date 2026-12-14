@@ -61,7 +61,7 @@ final class CareerTests: XCTestCase {
             XCTAssertTrue(rewards.missions.contains { $0.id == "week.coast" })
             XCTAssertTrue(rewards.badges.contains { $0.id == "rides.1" })
             XCTAssertGreaterThanOrEqual(game.progress.level, 3)
-            XCTAssertEqual(rewards.unlocks.count, game.progress.level - 1)
+            XCTAssertEqual(rewards.unlocks, (2...game.progress.level).flatMap(RiderKit.unlocks))
             XCTAssertNotNil(game.library.ghost)
             game.finish()
             XCTAssertEqual(game.library.history.count, 1)
@@ -89,7 +89,7 @@ final class CareerTests: XCTestCase {
         try await MainActor.run {
             let game = Game(previewOnly: true)
             game.saveKit(RiderKit(jersey: .gold))
-            XCTAssertNil(game.library.rider.kit)
+            XCTAssertEqual(game.library.rider.kit, .starter)
             let firstKit = RiderKit(jersey: .mint, helmet: .pearl, frame: .cobalt)
             game.saveKit(firstKit)
             var first = game.library.rider
@@ -98,7 +98,7 @@ final class CareerTests: XCTestCase {
             game.saveRider(first)
             let another = Rider(name: "Other")
             game.saveRider(another)
-            XCTAssertNil(game.library.rider.kit)
+            XCTAssertEqual(game.library.rider.kit, .starter)
             XCTAssertNil(game.library.rider.trackedChallengeID)
             XCTAssertNil(game.library.ghost)
             game.start()

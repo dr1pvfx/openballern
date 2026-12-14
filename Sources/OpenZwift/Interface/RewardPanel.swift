@@ -22,13 +22,18 @@ struct RiderHUD: View {
                         Text(ride.source == .demo ? "Career" : "+\(base) XP").digits(13).foregroundStyle(Paint.gold)
                         Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(Paint.dim)
                     }
-                    XPBar(fraction: Double(p.levelXP + base) / Double(p.nextXP)).scaleEffect(y: 0.65)
-                    Text("\(game.inputLabel)  ·  \(ride.rider.ftp) W FTP")
-                        .font(.system(size: 12, weight: .medium)).foregroundStyle(Paint.dim)
+                    XPBar(fraction: p.fraction(adding: ride.source == .bluetooth ? ride.distance : 0)).scaleEffect(y: 0.65)
+                    if let lost = ride.windbreakWatts {
+                        Label(String(format: "Windbreak · %.0f W lost", lost), systemImage: "parachute")
+                            .font(.system(size: 12, weight: .semibold)).foregroundStyle(Paint.gold)
+                    } else {
+                        Text("\(game.inputLabel)  ·  \(ride.rider.ftp) W FTP")
+                            .font(.system(size: 12, weight: .medium)).foregroundStyle(Paint.dim)
+                    }
                 }
             }.padding(.horizontal, 14).frame(width: 262, height: 65).glass(16)
         }.buttonStyle(.plain)
-            .help("Career  ·  P     Garage  ·  G\nRide XP is an estimate until saved. Bonuses are added at the finish.")
+            .help("Career  ·  P     Garage  ·  G\nLevels follow saved ride distance. XP includes badge and mission bonuses.")
     }
 }
 
@@ -68,11 +73,11 @@ struct RewardPanel: View {
                 Spacer()
             }
             VStack(spacing: 7) {
-                XPBar(fraction: entered || reduceMotion ? p.fraction : 0)
+                XPBar(fraction: entered || reduceMotion ? p.fraction() : 0)
                 HStack {
                     Text(p.title).fontWeight(.bold)
                     Spacer()
-                    Text("\(p.nextXP - p.levelXP) XP to Lv \(p.level + 1)").foregroundStyle(Paint.dim)
+                    Text(p.nextLevelText).foregroundStyle(Paint.dim)
                 }.font(.system(size: 12))
             }
             HStack {

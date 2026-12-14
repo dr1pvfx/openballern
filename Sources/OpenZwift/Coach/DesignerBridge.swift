@@ -22,7 +22,7 @@ struct DesignerBridge {
         let revision: Object = ["type": "integer", "minimum": 0, "description": "Latest revision of this draft"]
         let section: Object = ["type": "string", "enum": sections]
         let changes: Object = [
-            "type": "object", "minProperties": 1, "maxProperties": 128,
+            "type": "object", "minProperties": 1, "maxProperties": DesignCatalog.fields.count,
             "additionalProperties": ["type": "string", "maxLength": 512] as Object,
             "description": "Field keys and strings from designer_catalog, across any sections. Empty strings reset individual fields."
         ]
@@ -151,7 +151,7 @@ final class DesignerSession: ObservableObject {
             guard args["section"] == nil || DesignerBridge.sections.contains(section ?? "") else {
                 return fail("Choose jersey, rider or bike.")
             }
-            return LocalToolPort.success(["fields": DesignCatalog.describe(section: section, level: level),
+            return LocalToolPort.success(["fields": DesignCatalog.describe(section: section, level: level, kit: draft),
                                            "presets": DesignCatalog.presets.keys.sorted(), "level": level])
         }
         if name == "designer_read" { return LocalToolPort.success(snapshot) }
@@ -170,7 +170,7 @@ final class DesignerSession: ObservableObject {
                 changes = presetValues
             }
             if let raw = args["changes"] {
-                guard let edits = raw as? [String: String], (1...128).contains(edits.count),
+                guard let edits = raw as? [String: String], (1...DesignCatalog.fields.count).contains(edits.count),
                       edits.allSatisfy({ $0.key.utf8.count <= 64 && $0.value.utf8.count <= 512 }) else {
                     return fail("Supply a nonempty object mapping field keys to string values.")
                 }

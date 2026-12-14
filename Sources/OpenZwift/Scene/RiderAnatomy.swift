@@ -77,8 +77,9 @@ extension RiderMesh {
         m.joint += 1
         let sock = kit.designRGB("socksColor") ?? kit.socks.rgb
         let trim = kit.designRGB("socksColor") == nil ? kit.socks.marking : contrast(sock)
+        let aero = kit.wears(.aeroSocks)
         let top: Float
-        switch kit.designValue("sockHeight") {
+        switch aero ? "Tall" : kit.designValue("sockHeight") {
         case "Ankle": top = b-63
         case "Mid": top = b-149
         case "Tall": top = b*0.32
@@ -99,7 +100,9 @@ extension RiderMesh {
             Ring(b-14,28*k,31*k,-1), Ring(b,31*k,33*k,0),
             Ring(b+19,30,34), Ring(b+38,22,25)
         ]
-        let stripes = [(top,sock), (top+12,trim), (top+19,sock), (top+27,jersey), (top+39,sock)]
+        let stripes = aero
+            ? [(top, trim), (top+4, sock)]
+            : [(top,sock), (top+12,trim), (top+19,sock), (top+27,jersey), (top+39,sock)]
         sweep(&m,skin,fabric(shin, changes:stripes),n:18,start:22+i)
     }
 

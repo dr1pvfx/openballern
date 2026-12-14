@@ -135,7 +135,7 @@ extension DesignCatalog {
         .choice("pedals", "Pedals", "Drive", ["Pavero Road Clip", "Baniyes Wide Clip", "Baniyes Trail Clip", "Nimvale Round Clip", "Ridgeform Flat"]),
         .color("pedalColor", "Pedal bodies", "Drive", 0xff6532),
 
-        .choice("bars", "Handlebar", "Cockpit", ["Compact", "Aero", "Gravel flare", "Track", "Bullhorn", "Flat"]),
+        .choice("bars", "Handlebar", "Cockpit", ["Compact", "Aero", "Gravel flare", "Track", "Bullhorn", "Flat", "TT extensions"]),
         .choice("stem", "Stem", "Cockpit", ["Integrated", "Classic quill", "Forged", "Adjustable"]),
         .color("stemColor", "Bar and stem", "Cockpit", 0x252c39),
         .choice("tape", "Wrap", "Cockpit", ["Smooth", "Chevron", "Spiral", "Two tone"]),
@@ -152,7 +152,7 @@ extension DesignCatalog {
         .color("bagColor", "Bag fabric", "Gear", 0x374555),
         .choice("lights", "Lights", "Gear", ["Front", "Rear", "Front and rear", "None"]),
         .choice("guards", "Mudguards", "Gear", ["Full", "Clip-on", "None"])
-    ]
+    ].map(BikeCatalogue.assigningLevels)
 }
 
 struct BikeRim {
@@ -239,8 +239,8 @@ struct BikeTyre {
 }
 
 struct BikeGroupset {
-    enum Model {
-        case pura, strata, tempo, gravel, blue, pulse, current, range, canto, aria, terra, five, track
+    enum Model: Hashable {
+        case pura, strata, tempo, gravel, blue, pulse, current, range, canto, aria, terra, five, track, miniShift
     }
 
     enum Shift {
@@ -284,7 +284,8 @@ struct BikeGroupset {
         .init(.aria,"Montelume Aria","ARIA",shift:.thumb,5,12,0x1c2530,0x696b7c),
         .init(.terra,"Montelume Terra 13","TERRA 13",shift:.thumb,4,13,0x36404e,0x202934,single:true),
         .init(.five,"Asterfold Five","ASTERFOLD",shift:.mechanical,5,11,0x292c3b,0xbb3846,wide:true),
-        .init(.track,"Norigra Track","NORIGRA",shift:.mechanical,5,10,0xc1cccf,0xdae2e1,single:true)
+        .init(.track,"Norigra Track","NORIGRA",shift:.mechanical,5,10,0xc1cccf,0xdae2e1,single:true),
+        .init(.miniShift,"MiniShift 8","MINISHIFT",shift:.mechanical,5,8,0x737781,0xc9cbd0)
     ]
 }
 
