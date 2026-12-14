@@ -28,7 +28,7 @@ extension RealSceneryMesh {
             let rgb = value.count == 7 && value.hasPrefix("#") ? UInt32(value.dropFirst(),radix:16) : nil
             paint = rgb ?? Self.named[value] ?? Self.walls[seed % Self.walls.count]
             curtainWall = elevation >= 28 || (elevation >= 12 && seed % 5 == 0)
-            roof = curtainWall ? 0x52667c : [0x96503f,0x506075,0x586673,0xb66349][seed%4]
+            roof = shape.surveyRoof?.color ?? (curtainWall ? 0x52667c : [0x96503f,0x506075,0x586673,0xb66349][seed%4])
             accent = [0x386878,0x396758,0x954130,0x334a6c,0x854333][(seed/7)%5]
         }
     }
@@ -67,7 +67,7 @@ extension RealSceneryMesh {
         let size = shape.hi-shape.lo
         let count = shape.paths.reduce(0) { $0+$1.count }
         guard min(size.x,size.y)>0.55, count >= 3, count <= 720 else { return false }
-        let height = Double(shape.tags["render_height"] ?? "") ?? 3
+        let height = shape.surveyRoof?.height ?? Double(shape.tags["render_height"] ?? "") ?? 3
         let lower = Double(shape.tags["render_min_height"] ?? "") ?? 0
         guard height.isFinite,lower.isFinite,height>max(0,lower),height<=1_000 else { return false }
         let midpoint = (shape.lo+shape.hi)*0.5
@@ -89,10 +89,22 @@ extension RealSceneryMesh {
 
         let style = Architecture(shape,elevation:height,map:land.track.map)
         let top = Float(base+height), floor = Float(base+max(lower,0))
+        let pitch = SurveyPitch(shape,height:height-lower,top:top)
+        pitch?.closeWalls(shape.paths,color:style.paint,into:&mesh)
         let roofStart = mesh.vertices.count
-        let eave = lower > 0 ? top : hipped(shape,height:height,top:top,color:style.roof,into:&mesh)
+        let eave: Float
+        if let pitch {
+            pitch.draw(shape.paths,color:style.roof,into:&mesh)
+            eave = pitch.eave
+        } else if lower <= 0 && (shape.surveyRoof?.shape ?? .unknown) == .unknown {
+            eave = hipped(shape,height:height,top:top,color:style.roof,into:&mesh)
+        } else {
+            eave = top
+        }
         if top == eave { roof(shape.paths,y:top,tint:style.roof,into:&mesh) }
-        drape(photos,track:land.track,from:roofStart,onto:&mesh)
+        if shape.surveyRoof?.color == nil {
+            drape(photos,track:land.track,from:roofStart,onto:&mesh)
+        }
         for ring in shape.paths {
             for i in ring.indices {
                 let a = ring[i], b = ring[(i+1)%ring.count]
@@ -183,6 +195,120 @@ extension RealSceneryMesh {
                     mesh.quad(p+awning,q+awning,q+awning-up*0.13,p+awning-up*0.13,style.accent,out)
                 } else if !style.curtainWall {
                     panel(left-0.09,right+0.09,upper+0.07,upper+0.17,trim,0.14)
+                }
+            }
+        }
+    }
+}
+
+/// Approximate a surveyed pitch in the direction of the longest wall.
+/// Each facet drops linearly from ridge to eave. Clip the existing footprint
+/// cells against those planes so even an L-shaped house keeps its recess.
+private struct SurveyPitch {
+    typealias Point = SceneryPoint
+    private struct Plane {
+        let gradient: Point
+        let intercept: Double
+        func drop(_ p: Point) -> Double { dot(gradient,p)+intercept }
+    }
+
+    private let planes: [Plane]
+    private let top: Float
+    let eave: Float
+
+    init?(_ building: RealMapFeature, height: Double, top: Float) {
+        guard let roof = building.surveyRoof, roof.shape != .unknown, roof.shape != .flat,
+              height > 1, let ring = building.paths.first, ring.count >= 3,
+              building.paths.reduce(0,{ $0+$1.count }) <= 64 else { return nil }
+        var along = Point.zero
+        for i in ring.indices {
+            let edge = ring[(i+1)%ring.count]-ring[i]
+            if length_squared(edge) > length_squared(along) { along = edge }
+        }
+        guard length_squared(along) > 0.01 else { return nil }
+        along = normalize(along)
+        var across = Point(-along.y,along.x)
+        var lo = Point(repeating:.infinity), hi = -lo
+        for v in ring {
+            let p = Point(dot(v,along),dot(v,across))
+            lo = simd_min(lo,p)
+            hi = simd_max(hi,p)
+        }
+        let mid = (lo+hi)*0.5
+        let center = along*mid.x+across*mid.y
+        let half = (hi-lo)*0.5
+        let length = max(half.x,half.y), width = min(half.x,half.y)
+        guard width >= 0.5 else { return nil }
+        if half.x < half.y { swap(&along,&across) }
+        var facets = [Plane]()
+        func pair(_ axis: Point, _ span: Double, _ run: Double) {
+            for sign in [-1.0,1.0] {
+                let slope = axis*(sign/run)
+                facets.append(Plane(gradient:slope,intercept:1-span/run-dot(slope,center)))
+            }
+        }
+        pair(across,width,width)
+        if roof.shape == .hipped { pair(along,length,width*0.78) }
+        if roof.shape == .pyramidal { pair(along,length,length) }
+        planes = facets
+        self.top = top
+        let rise = roof.rise > 0 ? roof.rise : min(width*0.46,height*0.24)
+        eave = top-Float(min(rise,height-0.8))
+    }
+
+    /// Intersect a convex cell or a wall segment with one facet's domain.
+    /// A roof always uses the lowest of its planes at any given location.
+    private func clip(_ points: [Point], to index: Int, closed: Bool) -> [Point] {
+        var result = points
+        let plane = planes[index]
+        for j in planes.indices where j != index {
+            guard result.count >= (closed ? 3 : 2) else { return [] }
+            let other = planes[j]
+            var a = closed ? result.last! : result[0]
+            var d = plane.drop(a)-other.drop(a)
+            var clipped = [Point]()
+            for b in result {
+                let e = plane.drop(b)-other.drop(b)
+                if d*e < 0 { clipped.append(a+(b-a)*(d/(d-e))) }
+                if e >= 0 { clipped.append(b) }
+                a = b
+                d = e
+            }
+            result = clipped
+        }
+        return result
+    }
+
+    private func vertex(_ xy: Point,_ i: Int) -> V3 {
+        let drop = Float(min(1,max(0,planes[i].drop(xy))))
+        return V3(Float(xy.x),top-(top-eave)*drop,-Float(xy.y))
+    }
+
+    func draw(_ rings: [[Point]],color: UInt32,into mesh: inout WorldMesh) {
+        RealSceneryMesh.roofCells(rings) { a,b,c,d in
+            let cell = [a,b,c,d]
+            for i in planes.indices {
+                let face = clip(cell,to:i,closed:true)
+                guard face.count >= 3 else { continue }
+                let first = vertex(face[0],i)
+                for k in 2..<face.count {
+                    mesh.face(first,vertex(face[k-1],i),vertex(face[k],i),color)
+                }
+            }
+        }
+    }
+
+    /// Close gable ends and recessed walls between the eave and roof.
+    func closeWalls(_ rings: [[Point]],color: UInt32,into mesh: inout WorldMesh) {
+        for ring in rings {
+            for k in ring.indices {
+                let edge = [ring[k],ring[(k+1)%ring.count]]
+                for i in planes.indices {
+                    let part = clip(edge,to:i,closed:false)
+                    guard part.count == 2 else { continue }
+                    let a = vertex(part[0],i), b = vertex(part[1],i)
+                    if max(a.y,b.y) <= eave { continue }
+                    mesh.quad(V3(a.x,eave,a.z),V3(b.x,eave,b.z),b,a,color,cross(up,b-a))
                 }
             }
         }
