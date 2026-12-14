@@ -11,14 +11,15 @@ struct PackPose: Equatable {
     let green: Bool
     let gap, lane, phase, roll, activity, effort, speed: Float
 
-    func joints(world: RideWorld, meters: Float) -> [simd_float4x4] {
+    func joints(world: RideWorld, meters: Float, time: Float = 0) -> [simd_float4x4] {
         let r = world.sample(meters+gap)
         let normal = normalize(cross(r.right,r.forward))
         let bend = dot(world.sample(meters+gap+5).forward,r.right)/5
         let lean = min(0.23,max(-0.23,bend * speed * speed / 9.81))
         let bike = pose(r.point(lane), x:r.right, y:normal, z:-r.forward) * spin(-lean,south)
         return Array(repeating: matrix_identity_float4x4, count: 4)
-            + Cyclist.skeleton(bike, phase:phase, roll:roll, activity:activity, model:model, effort:effort)
+            + Cyclist.skeleton(bike, phase:phase, roll:roll, activity:activity, model:model, effort:effort,
+                               time:time, ashTap:kit.flatMap(AshTap.init))
     }
 }
 

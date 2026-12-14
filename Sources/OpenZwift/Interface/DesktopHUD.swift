@@ -206,12 +206,12 @@ struct DesktopMetric {
     let name, icon, value, unit: String
     let tint: Color
     init(_ item: DesktopItem, ride: Ride) {
-        let ratio = Double(ride.watts) / Double(max(1, ride.rider.ftp))
+        let ratio = Double(ride.drivingWatts) / Double(max(1, ride.rider.ftp))
         let zone = Paint.zone(ratio)
         func sensor(_ value: Int?) -> String { value.map(String.init) ?? "–" }
         var result: (String, String, String, String, Color)
         switch item {
-        case .power: result = ("Power", "bolt.fill", "\(ride.watts)", "W", Paint.orange)
+        case .power: result = (ride.drivingWatts > ride.watts ? "Power +10" : "Power", "bolt.fill", "\(ride.drivingWatts)", "W", Paint.orange)
         case .heart: result = ("Heart", "heart.fill", sensor(ride.heart.flatMap { $0 > 0 ? $0 : nil }), "bpm", Paint.pink)
         case .cadence: result = ("Cadence", "metronome.fill", sensor(ride.rpm), "rpm", Paint.mint)
         case .drive:
@@ -225,7 +225,7 @@ struct DesktopMetric {
         case .speed: result = (ride.assistance == .band ? "Group speed" : "Speed", "speedometer", String(format: "%.1f", ride.speed * 3.6), "km/h", Paint.dim)
         case .grade: result = ("Grade", "mountain.2.fill", String(format: "%+.1f", ride.grade), "%", Paint.dim)
         case .zone: result = ("Zone", "chart.bar.fill", "Z\(zone + 1)", "", Paint.zones[zone])
-        case .ratio: result = ("W / kg", "bolt.fill", String(format: "%.2f", Double(ride.watts) / ride.rider.weight), "", Paint.dim)
+        case .ratio: result = ("W / kg", "bolt.fill", String(format: "%.2f", Double(ride.drivingWatts) / ride.rider.weight), "", Paint.dim)
         case .average: result = ("Average", "waveform.path.ecg", "\(ride.meanPower)", "W", Paint.dim)
         case .peak: result = ("Peak", "arrow.up", "\(ride.peak)", "W", Paint.dim)
         case .climb: result = ("Climb", "mountain.2.fill", "\(Int(ride.ascent))", "m", Paint.dim)

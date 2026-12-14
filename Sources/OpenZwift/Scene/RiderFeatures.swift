@@ -172,7 +172,7 @@ extension RiderMesh {
         face.draw(&m,rider:self,roots:roots ? beardColor : nil)
         mouth(&m,face,lip)
         markFace(start, in: &m)
-        if kit.hasCigarette { RiderCigarette.cigarette(&m) }
+        if let style = kit.cigaretteStyle { RiderCigarette.cigarette(&m, style: style) }
         hairstyle(&m,hair)
         if let style, style != "Stubble" { beard(&m,face,style,beardColor) }
         for side: Float in [-1,1] {

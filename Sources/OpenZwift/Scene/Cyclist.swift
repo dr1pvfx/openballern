@@ -84,7 +84,7 @@ enum Cyclist {
     static func skeleton(_ world: simd_float4x4, phase: Float, roll: Float,
                          activity: Float, model: ClubBike = .terraRace,
                          effort: Float = 0.5, body: RiderBody = .standard,
-                         time: Float = 0, gaze: Float = 0) -> [simd_float4x4] {
+                         time: Float = 0, gaze: Float = 0, ashTap: AshTap? = nil) -> [simd_float4x4] {
         let fit = model.fit
         let size = Proportions(body)
         let legs = legLengths(fit, body: body)
@@ -103,6 +103,7 @@ enum Cyclist {
         let headCenter = spine.point(V3(0,0.61*size.torso+0.118,0.031))
         let nod = -0.116 - load*0.036 - bob*0.012
         let head = pose(headCenter) * spin(gaze-sway*0.44,up) * spin(nod-breath*0.4,east)
+        let gesture = ashTap?.motion(time: time, head: head, grip: fit.grip)
         let wheel = spin(-roll,east)
         let spider = pose(fit.crank) * spin(-phase,east)
         var joints = Array(repeating: matrix_identity_float4x4, count: 23)
@@ -130,15 +131,23 @@ enum Cyclist {
 
             let shoulder = spine.point(V3(size.shoulder*side,shoulderHeight*size.torso,0))
             let grip = fit.grip * V3(side,1,1)
-            let arm = Hinge(start: shoulder, end: grip+wrist(side),
+            let hand = i == 0 ? gesture?.hand ?? pose(grip) : pose(grip)
+            let arm = Hinge(start: shoulder, end: hand.point(wrist(side)),
                             a: upperArm*size.arm, b: forearm*size.arm,
                             direction: V3(side*(0.135+0.056*load),-0.5,1))
             joints[12+i*3] = bike * arm.proximal
             joints[13+i*3] = bike * arm.distal
-            joints[14+i*3] = bike * pose(grip)
+            joints[14+i*3] = bike * hand
             joints[20+i] = bike * arm.middle
         }
         joints += BikeRunningGear.driveJoints(model, phase: phase, bike: bike)
+        if let gesture {
+            // Enclosed drivetrains omit their nine links. Keep the two
+            // accessory indices stable across all frames.
+            while joints.count < RiderCigarette.stickJoint - 4 { joints.append(bike) }
+            joints.append(bike * gesture.cigarette)
+            joints.append(bike * gesture.ash)
+        }
         return joints
     }
 
@@ -150,7 +159,7 @@ enum Cyclist {
     }
 }
 
-private extension simd_float4x4 {
+extension simd_float4x4 {
     func point(_ position: V3) -> V3 {
         let p = self * SIMD4<Float>(position,1)
         return V3(p.x,p.y,p.z)
