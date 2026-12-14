@@ -103,7 +103,7 @@ enum CatalogueBike: String, CaseIterable, Identifiable, Codable {
                   9.7, 0x282731, 0xe83982, drive: .miniShift, pattern: "Split")
         case .ballecernC420:
             .init("ballecern-c420", "Carbon road · Tempo 105 mechanical · 28 mm", 10, .huso, .road,
-                  8.6, 0x324565, 0xb9c7d7, drive: .tempo, pattern: "Dash")
+                  8.6, 0x324565, 0xb9c7d7, drive: .tempo, tyre: "Veldran Road 28", pattern: "Dash")
         case .kubeAttain:
             .init("Kube Attayne AL", "Alloy endurance · tall front end", 15, .vanyon, .endurance,
                   9.5, 0x3c4651, 0xdb713d, drive: .tempo)
@@ -201,7 +201,7 @@ enum BikeCatalogue {
         .choice("aeroBra", "Aero bra", "Extras", ["Equipped"]),
         .choice("windbreakDiameter", "Windbreak diameter (cm)", "Extras",
                 Windbreak.diameters.dropFirst().map(String.init))
-    ]
+    ].map(assigningLevels)
 
     // The full-size wheels and premium electronic drivetrains are the late
     // rewards. Stock parts are bundled with each bike at its frame level.
@@ -233,6 +233,12 @@ enum BikeCatalogue {
     private static let drive = Dictionary(uniqueKeysWithValues: BikeGroupset.catalog.compactMap { part in
         driveLevels[part.model].map { (part.name, $0) }
     })
+
+    static func assigningLevels(_ field: DesignField) -> DesignField {
+        var item = field
+        item.levels = levels(for: field.key, options: field.options)
+        return item
+    }
 
     private static func tiers(_ names: [String], _ values: [Int]) -> [String: Int] {
         Dictionary(uniqueKeysWithValues: zip(names, values))
@@ -275,8 +281,7 @@ enum BikeCatalogue {
         // The same wheel and drive choices appear in multiple positions.
         var seen = Set<String>()
         let parts = DesignCatalog.bikeFields.flatMap { field in
-            guard field.group != "Extras" else { return [String]() }
-            return field.options.filter { field.levels[$0] == level }.compactMap { option in
+            field.options.filter { field.levels[$0] == level }.compactMap { option in
                 let name: String
                 switch field.key {
                 case "frontWheel", "rearWheel", "groupset", "crankset", "derailleur", "tyres", "hubs":

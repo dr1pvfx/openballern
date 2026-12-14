@@ -12,7 +12,7 @@ struct DesignRow: View {
     }
     private var bikeField: Bool {
         DesignCatalog.base[2].contains { $0.key == field.key } ||
-        DesignCatalog.bikeFields.contains { $0.key == field.key }
+        DesignCatalog.buildFields.contains { $0.key == field.key }
     }
     private func apply(_ value: String) {
         if let result = try? DesignCatalog.applying([field.key:value],to:kit) { kit = result }

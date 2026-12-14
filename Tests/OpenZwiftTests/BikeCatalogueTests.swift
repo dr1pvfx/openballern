@@ -34,6 +34,10 @@ final class BikeCatalogueTests: XCTestCase {
             XCTAssertFalse(game.saveKit(lockedParts))
             let custom = try DesignCatalog.applying(patch, to: .standard)
             XCTAssertTrue(custom.isUnlocked(at: 1))
+            var withoutAeroKit = custom
+            withoutAeroKit.design?["aeroSocks"] = nil
+            withoutAeroKit.design?["aeroBra"] = nil
+            XCTAssertLessThan(BikePhysics(kit: custom).dragArea, BikePhysics(kit: withoutAeroKit).dragArea)
             XCTAssertTrue(game.saveKit(custom))
             let finale = try DesignCatalog.applying(["catalogueBike": CatalogueBike.colnavaJ1RS.rawValue], to: .starter)
             XCTAssertFalse(game.saveKit(finale))
@@ -54,7 +58,7 @@ final class BikeCatalogueTests: XCTestCase {
             XCTAssertEqual(try DesignCatalog.applying(DesignCatalog.values(kit), to: .standard), kit)
         }
         kit.select(.ballecernC420)
-        XCTAssertEqual(kit.model.tyre, 0.028)
+        XCTAssertEqual(try XCTUnwrap(kit.designerTyre).width, 0.028, accuracy: 1e-6)
         XCTAssertEqual(kit.designValue("brakes"), "Disc 160")
         kit.select(.ballern67)
         XCTAssertEqual(kit.designValue("brakes"), "Rim caliper")

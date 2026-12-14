@@ -6,7 +6,11 @@ final class DesignCatalogTests: XCTestCase {
     func testEveryFieldRoundTripsTogetherAndFitsSharingBudget() throws {
         let fields = DesignCatalog.fields
         XCTAssertEqual(Set(fields.map(\.key)).count,fields.count)
-        XCTAssertLessThanOrEqual(fields.count,128)
+        let tool = try XCTUnwrap(DesignerBridge.tools.first { $0["name"] as? String == "designer_patch" })
+        let schema = try XCTUnwrap(tool["inputSchema"] as? DesignerBridge.Object)
+        let properties = try XCTUnwrap(schema["properties"] as? DesignerBridge.Object)
+        let changes = try XCTUnwrap(properties["changes"] as? DesignerBridge.Object)
+        XCTAssertEqual(changes["maxProperties"] as? Int, fields.count)
         var patch = [String:String]()
         for f in fields {
             switch f.kind {

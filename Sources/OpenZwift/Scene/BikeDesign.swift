@@ -84,7 +84,7 @@ extension DesignCatalog {
         return legacyBikeOptions[value] ?? value
     }
 
-    static let bikeFields: [DesignField] = ([
+    static let bikeFields: [DesignField] = [
         .color("frameColor", "Frame paint", "Frame", 0x8246bf),
         .choice("framePattern", "Livery", "Frame", ["Solid", "Split", "Fade", "Stripes", "Dash", "Rings"]),
         .color("frameAccent", "Accent", "Frame", 0xff6441),
@@ -152,11 +152,7 @@ extension DesignCatalog {
         .color("bagColor", "Bag fabric", "Gear", 0x374555),
         .choice("lights", "Lights", "Gear", ["Front", "Rear", "Front and rear", "None"]),
         .choice("guards", "Mudguards", "Gear", ["Full", "Clip-on", "None"])
-    ] + BikeCatalogue.extraFields).map { field in
-        var item = field
-        item.levels = BikeCatalogue.levels(for: field.key, options: field.options)
-        return item
-    }
+    ].map(BikeCatalogue.assigningLevels)
 }
 
 struct BikeRim {

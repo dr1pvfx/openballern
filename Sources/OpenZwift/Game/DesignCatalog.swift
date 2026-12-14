@@ -101,7 +101,8 @@ enum DesignCatalog {
         [club, reward, .base("frame", "Frame paint", \.frame), .base("bike", "Livery", \.bike),
          .base("wheels", "Wheelset", \.wheels)]
     ]
-    static let custom = [jerseyFields, riderFields, bikeFields]
+    static let buildFields = bikeFields + BikeCatalogue.extraFields
+    static let custom = [jerseyFields, riderFields, buildFields]
     static let fields = sections.indices.flatMap { base[$0] + custom[$0] }
     private static let byKey = Dictionary(uniqueKeysWithValues: fields.map { ($0.key, $0) })
     private static let overrides = [

@@ -175,7 +175,7 @@ struct RiderKit: Codable, Equatable {
     var customWheels: Wheels? { factoryWheels == true ? nil : wheels }
     var stockBike: Bool {
         factoryPaint == true && bike == .road && customWheels == nil &&
-            !DesignCatalog.bikeFields.contains { design?[$0.key] != nil }
+            !DesignCatalog.buildFields.contains { design?[$0.key] != nil }
     }
 
     mutating func select(_ reward: CatalogueBike) {
@@ -185,7 +185,7 @@ struct RiderKit: Codable, Equatable {
 
     mutating func select(_ model: ClubBike) {
         if design != nil {
-            for field in DesignCatalog.bikeFields { design?[field.key] = nil }
+            for field in DesignCatalog.buildFields { design?[field.key] = nil }
             if design?.isEmpty == true { design = nil }
         }
         clubBike = model
@@ -212,7 +212,7 @@ struct RiderKit: Codable, Equatable {
     var requiredLevel: Int {
         let outfit = max(jersey.level, pattern.level, helmet.level, shell.level, shorts.level, socks.level)
         guard let catalogueBike else { return outfit }
-        let parts = DesignCatalog.bikeFields.reduce(1) { required, field in
+        let parts = DesignCatalog.buildFields.reduce(1) { required, field in
             guard !field.levels.isEmpty, let value = designOverrideValue(field.key) else { return required }
             return max(required, partLevel(field, value: value))
         }
