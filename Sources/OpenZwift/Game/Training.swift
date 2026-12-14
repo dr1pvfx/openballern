@@ -132,6 +132,9 @@ struct RidePoint: Codable {
 struct RideSummary: Identifiable, Codable {
     var id = UUID()
     var date = Date()
+    // Recorded activities retain the FIT start independently of the date
+    // used for history and progression. Older activities use their date.
+    var fitStartedAt: Date? = nil
     let riderID: UUID
     let title: String
     let duration: Int
@@ -286,6 +289,61 @@ struct Ride {
         }
         customWorkout = mode == .workout && !Workout.presets.contains { $0.id == workout.id }
         physics = SpeedModel(rider:rider,source:source)
+    }
+
+    func recoveryHeader(startedAt: Date) throws -> RideRecovery.Header {
+        var profile = rider
+        // The exact route is stored below. Loading a profile snapshot should
+        // never look up mutable or removed route library data.
+        profile.preferredWorld = nil
+        let track: Data? = try world.track.flatMap { $0.isRoaming ? nil : try RealTrackStore.encodeArchive($0) }
+        return RideRecovery.Header(startedAt: startedAt, rider: profile, title: title, mode: mode.rawValue,
+                                   blocks: blocks, customWorkout: customWorkout, world: world.rawValue, courseName: world.name,
+                                   routeOffset: routeOffset, track: track, roamStart: world.track?.roamStart)
+    }
+
+    var recoveryState: RideRecovery.State {
+        RideRecovery.State(savedAt: Date(), elapsed: elapsed, distance: distance, ascent: ascent, joules: joules, peak: peak,
+                           index: index, bias: bias, freeERGWatts: freeERGWatts, trafficReports: traffic.reports,
+                           blockElapsed: blockElapsed, lapStart: lapStart, previousLap: previousLap,
+                           freeERGEnabled: freeERGEnabled, skipped: skipped, assisted: assisted,
+                           sprint: sprint, roam: roam?.recovery, finished: nil)
+    }
+
+    init(recovery: RideRecovery) throws {
+        let header = recovery.header, state = recovery.state
+        guard let mode = Mode(rawValue: header.mode), (0...header.blocks.count).contains(state.index),
+              header.blocks.allSatisfy({ (1...10_800).contains($0.seconds) && (0...800).contains($0.percent) }),
+              Self.freeERGRange.contains(state.freeERGWatts), (-30...30).contains(state.bias),
+              state.blockElapsed >= 0, state.lapStart >= 0, state.lapStart <= state.elapsed,
+              state.joules >= 0, (0...4000).contains(state.peak), (0...recovery.points.count).contains(state.trafficReports),
+              (header.roamStart == nil) == (state.roam == nil) else { throw CocoaError(.fileReadCorruptFile) }
+        self.init(rider: header.rider, source: .bluetooth, mode: mode, world: try header.restoreWorld(),
+                  routeOffset: header.routeOffset, freeERG: state.freeERGEnabled ? state.freeERGWatts : nil)
+        title = header.title
+        blocks = header.blocks
+        customWorkout = header.customWorkout
+        elapsed = state.elapsed
+        distance = state.distance
+        ascent = state.ascent
+        joules = state.joules
+        peak = state.peak
+        index = state.index
+        blockElapsed = state.blockElapsed
+        bias = state.bias
+        freeERGWatts = state.freeERGWatts
+        lapStart = state.lapStart
+        previousLap = state.previousLap
+        skipped = state.skipped
+        assisted = state.assisted
+        sprint = state.sprint
+        sprint.interrupt()
+        traffic = TrafficFlow(reports: state.trafficReports)
+        points = recovery.points
+        if let location = state.roam { roam?.restore(location, fixes: recovery.fixes) }
+        if mode.isTest { assessment.interrupt() }
+        // The next control handshake starts from rest and minimum load.
+        gear = 1
     }
 
     mutating func updatePreviewRider(_ next: Rider) {

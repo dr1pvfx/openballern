@@ -2,7 +2,7 @@ import Foundation
 import simd
 
 /// A deliberate virtual start. This is independent of the Mac’s location.
-struct RoamStart: Equatable, Sendable {
+struct RoamStart: Codable, Equatable, Sendable {
     let name: String
     let latitude, longitude, bearing: Double
     var valid: Bool {
@@ -13,7 +13,7 @@ struct RoamStart: Equatable, Sendable {
 }
 
 /// East/north in the anchor's metre projection. Compass angles turn clockwise.
-struct RoamPose: Sendable {
+struct RoamPose: Codable, Sendable {
     var xy: SIMD2<Double>
     var elevation: Double
     var bearing: Double
@@ -45,6 +45,24 @@ struct RoamState {
     init(start: RoamStart) {
         self.start = start
         pose = RoamPose(xy: .zero, elevation: 0, bearing: start.bearing * .pi / 180, grade: 0, curvature: 0)
+    }
+
+    struct Recovery: Codable {
+        let pose: RoamPose
+        let startFix: GeoPoint
+    }
+
+    var recovery: Recovery? {
+        startFix.map { Recovery(pose: pose, startFix: $0) }
+    }
+
+    mutating func restore(_ recovery: Recovery, fixes: [GeoPoint]) {
+        pose = recovery.pose
+        startFix = recovery.startFix
+        self.fixes = fixes
+        trail = [pose.xy]
+        resetInput()
+        // The current location is retained while fresh map coverage loads.
     }
 
     mutating func install(_ scene: RealScenerySnapshot?, track: RealTrack) {

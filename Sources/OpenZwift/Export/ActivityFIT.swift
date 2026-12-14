@@ -5,14 +5,23 @@ import Foundation
 /// Passing the matching track explicitly includes its geometry in the file.
 /// https://developer.garmin.com/fit/file-types/activity/
 enum ActivityFIT {
+    static func complete(_ data: Data) -> Bool {
+        guard data.count >= 16, data.first == 14, data.dropFirst(8).prefix(4).elementsEqual(".FIT".utf8) else {
+            return false
+        }
+        let bodyLength = data.dropFirst(4).prefix(4).reversed().reduce(0) { ($0 << 8) | Int($1) }
+        return data.count == bodyLength + 16 && data.fitCRC == 0
+    }
+
     static func encode(summary: RideSummary, points: [RidePoint], track: RealTrack? = nil,
                        roam: RoamTrace? = nil) -> Data {
         // FIT date_time counts seconds from 1989-12-31 UTC.
         let seconds = summary.duration
+        let startedAt = summary.fitStartedAt ?? summary.date.addingTimeInterval(-Double(seconds))
         guard !points.isEmpty, (1...4_294_967).contains(seconds),
-              let end = Int(exactly: floor(summary.date.timeIntervalSince1970 - 631_065_600)),
-              (seconds..<Int(UInt32.max)).contains(end) else { return Data() }
-        let start = end - seconds
+              let start = Int(exactly: floor(startedAt.timeIntervalSince1970 - 631_065_600)),
+              (0..<(Int(UInt32.max) - seconds)).contains(start) else { return Data() }
+        let end = start + seconds
         let ms = seconds * 1000
         let offset = summary.routeOffset ?? 0
         let endpoints: (start: Position, end: Position)?
