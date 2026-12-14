@@ -625,6 +625,16 @@
       "section" : "rider"
     },
     {
+      "group" : "Face",
+      "key" : "cigarette",
+      "kind" : "choice",
+      "label" : "Cigarette & ashtray",
+      "options" : [
+        "Equipped"
+      ],
+      "section" : "rider"
+    },
+    {
       "group" : "Hair",
       "key" : "hair",
       "kind" : "choice",

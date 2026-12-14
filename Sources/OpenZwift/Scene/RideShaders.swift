@@ -213,6 +213,52 @@ enum RideShaders {
         return mix(water,float3(0.70,0.88,0.96),smoothstep(230.0,1400.0,distance));
     }
 
+    struct SmokeSource {
+        float4 mouth, tip, side, rear;
+    };
+    struct SmokeVertex {
+        float4 position [[position]];
+        float2 uv;
+        float opacity;
+    };
+
+    // A continuous thin wisp at the ember and a broader exhale after each draw.
+    // Evaluate age at emission so each puff keeps travelling as the next starts.
+    vertex SmokeVertex smoke_vertex(uint vid [[vertex_id]], uint instance [[instance_id]],
+            constant SmokeSource* sources [[buffer(0)]], constant Frame& f [[buffer(1)]]) {
+        SmokeSource source = sources[instance];
+        constexpr float2 corners[] = {float2(-1,-1),float2(1,-1),float2(-1,1),
+                                      float2(-1,1),float2(1,-1),float2(1,1)};
+        float2 uv = corners[vid % 6];
+        uint particle = vid / 6;
+        bool breath = particle >= 32;
+        float time = f.sun.w;
+        float wind = saturate(source.rear.w / 11.0);
+        constexpr float lifetime = 1.2;
+        float age = fract(time/lifetime + float(particle % 32)/32.0);
+        float emitted = time - age*lifetime;
+        float pulse = fract(emitted / 4.0);
+        float exhale = smoothstep(0.23,0.31,pulse) * (1.0-smoothstep(0.44,0.56,pulse));
+        float3 center = breath ? source.mouth.xyz : source.tip.xyz;
+        float spread = 1.0 - pow(1.0-age, 6.0);
+        float lateral = (breath ? 0.165 : 0.078)*spread + 0.054*age*sin(emitted*8.0);
+        float back = wind * (0.32*age + 0.68*age*age) + 0.045*age*sin(emitted*13.0);
+        if (breath) back -= 0.127*spread;
+        center += source.side.xyz*lateral + source.rear.xyz*back;
+        float lift = age*(0.32 - 0.13*wind + 0.036*cos(emitted*11.0));
+        center.y += breath ? lift*age : lift;
+        float radius = breath ? 0.012 + age*0.12 : 0.006 + age*0.054;
+        float opacity = (breath ? 0.18*exhale : 0.28) * (1.0-smoothstep(0.16,1.0,age));
+        opacity *= smoothstep(0.0,0.032,age);
+        center += radius*(normalize(f.across.xyz)*uv.x + normalize(f.above.xyz)*uv.y);
+        return {f.projection * float4(center,1), uv, opacity};
+    }
+
+    fragment half4 smoke_fragment(SmokeVertex v [[stage_in]]) {
+        float density = saturate(1.0-dot(v.uv,v.uv));
+        return half4(0.84h,0.87h,0.90h,half(density*density*v.opacity));
+    }
+
     fragment half4 ghost_fragment(SceneVertex v [[stage_in]], constant Frame& f [[buffer(1)]]) {
         float3 view = f.eye.xyz - v.world;
         float3 n = normalize(v.normal);
@@ -296,6 +342,10 @@ enum RideShaders {
         float distance = length(view);
         float3 n = normalize(v.normal);
         float3 albedo = float3(v.color);
+        if (v.joint == 15 && v.material == 160u) {
+            float draw = saturate(cos((f.sun.w-0.42)*1.5707963));
+            return half4(half3(mix(float3(0.76,0.16,0.04),float3(1,0.67,0.19),draw*draw)),1);
+        }
         if (v.joint >= 4 && v.material == 144u) return half4(half3(albedo),1);
         float lambert = dot(n,f.sun.xyz);
         if (v.joint == 3) return half4(half3(ocean(v.world,distance,f)),1);
