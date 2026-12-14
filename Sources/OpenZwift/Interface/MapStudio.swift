@@ -40,8 +40,8 @@ struct MapStudio: View {
                 }
             }
             HStack(spacing: 10) {
-                choice(.realistic, icon: "mountain.2.fill", caption: "Aerial photos on 3D terrain")
-                choice(.game, icon: "cube.fill", caption: "Low-poly streets and buildings")
+                choice(.normal, icon: "cube.fill", caption: "Low-poly streets and buildings")
+                choice(.high, icon: "mountain.2.fill", caption: "Aerial photos on 3D terrain")
             }.disabled(busy)
             if let region, !region.ids.isEmpty {
                 HStack {
@@ -50,7 +50,7 @@ struct MapStudio: View {
                         Text("Local tiles · \(records.count)").tag(true)
                     }.labelsHidden().pickerStyle(.segmented).frame(width: 248).disabled(busy)
                     Spacer()
-                    Text(premade ? "Both looks included · \(region.ids.count) areas" :
+                    Text(premade ? "Normal and High included · \(region.ids.count) areas" :
                          "\(records.count) of \(region.ids.count) tiles imported")
                         .foregroundStyle(premade ? Paint.mint : Paint.dim)
                 }
@@ -126,7 +126,7 @@ struct MapStudio: View {
         let text = region.prompt(style)
         return VStack(alignment: .leading, spacing: 10) {
             Text(premade
-                ? "You can ride both looks offline now. To refine them, paste this prompt into a local AI assistant with map access and import its JSON tiles."
+                ? "Both game quality levels work offline. To refine them, paste this prompt into a local AI assistant with map access and import its JSON tiles."
                 : "Paste this into a local AI assistant with map access and file tools. It sees the route area. Import the JSON tiles it creates to ride them in 3D.")
                 .fixedSize(horizontal: false, vertical: true)
             ScrollView {

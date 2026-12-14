@@ -1,5 +1,7 @@
 # Community maps
 
+Only **Game** tiles can be shared. The version 1 API stores Normal as `game` and High as `realistic` for compatibility with existing satellite tiles. **Realistic** in the app now uses a separate local photogrammetry format. The app has no upload path for these survey packs.
+
 A rider can submit a single region for review. Each Web Mercator zoom 14 tile has one public version per style. Every new version enters a private queue, including the first proposal for a region. An operator compares it with the current version and decides whether to publish.
 
 ## Enable review
@@ -51,6 +53,6 @@ The server caps a submission at 2 MiB and processes at most three uploads concur
 - `heights` contains 4,225 numbers in metres from −600 through 9,200. Use a 65 × 65 grid including the edges. Start at the northwest corner, proceed east, then south.
 - `objects` is an array of up to 4,000 features with at most 32,000 points total. Each object has a `kind` and up to 256 `points` as `[u,v]` pairs in the unit square measured east and south from the northwest corner. Avoid consecutive duplicates.
 - A `tree` has one point. A `road`, `cycleway`, `path` or `river` has at least two. A `building`, `water`, `forest`, `grass`, `farm` or `park` is a nondegenerate polygon of at least three points. Omit a repeated closing vertex. Buildings require a `height` in metres from 1 through 1,000 and may specify `color` as `#RRGGBB`.
-- Only realistic tiles include `photo`. It must be standard base64 of exactly 196,608 bytes, a 256 × 256 north-up RGB8 image in row order without headers or metadata.
+- Only High tiles (`realistic`) include `photo`. It must be standard base64 of exactly 196,608 bytes, a 256 × 256 north-up RGB8 image in row order without headers or metadata.
 
 Submit only data suitable for public redistribution. The service accepts no GPX attachments, external asset references or executable content. The server validates structure and limits. It cannot establish the truth of attribution or the accuracy of scenery.

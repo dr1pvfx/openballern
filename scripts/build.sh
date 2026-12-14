@@ -30,7 +30,7 @@ cp -X Resources/RSVE/Tracks/*.gpx Resources/RSVE/Tracks/README.md "$app/Contents
 cp -X Resources/RSVE/Maps/*.map Resources/RSVE/Maps/*.jpg "$app/Contents/Resources/RSVE/Maps/"
 mkdir -p "$app/Contents/Resources/Vegetation"
 cp -X Resources/Vegetation/*.veg Resources/Vegetation/README.md "$app/Contents/Resources/Vegetation/"
-cp -X scripts/map-tiles.py MapStudio.md "$app/Contents/Resources/"
+cp -X scripts/map-tiles.py scripts/photo-map.py MapStudio.md Photogrammetry.md "$app/Contents/Resources/"
 executable="$app/Contents/MacOS/openballern"
 cp -X "$bin" "$executable"
 # Remove linker debug-map paths, including absolute object-file paths added

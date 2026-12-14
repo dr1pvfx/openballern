@@ -1,8 +1,22 @@
 import Foundation
 import simd
 
+/// Only these two quality levels belong to the shareable game tile format.
+/// Keep the v1 wire value of High for existing imports, bundles and servers.
 enum MapStyle: String, Codable, CaseIterable, Sendable {
-    case game, realistic
+    case normal = "game", high = "realistic"
+}
+
+/// Realistic is deliberately outside MapStyle. It has no Codable or network
+/// representation and cannot be passed to the game's tile upload API.
+enum RideMapLook: Hashable, Sendable {
+    case game(MapStyle)
+    case realistic
+
+    var quality: MapStyle? {
+        guard case .game(let quality) = self else { return nil }
+        return quality
+    }
 }
 
 /// An enhancement covers one full Web Mercator XYZ tile. Decode into a closed
@@ -40,7 +54,7 @@ struct MapTile: Codable, Sendable {
         else { throw RealTileError.malformed }
 
         photo = try c.decodeIfPresent(Data.self,forKey:.photo)
-        guard style == .realistic ? photo?.count == 256 * 256 * 3 : photo == nil
+        guard style == .high ? photo?.count == 256 * 256 * 3 : photo == nil
         else { throw RealTileError.malformed }
 
         var shapes = try c.nestedUnkeyedContainer(forKey:.objects)
