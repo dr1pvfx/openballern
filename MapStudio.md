@@ -65,6 +65,8 @@ Five [RSVE courses](Resources/RSVE/Tracks/README.md) represent six archived ride
 
 OpenStreetMap tree points, tree rows and hedges give individual streets their shape. The renderer uses recorded height, crown diameter and leaf type where available. It fills gaps in woodland and orchards with generated trees, keeps trunks clear of the course and limits detail at a distance. Benches, bus stops and bike parking use mapped locations. See the [extraction notes](Resources/Vegetation/README.md) to rebuild this layer.
 
+The [RSVE survey layer](RSVESurvey.md) adds roof colours sampled from aerial photographs, building heights, roof shapes and tree crowns to both Game settings along these courses. The same guide explains how to build a single local Realistic pack covering all five courses, including the stretches beyond Hamburg’s 3D scan.
+
 The sample was precomputed with the included builder. It clips and simplifies mapped features, prioritizes roads in dense areas and samples relief along shared edges. Aerial detail, road widths, terrain and building heights are approximate. GPX elevations on the road can differ from the surrounding terrain. The 10 m satellite mosaic shows ground cover and roof colors. Street-level photography and individual façade textures are outside this dataset.
 
 The Hamburg sample uses a consistent elevation on both passes through the short turnaround near kilometre six. This correction changes the route fingerprint. For multiplayer, select the same premade course on each Mac. An older copy saved under **My GPX** still uses its original profile.

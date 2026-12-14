@@ -1,5 +1,7 @@
 # Mapped vegetation and roadside objects
 
+The `.veg` files below contain OpenStreetMap data. See [RSVE scenery](../../RSVESurvey.md) for the separate `.detail` files with roof measurements, aerial colours and canopy estimates, including source credits and rebuild instructions.
+
 This offline layer covers 249 zoom-14 Web Mercator tiles. The 241 RSVE tiles and 10 Hamburg sample tiles overlap in two places. The app can reuse each tile on other rides. The pack contains mapped features only. A gap in the survey says nothing about whether an object exists on the ground.
 
 The December snapshot contains 72,864 unique mapped tree positions, including 58,180 with a crown diameter, and 12,697 roadside points. The 1,466 tree row pieces, 3,062 hedge pieces and 7,747 polygon pieces can include multiple parts of a single mapped feature. One tile has no matching features.
