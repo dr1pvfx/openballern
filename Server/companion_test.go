@@ -44,7 +44,7 @@ func TestCompanionGarageRenamedParts(t *testing.T) {
 	f := local(t)
 	a := f.member(t, "Rider")
 	legacy := []byte(`{"groupset":"SRAM RED AXS","rearWheel":"Zipp 858","rimName":"Zipp 858"}`)
-	_, err := f.app.db.Exec("INSERT INTO companion(account, kind, id, version, record, file_bytes) VALUES (?, 'garage', '', 'old', ?, 0)", a.ID, legacy)
+	_, err := f.app.db.Exec("INSERT INTO companion(account, kind, id, version, record, file_bytes) VALUES ($1, 'garage', '', 'old', $2, 0)", a.ID, legacy)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -150,7 +150,7 @@ func TestCompanionGarageReplacesRetiredDecals(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.app.db.Exec("UPDATE companion SET record=? WHERE account=? AND kind='garage'", string(old), a.ID); err != nil {
+	if _, err := f.app.db.Exec("UPDATE companion SET record=$1 WHERE account=$2 AND kind='garage'", string(old), a.ID); err != nil {
 		t.Fatal(err)
 	}
 	after := f.library(t, a)

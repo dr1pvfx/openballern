@@ -150,22 +150,27 @@ actor MapLibrary {
     private static let root = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         .appendingPathComponent("OpenZwift", isDirectory: true)
     static let shared = MapLibrary(directory: root.appendingPathComponent("MapTiles", isDirectory: true),
-                                   detailsDirectory: root.appendingPathComponent("Vegetation", isDirectory: true))
+                                   detailsDirectory: root.appendingPathComponent("Vegetation", isDirectory: true),
+                                   surveyDirectory: root.appendingPathComponent("SurveyDetails", isDirectory: true))
 
     let directory: URL
     private let cache = NSCache<NSString, Entry>()
     private let detailsDirectory: URL?
     private let details = NSCache<NSString, MappedDetails>()
+    private let surveyDirectory: URL?
+    private let surveys = NSCache<NSString, SurveyDetails>()
     private final class Entry {
         let tile: MapTile
         init(_ tile: MapTile) { self.tile = tile }
     }
 
-    init(directory: URL, detailsDirectory: URL? = nil) {
+    init(directory: URL, detailsDirectory: URL? = nil, surveyDirectory: URL? = nil) {
         self.directory = directory
         self.detailsDirectory = detailsDirectory
+        self.surveyDirectory = surveyDirectory
         cache.countLimit = 8
         details.countLimit = 6
+        surveys.countLimit = 6
     }
 
     private func url(_ id: RealTileID, _ style: MapStyle) -> URL {
@@ -270,18 +275,40 @@ actor MapLibrary {
         return tile
     }
 
-    private func unpack(_ url: URL) -> Data? {
+    /// Survey measurements supplement the premade Game map only. Keep the
+    /// cache separate so replacing a survey never affects a shared record.
+    func survey(_ id: RealTileID) -> SurveyDetails? {
+        guard id.z == 14 else { return nil }
+        let name = "\(id.x)-\(id.y).detail"
+        let local = surveyDirectory?.appendingPathComponent(name)
+        let bundled = RealResources.url(name, in: "Vegetation")
+        for file in [local,bundled].compactMap({ $0 }) {
+            guard let info = try? FileManager.default.attributesOfItem(atPath:file.path),
+                  info[.type] as? FileAttributeType == .typeRegular,
+                  let date = info[.modificationDate] as? Date, let size = info[.size] as? Int,
+                  (1...2_097_152).contains(size) else { continue }
+            let key = "\(file.path)-\(date.timeIntervalSinceReferenceDate.bitPattern)-\(size)" as NSString
+            if let hit = surveys.object(forKey:key) { return hit }
+            if let data = unpack(file,limit:4_194_304), let tile = try? SurveyDetails.decode(data,for:id) {
+                surveys.setObject(tile,forKey:key)
+                return tile
+            }
+        }
+        return nil
+    }
+
+    private func unpack(_ url: URL, limit: Int = 2_097_152) -> Data? {
         guard let handle = try? FileHandle(forReadingFrom: url) else { return nil }
         defer { try? handle.close() }
         guard let source = try? handle.read(upToCount: 2_097_153), !source.isEmpty, source.count <= 2_097_152 else { return nil }
-        var result = Data(count: 2_097_153)
+        var result = Data(count: limit+1)
         let size = result.withUnsafeMutableBytes { destination in
             source.withUnsafeBytes { input in
                 compression_decode_buffer(destination.bindMemory(to: UInt8.self).baseAddress!, destination.count,
                                           input.bindMemory(to: UInt8.self).baseAddress!, input.count, nil, COMPRESSION_ZLIB)
             }
         }
-        guard size > 0, size <= 2_097_152 else { return nil }
+        guard size > 0, size <= limit else { return nil }
         result.count = size
         return result
     }

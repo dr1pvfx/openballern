@@ -198,7 +198,7 @@ func (a *app) access(ctx context.Context, id string, p provider, t providerToken
 		return "", err
 	}
 	newToken.Athlete = t.Athlete
-	res, err := a.db.Exec("UPDATE connections SET credentials=? WHERE account=? AND provider=? AND athlete=?",
+	res, err := a.db.Exec("UPDATE connections SET credentials=$1 WHERE account=$2 AND provider=$3 AND athlete=$4",
 		a.links.seal(id, p, newToken), id, p.id, t.Athlete)
 	if err != nil {
 		return "", err

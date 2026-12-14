@@ -50,7 +50,7 @@ func addLink(t *testing.T, f *fixture, m ticket, id string) provider {
 	t.Helper()
 	p, _ := f.app.links.find(id)
 	creds := providerToken{Athlete: "123", Access: "private-access", Refresh: "private-refresh", Expires: 1}
-	if _, err := f.app.db.Exec("INSERT INTO connections(account,provider,athlete,credentials) VALUES (?,?,?,?)", m.ID, p.id, creds.Athlete, f.app.links.seal(m.ID, p, creds)); err != nil {
+	if _, err := f.app.db.Exec("INSERT INTO connections(account,provider,athlete,credentials) VALUES ($1,$2,$3,$4)", m.ID, p.id, creds.Athlete, f.app.links.seal(m.ID, p, creds)); err != nil {
 		t.Fatal(err)
 	}
 	return p
@@ -139,7 +139,7 @@ func TestUploadAndResume(t *testing.T) {
 					t.Fatal("lost rotated token")
 				}
 			}
-			if _, err := f.app.db.Exec("DELETE FROM connections WHERE account=?", m.ID); err != nil {
+			if _, err := f.app.db.Exec("DELETE FROM connections WHERE account=$1", m.ID); err != nil {
 				t.Fatal(err)
 			}
 			var n int

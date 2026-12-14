@@ -140,7 +140,7 @@ func (a *app) sendRide(w http.ResponseWriter, r *http.Request, s session, p prov
 	// returns the original job, so a client can resume polling without resending.
 	hash := sha256.Sum256(fit.data)
 	var saved string
-	err = a.db.QueryRow("SELECT result FROM upload_receipts WHERE account=? AND provider=? AND fingerprint=? AND expires>?",
+	err = a.db.QueryRow("SELECT result FROM upload_receipts WHERE account=$1 AND provider=$2 AND fingerprint=$3 AND expires>$4",
 		s.ID, p.id, hash[:], time.Now().Unix()).Scan(&saved)
 	if err == nil {
 		var out uploadResult
@@ -170,7 +170,7 @@ func (a *app) sendRide(w http.ResponseWriter, r *http.Request, s session, p prov
 	}
 	data, _ := json.Marshal(out)
 	_, err = a.db.Exec(`INSERT INTO upload_receipts(account,provider,fingerprint,upload,result,expires)
-		VALUES (?,?,?,NULLIF(?,''),?,?) ON CONFLICT(account,provider,fingerprint)
+		VALUES ($1,$2,$3,NULLIF($4,''),$5,$6) ON CONFLICT(account,provider,fingerprint)
 		DO UPDATE SET upload=excluded.upload,result=excluded.result,expires=excluded.expires`,
 		s.ID, p.id, hash[:], out.Upload, string(data), time.Now().Add(7*24*time.Hour).Unix())
 	if err != nil {
@@ -187,7 +187,7 @@ func (a *app) checkRide(w http.ResponseWriter, r *http.Request, s session, p pro
 		return
 	}
 	var saved string
-	err := a.db.QueryRow("SELECT result FROM upload_receipts WHERE account=? AND provider=? AND upload=? AND expires>?",
+	err := a.db.QueryRow("SELECT result FROM upload_receipts WHERE account=$1 AND provider=$2 AND upload=$3 AND expires>$4",
 		s.ID, p.id, id, time.Now().Unix()).Scan(&saved)
 	if errors.Is(err, sql.ErrNoRows) {
 		fail(w, 404, "Unknown or expired upload. Check your activities.")
@@ -227,7 +227,7 @@ func (a *app) checkRide(w http.ResponseWriter, r *http.Request, s session, p pro
 		// receipts on timeouts, rate limits and authorization failures.
 		var failure problem
 		if errors.As(err, &failure) && (failure.status == 404 || failure.status == 422) {
-			if _, dbErr := a.db.Exec("DELETE FROM upload_receipts WHERE account=? AND provider=? AND upload=?", s.ID, p.id, id); dbErr != nil {
+			if _, dbErr := a.db.Exec("DELETE FROM upload_receipts WHERE account=$1 AND provider=$2 AND upload=$3", s.ID, p.id, id); dbErr != nil {
 				unavailable(w)
 				return
 			}
@@ -237,7 +237,7 @@ func (a *app) checkRide(w http.ResponseWriter, r *http.Request, s session, p pro
 	}
 	if out.Status != "processing" {
 		data, _ := json.Marshal(out)
-		_, err = a.db.Exec("UPDATE upload_receipts SET result=? WHERE account=? AND provider=? AND upload=?", string(data), s.ID, p.id, id)
+		_, err = a.db.Exec("UPDATE upload_receipts SET result=$1 WHERE account=$2 AND provider=$3 AND upload=$4", string(data), s.ID, p.id, id)
 		if err != nil {
 			unavailable(w)
 			return

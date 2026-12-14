@@ -80,7 +80,7 @@ type clubDetails struct {
 	Members []clubMember `json:"members"`
 }
 
-const clubSummaryFields = `c.id,c.name,a.username,c.owner=?,
+const clubSummaryFields = `c.id,c.name,a.username,c.owner=$1,
  (SELECT count(*) FROM club_members roster WHERE roster.club=c.id)`
 
 func (c *clubSummary) scan(row interface{ Scan(...any) error }) error {
@@ -88,11 +88,12 @@ func (c *clubSummary) scan(row interface{ Scan(...any) error }) error {
 }
 
 func (s *store) clubs(account string, now int64) (clubsView, error) {
-	out := clubsView{Clubs: []clubSummary{}, Invitations: []clubInvitation{}}
+	var out clubsView
 	err := s.transaction(func(tx *sql.Tx) error {
+		out = clubsView{Clubs: []clubSummary{}, Invitations: []clubInvitation{}}
 		rows, err := tx.Query(`SELECT `+clubSummaryFields+` FROM club_members m
 			JOIN clubs c ON c.id=m.club JOIN accounts a ON a.id=c.owner
-			WHERE m.account=? ORDER BY c.name COLLATE NOCASE,c.id`, account, account)
+			WHERE m.account=$2 ORDER BY lower(c.name),c.id`, account, account)
 		if err != nil {
 			return err
 		}
@@ -109,7 +110,7 @@ func (s *store) clubs(account string, now int64) (clubsView, error) {
 		}
 		rows, err = tx.Query(`SELECT c.id,c.name,a.username FROM club_invitations i
 			JOIN clubs c ON c.id=i.club JOIN accounts a ON a.id=c.owner
-			WHERE i.account=? AND i.expires>? ORDER BY i.expires DESC,c.id`, account, now)
+			WHERE i.account=$1 AND i.expires>$2 ORDER BY i.expires DESC,c.id`, account, now)
 		if err != nil {
 			return err
 		}
@@ -127,10 +128,11 @@ func (s *store) clubs(account string, now int64) (clubsView, error) {
 }
 
 func (s *store) club(id, account string) (clubDetails, error) {
-	out := clubDetails{Members: []clubMember{}}
+	var out clubDetails
 	err := s.transaction(func(tx *sql.Tx) error {
+		out = clubDetails{Members: []clubMember{}}
 		err := out.scan(tx.QueryRow(`SELECT `+clubSummaryFields+` FROM club_members m
-			JOIN clubs c ON c.id=m.club JOIN accounts a ON a.id=c.owner WHERE m.club=? AND m.account=?`, account, id, account))
+			JOIN clubs c ON c.id=m.club JOIN accounts a ON a.id=c.owner WHERE m.club=$2 AND m.account=$3`, account, id, account))
 		if errors.Is(err, sql.ErrNoRows) {
 			return clubUnavailable
 		}
@@ -138,7 +140,7 @@ func (s *store) club(id, account string) (clubDetails, error) {
 			return err
 		}
 		rows, err := tx.Query(`SELECT a.username,a.name FROM club_members m
-			JOIN accounts a ON a.id=m.account WHERE m.club=? ORDER BY a.username`, id)
+			JOIN accounts a ON a.id=m.account WHERE m.club=$1 ORDER BY a.username`, id)
 		if err != nil {
 			return err
 		}
@@ -167,7 +169,7 @@ func createClub(tx *sql.Tx, account, name string) (string, error) {
 		return "", problem{400, "Enter a club name of 1–60 printable characters."}
 	}
 	id := randomID(16)
-	if _, err := tx.Exec("INSERT INTO clubs(id,name,owner) VALUES(?,?,?)", id, name, account); err != nil {
+	if _, err := tx.Exec("INSERT INTO clubs(id,name,owner) VALUES($1,$2,$3)", id, name, account); err != nil {
 		return "", err
 	}
 	return id, addClubMember(tx, id, account)
@@ -176,8 +178,8 @@ func createClub(tx *sql.Tx, account, name string) (string, error) {
 func addClubMember(tx *sql.Tx, club, account string) error {
 	var already bool
 	var clubSize, joined int
-	err := tx.QueryRow(`SELECT count(*),coalesce(max(account=?),0),
-		(SELECT count(*) FROM club_members WHERE account=?) FROM club_members WHERE club=?`, account, account, club).
+	err := tx.QueryRow(`SELECT count(*),count(CASE WHEN account=$1 THEN 1 END)>0,
+		(SELECT count(*) FROM club_members WHERE account=$2) FROM club_members WHERE club=$3`, account, account, club).
 		Scan(&clubSize, &already, &joined)
 	if err != nil {
 		return err
@@ -189,17 +191,17 @@ func addClubMember(tx *sql.Tx, club, account string) error {
 		case clubSize >= maxClubMembers:
 			return clubFull
 		}
-		if _, err := tx.Exec("INSERT INTO club_members(club,account) VALUES(?,?)", club, account); err != nil {
+		if _, err := tx.Exec("INSERT INTO club_members(club,account) VALUES($1,$2)", club, account); err != nil {
 			return err
 		}
 	}
-	_, err = tx.Exec("DELETE FROM club_invitations WHERE club=? AND account=?", club, account)
+	_, err = tx.Exec("DELETE FROM club_invitations WHERE club=$1 AND account=$2", club, account)
 	return err
 }
 
 func requireClubOwner(tx *sql.Tx, club, owner string) error {
 	var exists bool
-	if err := tx.QueryRow("SELECT EXISTS(SELECT 1 FROM clubs WHERE id=? AND owner=?)", club, owner).Scan(&exists); err != nil {
+	if err := tx.QueryRow("SELECT EXISTS(SELECT 1 FROM clubs WHERE id=$1 AND owner=$2)", club, owner).Scan(&exists); err != nil {
 		return err
 	}
 	if !exists {
@@ -215,9 +217,9 @@ func inviteClubAccount(tx *sql.Tx, club, username string, now int64) error {
 	}
 	var account string
 	var member, invited bool
-	err := tx.QueryRow(`SELECT id,EXISTS(SELECT 1 FROM club_members WHERE club=? AND account=a.id),
-		EXISTS(SELECT 1 FROM club_invitations WHERE club=? AND account=a.id AND expires>?)
-		FROM accounts a WHERE username=?`, club, club, now, username).Scan(&account, &member, &invited)
+	err := tx.QueryRow(`SELECT id,EXISTS(SELECT 1 FROM club_members WHERE club=$1 AND account=a.id),
+		EXISTS(SELECT 1 FROM club_invitations WHERE club=$2 AND account=a.id AND expires>$3)
+		FROM accounts a WHERE username=$4`, club, club, now, username).Scan(&account, &member, &invited)
 	if errors.Is(err, sql.ErrNoRows) {
 		return missingRider
 	}
@@ -232,21 +234,21 @@ func inviteClubAccount(tx *sql.Tx, club, username string, now int64) error {
 	}
 	var sent, received int
 	if err := tx.QueryRow(`SELECT
-		(SELECT count(*) FROM club_invitations WHERE club=? AND expires>?),
-		(SELECT count(*) FROM club_invitations WHERE account=? AND expires>?)`, club, now, account, now).
+		(SELECT count(*) FROM club_invitations WHERE club=$1 AND expires>$2),
+		(SELECT count(*) FROM club_invitations WHERE account=$3 AND expires>$4)`, club, now, account, now).
 		Scan(&sent, &received); err != nil {
 		return err
 	}
 	if sent >= maxClubInvites || received >= maxClubInvites {
 		return clubInvitesFull
 	}
-	_, err = tx.Exec(`INSERT INTO club_invitations(club,account,expires) VALUES(?,?,?)
+	_, err = tx.Exec(`INSERT INTO club_invitations(club,account,expires) VALUES($1,$2,$3)
 		ON CONFLICT(club,account) DO UPDATE SET expires=excluded.expires`, club, account, now+int64(clubInviteLife/time.Second))
 	return err
 }
 
 func respondClub(tx *sql.Tx, club, account string, accept bool, now int64) error {
-	res, err := tx.Exec("DELETE FROM club_invitations WHERE club=? AND account=? AND expires>?", club, account, now)
+	res, err := tx.Exec("DELETE FROM club_invitations WHERE club=$1 AND account=$2 AND expires>$3", club, account, now)
 	if err != nil {
 		return err
 	}
@@ -263,7 +265,7 @@ func respondClub(tx *sql.Tx, club, account string, accept bool, now int64) error
 
 func createClubLink(tx *sql.Tx, club string, once bool, now int64) (string, error) {
 	var count int
-	if err := tx.QueryRow("SELECT count(*) FROM club_links WHERE club=? AND expires>? AND redeemed_by IS NULL", club, now).Scan(&count); err != nil {
+	if err := tx.QueryRow("SELECT count(*) FROM club_links WHERE club=$1 AND expires>$2 AND redeemed_by IS NULL", club, now).Scan(&count); err != nil {
 		return "", err
 	}
 	if count >= maxClubInvites {
@@ -271,7 +273,11 @@ func createClubLink(tx *sql.Tx, club string, once bool, now int64) (string, erro
 	}
 	key := randomID(32)
 	digest := sha256.Sum256([]byte(key))
-	_, err := tx.Exec("INSERT INTO club_links(digest,club,single_use,expires) VALUES(?,?,?,?)", digest[:], club, once, now+int64(clubInviteLife/time.Second))
+	singleUse := 0
+	if once {
+		singleUse = 1
+	}
+	_, err := tx.Exec("INSERT INTO club_links(digest,club,single_use,expires) VALUES($1,$2,$3,$4)", digest[:], club, singleUse, now+int64(clubInviteLife/time.Second))
 	return key, err
 }
 
@@ -280,7 +286,7 @@ func redeemClubLink(tx *sql.Tx, account, token string, now int64) (string, error
 	var club string
 	var once bool
 	var redeemed sql.NullString
-	err := tx.QueryRow(`SELECT club,single_use,redeemed_by FROM club_links WHERE digest=? AND expires>?`, digest[:], now).
+	err := tx.QueryRow(`SELECT club,single_use,redeemed_by FROM club_links WHERE digest=$1 AND expires>$2`, digest[:], now).
 		Scan(&club, &once, &redeemed)
 	if errors.Is(err, sql.ErrNoRows) || (err == nil && redeemed.Valid && redeemed.String != account) {
 		return "", inviteUnavailable
@@ -290,7 +296,7 @@ func redeemClubLink(tx *sql.Tx, account, token string, now int64) (string, error
 	}
 	if redeemed.Valid {
 		var member bool
-		err := tx.QueryRow("SELECT EXISTS(SELECT 1 FROM club_members WHERE club=? AND account=?)", club, account).Scan(&member)
+		err := tx.QueryRow("SELECT EXISTS(SELECT 1 FROM club_members WHERE club=$1 AND account=$2)", club, account).Scan(&member)
 		if err == nil && !member {
 			err = inviteUnavailable
 		}
@@ -300,14 +306,14 @@ func redeemClubLink(tx *sql.Tx, account, token string, now int64) (string, error
 		return "", err
 	}
 	if once {
-		_, err = tx.Exec("UPDATE club_links SET redeemed_by=? WHERE digest=?", account, digest[:])
+		_, err = tx.Exec("UPDATE club_links SET redeemed_by=$1 WHERE digest=$2", account, digest[:])
 	}
 	return club, err
 }
 
 func leaveClub(tx *sql.Tx, club, account string) error {
-	res, err := tx.Exec(`DELETE FROM club_members WHERE club=? AND account=? AND
-		EXISTS(SELECT 1 FROM clubs WHERE id=? AND owner<>?)`, club, account, club, account)
+	res, err := tx.Exec(`DELETE FROM club_members WHERE club=$1 AND account=$2 AND
+		EXISTS(SELECT 1 FROM clubs WHERE id=$3 AND owner<>$4)`, club, account, club, account)
 	if err != nil {
 		return err
 	}

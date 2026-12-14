@@ -32,6 +32,48 @@ class PhotoMapTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 builder['cells_from_gpx'](path, 0)
 
+    def test_partial_courses_union_cells_and_report_source_gaps_without_bridging_paths(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            local, outside = Path(tmp, 'a.gpx'), Path(tmp, 'b.gpx')
+            local.write_text('<gpx><rte><rtept lat="53.55" lon="10"/></rte></gpx>')
+            outside.write_text('<gpx><trk><trkseg><trkpt lat="53.85" lon="10"/></trkseg></trk></gpx>')
+            with self.assertRaisesRegex(ValueError, 'inside Hamburg'):
+                builder['courses']([local, outside], 270, False)
+            cells, centres = builder['courses']([local, outside, local], 270, True)
+            self.assertEqual(len(centres), 2)
+            self.assertEqual(len(cells), 98)
+            here = tuple(map(int, builder['project'](10, 53.55)))
+            entries = {here: ['survey']}
+            with self.assertRaisesRegex(ValueError, '--allow-partial'):
+                builder['coverage'](cells, centres, entries, False, 270)
+            report = builder['coverage'](cells, centres, entries, True, 270)
+            self.assertEqual(report, dict(zoom=18, radius=270, requested=sorted(cells), covered=[here],
+                                          missing=sorted(cells - {here}), centres=sorted(centres)))
+            # The strict default requires centre cells. The buffer may extend past the survey.
+            self.assertEqual(len(builder['coverage'](cells, centres, centres, False, 270)['missing']), 96)
+            with self.assertRaisesRegex(ValueError, '8192'):
+                builder['coverage'](cells, centres, set(range(8193)), True, 270)
+
+    def test_partial_download_only_writes_a_separate_coverage_report(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            gpx = Path(tmp, 'course.gpx')
+            gpx.write_text('<gpx><rte><rtept lat="53.55" lon="10"/></rte></gpx>')
+            path = Path(tmp, 'coverage.json')
+            point = tuple(map(int, builder['project'](10, 53.55)))
+            argv = ['photo-map.py', '--gpx', str(gpx), '--allow-partial', '--radius', '0',
+                    '--coverage', str(path), '--download-only']
+            download, convert = Mock(), Mock()
+            env = dict(Source=Mock(), select=Mock(return_value={point: ['survey']}),
+                       fetch=download, write_pack=convert)
+            with patch('sys.argv', argv), patch.dict('sys.modules', requests=MagicMock()), \
+                    patch.dict(builder['main'].__globals__, env):
+                builder['main']()
+            download.assert_called_once()
+            convert.assert_not_called()
+            self.assertEqual(json.loads(path.read_bytes()),
+                             dict(zoom=18, radius=0, requested=[list(point)], covered=[list(point)],
+                                  centres=[list(point)], missing=[]))
+
     def test_area_input_is_bounded_and_expands_z14_pairs(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp, 'areas.json')

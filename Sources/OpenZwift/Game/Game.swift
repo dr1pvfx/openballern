@@ -27,7 +27,7 @@ enum Panel: String, CaseIterable {
 @MainActor
 final class Game: ObservableObject {
     let devices = BikeDevices()
-    let online = Multiplayer()
+    let online: Multiplayer
     let roamControls = RoamControls()
     @Published var world: RideWorld = .azure {
         didSet {
@@ -113,6 +113,8 @@ final class Game: ObservableObject {
     /// in Real Life, and does not replace the rider's saved course.
     func chooseRoam(_ start: RoamStart) {
         guard preview, result == nil, let track = try? RealTrack(roam: start) else { return }
+        online.discardPendingJoin()
+        online.allowFriendsToJoin = false
         stopEarth()
         online.shareLocation = false
         liveEarth = true
@@ -125,7 +127,11 @@ final class Game: ObservableObject {
 
     func chooseWorld(_ choice: RideWorld) {
         guard preview, choice.track?.isRoaming != true else { return }
-        if ride.roam != nil { liveEarth = false }
+        online.discardPendingJoin()
+        if ride.roam != nil {
+            online.allowFriendsToJoin = false
+            liveEarth = false
+        }
         if world != choice || choice.track != nil {
             stopEarth()
             online.shareLocation = false
@@ -242,7 +248,7 @@ final class Game: ObservableObject {
         didSet { scene?.configure(kit: library.rider.kit ?? .standard, body: library.rider.body) }
     }
 
-    init(previewOnly: Bool = false, previewLibrary: Library? = nil, previewDemo: Bool = true) {
+    init(previewOnly: Bool = false, previewLibrary: Library? = nil, previewDemo: Bool = true, previewOnline: Multiplayer? = nil) {
         self.previewOnly = previewOnly
         #if DEBUG
         let allowsDemoRides = !previewOnly || previewDemo
@@ -253,6 +259,7 @@ final class Game: ObservableObject {
         self.allowsDemoRides = allowsDemoRides
         let input: RideInput = allowsDemoRides ? .demo : .bluetooth
         source = input
+        online = previewOnly ? (previewOnline ?? Multiplayer()) : Multiplayer()
         coach = Trainer(speechAllowed: !previewOnly)
         bikeAudio = BikeAudio(defaults:previewOnly ? nil : .standard, playable:!previewOnly)
         desktopSettings = DesktopSettings(defaults: previewOnly ? nil : .standard)
@@ -420,6 +427,17 @@ final class Game: ObservableObject {
             if ride.roam != nil { liveEarth = false }
             stopEarth()
             world = join.world
+            if join.world.track?.isRoaming == true {
+                // Location consent is confirmed on the friend detail page.
+                // Wait in setup for a usable map. No network callback may
+                // start a trainer or a ride in the background.
+                liveEarth = true
+                online.shareLocation = true
+                ride = Ride(rider: library.rider, source: idleInput, mode: .free, world: world)
+                pedalClock = PedalClock()
+                panel = .setup
+                return
+            }
         }
         let next = Ride(rider: library.rider, source: source, mode: mode, workout: selected, world: world,
                         routeOffset: join?.distance ?? 0, ramp: rampProtocol,
@@ -573,6 +591,7 @@ final class Game: ObservableObject {
         requestedAt = nil
         spinningUp = false
         feedback = nil
+        let rodeOnline = online.riding && !previewOnly
         online.finish()
         let backup = backupForRide()
         let summary = backup?.journal.summary(for: ride) ?? ride.summary
@@ -604,6 +623,7 @@ final class Game: ObservableObject {
                 problem = message + " " + error.localizedDescription
             }
             if library.history.first?.id == summary.id {
+                if rodeOnline { online.uploadFinishedRide(summary) }
                 refreshProgress(now: summary.date)
                 if progress.rides > before.rides {
                     rewards = RideRewards(before: before, after: progress, ride: summary, history: library.history)
@@ -680,13 +700,17 @@ final class Game: ObservableObject {
     }
 
     @discardableResult
-    func saveRider(_ rider: Rider) -> Bool {
-        guard rider.valid, preview || rider.id == library.active else { return false }
+    func saveRider(_ rider: Rider, addingWorkouts workouts: [Workout] = []) -> Bool {
+        guard rider.valid, preview || rider.id == library.active, workouts.allSatisfy(\.valid) else { return false }
         guard canWrite || previewOnly else {
             problem = "Local storage unavailable. Profile changes have not been saved."
             return false
         }
         var next = library
+        // Applying a website setup only adds missing workouts. A different
+        // local version is kept until the rider explicitly replaces it.
+        var existing = Set(trainingPlans.map(\.id))
+        next.workouts.insert(contentsOf: workouts.filter { existing.insert($0.id).inserted }, at: 0)
         if let index = next.riders.firstIndex(where: { $0.id == rider.id }) { next.riders[index] = rider }
         else { next.riders.append(rider) }
         next.active = rider.id

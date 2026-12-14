@@ -71,23 +71,11 @@ func socialReply(w http.ResponseWriter, v any, err error) {
 func (a *app) member(next func(http.ResponseWriter, *http.Request, session)) http.HandlerFunc {
 	return a.auth(func(w http.ResponseWriter, r *http.Request, s session) {
 		if s.Guest {
-			fail(w, 403, "Sign in to use friends and scheduled rides.")
+			fail(w, 403, "Sign in with a rider account to continue.")
 			return
 		}
 		next(w, r, s)
 	})
-}
-
-func (s *store) transaction(fn func(*sql.Tx) error) error {
-	tx, err := s.Begin()
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	if err = fn(tx); err != nil {
-		return err
-	}
-	return tx.Commit()
 }
 
 type socialView struct {
@@ -97,9 +85,10 @@ type socialView struct {
 }
 
 func (a *app) social(w http.ResponseWriter, r *http.Request, s session) {
-	out := socialView{Friends: []friend{}, Rides: []plannedRide{}}
+	var out socialView
 	err := a.db.transaction(func(tx *sql.Tx) error {
-		if err := tx.QueryRow("SELECT username FROM accounts WHERE id=?", s.ID).Scan(&out.Username); err != nil {
+		out = socialView{Friends: []friend{}, Rides: []plannedRide{}}
+		if err := tx.QueryRow("SELECT username FROM accounts WHERE id=$1", s.ID).Scan(&out.Username); err != nil {
 			return err
 		}
 		if err := out.readFriends(tx, s.ID); err != nil {
@@ -120,6 +109,11 @@ type joinTarget struct {
 	Band      bool    `json:"band"`
 	Distance  float64 `json:"distance"`
 	Demo      bool    `json:"demo"`
+
+	// Only a confirmed friend's explicit join can return a current roam fix.
+	RoamLatitude  *float64 `json:"roamLatitude,omitempty"`
+	RoamLongitude *float64 `json:"roamLongitude,omitempty"`
+	RoamBearing   *float64 `json:"roamBearing,omitempty"`
 }
 
 func (a *app) join(w http.ResponseWriter, r *http.Request, s session) {

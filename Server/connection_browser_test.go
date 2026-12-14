@@ -46,7 +46,7 @@ func TestConnectionWebsite(t *testing.T) {
 	// Seed a fixture so the test never needs an email or a verification code.
 	member := f.member(t, "companion_rider")
 	salt := make([]byte, 16)
-	if _, err := f.app.db.Exec("UPDATE accounts SET salt=?,password_hash=? WHERE id=?", salt, passwordHash("example login", salt), member.ID); err != nil {
+	if _, err := f.app.db.Exec("UPDATE accounts SET salt=$1,password_hash=$2 WHERE id=$3", salt, passwordHash("example login", salt), member.ID); err != nil {
 		t.Fatal(err)
 	}
 	cmd := exec.CommandContext(t.Context(), "node", "../scripts/tests/connection-flow.cjs", f.URL, fmt.Sprintf("%x", sampleFIT()))

@@ -862,6 +862,89 @@
       "section" : "bike"
     },
     {
+      "group" : "Frames",
+      "key" : "catalogueBike",
+      "kind" : "choice",
+      "label" : "Catalogue bike",
+      "lockedUntilLevel" : {
+        "ballecernC420" : 10,
+        "bianziaAquila" : 79,
+        "bianziaInfinita" : 24,
+        "bianziaOltre" : 55,
+        "colnavaC64" : 35,
+        "colnavaJ1RS" : 100,
+        "colnavaV5" : 95,
+        "ironingBoard" : 58,
+        "karkadiaBonanza" : 17,
+        "kubeAerium" : 66,
+        "kubeAttain" : 15,
+        "kubeCross" : 27,
+        "kubeLitening" : 43,
+        "orbezaOrka" : 51,
+        "orbezaOrkaAero" : 74,
+        "orbezaTerra" : 21,
+        "sWerksAethos" : 39,
+        "sWerksShivver" : 90,
+        "sWerksTarmac" : 62,
+        "vanyonAeroroad" : 70,
+        "vanyonEndurance" : 19,
+        "vanyonSpeedmax" : 85,
+        "vanyonUltima" : 47,
+        "vayonGravelle" : 31
+      },
+      "options" : [
+        "ballern67",
+        "ballecernC420",
+        "kubeAttain",
+        "karkadiaBonanza",
+        "vanyonEndurance",
+        "orbezaTerra",
+        "bianziaInfinita",
+        "kubeCross",
+        "vayonGravelle",
+        "colnavaC64",
+        "sWerksAethos",
+        "kubeLitening",
+        "vanyonUltima",
+        "orbezaOrka",
+        "bianziaOltre",
+        "ironingBoard",
+        "sWerksTarmac",
+        "kubeAerium",
+        "vanyonAeroroad",
+        "orbezaOrkaAero",
+        "bianziaAquila",
+        "vanyonSpeedmax",
+        "sWerksShivver",
+        "colnavaV5",
+        "colnavaJ1RS"
+      ],
+      "section" : "bike"
+    },
+    {
+      "group" : "Frames",
+      "key" : "bonusBike",
+      "kind" : "choice",
+      "label" : "RSVE bonus bike",
+      "options" : [
+        "terraRace",
+        "stahlmaschine",
+        "brff",
+        "backroadAL",
+        "retro",
+        "wechsel",
+        "lavender",
+        "muellrad",
+        "ajcpt3",
+        "vanyon",
+        "huso",
+        "kubikes",
+        "zwiftRide",
+        "intec"
+      ],
+      "section" : "bike"
+    },
+    {
       "group" : "Originals",
       "key" : "frame",
       "kind" : "choice",
@@ -916,8 +999,9 @@
       "kind" : "choice",
       "label" : "Wheelset",
       "lockedUntilLevel" : {
-        "disc" : 16,
-        "tri" : 10
+        "deep" : 12,
+        "disc" : 76,
+        "tri" : 54
       },
       "options" : [
         "light",
@@ -963,6 +1047,11 @@
       "key" : "fork",
       "kind" : "choice",
       "label" : "Fork",
+      "lockedUntilLevel" : {
+        "Aero blade" : 18,
+        "Suspension" : 21,
+        "Tapered" : 4
+      },
       "options" : [
         "Aero blade",
         "Tapered",
@@ -984,6 +1073,11 @@
       "key" : "seatpost",
       "kind" : "choice",
       "label" : "Seatpost",
+      "lockedUntilLevel" : {
+        "Aero" : 13,
+        "Dropper" : 16,
+        "Suspension" : 19
+      },
       "options" : [
         "Round",
         "Aero",
@@ -1076,6 +1170,32 @@
       "key" : "frontWheel",
       "kind" : "choice",
       "label" : "Front wheel",
+      "lockedUntilLevel" : {
+        "Auvren Orbit 45" : 14,
+        "Auvren Track 30" : 8,
+        "Baniyes Aero 50" : 46,
+        "Brinken Road 48" : 20,
+        "Cerivon Aero 65" : 60,
+        "Halvik Deep 60\/90" : 61,
+        "Halvik Tri 55" : 64,
+        "Islemere Tide 58\/64" : 78,
+        "Kivaro D40" : 23,
+        "Kivaro D58" : 38,
+        "Kivaro Wave 85" : 70,
+        "Montelume Drift 35\/40" : 24,
+        "Montelume Gale 55" : 50,
+        "Neralith Carbon 48" : 83,
+        "Orivane Ascent 34" : 37,
+        "Orivane Sprint 51\/60" : 54,
+        "Solvane Pace 60" : 41,
+        "Talvero Flux 52\/63" : 56,
+        "Tervik Aero 62\/80" : 57,
+        "Tervik Enduro 45" : 28,
+        "Velune Arc 39\/43" : 25,
+        "Velune Arc 50\/56" : 36,
+        "Velune Arc 60\/67" : 45,
+        "Veyrik Five 60" : 73
+      },
       "options" : [
         "Kivaro D40",
         "Kivaro D58",
@@ -1109,6 +1229,34 @@
       "key" : "rearWheel",
       "kind" : "choice",
       "label" : "Rear wheel",
+      "lockedUntilLevel" : {
+        "Auvren Orbit 45" : 14,
+        "Auvren Track 30" : 8,
+        "Baniyes Aero 50" : 46,
+        "Brinken Road 48" : 20,
+        "Cerivon Aero 65" : 60,
+        "Halvik Deep 60\/90" : 61,
+        "Halvik Solid 77" : 76,
+        "Halvik Tri 55" : 64,
+        "Islemere Tide 58\/64" : 78,
+        "Kivaro D40" : 23,
+        "Kivaro D58" : 38,
+        "Kivaro Solid" : 82,
+        "Kivaro Wave 85" : 70,
+        "Montelume Drift 35\/40" : 24,
+        "Montelume Gale 55" : 50,
+        "Neralith Carbon 48" : 83,
+        "Orivane Ascent 34" : 37,
+        "Orivane Sprint 51\/60" : 54,
+        "Solvane Pace 60" : 41,
+        "Talvero Flux 52\/63" : 56,
+        "Tervik Aero 62\/80" : 57,
+        "Tervik Enduro 45" : 28,
+        "Velune Arc 39\/43" : 25,
+        "Velune Arc 50\/56" : 36,
+        "Velune Arc 60\/67" : 45,
+        "Veyrik Five 60" : 73
+      },
       "options" : [
         "Kivaro D40",
         "Kivaro D58",
@@ -1197,6 +1345,18 @@
       "key" : "tyres",
       "kind" : "choice",
       "label" : "Tyres",
+      "lockedUntilLevel" : {
+        "Cervelle Race 30" : 16,
+        "Durvek Ridge 45" : 18,
+        "Mirevan Grip 28" : 3,
+        "Pavero Sprint 26" : 11,
+        "Ravelle Gravel 38" : 7,
+        "Serevik Speed 30" : 18,
+        "Tanvyr Trail 47" : 22,
+        "Torven Gravel 42" : 13,
+        "Torven Road 32" : 6,
+        "Veldran Road 28" : 5
+      },
       "options" : [
         "Veldran Road 28",
         "Cervelle Race 30",
@@ -1232,6 +1392,12 @@
       "key" : "spokes",
       "kind" : "choice",
       "label" : "Spokes",
+      "lockedUntilLevel" : {
+        "Aero" : 9,
+        "Carbon 16" : 42,
+        "Paired 24" : 16,
+        "Radial 18" : 12
+      },
       "options" : [
         "Classic 32",
         "Aero",
@@ -1254,6 +1420,13 @@
       "key" : "hubs",
       "kind" : "choice",
       "label" : "Hubs",
+      "lockedUntilLevel" : {
+        "Crownline 72" : 34,
+        "Echoforge 108" : 29,
+        "Ironbark 40" : 13,
+        "Nightglass Silent" : 44,
+        "Tervik Star 36" : 23
+      },
       "options" : [
         "Crownline 72",
         "Tervik Star 36",
@@ -1292,6 +1465,21 @@
       "key" : "groupset",
       "kind" : "choice",
       "label" : "Groupset",
+      "lockedUntilLevel" : {
+        "Asterfold Five" : 16,
+        "Baniyes Gravel 12" : 15,
+        "Baniyes Pura-Base" : 48,
+        "Baniyes Strata" : 34,
+        "Baniyes Tempo 11" : 10,
+        "Larm Blue" : 59,
+        "Larm Current" : 20,
+        "Larm Pulse" : 40,
+        "Larm Range" : 29,
+        "Montelume Aria" : 33,
+        "Montelume Canto E" : 69,
+        "Montelume Terra 13" : 25,
+        "Norigra Track" : 8
+      },
       "options" : [
         "Baniyes Pura-Base",
         "Baniyes Strata",
@@ -1305,7 +1493,8 @@
         "Montelume Aria",
         "Montelume Terra 13",
         "Asterfold Five",
-        "Norigra Track"
+        "Norigra Track",
+        "MiniShift 8"
       ],
       "section" : "bike"
     },
@@ -1314,6 +1503,21 @@
       "key" : "crankset",
       "kind" : "choice",
       "label" : "Crankset",
+      "lockedUntilLevel" : {
+        "Asterfold Five" : 16,
+        "Baniyes Gravel 12" : 15,
+        "Baniyes Pura-Base" : 48,
+        "Baniyes Strata" : 34,
+        "Baniyes Tempo 11" : 10,
+        "Larm Blue" : 59,
+        "Larm Current" : 20,
+        "Larm Pulse" : 40,
+        "Larm Range" : 29,
+        "Montelume Aria" : 33,
+        "Montelume Canto E" : 69,
+        "Montelume Terra 13" : 25,
+        "Norigra Track" : 8
+      },
       "options" : [
         "Baniyes Pura-Base",
         "Baniyes Strata",
@@ -1327,7 +1531,8 @@
         "Montelume Aria",
         "Montelume Terra 13",
         "Asterfold Five",
-        "Norigra Track"
+        "Norigra Track",
+        "MiniShift 8"
       ],
       "section" : "bike"
     },
@@ -1336,6 +1541,21 @@
       "key" : "derailleur",
       "kind" : "choice",
       "label" : "Rear derailleur",
+      "lockedUntilLevel" : {
+        "Asterfold Five" : 16,
+        "Baniyes Gravel 12" : 15,
+        "Baniyes Pura-Base" : 48,
+        "Baniyes Strata" : 34,
+        "Baniyes Tempo 11" : 10,
+        "Larm Blue" : 59,
+        "Larm Current" : 20,
+        "Larm Pulse" : 40,
+        "Larm Range" : 29,
+        "Montelume Aria" : 33,
+        "Montelume Canto E" : 69,
+        "Montelume Terra 13" : 25,
+        "Norigra Track" : 8
+      },
       "options" : [
         "Baniyes Pura-Base",
         "Baniyes Strata",
@@ -1349,7 +1569,8 @@
         "Montelume Aria",
         "Montelume Terra 13",
         "Asterfold Five",
-        "Norigra Track"
+        "Norigra Track",
+        "MiniShift 8"
       ],
       "section" : "bike"
     },
@@ -1382,6 +1603,12 @@
       "key" : "cassette",
       "kind" : "choice",
       "label" : "Cassette",
+      "lockedUntilLevel" : {
+        "11s · 11–30" : 2,
+        "12s · 10–44" : 15,
+        "12s · 11–34" : 7,
+        "13s · 10–46" : 28
+      },
       "options" : [
         "11s · 11–30",
         "12s · 11–34",
@@ -1419,6 +1646,12 @@
       "key" : "brakes",
       "kind" : "choice",
       "label" : "Brakes",
+      "lockedUntilLevel" : {
+        "Disc 140" : 9,
+        "Disc 160" : 6,
+        "Disc 180" : 16,
+        "V-brake" : 3
+      },
       "options" : [
         "Disc 140",
         "Disc 160",
@@ -1441,6 +1674,12 @@
       "key" : "pedals",
       "kind" : "choice",
       "label" : "Pedals",
+      "lockedUntilLevel" : {
+        "Baniyes Trail Clip" : 6,
+        "Baniyes Wide Clip" : 11,
+        "Nimvale Round Clip" : 23,
+        "Pavero Road Clip" : 4
+      },
       "options" : [
         "Pavero Road Clip",
         "Baniyes Wide Clip",
@@ -1463,13 +1702,21 @@
       "key" : "bars",
       "kind" : "choice",
       "label" : "Handlebar",
+      "lockedUntilLevel" : {
+        "Aero" : 11,
+        "Bullhorn" : 27,
+        "Gravel flare" : 5,
+        "Track" : 16,
+        "TT extensions" : 55
+      },
       "options" : [
         "Compact",
         "Aero",
         "Gravel flare",
         "Track",
         "Bullhorn",
-        "Flat"
+        "Flat",
+        "TT extensions"
       ],
       "section" : "bike"
     },
@@ -1478,6 +1725,11 @@
       "key" : "stem",
       "kind" : "choice",
       "label" : "Stem",
+      "lockedUntilLevel" : {
+        "Adjustable" : 12,
+        "Forged" : 3,
+        "Integrated" : 10
+      },
       "options" : [
         "Integrated",
         "Classic quill",
@@ -1499,6 +1751,11 @@
       "key" : "tape",
       "kind" : "choice",
       "label" : "Wrap",
+      "lockedUntilLevel" : {
+        "Chevron" : 2,
+        "Spiral" : 4,
+        "Two tone" : 6
+      },
       "options" : [
         "Smooth",
         "Chevron",
@@ -1536,6 +1793,13 @@
       "key" : "saddle",
       "kind" : "choice",
       "label" : "Saddle",
+      "lockedUntilLevel" : {
+        "Bracken Leather" : 8,
+        "Cervelle Slim" : 11,
+        "Faron Short" : 3,
+        "Serevik Wide" : 16,
+        "Solvane Compact" : 6
+      },
       "options" : [
         "Faron Short",
         "Cervelle Slim",
@@ -1558,6 +1822,11 @@
       "key" : "computer",
       "kind" : "choice",
       "label" : "Computer",
+      "lockedUntilLevel" : {
+        "Cartovale Color" : 20,
+        "Navirun Tour" : 6,
+        "Nimvale Mono" : 13
+      },
       "options" : [
         "Navirun Tour",
         "Nimvale Mono",
@@ -1571,6 +1840,9 @@
       "key" : "bottles",
       "kind" : "choice",
       "label" : "Bottle cages",
+      "lockedUntilLevel" : {
+        "Double" : 2
+      },
       "options" : [
         "Single",
         "Double",
@@ -1592,6 +1864,11 @@
       "key" : "bag",
       "kind" : "choice",
       "label" : "Luggage",
+      "lockedUntilLevel" : {
+        "Bar bag" : 4,
+        "Frame bag" : 3,
+        "Panniers" : 6
+      },
       "options" : [
         "Saddle roll",
         "Frame bag",
@@ -1614,6 +1891,10 @@
       "key" : "lights",
       "kind" : "choice",
       "label" : "Lights",
+      "lockedUntilLevel" : {
+        "Front" : 2,
+        "Front and rear" : 3
+      },
       "options" : [
         "Front",
         "Rear",
@@ -1627,10 +1908,140 @@
       "key" : "guards",
       "kind" : "choice",
       "label" : "Mudguards",
+      "lockedUntilLevel" : {
+        "Clip-on" : 2,
+        "Full" : 4
+      },
       "options" : [
         "Full",
         "Clip-on",
         "None"
+      ],
+      "section" : "bike"
+    },
+    {
+      "group" : "Cosmetics",
+      "key" : "underglow",
+      "kind" : "choice",
+      "label" : "Underglow",
+      "options" : [
+        "Mint",
+        "Hot pink",
+        "Ice blue",
+        "Amber"
+      ],
+      "section" : "bike"
+    },
+    {
+      "group" : "Cosmetics",
+      "key" : "wirelessChain",
+      "kind" : "choice",
+      "label" : "Wireless chain",
+      "options" : [
+        "Equipped"
+      ],
+      "section" : "bike"
+    },
+    {
+      "group" : "Cosmetics",
+      "key" : "kidTrailer",
+      "kind" : "choice",
+      "label" : "Kids’ bike trailer",
+      "options" : [
+        "Equipped"
+      ],
+      "section" : "bike"
+    },
+    {
+      "group" : "Cosmetics",
+      "key" : "poolNoodle",
+      "kind" : "choice",
+      "label" : "1.5 m pool noodle",
+      "options" : [
+        "Equipped"
+      ],
+      "section" : "bike"
+    },
+    {
+      "group" : "Cosmetics",
+      "key" : "mudguardLook",
+      "kind" : "choice",
+      "label" : "Mudguards",
+      "options" : [
+        "Full",
+        "Clip-on",
+        "Hidden"
+      ],
+      "section" : "bike"
+    },
+    {
+      "group" : "Cosmetics",
+      "key" : "singleSpeedLook",
+      "kind" : "choice",
+      "label" : "Single-speed look",
+      "options" : [
+        "Equipped"
+      ],
+      "section" : "bike"
+    },
+    {
+      "group" : "Cosmetics",
+      "key" : "noBrakeLook",
+      "kind" : "choice",
+      "label" : "Look Mum, No Brakes",
+      "options" : [
+        "Equipped"
+      ],
+      "section" : "bike"
+    },
+    {
+      "group" : "Extras",
+      "key" : "aeroSocks",
+      "kind" : "choice",
+      "label" : "Aero socks",
+      "lockedUntilLevel" : {
+        "Equipped" : 12
+      },
+      "options" : [
+        "Equipped"
+      ],
+      "section" : "bike"
+    },
+    {
+      "group" : "Extras",
+      "key" : "aeroBra",
+      "kind" : "choice",
+      "label" : "Aero bra",
+      "lockedUntilLevel" : {
+        "Equipped" : 26
+      },
+      "options" : [
+        "Equipped"
+      ],
+      "section" : "bike"
+    },
+    {
+      "group" : "Extras",
+      "key" : "windbreakDiameter",
+      "kind" : "choice",
+      "label" : "Windbreak diameter (cm)",
+      "lockedUntilLevel" : {
+        "15" : 32,
+        "20" : 32,
+        "25" : 32,
+        "30" : 32,
+        "35" : 32,
+        "40" : 32,
+        "45" : 32
+      },
+      "options" : [
+        "15",
+        "20",
+        "25",
+        "30",
+        "35",
+        "40",
+        "45"
       ],
       "section" : "bike"
     }
