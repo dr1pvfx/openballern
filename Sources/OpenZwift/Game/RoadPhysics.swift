@@ -47,12 +47,20 @@ struct SpeedModel {
     let meter: SpeedSettings.PowerMeter
     let surface: RoadSurface
     let tyre: String
+    let windbreak: Windbreak
+    private let noveltyDrag: Double
 
     init(rider: Rider, source: RideInput) {
         let kit = rider.kit ?? .standard
         let equipment = BikePhysics(kit:kit)
         let settings = rider.speedSettings ?? SpeedSettings()
-        position = settings.position == .automatic ? (kit.designerFlatBar ? .upright : .hoods) : settings.position
+        let profile = kit.catalogueBike?.spec.profile
+        let automatic: SpeedSettings.Position = if kit.designValue("bars") == "TT extensions" {
+            .aero
+        } else {
+            kit.designerFlatBar ? .upright : .hoods
+        }
+        position = settings.position == .automatic ? automatic : settings.position
         surface = settings.surface
         tyre = kit.designerTyre?.name ?? "Stock \(Int((kit.model.tyre * 1000).rounded())) mm"
         bikeKg = settings.bikeKg ?? equipment.mass
@@ -61,8 +69,20 @@ struct SpeedModel {
         // A measured CdA already includes the bicycle, position and rider.
         // Only the rider portion of an automatic estimate scales with shape.
         let bicycleArea = 0.04
-        cda = settings.cda ?? (bicycleArea + (position.reference - bicycleArea) * position.riderAreaScale(rider))
-        crr = settings.crr ?? equipment.rolling(on:surface)
+        let estimated = equipment.dragArea + (position.reference - bicycleArea) * position.riderAreaScale(rider)
+        let rolling = equipment.rolling(on:surface)
+        if profile?.isNovelty == true {
+            cda = max(settings.cda ?? estimated, estimated)
+            crr = max(settings.crr ?? rolling, rolling)
+            // Exaggerated bodywork is a challenge modifier, even on a
+            // tailwind descent where signed drag can otherwise add speed.
+            noveltyDrag = max(0, cda - 0.25)
+        } else {
+            cda = settings.cda ?? estimated
+            crr = settings.crr ?? rolling
+            noveltyDrag = 0
+        }
+        windbreak = kit.windbreak
         // The demo generates pedal power. A KICKR measures downstream of
         // the chain, so its reported watts must not lose chain power again.
         meter = source == .demo ? .crank : settings.meter
@@ -70,8 +90,8 @@ struct SpeedModel {
     }
 
     func load(grade: Double, air: RoadAir = .standard, drafting: Bool = false) -> RoadLoad {
-        RoadLoad(mass:mass, rotatingMass:rotatingMass, grade:grade, cda:cda,
-                 crr:crr, air:air, drafting:drafting)
+        RoadLoad(mass:mass, rotatingMass:rotatingMass, grade:grade, cda:cda-noveltyDrag,
+                 crr:crr, air:air, drafting:drafting, windbreakCda:windbreak.dragArea, noveltyCda:noveltyDrag)
     }
 
     /// The positive equilibrium on a uniform road. Used for the settings

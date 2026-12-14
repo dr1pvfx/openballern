@@ -7,7 +7,13 @@ struct DesignRow: View {
     @State private var showLogo = false
     @State private var editHex = false
     @State private var hex = ""
-    private var value: String { field.read?(kit) ?? kit.designValue(field.key) ?? "" }
+    private var value: String {
+        field.read?(kit) ?? kit.designOverrideValue(field.key) ?? ""
+    }
+    private var bikeField: Bool {
+        DesignCatalog.base[2].contains { $0.key == field.key } ||
+        DesignCatalog.bikeFields.contains { $0.key == field.key }
+    }
     private func apply(_ value: String) {
         if let result = try? DesignCatalog.applying([field.key:value],to:kit) { kit = result }
     }
@@ -57,7 +63,7 @@ struct DesignRow: View {
     }
 
     private func title(_ text: String) -> String {
-        if text.isEmpty { return "Default" }
+        if text.isEmpty { return kit.catalogueBike?.stockParts[field.key] ?? "Default" }
         if field.key == "bike", let item = RiderKit.Frame(rawValue:text) { return item.name }
         return field.read == nil ? text : text.capitalized
     }
@@ -67,7 +73,7 @@ struct DesignRow: View {
             Button("Default") { apply("") }
             Divider()
             ForEach(field.options,id:\.self) { item in
-                let required = field.levels[item] ?? 1
+                let required = bikeField ? kit.partLevel(field, value: item) : field.levels[item] ?? 1
                 let name = title(item)+(required > level ? "  ·  Level \(required)" : "")
                 Button { apply(item) } label: {
                     if value == item { Label(name,systemImage:"checkmark") }
@@ -207,7 +213,7 @@ struct LookShelf: View {
                                             Image(systemName:"tshirt.fill").foregroundStyle(look.jerseyColor)
                                             Text(title).lineLimit(1)
                                             Spacer()
-                                            Text(look.model.name).font(.caption).foregroundStyle(Paint.dim)
+                                            Text(look.bikeName).font(.caption).foregroundStyle(Paint.dim)
                                         }.contentShape(Rectangle())
                                     }.buttonStyle(.plain)
                                     IconButton(icon:"trash",label:"Delete "+title,size:28) {

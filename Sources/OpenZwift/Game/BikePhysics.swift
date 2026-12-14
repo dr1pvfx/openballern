@@ -8,22 +8,32 @@ struct BikePhysics: Equatable, Sendable {
     let mass: Double          // kg, without rider
     let rotatingMass: Double  // extra kg equivalent for acceleration only
     let efficiency: Double    // crank to rear hub, applied only to pedal power
+    let dragArea: Double
     private let tyres: Tyres
+    private let novelty: Bool
 
     init(kit: RiderKit) {
         let model = kit.model
-        let stock = Tyres(model: model, custom: nil)
+        let catalogue = kit.catalogueBike?.spec
+        var stockKit = kit
+        stockKit.design = nil
+        stockKit.factoryWheels = true
+        let stock = Tyres(model: model, custom: stockKit.designerTyre)
         let fitted = Tyres(model: model, custom: kit.designerTyre)
-        var delta = 0.0, inertia = 0.0
+        var delta = 0.0, inertia = 0.0, aero = 0.0
         for rear in [false, true] {
-            let original = Wheel(model: model, kit: nil, tyre: stock, rear: rear)
+            let original = Wheel(model: model, kit: stockKit, tyre: stock, rear: rear)
             let wheel = Wheel(model: model, kit: kit, tyre: fitted, rear: rear)
             delta += wheel.mass - original.mass
             inertia += wheel.equivalent
+            aero += wheel.dragArea - original.dragArea
         }
-        mass = Self.dryMass(model) + Self.accessories(kit) + delta
+        mass = (catalogue?.mass ?? Self.dryMass(model)) + Self.accessories(kit) + delta
         rotatingMass = inertia
         tyres = fitted
+        novelty = catalogue?.profile.isNovelty == true
+        dragArea = (catalogue?.profile.dragArea ?? 0.040) + aero
+            - (kit.wears(.aeroSocks) ? 0.0015 : 0) - (kit.wears(.aeroBra) ? 0.001 : 0)
         // Dahmen et al. use 0.975 for chain transmission. Allow slightly less
         // loss with a straight single-speed chain and no derailleur pulleys.
         // https://www.uni-konstanz.de/mmsp/pubsys/publishedFiles/DaBySa09.pdf
@@ -31,6 +41,7 @@ struct BikePhysics: Equatable, Sendable {
     }
 
     func rolling(on surface: RoadSurface) -> Double {
+        if novelty { return 0.060 }
         switch surface {
         case .paved: return tyres.paved
         case .hardpack: return tyres.hardpack
@@ -117,7 +128,7 @@ struct BikePhysics: Equatable, Sendable {
     }
 
     private struct Wheel {
-        let mass, equivalent: Double
+        let mass, equivalent, dragArea: Double
 
         init(model: ClubBike, kit: RiderKit?, tyre: Tyres, rear: Bool) {
             let rim = kit?.designerRim(rear: rear)
@@ -137,6 +148,10 @@ struct BikePhysics: Equatable, Sendable {
                 case nil: depth = Double(model.rimDepth)
                 }
             }
+            // Small axial adjustments for deep rims and a filled rear wheel.
+            // Stock frame CdA includes its own wheels. Crosswind stability is
+            // outside this adjustment and a deeper wheel is usually heavier.
+            dragArea = -min(0.005, depth * 0.057) - (disc ? 0.003 : 0)
             let spokes: Double
             switch kit?.designValue("spokes") {
             case "Classic 32": spokes = 32

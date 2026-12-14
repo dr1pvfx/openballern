@@ -60,7 +60,7 @@ struct SpeedSetup: View {
             HStack(spacing:12) {
                 Image(systemName:"speedometer").font(.title2).foregroundStyle(Paint.mint)
                 Text("Speed model").font(.system(size:22,weight:.heavy,design:.rounded))
-                Text((game.library.rider.kit ?? .standard).model.name + "  ·  " + base.tyre)
+                Text((game.library.rider.kit ?? .standard).bikeName + "  ·  " + base.tyre)
                     .font(.system(size:13,weight:.medium)).lineLimit(1).foregroundStyle(Paint.dim)
                 Spacer()
                 Button("Defaults") { draft = SpeedDraft() }.buttonStyle(Press(small:true))
@@ -164,6 +164,7 @@ struct SpeedBreakdown: View {
         let road = ride.roadLoad(at:ride.routeDistance,drafting:ride.assistance == .draft)
         let speed = ride.speed
         let wheel = Double(ride.watts) * model.efficiency
+        let windbreak = road.windbreakWatts(at: speed)
         let balance = min(wheel,speed*road.traction) - road.total(at:speed)*speed - ride.brakeWatts
         VStack(alignment:.leading,spacing:10) {
             HStack {
@@ -175,7 +176,8 @@ struct SpeedBreakdown: View {
                 .font(.system(size:13,weight:.medium)).foregroundStyle(Paint.dim)
             Divider()
             row("Power at wheel",min(wheel,speed*road.traction))
-            row("Air drag", -road.drag(at:speed)*speed)
+            row("Air drag", windbreak - road.drag(at:speed)*speed)
+            if model.windbreak.diameter > 0 { row("Windbreak", -windbreak) }
             row("Tyres & bearings", -(road.rolling - road.wetRolling + road.bearings(at:speed))*speed)
             if road.wetRolling > 0 {
                 row(ride.weather?.snow == true ? "Snow" : "Wet road", -road.wetRolling*speed)

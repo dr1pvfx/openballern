@@ -21,10 +21,10 @@ struct RoadAir {
 struct RoadLoad {
     let gravity, rolling, wetRolling, traction, inertialMass: Double
     let air: RoadAir
-    private let dragFactor, alongWind, otherWindSquared: Double
+    private let dragFactor, windbreakFactor, rearwardDragFactor, alongWind, otherWindSquared: Double
 
     init(mass: Double, rotatingMass: Double, grade: Double, cda: Double, crr: Double,
-         air: RoadAir, drafting: Bool = false) {
+         air: RoadAir, drafting: Bool = false, windbreakCda: Double = 0, noveltyCda: Double = 0) {
         self.air = air
         let slope = grade / 100
         let cosine = 1 / hypot(1, slope)
@@ -37,6 +37,8 @@ struct RoadLoad {
         // P/v is singular. Scale with available normal load and conditions.
         traction = normal * (air.wetCrr > 0 ? 0.35 : 0.5)
         dragFactor = 0.5 * air.density * cda * (drafting ? 0.78 : 1)
+        windbreakFactor = 0.5 * air.density * windbreakCda
+        rearwardDragFactor = windbreakFactor + 0.5 * air.density * noveltyCda
         alongWind = air.head * cosine
         let vertical = alongWind * slope
         otherWindSquared = air.cross*air.cross + vertical*vertical
@@ -44,7 +46,17 @@ struct RoadLoad {
 
     func drag(at speed: Double) -> Double {
         let axial = speed + alongWind
-        return dragFactor * axial * sqrt(axial*axial + otherWindSquared)
+        // The tether only pulls backward. Once the apparent wind reverses,
+        // the trailing canopy collapses and cannot push the bicycle.
+        let factor = dragFactor + (axial > 0 ? rearwardDragFactor : 0)
+        return factor * axial * sqrt(axial*axial + otherWindSquared)
+    }
+
+    /// Extra mechanical watts at the wheel at the same ground speed and wind.
+    func windbreakWatts(at speed: Double) -> Double {
+        let axial = speed + alongWind
+        guard speed > 0, axial > 0 else { return 0 }
+        return speed * windbreakFactor * axial * sqrt(axial*axial + otherWindSquared)
     }
 
     func bearings(at speed: Double) -> Double { 0.091 + 0.0087*speed }

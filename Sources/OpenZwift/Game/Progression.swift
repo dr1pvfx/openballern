@@ -40,7 +40,42 @@ struct Progression: Equatable {
     }
 
     typealias Challenge = Badge
-    let level, xp, levelXP, nextXP: Int
+    let level, xp: Int
+    let levelDistance, nextLevelDistance: Double
+    static let maxLevel = 100
+
+    // Lifetime distance in kilometres. Small early increments let several
+    // short rides unlock parts before the longer season milestones.
+    private static let anchors = [
+        (1, 0), (2, 10), (5, 46), (10, 150), (15, 350), (20, 650),
+        (30, 1800), (40, 3500), (50, 6000), (60, 9000), (70, 13000),
+        (80, 17600), (90, 23300), (100, 30000)
+    ]
+    private static let thresholds: [Double] = {
+        zip(anchors, anchors.dropFirst()).flatMap { lo, hi in
+            (lo.0..<hi.0).map { level in
+                let t = Double(level - lo.0) / Double(hi.0 - lo.0)
+                return (Double(lo.1) + t * Double(hi.1 - lo.1)).rounded() * 1000
+            }
+        } + anchors.suffix(1).map { Double($0.1) * 1000 }
+    }()
+
+    static func distanceRequired(for level: Int) -> Double {
+        thresholds[min(maxLevel, max(1, level)) - 1]
+    }
+
+    var nextLevelText: String {
+        guard level < Self.maxLevel else { return "Max level" }
+        let remaining = nextLevelDistance - distance
+        if remaining < 1000 { return "\(Int(remaining.rounded(.up))) m to Lv \(level + 1)" }
+        return "\(Int((remaining / 1000).rounded(.up)).formatted()) km to Lv \(level + 1)"
+    }
+
+    func fraction(adding metres: Double = 0) -> Double {
+        guard level < Self.maxLevel else { return 1 }
+        return min(1, max(0, (distance + metres - levelDistance) / (nextLevelDistance - levelDistance)))
+    }
+
     let title: String
     let badges: [Badge]
     let challenges: [Challenge]
@@ -148,15 +183,10 @@ struct Progression: Equatable {
         rideXP = base
         badgeXP = Self.reward(badges)
         xp = rideXP + badgeXP + challengeXP
-        var rank = 1, remaining = xp, cost = 100
-        while remaining >= cost {
-            remaining -= cost
-            rank += 1
-            cost += 25
-        }
+        let rank = (Self.thresholds.lastIndex { $0 <= lifetime.metres } ?? 0) + 1
         level = rank
-        levelXP = remaining
-        nextXP = cost
+        levelDistance = Self.distanceRequired(for: rank)
+        nextLevelDistance = Self.distanceRequired(for: rank + 1)
         switch rank {
         case 1: title = "New rider"
         case 2...4: title = "Coast explorer"

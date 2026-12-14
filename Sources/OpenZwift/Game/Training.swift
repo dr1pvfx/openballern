@@ -14,7 +14,7 @@ struct Rider: Identifiable, Codable, Equatable {
     var weight = 75.0
     var bodyProfile: BodyProfile? = nil
     var speedSettings: SpeedSettings? = nil
-    var kit: RiderKit? = nil
+    var kit: RiderKit? = .starter
     var looks: [String:RiderKit]? = nil
     var shareDesign: Bool? = nil
     var weeklyMinutes: Int? = nil
@@ -344,6 +344,11 @@ struct Ride {
         if roam != nil, let location { roam?.record(location) }
         points.append(RidePoint(second: Int(elapsed.rounded()), watts: watts, cadence: rpm, heart: heart, distance: distance,
                                 speed: speed, grade: grade, gear: target == nil ? gear : nil, erg: target))
+    }
+
+    var windbreakWatts: Double? {
+        guard physics.windbreak.diameter > 0 else { return nil }
+        return roadLoad(at: routeDistance).windbreakWatts(at: speed)
     }
 
     func roadLoad(at position: Double, drafting: Bool = false) -> RoadLoad {

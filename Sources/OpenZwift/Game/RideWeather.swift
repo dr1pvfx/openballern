@@ -169,13 +169,20 @@ extension Ride {
     }
 
     var simulationGrade: Double {
-        guard world.track != nil else { return grade }
-        let slope = min(18,max(-18,roam?.pose.grade ?? world.grade(at:routeDistance)))
-        guard let weather, gear > 1, target == nil, !mode.isTest else { return slope }
-        let still = 0.5 * 1.225 * 0.32 * speed * speed
-        let delta = (trainerAirResistance(at:speed)-still) / ((rider.weight+9)*9.80665)
-        // Only a limited equivalent change enters the existing gear and
-        // load ramp. The route profile and recorded grade stay geographic.
-        return slope + min(2.5,max(-2.5,100*(delta+weather.trainerWetOffset)))
+        let slope = world.track == nil ? grade : min(18,max(-18,roam?.pose.grade ?? world.grade(at:routeDistance)))
+        guard gear > 1, target == nil, !mode.isTest else { return slope }
+        var offset = 0.0
+        if let weather, world.track != nil {
+            let still = 0.5 * 1.225 * 0.32 * speed * speed
+            let delta = (trainerAirResistance(at:speed)-still) / ((rider.weight+9)*9.80665)
+            offset = 100 * (delta + weather.trainerWetOffset)
+        }
+        if speed > 0, let lost = windbreakWatts {
+            // Convert extra wheel force to an equivalent grade for FTMS.
+            offset += 100 * lost / (speed * physics.mass * 9.80665)
+        }
+        // Only a limited equivalent change enters the gear and load ramp.
+        // The route profile and recorded grade stay geographic.
+        return slope + min(2.5, max(-2.5, offset))
     }
 }

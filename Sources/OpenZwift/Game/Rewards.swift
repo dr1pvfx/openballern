@@ -65,7 +65,6 @@ struct RideRewards {
 }
 
 extension Progression {
-    var fraction: Double { Double(levelXP) / Double(nextXP) }
     var collected: [Badge] { badges.filter(\.earned) }
     func featured(for rider: Rider) -> Badge? {
         collected.first { $0.id == rider.featuredBadgeID } ?? collected.last

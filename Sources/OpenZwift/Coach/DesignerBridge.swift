@@ -151,7 +151,7 @@ final class DesignerSession: ObservableObject {
             guard args["section"] == nil || DesignerBridge.sections.contains(section ?? "") else {
                 return fail("Choose jersey, rider or bike.")
             }
-            return LocalToolPort.success(["fields": DesignCatalog.describe(section: section, level: level),
+            return LocalToolPort.success(["fields": DesignCatalog.describe(section: section, level: level, kit: draft),
                                            "presets": DesignCatalog.presets.keys.sorted(), "level": level])
         }
         if name == "designer_read" { return LocalToolPort.success(snapshot) }

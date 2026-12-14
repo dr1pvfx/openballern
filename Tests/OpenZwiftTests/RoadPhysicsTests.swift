@@ -164,7 +164,7 @@ final class RoadPhysicsTests: XCTestCase {
             SpeedModel(rider:rider,source:.bluetooth).steadySpeed(watts:200,grade:0)
         }
         let stock = speed(Rider())
-        XCTAssertGreaterThan(speed(Rider(kit:slick)),stock)
+        XCTAssertGreaterThan(speed(Rider(kit:slick)), speed(Rider(kit: .standard)))
         XCTAssertLessThan(speed(Rider(speedSettings:SpeedSettings(surface:.hardpack))),stock)
         XCTAssertLessThan(speed(Rider(speedSettings:SpeedSettings(position:.upright))),stock)
         XCTAssertGreaterThan(speed(Rider(speedSettings:SpeedSettings(position:.aero))),stock)

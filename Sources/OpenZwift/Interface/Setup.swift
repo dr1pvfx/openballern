@@ -12,7 +12,7 @@ struct SetupPanel: View {
                 Button { game.openCareer(.garage, showBikes: true) } label: {
                     HStack(spacing: 6) {
                         Image(systemName: "bicycle").foregroundStyle(RiderKit.color(kit.paintRGB))
-                        Text(kit.model.name).lineLimit(1).minimumScaleFactor(0.77).frame(maxWidth: 106, alignment: .leading)
+                        Text(kit.bikeName).lineLimit(1).minimumScaleFactor(0.77).frame(maxWidth: 106, alignment: .leading)
                         Image(systemName: "chevron.down").font(.caption.bold()).foregroundStyle(Paint.dim)
                     }
                     .font(.system(size: 13, weight: .semibold)).padding(.horizontal, 10)

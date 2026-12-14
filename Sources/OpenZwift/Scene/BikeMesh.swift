@@ -18,6 +18,7 @@ enum BikeMesh {
         cockpit(&m, kit)
         saddle(&m, kit, contact: contact)
         equipment(&m, kit, contact: contact)
+        rewardAccessories(&m, kit: kit, contact: contact)
         BikeRunningGear.append(to: &m, kit: kit)
         m.joint = 4
     }
@@ -93,7 +94,9 @@ enum BikeMesh {
         let paint = kit.paintRGB
         let metal = model.steel
         let isRide = model == .zwiftRide, tiny = model == .kubikes
-        let aero = model == .brff || isRide
+        let profile = kit.catalogueBike?.spec.profile
+        let tubes = CatalogueTubeShape(kit.catalogueBike)
+        let aero = profile.map { $0 == .aero || $0 == .timeTrial } ?? (model == .brff || isRide)
         let accent = contrast(paint)
         let customAccent = kit.designRGB("frameAccent")
         let secondary = customAccent ?? (kit.jerseyRGB == paint ? accent : kit.jerseyRGB)
@@ -105,10 +108,10 @@ enum BikeMesh {
         let top = f.head - up * (metal ? 0.005 : 0.020)
         let downA = tiny ? bb + up*0.07 : bb
         let downB = tiny ? f.head - up*0.072 : lower
-        let width: Float = metal ? 0.017 : (tiny ? 0.036 : isRide ? 0.039 : 0.027)
-        let depth: Float = metal ? 0.017 : (tiny ? 0.048 : isRide ? 0.065 : aero ? 0.045 : 0.034)
+        let width: Float = tubes?.downWidth ?? (metal ? 0.017 : (tiny ? 0.036 : isRide ? 0.039 : 0.027))
+        let depth: Float = tubes?.downDepth ?? (metal ? 0.017 : (tiny ? 0.048 : isRide ? 0.065 : aero ? 0.045 : 0.034))
         let seatWidth: Float = metal ? 0.015 : (isRide ? 0.031 : 0.021)
-        let seatDepth: Float = aero ? 0.045 : seatWidth
+        let seatDepth = tubes?.seatDepth ?? (aero ? 0.045 : seatWidth)
         let post = kit.designRGB("postColor") ?? (model == .retro ? silver : graphite)
         let postShape = kit.designValue("seatpost")
         let postDepth: Float = (postShape == "Aero" || (postShape == nil && aero)) ? 0.036 : 0.014
@@ -166,7 +169,7 @@ enum BikeMesh {
             m.tube(bb+up*0.06, seat-up*0.10,0.029,paint)
         } else {
             let w: Float = metal ? 0.014 : (isRide ? 0.031 : 0.021)
-            let h: Float = metal ? 0.014 : (isRide ? 0.027 : 0.016)
+            let h = tubes?.topDepth ?? (metal ? 0.014 : (isRide ? 0.027 : 0.016))
             m.solid(seat,top,topPaint,[V3(0,w,h),V3(0.34,w*0.9,h*0.89),
                                     V3(0.86,w,h*1.12),V3(1,w*1.22,h*(aero ? 1.8 : 1.25))],n:12)
             m.solid(f.crown,f.head,topPaint,[V3(-0.01,metal ? 0.021 : 0.029,metal ? 0.022 : 0.037),
@@ -202,7 +205,7 @@ enum BikeMesh {
             m.solid(downA,downB,paint,[V3(0.87,width*0.99,depth),V3(1,width*1.07,depth*1.18)],n:12)
         }
         // Large type is formed with original simple block lettering on both faces.
-        let word = model.wordmark
+        let word = kit.catalogueBike?.name ?? model.wordmark
         let lettering = gradient ? UInt32(0x452064) :
             (stockPaint && (model == .vanyon || model == .stahlmaschine) ? UInt32(0x596275) : accent)
         let labelSize = min(0.058,depth*1.35)
@@ -243,7 +246,7 @@ enum BikeMesh {
             let direction = tiny ? seat-bb : top-seat
             let origin = tiny ? bb+direction*0.66 : seat+direction*0.38
             let w: Float = tiny ? seatWidth : (metal ? 0.014 : (isRide ? 0.031 : 0.021))
-            let h: Float = tiny ? seatDepth : (metal ? 0.014 : (isRide ? 0.027 : 0.016))
+            let h = tiny ? seatDepth : (tubes?.topDepth ?? (metal ? 0.014 : (isRide ? 0.027 : 0.016)))
             decalOnTube(&m,.text(label),origin,direction,width:w,depth:h,size:h*1.29,
                         span:length(direction)*0.56,color:kit.designRGB("topTubeColor") ?? contrast(topPaint))
         }
@@ -262,13 +265,14 @@ enum BikeMesh {
             let rearEnd = f.rear + east*(side * 0.066)
             let fw, fd: Float
             switch forkShape {
-            case "Aero blade": (fw,fd) = (0.017,0.048)
+            case "Aero blade":
+                (fw,fd) = (profile == .timeTrial ? 0.021 : 0.017, tubes?.forkDepth ?? 0.048)
             case "Tapered": (fw,fd) = (0.019,0.029)
             case "Curved steel": (fw,fd) = (0.012,0.014)
             case "Suspension": (fw,fd) = (0.016,0.016)
             default:
                 fw = isRide ? 0.025 : (metal ? 0.012 : 0.016)
-                fd = aero ? 0.035 : (metal ? 0.016 : 0.025)
+                fd = tubes?.forkDepth ?? (aero ? 0.035 : (metal ? 0.016 : 0.025))
             }
             let bend = V3(0,0.062,0.042)
             let curved = forkShape == "Curved steel" || (forkShape == nil && (model == .retro || model == .intec))
@@ -295,7 +299,7 @@ enum BikeMesh {
                 let band: UInt32 = model == .ajcpt3 ? 0x2d65a2 : model == .zwiftRide ? 0x171f2d : silver
                 m.solid(start,finish,band,[V3(0.13,fw*1.08,fd*1.05),V3(0.22,fw*1.04,fd*1.02)],n:10)
             }
-            let drop: Float = tiny ? 0.185 : (metal ? 0.012 : isRide ? 0.107 : 0.079)
+            let drop: Float = tubes?.stayDrop ?? (tiny ? 0.185 : (metal ? 0.012 : isRide ? 0.107 : 0.079))
             let stayTop = seat - normalize(seat-bb)*drop + east*side*(seatWidth*0.68)
             let stayWidth: Float = metal ? 0.008 : (tiny ? 0.017 : 0.011)
             // The stays flare near the seat cluster, well before they cross

@@ -82,12 +82,23 @@ enum DesignCatalog {
         return f
     }()
 
+    private static let reward: DesignField = {
+        var field = DesignField.choice("catalogueBike", "Catalogue bike", "Frames", CatalogueBike.allCases.map(\.rawValue))
+        field.levels = Dictionary(uniqueKeysWithValues: CatalogueBike.allCases.map { ($0.rawValue, $0.level) })
+        field.read = { $0.catalogueBike?.rawValue ?? "" }
+        field.write = { kit, value in
+            if let bike = CatalogueBike(rawValue: value) { kit.select(bike) }
+            else if kit.catalogueBike != nil { kit.select(kit.model) }
+        }
+        return field
+    }()
+
     static let base: [[DesignField]] = [
         [.base("jersey", "Jersey", \.jersey), .base("pattern", "Pattern", \.pattern)],
         [.base("skin", "Skin tone", \.skin), .base("build", "Build", \.build),
          .base("helmet", "Helmet", \.helmet), .base("shell", "Shell", \.shell),
          .base("shorts", "Shorts", \.shorts), .base("socks", "Socks", \.socks)],
-        [club, .base("frame", "Frame paint", \.frame), .base("bike", "Livery", \.bike),
+        [club, reward, .base("frame", "Frame paint", \.frame), .base("bike", "Livery", \.bike),
          .base("wheels", "Wheelset", \.wheels)]
     ]
     static let custom = [jerseyFields, riderFields, bikeFields]
@@ -99,7 +110,7 @@ enum DesignCatalog {
         "frame": ["frameColor"], "wheels": ["frontWheel", "rearWheel"]
     ]
 
-    static func describe(section: String?, level: Int) -> [[String:Any]] {
+    static func describe(section: String?, level: Int, kit: RiderKit? = nil) -> [[String:Any]] {
         var result = [[String:Any]]()
         for i in sections.indices where section == nil || section == sections[i] {
             for field in base[i] + custom[i] {
@@ -109,7 +120,14 @@ enum DesignCatalog {
                 if field.kind == .text { info["maxLength"] = textLimit }
                 if field.kind == .color { info["format"] = "#RRGGBB" }
                 if field.kind == .logo { info["custom"] = "mask: + base64 of 32 × 32 bits, top row first, MSB first" }
-                if !field.levels.isEmpty { info["lockedUntilLevel"] = field.levels.filter { $0.value > level } }
+                if !field.levels.isEmpty {
+                    info["lockedUntilLevel"] = field.levels.filter { entry in
+                        if i == 2, field.key != "catalogueBike", let kit {
+                            return kit.partLevel(field, value: entry.key) > level
+                        }
+                        return entry.value > level
+                    }
+                }
                 result.append(info)
             }
         }
@@ -120,6 +138,7 @@ enum DesignCatalog {
         var result = kit.design ?? [:]
         for (key, value) in result { result[key] = canonicalOption(value, for:key) }
         for field in base.joined() { result[field.key] = field.read?(kit) }
+        if kit.catalogueBike == nil { result["catalogueBike"] = nil }
         return result
     }
 
@@ -127,10 +146,16 @@ enum DesignCatalog {
     /// first. A specific part in the same patch always wins over a general wheelset.
     static func applying(_ changes: [String:String], to original: RiderKit) throws -> RiderKit {
         var kit = original
-        if let model = changes["clubBike"] {
-            club.write?(&kit, try club.validated(model))
+        let catalogue = try changes["catalogueBike"].map(reward.validated)
+        let frame = try changes["clubBike"].map(club.validated)
+        if let catalogue, !catalogue.isEmpty {
+            reward.write?(&kit, catalogue)
+        } else if let frame {
+            club.write?(&kit, frame)
+        } else if let catalogue {
+            reward.write?(&kit, catalogue)
         }
-        for f in base.joined() where f.key != "clubBike" {
+        for f in base.joined() where f.key != "clubBike" && f.key != "catalogueBike" {
             guard let raw = changes[f.key] else { continue }
             f.write?(&kit, try f.validated(raw))
             for key in overrides[f.key] ?? [] { kit.design?[key] = nil }
@@ -156,11 +181,16 @@ enum DesignCatalog {
 
 extension RiderKit {
     var jerseyRGB: UInt32 { designRGB("jerseyColor") ?? jersey.rgb }
+    func designOverrideValue(_ key: String) -> String? {
+        design?[key].map { DesignCatalog.canonicalOption($0, for: key) }
+    }
     func designValue(_ key: String) -> String? {
-        design?[key].map { DesignCatalog.canonicalOption($0, for:key) }
+        if let value = designOverrideValue(key) { return value }
+        if customWheels != nil && (key == "frontWheel" || key == "rearWheel") { return nil }
+        return catalogueBike?.stockParts[key]
     }
     func designRGB(_ key: String) -> UInt32? {
-        guard let value = design?[key], value.utf8.count == 7, value.first == "#" else { return nil }
+        guard let value = designValue(key), value.utf8.count == 7, value.first == "#" else { return nil }
         return UInt32(value.dropFirst(), radix:16)
     }
 }
