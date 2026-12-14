@@ -4,11 +4,23 @@ cd "$(dirname "$0")/.."
 if [[ -z ${OPENBALLERN_HEAVY_TICKET:-} ]]; then
     exec ./scripts/heavy -- ./scripts/build.sh "$@"
 fi
-app="${OPENBALLERN_APP_OUTPUT:-$PWD/dist/openballern.app}"
-swift build -c release -j "$OPENBALLERN_JOBS" --product openballern \
-    -Xswiftc -file-prefix-map -Xswiftc "$PWD=." \
-    -Xswiftc -debug-prefix-map -Xswiftc "$PWD=."
-products="$(swift build -c release --show-bin-path)"
+configuration=release
+bundle=openballern.app
+if [[ $# == 1 && $1 == --dev ]]; then
+    configuration=debug
+    bundle=openballern-dev.app
+elif [[ $# != 0 ]]; then
+    echo "Usage: $0 [--dev]" >&2
+    exit 2
+fi
+app="${OPENBALLERN_APP_OUTPUT:-$PWD/dist/$bundle}"
+swift_build=(swift build -c "$configuration" -j "$OPENBALLERN_JOBS" --product openballern)
+if [[ $configuration == release ]]; then
+    swift_build+=(-Xswiftc -file-prefix-map -Xswiftc "$PWD=."
+                  -Xswiftc -debug-prefix-map -Xswiftc "$PWD=.")
+fi
+"${swift_build[@]}"
+products="$(swift build -c "$configuration" --show-bin-path)"
 bin="$products/openballern"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources/Worlds" "$app/Contents/Frameworks"
 # SwiftPM links LiveKit's dynamic libraries with @rpath. Bundle and sign
@@ -33,12 +45,13 @@ cp -X Resources/Vegetation/*.veg Resources/Vegetation/README.md "$app/Contents/R
 cp -X scripts/map-tiles.py scripts/photo-map.py MapStudio.md Photogrammetry.md "$app/Contents/Resources/"
 executable="$app/Contents/MacOS/openballern"
 cp -X "$bin" "$executable"
-# Remove linker debug-map paths, including absolute object-file paths added
-# after Swift's prefix remapping. Only strip the copy inside the app.
-xcrun strip -S -x "$executable"
-if LC_ALL=C grep -aEq '/Users/|/var/folders/' "$executable"; then
-    echo "Build machine paths detected in the release binary." >&2
-    exit 1
+if [[ $configuration == release ]]; then
+    # Strip the bundle copy to remove absolute paths added by the linker.
+    xcrun strip -S -x "$executable"
+    if LC_ALL=C grep -aEq '/Users/|/var/folders/' "$executable"; then
+        echo "Build machine paths detected in the release binary." >&2
+        exit 1
+    fi
 fi
 swiftc -parse-as-library Sources/OpenZwift/Interface/BallernMark.swift scripts/icon.swift -o .build/make-icon
 .build/make-icon .build/openballern.iconset

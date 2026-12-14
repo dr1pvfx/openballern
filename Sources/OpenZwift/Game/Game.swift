@@ -118,7 +118,7 @@ final class Game: ObservableObject {
         liveEarth = true
         mode = .free
         world = .real(track)
-        ride = Ride(rider: library.rider, source: .demo, mode: .free, world: world)
+        ride = Ride(rider: library.rider, source: idleInput, mode: .free, world: world)
         pedalClock = PedalClock()
         panel = .setup
     }
@@ -134,7 +134,7 @@ final class Game: ObservableObject {
         rider.preferredWorld = choice
         guard saveRider(rider) else { return }
         world = choice
-        ride = Ride(rider: rider, source: .demo, mode: .free, world: choice)
+        ride = Ride(rider: rider, source: idleInput, mode: .free, world: choice)
         pedalClock = PedalClock()
         panel = .setup
     }
@@ -199,12 +199,14 @@ final class Game: ObservableObject {
     private(set) lazy var progress = Progression(rider: library.rider, history: library.history)
     private(set) var rewards: RideRewards?
     let previewOnly: Bool
+    let allowsDemoRides: Bool
+    private var idleInput: RideInput { allowsDemoRides ? .demo : .bluetooth }
     private(set) var milestones = RideMilestones()
     var ghost: LapGhost? {
         guard !preview, !ride.partialLap, ride.world.track == nil, ride.mode == .free, library.rider.showGhost == true else { return nil }
         return library.ghost(for: ride.world)
     }
-    @Published var source: RideInput = .demo
+    @Published var source: RideInput
     @Published var mode: Mode = .free
     @Published var rampProtocol: RampProtocol = .standard
     @Published var startFreeERG = false
@@ -240,8 +242,17 @@ final class Game: ObservableObject {
         didSet { scene?.configure(kit: library.rider.kit ?? .standard, body: library.rider.body) }
     }
 
-    init(previewOnly: Bool = false, previewLibrary: Library? = nil) {
+    init(previewOnly: Bool = false, previewLibrary: Library? = nil, previewDemo: Bool = true) {
         self.previewOnly = previewOnly
+        #if DEBUG
+        let allowsDemoRides = !previewOnly || previewDemo
+        #else
+        // In-memory fixtures can still exercise simulated rides in release-mode tests.
+        let allowsDemoRides = previewOnly && previewDemo
+        #endif
+        self.allowsDemoRides = allowsDemoRides
+        let input: RideInput = allowsDemoRides ? .demo : .bluetooth
+        source = input
         coach = Trainer(speechAllowed: !previewOnly)
         bikeAudio = BikeAudio(defaults:previewOnly ? nil : .standard, playable:!previewOnly)
         desktopSettings = DesktopSettings(defaults: previewOnly ? nil : .standard)
@@ -255,8 +266,9 @@ final class Game: ObservableObject {
         }
         let course = library.rider.preferredWorld ?? .azure
         world = course
-        ride = Ride(rider: library.rider, source: .demo, mode: .free, world: course)
+        ride = Ride(rider: library.rider, source: input, mode: .free, world: course)
         problem = error
+        panel = allowsDemoRides ? nil : .setup
         online.selectProfile(library.active, defaults: previewOnly ? nil : .standard)
         devices.talkEnabled = { [weak self] in self?.canTalk == true }
         devices.onTalk = { [weak self] down in
@@ -279,7 +291,7 @@ final class Game: ObservableObject {
         }
     }
 
-    var active: Bool { panel == nil && result == nil && !paused }
+    var active: Bool { panel == nil && result == nil && !paused && (!preview || allowsDemoRides) }
     var canTalk: Bool {
         active && !preview && !spinningUp && !desktopActive && exportRide == nil && roamControls.focused &&
         online.riding && online.blockCandidate == nil && online.voice.phase == .ready
@@ -297,7 +309,14 @@ final class Game: ObservableObject {
 
     var canStart: Bool { inputReady && (ride.roam == nil || (liveEarth && ride.roam?.ready == true)) }
     var inputReady: Bool {
-        source != .bluetooth || (devices.trainerName != nil && devices.canControl)
+        switch source {
+        case .bluetooth: return trainerReady
+        case .demo: return allowsDemoRides
+        }
+    }
+
+    private var trainerReady: Bool {
+        devices.trainerName != nil && devices.canControl
     }
     var inputLabel: String {
         switch ride.source {
@@ -306,7 +325,7 @@ final class Game: ObservableObject {
         }
     }
     func advancePreview(seconds: Double) {
-        guard ride.source == .demo else { return }
+        guard allowsDemoRides, ride.source == .demo else { return }
         if ride.roam != nil {
             guard canSteer else { return }
             sampleSteering()
@@ -361,7 +380,7 @@ final class Game: ObservableObject {
             return
         }
         paused = wasPaused || rideBackup?.needsPause(ride) == true
-        panel = nil
+        panel = preview && !allowsDemoRides ? .setup : nil
         lastTick = 0
     }
 
@@ -378,7 +397,7 @@ final class Game: ObservableObject {
         usesControl = false
         let course = library.rider.preferredWorld ?? .azure
         world = course
-        ride = Ride(rider: library.rider, source: .demo, mode: .free, world: course)
+        ride = Ride(rider: library.rider, source: idleInput, mode: .free, world: course)
     }
 
     /// Only start from an explicit confirmation on the Friends tab. A late
@@ -542,7 +561,7 @@ final class Game: ObservableObject {
     }
 
     func finish() {
-        guard result == nil else { return }
+        guard result == nil, !preview || allowsDemoRides else { return }
         resetSteering()
         horn.stop()
         bikeAudio.stop()
@@ -696,7 +715,7 @@ final class Game: ObservableObject {
         if preview {
             if ride.roam == nil || ride.rider.id != rider.id { world = rider.preferredWorld ?? .azure }
             if ride.world == world { ride.updatePreviewRider(rider) }
-            else { ride = Ride(rider: rider, source: .demo, mode: .free, world: world) }
+            else { ride = Ride(rider: rider, source: idleInput, mode: .free, world: world) }
         }
         else { ride.rider.kit = rider.kit }
         scene?.configure(kit: rider.kit ?? .standard, body: rider.body)
@@ -799,7 +818,7 @@ final class Game: ObservableObject {
             flash("Finish or close the update first")
             return
         }
-        guard devices.trainerName != nil, devices.canControl else {
+        guard trainerReady else {
             open(.devices)
             problem = "Reconnect your trainer, then choose Continue ride in History."
             return

@@ -4,7 +4,7 @@
 
 [Download the Mac app](https://github.com/dr1pvfx/openballern/releases/download/v0.1.2-alpha.3/openballern-macOS-arm64.zip) · [Website](https://ballern.finn.wtf) · [Build from source](#build-and-verification)
 
-> Start with the offline demo. Early hardware tests exposed excessive trainer resistance. The revised controls still need verification on a physical trainer. See [First ride](#first-ride) before pairing.
+> Early hardware tests exposed excessive trainer resistance. The revised controls still need verification on a physical trainer. See [First ride](#first-ride) before pairing.
 
 A native macOS indoor cycling game built with Swift, MetalKit, SwiftUI and CoreBluetooth. Eight worlds span 100 km of roads, with four cameras and a cadence-driven rider. Every local profile starts offline. Multiplayer is opt-in and accepts both guests and registered riders.
 
@@ -12,10 +12,10 @@ A native macOS indoor cycling game built with Swift, MetalKit, SwiftUI and CoreB
 
 ## First ride
 
-1. Unzip the download, move **openballern.app** to Applications and open it. A moving demo starts without scanning or controlling devices.
-2. Open **Ride menu → Riders** to set height, weight and FTP. The initial demo values are 178 cm, 75 kg and 220 W. Set your own before choosing an FTP-based workout.
+1. Unzip the download, move **openballern.app** to Applications and open it. Release builds open to **Ride setup**. Scanning starts when you choose **Scan Bluetooth**.
+2. Open **Riders** to set height, weight and FTP. The defaults are 178 cm, 75 kg and 220 W. Set your own before choosing an FTP-based workout.
 3. Close any other app controlling the trainer. Open **Devices → Scan Bluetooth**. Allow Bluetooth, wake the equipment and connect each device. Pair the KICKR CORE for power, cadence and resistance, the heart monitor for pulse and Click for shifting. The Cog is mechanical.
-4. Return to **Ride setup**. Select Bluetooth and choose **Free ride**, **ERG workout**, **Ramp test** or **20 min test**. Starting a Bluetooth ride requests control automatically. The app requires an FTMS control point, live power and fresh cadence. It pauses if power drops out.
+4. Return to **Ride setup** and choose **Free ride**, **ERG workout**, **Ramp test** or **20 min test**. Starting a Bluetooth ride requests control automatically. The app requires an FTMS control point, live power and fresh cadence. It pauses if power drops out.
 5. The trainer must acknowledge the lowest requested load. Several fresh readings at or above 45 rpm are needed before starting or resuming. Low or missing cadence returns the game to an easy start. Free shifting restarts in gear 1. If resistance feels excessive, **stop pedaling**. Use **Esc** or **End & release**. The summary reports whether the trainer acknowledged reset. A Bluetooth acknowledgment cannot verify mechanical resistance.
 
 **Current validation limit**. Physical checks established power, cadence, heart rate, Click presses, ERG responses and simulation responses. Early testing exposed excessive resistance. The subsequent gear 1, restart, low-cadence and release changes have been tested with simulated inputs only. The new resistance feel still needs verification on the bike. See [Wahoo’s CORE firmware notes](https://support.wahoofitness.com/hc/en-us/articles/360000217839-KICKR-CORE-Firmware-Release-Notes) for device-specific issues.
@@ -44,7 +44,7 @@ Speed follows the [road cycling power balance](https://collections.lib.utah.edu/
 
 1. Open **Ride setup → Real Life → Free roam**. Choose Hamburg, Berlin or Amsterdam, enter coordinates, or select a GPX first and use **Use GPX start**. That option takes only its first point and heading. To follow the full course automatically, stay on **GPX route**.
 2. Set the preferred heading. Turn on **Allow live scenery and weather**, then choose **Use free roam**. This sends nearby map and terrain tile requests and approximate virtual coordinates for weather. The app places you on the nearest mapped street within 260 m. Choose a different start if there is no street nearby.
-3. Choose **Start demo** to try steering without a trainer. For a recorded ride, choose Bluetooth and start with your usual gears or ERG target. Press **V** to see nearby streets, your recent trail or friends on the world map. **F** ends the ride. Free roam has no finish line.
+3. Pair your trainer and start with your usual gears or ERG target. Press **V** to see nearby streets, your recent trail or friends on the world map. **F** ends the ride. Free roam has no finish line.
 
 | Input | Steer | Brake |
 | --- | --- | --- |
@@ -63,9 +63,9 @@ The rider gently follows the street direction when you release steering near the
 
 [Watch a Hamburg ride](Preview/Hamburg.mp4) · [Import screen](Preview/Real-Routes.png) · [Nearby roads](Preview/Real-Map.png) · [Friends map](Preview/World-Friends.png)
 
-1. Press **I** in the moving demo or open **Ride setup → Real Life**. **Live scenery & weather** starts off each session and resets on profile change.
+1. Open **Ride setup → Real Life**. **Live scenery & weather** starts off each session and resets on profile change.
 2. Open **Premade** for five [RSVE courses](Resources/RSVE/Tracks/README.md) and Hamburg’s [Außenalster loop](Resources/Hamburg.gpx). Both **Game look** and **Realistic** are ready offline. Or choose **Import GPX** and find your own courses in **My GPX**. Choose **3D** to preview the road or landscape and **Reverse** to ride from the other end.
-3. Click **Use route**, choose Demo or Bluetooth and start riding. The rider follows the GPX line automatically. Free shifting responds to the route and weather. ERG preserves the specified power target. A ride ends at the last GPX point or when the workout ends, whichever comes first. The built-in worlds retain their repeating laps and green jersey sprints.
+3. Click **Use route**, then start riding with your paired trainer. The rider follows the GPX line automatically. Free shifting responds to the route and weather. ERG preserves the specified power target. A ride ends at the last GPX point or when the workout ends, whichever comes first. The built-in worlds retain their repeating laps and green jersey sprints.
 4. Click the minimap or press **V** while riding. Switch between nearby streets, the full route and the world. The arrow shows travel direction on a north-up map. The weather panel shows source wind speed, compass origin, a downwind arrow and the current headwind or tailwind component.
 
 **[Download map](MapStudio.md)** saves low-poly scenery for an imported GPX. It works without an account or AI assistant. The game places roads, buildings, water and vegetation from open map data. Premade courses also include [mapped trees, hedges and street furniture](Resources/Vegetation/README.md). Scenery quality depends on local coverage. The original course controls the climb and gradient.
@@ -105,11 +105,11 @@ Current model weather refreshes every 15 minutes or after moving 5 km, at most o
 * [Terrain Tiles on AWS](https://registry.opendata.aws/terrain-tiles/), accessed December 13, 2026. See [Mapzen and its underlying elevation sources](https://github.com/tilezen/joerd/blob/master/docs/attribution.md). The world overview uses reduced-precision [Natural Earth land polygons](https://www.naturalearthdata.com/downloads/110m-physical-vectors/110m-land/).
 * [Open-Meteo weather](https://open-meteo.com/en/docs) and [elevation](https://open-meteo.com/en/docs/elevation-api), with [Copernicus DEM GLO-90](https://doi.org/10.5270/ESA-c5d3d65). Data is transformed into route heights, weather visuals and drag under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The app uses the [noncommercial public service](https://open-meteo.com/en/terms). Live data requires an internet connection and is subject to provider availability and quotas.
 
-For a replayable rendering check, run `dist/openballern.app/Contents/MacOS/openballern --real-previews /tmp/openballern-hamburg`. This fetches scenery and weather for the bundled Hamburg example only and uses simulated input.
+For a replayable rendering check, run `scripts/heavy -- dist/openballern-dev.app/Contents/MacOS/openballern --real-previews /tmp/openballern-hamburg`. This fetches scenery and weather for the bundled Hamburg example only and uses simulated input.
 
 ## Worlds and multiplayer
 
-Choose **Ride setup → Worlds** or press **R** during the moving demo. Select a route, then choose Free ride, a workout or an FTP test. Your choice is saved on your local profile. Lap ghosts and fastest lap times are specific to the route.
+Choose **Ride setup → Worlds**. Select a route, then choose Free ride, a workout or an FTP test. Your choice is saved on your local profile. Lap ghosts and fastest lap times are specific to the route.
 
 ![Worlds with elevation profiles](Preview/Worlds.png)
 
@@ -127,9 +127,9 @@ Choose **Ride setup → Worlds** or press **R** during the moving demo. Select a
 ### Riding with someone
 
 1. Use the same game server. Multiplayer defaults to `https://ballern.finn.wtf`. Enter a different HTTPS address to ride on a self-hosted server.
-2. Open **Multiplayer** or press **L** in the demo. Choose **Guest** for a random nickname or **Sign up** with a username and password. A display name is optional. Accounts have no email or password recovery.
+2. Open **Multiplayer**. Choose **Guest** for a random nickname or **Sign up** with a username and password. A display name is optional. Accounts have no email or password recovery.
 3. Pick the same world and leave the room code blank to meet in public. Enter the same code of up to 16 letters or digits for a smaller group. Anyone who knows the code can join. Use a random code or an invite-only scheduled ride for privacy. Each rider who wants group pacing should enable **Stay together**.
-4. Return to **Ride setup** and start a ride. A started demo works without a trainer. Demo riders have their own sprint and group pace classification. The automatic demo on launch stays offline.
+4. Return to **Ride setup** and start a ride. Pair your trainer in **Devices** before starting. Riders running a development build can use a separate demo classification for sprints and group pace.
 5. The nearby list shows position gaps, power and jersey colors. Click the clapping hands to cheer. Choose **Leave** or **Sign out** to disconnect. Switching local profiles clears the online session. To keep your membership but ride offline, turn off **Ride online** before starting.
 
 ![Multiplayer lobby](Preview/Multiplayer.png)
@@ -144,7 +144,7 @@ Choose **Ride setup → Worlds** or press **R** during the moving demo. Select a
 
 ### Friends and group rides
 
-Open **Ride menu → Friends**, or press **J** while the demo or a ride is on screen. Sign in with a username and password on the same server as your friends. Guest and offline rides work independently. Your friends and calendar follow your online account. Switching local profiles signs you out.
+Open **Ride menu → Friends**, or press **J** during a ride. Sign in with a username and password on the same server as your friends. Guest and offline rides work independently. Your friends and calendar follow your online account. Switching local profiles signs you out.
 
 1. Enter a friend's **username** with or without the @ and choose **Add**. They can accept or decline in Friends. Use the menu beside a confirmed friend to plan a ride together or remove them.
 2. For a spontaneous ride, switch on **Let friends join my ride** before starting or during an online ride. Resume riding after leaving the menu. Accepted friends can see the course and input type, then choose **Join** to get your current position, room and pacing setting. Pauses hide your ride. Access switches off on finish. Turning it off stops new lookups. Anyone who already knows an ordinary room code can still use it.
@@ -188,20 +188,20 @@ The native game and Go server run independently. A server hosts the [landing pag
 | E | Switch between gears and ERG during a free ride |
 | Click + / −, arrow keys, or + / − | Shift gears, adjust free-ride ERG by 5 W or change workout intensity by 5 percentage points |
 | Space | Pause or resume |
-| Esc | End and release an active Bluetooth ride, including while its menu is open. In the demo, open or close setup. |
+| Esc | End and release an active Bluetooth ride, including while its menu is open. Before a ride, return to **Ride setup**. |
 | F or checkered flag | Finish the ride and save real ride data |
 | M / D | Ride menu / devices |
-| R / L | Choose a world in the demo / open Multiplayer |
+| R / L | Choose a world in the development demo / open Multiplayer |
 | Hold K | Push to talk when proximity voice chat is on |
 | J | Friends, live joins and scheduled rides |
-| I / V | Choose GPX or free roam in the demo / toggle the live map on a Real Life ride |
+| I / V | Choose GPX or free roam in the development demo / toggle the live map on a Real Life ride |
 | P / G | Career / Garage |
 | B | Choose a bike |
-| O | Switch the moving demo or current ride to the desktop HUD |
+| O | Switch the current ride to the desktop HUD |
 | C / H | Cycle through Chase, Wide, First person and Drive side / hide or restore the HUD |
 | T / A | Toggle Traffic on a fixed course / report the current car with Anzeigen |
 | N | Skip a workout interval |
-| W / S | Raise or lower power in demo free ride |
+| W / S | Raise or lower power in a development demo free ride |
 | Control + Command + F | Toggle full screen |
 
 The 24 software gears adjust the Bluetooth FTMS simulation load on a fixed cog. Gear 1 always requests downhill coasting with zero simulated drag. Higher gears use the selected Light, Standard or Strong range. Terrain changes and ERG increases ramp gradually. Click presses get a faster response. Course speed uses measured power, body weight, gradient, rolling resistance and aerodynamic drag. Trainer firmware, the physical drivetrain and flywheel inertia all affect pedal feel. This implementation uses its own gear curve.
@@ -225,13 +225,13 @@ The sound engine models individual contacts, resonances and decay locally. These
 | 10 s | [Onyx Vesper](https://onyxrp.com/about-onyx-racing-products-hubs/) | Silent sprag clutch |
 | 12.5 s | [Phil Wood](https://philwood.com/products/11-speed-cassette-hub-bodies) | Five pawls on a 40-tooth ring |
 
-Select **Start demo** to hear the full mix. Build speed, shift, then lower power to zero with **S** to coast. **W** brings the drive back in. The moving launch preview stays quiet. During a ride, coasting follows rear wheel speed relative to the cassette. Pedalling under load stops new ratchet strikes. Chain articulation follows cadence and torque. The mix also responds to shifts, GPX corner braking, tread, surface, wet roads and apparent wind.
+In a development build, select **Start demo** to hear the full mix. Build speed, shift, then lower power to zero with **S** to coast. **W** brings the drive back in. The moving launch preview stays quiet. During a ride, coasting follows rear wheel speed relative to the cassette. Pedalling under load stops new ratchet strikes. Chain articulation follows cadence and torque. The mix also responds to shifts, GPX corner braking, tread, surface, wet roads and apparent wind.
 
 Use **Ride setup → Sound** or the speaker on the HUD to adjust [bike volume and individual effects](Preview/Bike-Mix.png). The Mac remembers these settings. Bike effects start muted in Desktop HUD unless you opt in. Traffic horns and spoken coaching each have their own switch.
 
 ## Traffic
 
-Turn on **Traffic** in [Ride setup](Preview/Ride-setup.png) or press **T** while riding. The switch is off by default. Each rider keeps their own setting and can mute the horn with the speaker button. To try it without a trainer, enable Traffic and click **Start demo**. The first demo car starts its pass around eight seconds into the ride.
+Turn on **Traffic** in [Ride setup](Preview/Ride-setup.png) or press **T** while riding. The switch is off by default. Each rider keeps their own setting and can mute the horn with the speaker button. In a development build, enable Traffic and click **Start demo** to try it without a trainer. The first demo car starts its pass around eight seconds into the ride.
 
 A random hatchback, wagon or SUV honks, overtakes and cuts in every 2–4 minutes of pedaling. Click **Anzeigen** or press **A** within 12 seconds of the cut-in. Each car can earn **5 XP** once. The finish screen includes this bonus in Ride XP on saved Bluetooth rides. Demo XP is for practice only.
 
@@ -261,7 +261,7 @@ Choose **Numbers** and **Graphs & extras** to edit each preset independently. Th
 
 ## Local careers
 
-Click the level shield or press **P** to open Career. Press **G** to go straight to Garage. Both work from the moving demo without connecting anything. Opening a menu during a real ride pauses it, including the usual interruption rule for FTP tests.
+Click the level shield or press **P** to open Career. Press **G** to go straight to Garage. Career and Garage are available from **Ride setup** before pairing. Opening a menu during a real ride pauses it, including the usual interruption rule for FTP tests.
 
 ![Local career with synthetic ride history](Preview/Career.png)
 
@@ -285,7 +285,7 @@ Press **G → Rider → Body** to see a [live fitting preview](Preview/Body.png)
 
 ### Designing your kit
 
-Press **G** in the moving demo or ride to open Garage, or **B** for the bike. Drag the model to rotate it. The buttons below the preview focus the camera on the torso, face, frame, drivetrain, individual wheels or cockpit. The preview and ride use the same Metal geometry. In [Bike → Drive](Preview/Drive.png), select **Crank** or **Cassette** for a close-up and press **Spin** to watch the chain, jockey wheels and sprockets. The 13 groupsets have different crank, shift and control details. On a single-speed frame, the cassette view is hidden. **Bars** shows the levers, tape and optional computer. Its screen graphic is decorative.
+Open Garage from **Ride setup**, or press **G** during a ride. Press **B** during a ride to open the bike picker. Drag the model to rotate it. The buttons below the preview focus the camera on the torso, face, frame, drivetrain, individual wheels or cockpit. The preview and ride use the same Metal geometry. In [Bike → Drive](Preview/Drive.png), select **Crank** or **Cassette** for a close-up and press **Spin** to watch the chain, jockey wheels and sprockets. The 13 groupsets have different crank, shift and control details. On a single-speed frame, the cassette view is hidden. **Bars** shows the levers, tape and optional computer. Its screen graphic is decorative.
 
 | Tab | What you can edit |
 | --- | --- |
@@ -299,13 +299,13 @@ Pick a swatch, open the system color well, or click **Auto** or the hex code to 
 
 **Share design online** is off by default. When enabled on this profile, the equipped kit including its printed text and logo masks goes to the game server and nearby riders during online rides. Local look names, photos and other saved designs stay on the Mac. The green sprint jersey temporarily recolors fabric while retaining your print.
 
-**[Design with Codex](DesignerMCP.md)** by leaving the Garage open. The local MCP server supports catalog discovery, live drafts, rendered PNG previews, reset and equip. Coaching can stay off. To reproduce the visual checks with synthetic data, run `dist/openballern.app/Contents/MacOS/openballern --design-previews /tmp/openballern-studio`.
+**[Design with Codex](DesignerMCP.md)** by leaving the Garage open. The local MCP server supports catalog discovery, live drafts, rendered PNG previews, reset and equip. Coaching can stay off. To reproduce the visual checks with synthetic data, run `scripts/heavy -- dist/openballern-dev.app/Contents/MacOS/openballern --design-previews /tmp/openballern-studio`.
 
 ![3D Garage preview](Preview/Garage.png)
 
 ### RSVE bikes and live cadence
 
-Press **B** from the demo or ride, click the bike name in **Ride setup**, or open **Garage → Bike**. All [14 club bikes](Preview/RSVE.png) are available at level 1. Drag the bike to rotate it, choose **Show rider** to see the fit, then **Save kit** to equip it on the current profile. Switching bikes loads the selected bike’s stock components, paint and decals. **Restore stock** clears bike changes while preserving your rider and jersey. Older saved kits retain their paint and wheel choices on the Orbea Terra Race.
+Press **B** during a ride, click the bike name in **Ride setup**, or open **Garage → Bike**. All [14 club bikes](Preview/RSVE.png) are available at level 1. Drag the bike to rotate it, choose **Show rider** to see the fit, then **Save kit** to equip it on the current profile. Switching bikes loads the selected bike’s stock components, paint and decals. **Restore stock** clears bike changes while preserving your rider and jersey. Older saved kits retain their paint and wheel choices on the Orbea Terra Race.
 
 ![Garage bike selector](Preview/Bikes.png)
 
@@ -321,7 +321,7 @@ Career progress is calculated from eligible saved activities. Duplicate activity
 
 ### Personal lap ghost
 
-Save a full unassisted lap in a Bluetooth free ride on the selected world to unlock **Ride setup → Free ride → Lap ghost**. The switch starts off. Enable it to replay your fastest recorded free-ride lap alongside you, including in a started demo. The translucent cyclist appears when nearby. The HUD shows the time gap at your current position. Each new lap restarts the comparison. The app stores a compact track of distance, time and cadence locally. This replay never sends trainer commands or changes your power targets.
+Save a full unassisted lap in a Bluetooth free ride on the selected world to unlock **Ride setup → Free ride → Lap ghost**. The switch starts off. Enable it to replay your fastest recorded free-ride lap alongside you. The translucent cyclist appears when nearby. The HUD shows the time gap at your current position. Each new lap restarts the comparison. The app stores a compact track of distance, time and cadence locally. This replay never sends trainer commands or changes your power targets.
 
 ![Riding with a personal lap ghost using synthetic measurements](Preview/Ghost.png)
 
@@ -384,7 +384,7 @@ From **History** or a ride summary, choose a destination.
 
 ## Optional AI Trainer
 
-**Ride menu → AI Trainer → Enable AI Trainer** enables coaching for a started ride. The moving startup preview is excluded. Select **Start demo** to try it without hardware. The first automatic cue is requested after 30 seconds, then every 2, 3 or 5 minutes of active riding. Each cue appears for 20 seconds. The trainer never sets resistance or issues Bluetooth commands.
+**Ride menu → AI Trainer → Enable AI Trainer** enables coaching for a started ride. In a development build, select **Start demo** to try it without hardware. The first automatic cue is requested after 30 seconds, then every 2, 3 or 5 minutes of active riding. Each cue appears for 20 seconds. The trainer never sets resistance or issues Bluetooth commands.
 
 **Spoken cues** defaults on once you enable AI Trainer. Choose an installed macOS voice, set volume and click **Play sample**. Workout cues announce the target and duration as each step starts, with a ten-second warning for longer blocks. Coaching messages from Codex, the local fallback and MCP are read aloud. The bike mix softens during speech. Pausing, dismissing a hint or disabling coaching interrupts playback. Turn off spoken cues for text alone.
 
@@ -409,17 +409,24 @@ The local cache in `~/Library/Caches/OpenZwift/Trainer` is cleared on pause, fin
 Requires macOS 14 or newer and Xcode with Swift 6.2 or newer. SwiftPM downloads the [LiveKit Swift SDK](https://github.com/livekit/client-sdk-swift) and its WebRTC and FFI frameworks on the first build. The build script embeds the frameworks and creates an ad-hoc signed app for local use. The public alpha ZIP is signed with Developer ID and has not been notarized. macOS may block it. The original bundle identifier, Keychain service and application support directories are retained for upgrades from OpenZwift. Launch the bundle for Bluetooth, microphone and camera permission prompts.
 
 ```sh
-swift test -c release
+scripts/heavy -- swift test -c release
 ./scripts/build.sh
 open dist/openballern.app
 ```
 
-Run `dist/openballern.app/Contents/MacOS/openballern --roam-previews /tmp/openballern-roam` to test steering with live map data at the public Hamburg start. This performs network requests and uses synthetic rider input.
+Release builds require a connected FTMS trainer to start a ride. Use the development app for the moving demo, simulated rides and preview rendering.
 
-Generate offline previews with `dist/openballern.app/Contents/MacOS/openballern --snapshots /tmp/openballern-previews`. Replace `--snapshots` with `--traffic-previews` to capture a reproducible pass, report and reward. The app uses synthetic data and a Metal-capable GPU. The test suite uses simulated device packets, a loopback OAuth callback and mock upload responses. Tests do not connect to real sensors or publish activities.
+```sh
+./scripts/build.sh --dev
+open dist/openballern-dev.app
+```
+
+Run `scripts/heavy -- dist/openballern-dev.app/Contents/MacOS/openballern --roam-previews /tmp/openballern-roam` to test steering with live map data at the public Hamburg start. This performs network requests and uses synthetic rider input.
+
+Generate offline previews with `scripts/heavy -- dist/openballern-dev.app/Contents/MacOS/openballern --snapshots /tmp/openballern-previews`. Replace `--snapshots` with `--traffic-previews` to capture a reproducible pass, report and reward. The app uses synthetic data and a Metal-capable GPU. The test suite uses simulated device packets, a loopback OAuth callback and mock upload responses. Tests do not connect to real sensors or publish activities.
 
 Render the 14 bikes and lineup with `./scripts/bikes.sh /tmp/openballern-bikes`. Add `--motion` after the directory to generate 240 frames and an eight-second movie. The movie requires FFmpeg.
 
-Render the desktop examples with `dist/openballern.app/Contents/MacOS/openballern --desktop-previews /tmp/openballern-hud`. Generate the Metal world thumbnails and pack checks with `dist/openballern.app/Contents/MacOS/openballern --world-previews /tmp/worlds`. The desktop examples composite simulated stats over original course scenery. They never capture the user's desktop. Set `OPENZWIFT_WINDOW_TEST=1` when running `swift test` on a Mac with a display to also exercise the native click-through and menu-bar tests. These briefly show test windows, use synthetic readings, and send no clicks to other applications.
+Render the desktop examples with `scripts/heavy -- dist/openballern-dev.app/Contents/MacOS/openballern --desktop-previews /tmp/openballern-hud`. Generate the Metal world thumbnails and pack checks with `scripts/heavy -- dist/openballern-dev.app/Contents/MacOS/openballern --world-previews /tmp/worlds`. The desktop examples composite simulated stats over original course scenery. They never capture the user's desktop. Set `OPENZWIFT_WINDOW_TEST=1` when running `swift test` on a Mac with a display to also exercise the native click-through and menu-bar tests. These briefly show test windows, use synthetic readings, and send no clicks to other applications.
 
 Protocol references include the [Bluetooth Fitness Machine Service](https://www.bluetooth.com/specifications/specs/fitness-machine-service-1-0-1/), [Heart Rate Service](https://www.bluetooth.com/wp-content/uploads/Files/Specification/HTML/HRS_v1.0/out/en/index-en.html), [Zwift Click Handler](https://github.com/jat255/zwift_click_handling), [Zwiftboard](https://github.com/thomaschampagne/zwiftboard), [BikeControl](https://github.com/OpenBikeControl/bikecontrol) and the [Garmin FIT activity profile](https://developer.garmin.com/fit/file-types/activity/). openballern is independent of the device manufacturers and training platforms.
