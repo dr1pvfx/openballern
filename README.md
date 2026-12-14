@@ -205,13 +205,13 @@ The native game and Go server run independently. A server hosts the [landing pag
 | Control | Action |
 | --- | --- |
 | E | Switch between gears and ERG during a free ride |
+| Hold K, Click v2 A, or Click v1 + and − together | Push to talk when proximity voice chat is on |
 | Click + / −, arrow keys, or + / − | Shift gears, adjust free-ride ERG by 5 W or change workout intensity by 5 percentage points |
 | Space | Pause or resume |
 | Esc | End and release an active Bluetooth ride, including while its menu is open. Before a ride, return to **Ride setup**. |
 | F or checkered flag | Finish the ride and save real ride data |
 | M / D | Ride menu / devices |
 | R / L | Choose a world in the development demo / open Multiplayer |
-| Hold K | Push to talk when proximity voice chat is on |
 | J | Friends, live joins and scheduled rides |
 | I / V | Choose GPX or free roam in the development demo / toggle the live map on a Real Life ride |
 | P / G | Career / Garage |

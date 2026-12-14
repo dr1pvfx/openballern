@@ -49,6 +49,16 @@ The optional `-site` points to a real directory containing only public files. Co
 
 For local downloads place `openballern-macOS-arm64.zip` at the site root. Publish a finished archive by atomic rename to that exact filename. `GET` and `HEAD` on `/download` support HTTP byte ranges. With no local archive they redirect to the matching asset on GitHub release `v0.1.5-alpha.6`. Update the fallback tag in `site.go` before shipping a new release. The service opens its site root once, so restart after replacing the directory itself.
 
+### Optional LiveKit voice and video
+
+Run LiveKit alongside the game server using the [deployment instructions](../deploy/README.md). Set `LIVEKIT_URL` to the public WSS origin, such as `wss://voice.example.org`, and set the matching `LIVEKIT_API_KEY` and `LIVEKIT_API_SECRET` on the Go service. Use a dedicated secret of at least 32 bytes. Keep the secret outside the site and client. For local development only, loopback accepts `ws://127.0.0.1:7880` and a development key pair. Unset all three to disable the feature. Partial or invalid settings disable voice and produce a startup warning. The ride service continues to run.
+
+The [ride protocol](../Multiplayer.md#proximity-voice-and-video) issues [LiveKit join tickets](https://docs.livekit.io/frontends/reference/tokens-grants/) over an authorized ride socket, including guest sockets. A random media room belongs to one active world and room code and is discarded when the last ride socket leaves. The Go service sends consenting clients the current media identities of riders within 50 metres. The clients use this list for publication permissions and selective subscriptions. LiveKit handles the media traffic. The ride database stores no tickets, media or voice settings.
+
+Proximity follows rider-reported distance. A modified client can misreport its position and nearby riders can record what they receive. Other LiveKit participants in the same room can see opaque participant and track metadata. Use scheduled rooms to limit ride membership. Monitor media capacity independently of the game's socket limits.
+
+See [local media and blocking tests](../Multiplayer.md#local-voice-and-block-tests).
+
 ### Account email
 
 The service reads the encrypted mail login through [systemd credentials](../deploy/README.md#account-email). It rejects plaintext SMTP login variables. Keep the service identity separate from the recovery key. Only the following non-secret settings may be overridden in the unit.
@@ -179,7 +189,8 @@ For PostgreSQL and file recovery see the [snapshot guide](../deploy/POSTGRES-REC
 | HTTP | 128 concurrent short requests, at most 24 archive downloads. The health endpoint stays separate |
 | Designs | 4 equipment changes per connection, refill 1 every 2 seconds. Withdrawing a design is always allowed |
 | Input | 2 KiB account JSON, 8 KiB socket messages including optional design data, burst of 24 socket messages then 12 per second |
-| Backpressure | One snapshot and four cheers queued per rider, four-second write deadline |
+| Backpressure | One snapshot and four notices (cheers or media tickets) queued per rider, four-second write deadline |
+| Media tickets | Burst of 2 per ride socket, refill 1 every 5 seconds. Excess requests are ignored |
 | Heartbeat | Ping every 15 seconds, remove after 32 seconds without a tick |
 | Cheers | At most one per sender every two seconds, same world and room within 400 metres |
 
