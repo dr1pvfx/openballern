@@ -41,15 +41,6 @@ struct Garage: View {
     private var editedBody: RiderBody { measurements.previewBody ?? rider.body }
     private var pages: [String] { section.groups }
 
-    private var dragPreview: String? {
-        var preview = rider
-        guard measurements.apply(to: &preview) else { return nil }
-        preview.kit = draft
-        let model = SpeedModel(rider: preview, source: game.source)
-        let source = preview.speedSettings?.cda == nil ? "Estimated" : "Manual"
-        return String(format: "%@ CdA %.3f m² · %@", source, model.cda, model.position.rawValue)
-    }
-
     init(game: Game, showBikes: Bool = false, initial: DesignSection? = nil, page: String? = nil) {
         self.game = game
         self.audio = game.bikeAudio
@@ -65,12 +56,13 @@ struct Garage: View {
     }
 
     var body: some View {
+        let preview = section == .jersey ? nil : RideSetupPreview(rider, source: game.source, body: measurements, kit: draft)
         VStack(spacing:16) {
             header
             GeometryReader { geo in
                 HStack(spacing:20) {
-                    stage
-                    controls.frame(width:min(494,max(406,geo.size.width*0.43)))
+                    stage(preview)
+                    controls(preview).frame(width:min(494,max(406,geo.size.width*0.43)))
                 }
             }
             footer
@@ -113,6 +105,8 @@ struct Garage: View {
                             .background(item == section ? Paint.mint : Color.clear,in:RoundedRectangle(cornerRadius:10))
                             .contentShape(Rectangle())
                     }.buttonStyle(.plain).accessibilityAddTraits(item == section ? .isSelected : [])
+                        .help(item == .bike ? "Choose a bike and compare parts for the next ride." :
+                              item == .rider ? "Edit measurements, build and appearance." : "Customize jersey colours, graphics and logos.")
                 }
             }.padding(4).background(Paint.ink.opacity(0.7),in:RoundedRectangle(cornerRadius:14))
             Spacer(minLength:0)
@@ -153,7 +147,7 @@ struct Garage: View {
         return [.full,.frame,.drive,.bars,.front,.rear]
     }
 
-    private var stage: some View {
+    private func stage(_ preview: RideSetupPreview?) -> some View {
         VStack(spacing:10) {
             GeometryReader { geo in
                 let size = geo.size
@@ -188,11 +182,6 @@ struct Garage: View {
                                 }.buttonStyle(.plain)
                             }
                         }
-                        if section == .rider && group == "Body", let dragPreview {
-                            Label(dragPreview, systemImage: "wind").studioLabel()
-                                .help("Next ride’s drag area. Clear the CdA field in Speed model for automatic estimates.")
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                        }
                         Spacer()
                         HStack {
                             IconButton(icon:"arrow.uturn.left",label:"Rotate left",size:34) { rotation -= .pi/4 }
@@ -223,6 +212,15 @@ struct Garage: View {
                     }.padding(14)
                 }.clipShape(RoundedRectangle(cornerRadius:18))
             }
+            if section != .jersey {
+                if let preview {
+                    RideSetupSummary(preview: preview)
+                } else {
+                    Button("Check Rider → Body to preview weight and drag") { section = .rider; select("Body") }
+                        .buttonStyle(.plain).foregroundStyle(Paint.gold).frame(maxWidth: .infinity)
+                        .frame(height: 76).tile()
+                }
+            }
             HStack(spacing:6) {
                 ForEach(shots,id:\.self) { shot in
                     Button { focus = shot } label: {
@@ -235,12 +233,23 @@ struct Garage: View {
         }
     }
 
-    private var controls: some View {
+    private func pageTitle(_ item: String) -> String {
+        switch item {
+        case "Frames": "Bikes"
+        case "Frame": "Paint & fork"
+        case "Drive": "Drivetrain"
+        case "Gear": "Luggage & gear"
+        case "Extras": "Aero extras"
+        default: item
+        }
+    }
+
+    private func controls(_ preview: RideSetupPreview?) -> some View {
         VStack(alignment:.leading,spacing:12) {
             LazyVGrid(columns:Array(repeating:GridItem(.flexible(),spacing:5),count:section == .jersey ? 5 : 3),spacing:5) {
                 ForEach(pages,id:\.self) { item in
                     Button { select(item) } label: {
-                        Text(item == "Frames" ? "Bikes" : item == "Frame" ? "Paint & fork" : item).font(.system(size:13,weight:.semibold)).lineLimit(1).minimumScaleFactor(0.85)
+                        Text(pageTitle(item)).font(.system(size:13,weight:.semibold)).lineLimit(1).minimumScaleFactor(0.85)
                             .foregroundStyle(group == item ? .white : Paint.dim)
                             .frame(maxWidth:.infinity).frame(height:33).tile(group == item)
                     }.buttonStyle(.plain).accessibilityAddTraits(group == item ? .isSelected : [])
@@ -250,7 +259,7 @@ struct Garage: View {
                 BikeSelector(draft:$editor.draft, level:level, distance:game.progress.distance)
             } else if group == "Extras" {
                 ScrollView {
-                    BikeCatalogueControls(kit:$editor.draft, level:level)
+                    BikeCatalogueControls(kit: $editor.draft, level: level, model: preview?.model)
                 }.scrollBounceBehavior(.basedOnSize)
             } else {
                 let fields = group == "Originals" ? DesignCatalog.base[section.rawValue].filter { $0.group != "Frames" }
@@ -270,15 +279,18 @@ struct Garage: View {
                                 : "Crankset, derailleur and cassette selections override the groupset. Reset each part to follow the groupset."
                             Text(text).font(.system(size:12)).foregroundStyle(Paint.dim).padding(.vertical,8)
                         }
-                        if group == "Cosmetics" {
+                        if group == "Cosmetics" || group == "Decals" {
                             Text("Appearance only").font(.system(size:12)).foregroundStyle(Paint.dim).padding(.vertical,8)
                         }
                         if group == "Hubs" {
                             HubAudition(kit:$editor.draft,audio:audio,level:level).padding(.bottom,5)
                         }
-                        ForEach(fields.filter { $0.key != "hubs" }) { field in
-                            DesignRow(field:field,kit:$editor.draft,level:level)
-                            Divider().opacity(0.6)
+                        let rows = fields.filter { $0.key != "hubs" }
+                        if section == .bike && rows.contains(where: { $0.rideEffect != nil }) {
+                            designRows(rows.filter { $0.rideEffect != nil }, title: "RIDE PERFORMANCE")
+                            designRows(rows.filter { $0.rideEffect == nil }, title: "APPEARANCE")
+                        } else {
+                            designRows(rows)
                         }
                         if group == "Originals" {
                             Text("Classic finishes and level rewards. Choosing one replaces the corresponding custom option.")
@@ -288,6 +300,16 @@ struct Garage: View {
                 }.scrollBounceBehavior(.basedOnSize).id(section.title+group)
             }
         }.frame(maxHeight:.infinity,alignment:.top)
+    }
+
+    @ViewBuilder private func designRows(_ fields: [DesignField], title: String? = nil) -> some View {
+        if let title, !fields.isEmpty {
+            Text(title).captionStyle().padding(.top, 12)
+        }
+        ForEach(fields) { field in
+            DesignRow(field: field, kit: $editor.draft, level: level)
+            Divider().opacity(0.6)
+        }
     }
 
     private var footer: some View {
