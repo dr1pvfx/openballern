@@ -6,12 +6,21 @@ private typealias Cover = RealSceneryTerrain.Cover
 /// Keep surveyed positions and dimensions distinct from inferred canopy
 /// within a mapped area. No changes to the rider's collision surface.
 private struct Tree {
-    enum Source: Int { case measured, point, row, orchard, cover }
+    enum Source: Int { case measured, point, survey, row, orchard, cover }
     let p: SceneryPoint
     let source: Source
     let height, radius: Float?
     let needle: Bool?
     let evergreen: Bool
+
+    init(_ p: SceneryPoint, canopy: SurveyDetails.Canopy) {
+        self.p = p
+        source = .survey
+        height = canopy.height
+        radius = canopy.diameter*0.5
+        needle = nil
+        evergreen = false
+    }
 
     init(_ p: SceneryPoint, _ source: Source, _ tags: [String:String] = [:]) {
         self.p = p
@@ -216,11 +225,28 @@ extension RealSceneryDetails {
         }
     }
 
-    func vegetation(_ items: [RealMapFeature],into m: inout WorldMesh) {
+    func vegetation(_ items: [RealMapFeature],surveys: [SurveyDetails] = [],into m: inout WorldMesh) {
         var trees = [Tree](), plants = [Plant]()
         for item in items where item.isMappedTree {
             if trees.count >= 8192 { break }
             if length_squared(item.lo-rider) < 255*255 { trees.append(Tree(item.lo,.point,item.tags)) }
+        }
+        // A canopy center is less precise than a mapped trunk. Draw mapped
+        // points first, then let the same spacing index suppress nearby rows
+        // and random cover. Cull in tile space before projecting measurements.
+        if !surveys.isEmpty {
+            let fix = land.track.map.unproject(rider,elevation:0)
+            let tile = RealTileID.position(fix,zoom:14)
+            let radius = 265 / RealTileID.width(at:fix.latitude,zoom:14)
+            for survey in surveys {
+                var center = tile-SceneryPoint(Double(survey.id.x),Double(survey.id.y))
+                center.x = center.x.remainder(dividingBy:16384)
+                for canopy in survey.trees where length_squared(canopy.position-center) < radius*radius {
+                    if trees.count >= 8192 { break }
+                    let p = survey.id.project(canopy.position,track:land.track)
+                    if length_squared(p-rider) < 255*255 { trees.append(Tree(p,canopy:canopy)) }
+                }
+            }
         }
         for item in items where item.layer == "vegetation" && item.kind == 2 {
             guard !Task.isCancelled else { return }
