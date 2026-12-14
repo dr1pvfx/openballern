@@ -91,4 +91,63 @@ final class RideSetupTests: XCTestCase {
             }
         }
     }
+
+    func testPostureSavingsUseTheEquippedPositionAndScaleWithSpeed() throws {
+        let rider = Rider(speedSettings: SpeedSettings(position: .hoods), kit: .standard)
+        let preview = try XCTUnwrap(RideSetupPreview(rider, source: .bluetooth, settings: SpeedSettings(position: .drops)))
+        let fast = RideSetupComparison(preview, kmh: 40, grade: 0)
+        let slow = RideSetupComparison(preview, kmh: 20, grade: 0)
+        XCTAssertEqual(fast.massChange, 0)
+        XCTAssertEqual(fast.dragChange, -0.03, accuracy: 1e-10)
+        XCTAssertEqual(fast.wattsSaved, 0.5 * RoadAir.standard.density * 0.03 * pow(40 / 3.6, 3), accuracy: 1e-8)
+        XCTAssertEqual(fast.wattsSaved, 8 * slow.wattsSaved, accuracy: 1e-8)
+        XCTAssertTrue(fast.powerLabel.contains("saved"))
+    }
+
+    func testLuggageCostsMoreUphillAndEquippingResetsTheComparison() throws {
+        let kit = try DesignCatalog.applying(["bag": "None"], to: .standard)
+        let loaded = try DesignCatalog.applying(["bag": "Panniers"], to: kit)
+        let preview = try XCTUnwrap(RideSetupPreview(Rider(kit: kit), source: .bluetooth, kit: loaded))
+        let flat = RideSetupComparison(preview, kmh: 25, grade: 0)
+        let climb = RideSetupComparison(preview, kmh: 25, grade: 8)
+        XCTAssertEqual(flat.massChange, 2.5, accuracy: 1e-10)
+        XCTAssertEqual(flat.dragChange, 0)
+        XCTAssertLessThan(flat.wattsSaved, 0)
+        XCTAssertLessThan(climb.wattsSaved, flat.wattsSaved)
+        XCTAssertTrue(climb.powerLabel.contains("more"))
+        let equipped = try XCTUnwrap(RideSetupPreview(Rider(kit: loaded), source: .bluetooth, kit: loaded))
+        let same = RideSetupComparison(equipped, kmh: 25, grade: 8)
+        XCTAssertEqual(same.massChange, 0)
+        XCTAssertEqual(same.wattsSaved, 0)
+        XCTAssertEqual(same.powerLabel, "0 W change")
+    }
+
+    func testSameRoadAndMeterWithDifferentBikesAndTyres() throws {
+        let rider = Rider(kit: .standard)
+        let settings = SpeedSettings(surface: .hardpack, meter: .crank)
+        let unchanged = try XCTUnwrap(RideSetupPreview(rider, source: .bluetooth, settings: settings))
+        XCTAssertEqual(RideSetupComparison(unchanged, kmh: 35, grade: 5).wattsSaved, 0)
+        var single = RiderKit.standard
+        single.select(.muellrad)
+        let preview = try XCTUnwrap(RideSetupPreview(rider, source: .bluetooth, kit: single, settings: settings))
+        let change = RideSetupComparison(preview, kmh: 35, grade: 5)
+        XCTAssertNotEqual(preview.model.efficiency, preview.equipped.efficiency)
+        XCTAssertEqual(preview.equipped.surface, .hardpack)
+        XCTAssertEqual(preview.equipped.meter, .crank)
+        XCTAssertEqual(preview.model.steadySpeed(watts: change.previewWatts, grade: 5) * 3.6, 35, accuracy: 1e-8)
+        XCTAssertEqual(preview.equipped.steadySpeed(watts: change.equippedWatts, grade: 5) * 3.6, 35, accuracy: 1e-8)
+    }
+
+    func testCalibrationPinsPartsButCanopyStillAddsDrag() throws {
+        let rider = Rider(speedSettings: SpeedSettings(bikeKg: 8, cda: 0.28, crr: 0.004), kit: .standard)
+        let kit = try DesignCatalog.applying(["bars": "Flat", "tyres": "Veldran Road 28", "bag": "Panniers"], to: .standard)
+        let pinned = try XCTUnwrap(RideSetupPreview(rider, source: .demo, kit: kit))
+        XCTAssertEqual(RideSetupComparison(pinned, kmh: 35, grade: 0).wattsSaved, 0)
+        let canopy = try DesignCatalog.applying(["windbreakDiameter": "45"], to: kit)
+        let preview = try XCTUnwrap(RideSetupPreview(rider, source: .demo, kit: canopy))
+        let change = RideSetupComparison(preview, kmh: 35, grade: 0)
+        XCTAssertEqual(change.dragChange, canopy.windbreak.dragArea, accuracy: 1e-10)
+        let loss = preview.model.load(grade: 0).windbreakWatts(at: 35 / 3.6)
+        XCTAssertEqual(change.wattsSaved, -loss / preview.model.efficiency, accuracy: 1e-8)
+    }
 }
