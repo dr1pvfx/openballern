@@ -1,9 +1,18 @@
+#if os(macOS)
 import AppKit
+#else
+import UIKit
+#endif
 import Combine
 import UniformTypeIdentifiers
 
 enum Panel: String, CaseIterable {
-    case setup = "Ride setup", devices = "Devices", workouts = "Builder", riders = "Riders", friends = "Friends", history = "History", coach = "AI Trainer"
+    case setup = "Ride setup", devices = "Devices", workouts = "Builder", riders = "Riders", friends = "Friends", history = "History"
+    #if os(iOS)
+    case coach = "Coach"
+    #else
+    case coach = "AI Trainer"
+    #endif
     case speed = "Speed model"
     case career = "Career", worlds = "Worlds", online = "Online", realLife = "Real Life"
     var icon: String {
@@ -147,7 +156,9 @@ final class Game: ObservableObject {
     let strava = StravaLogin()
     let coach: Trainer
     let bikeAudio: BikeAudio
+    #if os(macOS)
     let desktopSettings: DesktopSettings
+    #endif
     @Published var startOnDesktop = false
     @Published var desktopActive = false {
         didSet { if desktopActive { horn.stop(); online.voice.stop() } }
@@ -250,7 +261,7 @@ final class Game: ObservableObject {
 
     init(previewOnly: Bool = false, previewLibrary: Library? = nil, previewDemo: Bool = true, previewOnline: Multiplayer? = nil) {
         self.previewOnly = previewOnly
-        #if DEBUG
+        #if DEBUG || os(iOS)
         let allowsDemoRides = !previewOnly || previewDemo
         #else
         // In-memory fixtures can still exercise simulated rides in release-mode tests.
@@ -262,7 +273,9 @@ final class Game: ObservableObject {
         online = previewOnly ? (previewOnline ?? Multiplayer()) : Multiplayer()
         coach = Trainer(speechAllowed: !previewOnly)
         bikeAudio = BikeAudio(defaults:previewOnly ? nil : .standard, playable:!previewOnly)
+        #if os(macOS)
         desktopSettings = DesktopSettings(defaults: previewOnly ? nil : .standard)
+        #endif
         canWrite = !previewOnly
         var error: String?
         do { library = previewOnly ? (previewLibrary ?? Library()) : try Library.load() }
@@ -275,7 +288,11 @@ final class Game: ObservableObject {
         world = course
         ride = Ride(rider: library.rider, source: input, mode: .free, world: course)
         problem = error
+        #if os(macOS)
         panel = allowsDemoRides ? nil : .setup
+        #else
+        panel = .setup
+        #endif
         online.selectProfile(library.active, defaults: previewOnly ? nil : .standard)
         devices.talkEnabled = { [weak self] in self?.canTalk == true }
         devices.onTalk = { [weak self] down in
@@ -341,16 +358,24 @@ final class Game: ObservableObject {
     }
 
     func startClock() {
+        guard timer == nil else { return }
         if !previewOnly {
             findRecoveredRides(onLaunch: true)
             if !recoveredRides.isEmpty { open(.history) }
+            #if os(macOS)
             sleepObserver = NSWorkspace.shared.notificationCenter.addObserver(
                 forName: NSWorkspace.willSleepNotification, object: nil, queue: .main
             ) { [weak self] _ in
                 MainActor.assumeIsolated { self?.prepareForSleep() }
             }
+            #endif
         }
-        let timer = Timer(timeInterval: 1.0 / 60, repeats: true) { [weak self] _ in
+        #if os(iOS)
+        let fps = 30.0
+        #else
+        let fps = 60.0
+        #endif
+        let timer = Timer(timeInterval: 1.0 / fps, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.tick() }
         }
         self.timer = timer
@@ -777,8 +802,12 @@ final class Game: ObservableObject {
     func garmin(_ item: RideSummary, kind: RideExportKind? = nil) {
         do {
             let url = try Library.exportFIT(item, kind:kind)
+            #if os(macOS)
             NSWorkspace.shared.activateFileViewerSelecting([url])
             NSWorkspace.shared.open(URL(string: "https://connect.garmin.com/app/import-data")!)
+            #else
+            iPadFiles.share(url)
+            #endif
         } catch { problem = error.localizedDescription }
     }
 
@@ -809,12 +838,25 @@ final class Game: ObservableObject {
         }
         if active && backup.needsPause(ride) {
             if autosaveProblem == nil {
-                autosaveProblem = "Ride paused while the Mac finishes writing the local backup."
+                autosaveProblem = "Ride paused while the device finishes writing the local backup."
                 problem = autosaveProblem
             }
             pause()
         }
     }
+
+    #if os(iOS)
+    func interruptRide() {
+        online.voice.stop()
+        coach.stopPreview()
+        if active && !preview { pause() }
+        if panel != nil && !preview { wasPaused = true }
+        checkpointRide(flush: true)
+        devices.interruptControl()
+        bikeAudio.stop()
+        horn.stop()
+    }
+    #endif
 
     private func prepareForSleep() {
         guard let backup = backupForRide() else { return }
@@ -826,7 +868,7 @@ final class Game: ObservableObject {
     }
 
     private func showAutosaveProblem(_ error: Error) {
-        let note = "Ride autosave couldn’t write to this Mac. " + error.localizedDescription
+        let note = "Ride autosave couldn’t write to this device. " + error.localizedDescription
         autosaveProblem = note
         problem = note
     }
@@ -915,12 +957,21 @@ final class Game: ObservableObject {
             problem = "Couldn’t create the FIT file."
             return
         }
+        #if os(macOS)
         let panel = NSSavePanel()
         panel.allowedContentTypes = [UTType(filenameExtension: "fit") ?? .data]
         panel.nameFieldStringValue = "Recovered ride.fit"
         guard panel.runModal() == .OK, let url = panel.url else { return }
         do { try data.write(to: url, options: .atomic) }
         catch { problem = "Couldn’t save the FIT file. " + error.localizedDescription }
+        #else
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("Recovered-\(summary.id).fit")
+        do {
+            try data.write(to: url, options: .atomic)
+            iPadFiles.share(url)
+        }
+        catch { problem = "Couldn’t save the FIT file. " + error.localizedDescription }
+        #endif
     }
 
     private func save() {
@@ -930,7 +981,9 @@ final class Game: ObservableObject {
     }
 
     func shutdown() {
+        #if os(macOS)
         if let sleepObserver { NSWorkspace.shared.notificationCenter.removeObserver(sleepObserver) }
+        #endif
         prepareForSleep()
         stopEarth()
         horn.stop()

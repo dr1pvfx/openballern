@@ -75,10 +75,14 @@ enum StudioFocus: String, CaseIterable {
     private var image: NSImage?
 
     func snapshot(kit: RiderKit, angle: Double, bikeOnly: Bool, focus: StudioFocus, aspect: CGFloat = 1, body: RiderBody = .standard) -> NSImage {
-        let size = NSSize(width:1050,height:round(1050/aspect))
+        let size = CGSize(width:1050,height:round(1050/aspect))
         if let image, image.size == size, scene.kit == kit, scene.garageAzimuth == angle,
            scene.riderBody == body, scene.bikeOnly == bikeOnly, scene.studioFocus == focus { return image }
+        #if os(macOS)
         scene.setFrameSize(size)
+        #else
+        scene.frame.size = size
+        #endif
         scene.configure(kit: kit, body: body, bikeOnly: bikeOnly)
         scene.garageAzimuth = angle
         scene.studioFocus = focus
@@ -92,14 +96,22 @@ enum StudioFocus: String, CaseIterable {
         let focus: StudioFocus = view == "jersey" ? .jersey : view == "rider" ? .head : .full
         let angle = view == "jersey" ? 0.08 : view == "rider" ? 2.58 : 1.52
         let image = snapshot(kit:kit, angle:angle, bikeOnly:view == "bike", focus:focus, body:body)
+        #if os(macOS)
         guard let data = image.tiffRepresentation else { return nil }
         return NSBitmapImageRep(data:data)?.representation(using:.png,properties:[:])
+        #else
+        return image.pngData()
+        #endif
     }
 }
 
 /// The interactive editor draws straight to a Metal layer. Readback is only
 /// needed for static exports and deterministic offscreen previews.
-struct StudioViewport: NSViewRepresentable {
+#if os(macOS)
+typealias RideViewport = NSViewRepresentable
+#endif
+
+struct StudioViewport: RideViewport {
     let kit: RiderKit
     let riderBody: RiderBody
     let angle: Double
@@ -112,7 +124,9 @@ struct StudioViewport: NSViewRepresentable {
     func makeNSView(context: Context) -> RideSceneView {
         let scene = RideSceneView(frame: .init(x: 0, y: 0, width: 640, height: 540))
         scene.cameraMode = 3
+        #if os(macOS)
         scene.preferredFramesPerSecond = 60
+        #endif
         return scene
     }
 

@@ -117,7 +117,7 @@ struct CompanionPane: View {
                 if rider == Rider(id:rider.id), !game.library.history.contains(where:{ $0.riderID == rider.id }) {
                     apply(data, profile:true, garage:true, workouts:true)
                 } else {
-                    confirm("Apply the website profile and kit to \(rider.name) on this Mac? This replaces matching settings and adds new workouts. Existing workouts, saved looks and history stay intact.") {
+                    confirm("Apply the website profile and kit to \(rider.name) on this device? This replaces matching settings and adds new workouts. Existing workouts, saved looks and history stay intact.") {
                         apply(data, profile:true, garage:true, workouts:true)
                     }
                 }
@@ -125,7 +125,7 @@ struct CompanionPane: View {
         }.padding(13).tile()
         HStack {
             VStack(alignment:.leading, spacing:3) {
-                Text("On this Mac").font(.headline)
+                Text("On this device").font(.headline)
                 Text(local.description).lineLimit(1)
                 Text((rider.kit ?? .standard).model.name).foregroundStyle(Paint.dim)
             }
@@ -133,7 +133,7 @@ struct CompanionPane: View {
             VStack(alignment:.trailing, spacing:7) {
                 HStack {
                     Button("Use web profile") {
-                        confirm("Replace \(rider.name)’s measurements, FTP, display name, goal, world and traffic settings on this Mac?") {
+                        confirm("Replace \(rider.name)’s measurements, FTP, display name, goal, world and traffic settings on this device?") {
                             apply(data, profile:true, garage:false)
                         }
                     }.disabled(data.profile == nil)
@@ -146,7 +146,7 @@ struct CompanionPane: View {
                 }
                 HStack {
                     Button("Equip web kit") {
-                        confirm("Replace \(rider.name)’s equipped kit on this Mac? Saved looks stay available in Garage.") {
+                        confirm("Replace \(rider.name)’s equipped kit on this device? Saved looks stay available in Garage.") {
                             apply(data, profile:false, garage:true)
                         }
                     }.disabled(data.garage == nil)
@@ -171,17 +171,17 @@ struct CompanionPane: View {
         do {
             let next = try data.setup(for:rider, level:game.progress.level, profile:profile, garage:garage)
             if game.saveRider(next, addingWorkouts:workouts ? data.workouts : []) {
-                status = "Applied to \(next.name) on this Mac."
+                status = "Applied to \(next.name) on this device."
             }
         } catch { status = error.localizedDescription }
     }
 
     @ViewBuilder private func workouts(_ data: CompanionLibrary) -> some View {
         Text("WEBSITE WORKOUTS").captionStyle()
-        if data.workouts.isEmpty { Text("Create an interval workout online or send one from this Mac.").foregroundStyle(Paint.dim) }
+        if data.workouts.isEmpty { Text("Create an interval workout online or send one from this device.").foregroundStyle(Paint.dim) }
         ForEach(data.workouts) { workout in
             workoutRow(workout) {
-                Button("Use on Mac") { prepare(workout, data:data) }.buttonStyle(Press(accent:true, small:true))
+                Button("Use on device") { prepare(workout, data:data) }.buttonStyle(Press(accent:true, small:true))
             }
         }
         Text("CUSTOM WORKOUTS ON THIS MAC").captionStyle().padding(.top,5)
@@ -269,7 +269,7 @@ struct CompanionPane: View {
             }
         }
         if let workout, let local = game.library.workouts.first(where:{ $0.id == workout.id }), local != workout {
-            confirm("Replace \(local.name) on this Mac with the website version?", action:choose)
+            confirm("Replace \(local.name) on this device with the website version?", action:choose)
         } else { choose() }
     }
 

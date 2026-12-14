@@ -3,6 +3,24 @@ import XCTest
 
 final class RoamControlsTests: XCTestCase {
     @MainActor
+    func testMultiTouchAndInterruption() async {
+        let controls = RoamControls()
+        controls.touch(.left, down: true)
+        controls.touch(.brake, down: true)
+        XCTAssertEqual(controls.sample().steer, -1)
+        XCTAssertEqual(controls.sample().brake, 1)
+        controls.touch(.right, down: true)
+        XCTAssertEqual(controls.sample().steer, 0)
+        controls.touch(.left, down: false)
+        XCTAssertEqual(controls.sample().steer, 1)
+        controls.focused = false
+        controls.touch(.right, down: true)
+        controls.focused = true
+        XCTAssertEqual(controls.sample().steer, 0)
+        XCTAssertEqual(controls.sample().brake, 0)
+    }
+
+    @MainActor
     func testClickRemainsAShifterOnGPXAndSteersOnlyInActiveRoam() async throws {
         let game = Game(previewOnly: true)
         let controls = game.roamControls

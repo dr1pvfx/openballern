@@ -76,8 +76,12 @@ struct RoamSteeringHUD: View {
     private var instructions: String {
         if game.preview { return "Open Ride menu to start steering." }
         if !game.canSteer { return "Steering paused" }
+        #if os(macOS)
         if game.roamControls.clickSteering { return "Click − / + steers   ·   X brakes   ·   ↑ ↓ shift" }
         if game.roamControls.controllerName != nil { return "Stick or D-pad steers  ·  Trigger brakes" }
         return "← → or A / D steer   ·   X brakes   ·   ↑ ↓ shift"
+        #else
+        return "Hold ← or → to steer  ·  Hold the hand to brake"
+        #endif
     }
 }

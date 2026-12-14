@@ -189,7 +189,7 @@ final class Multiplayer: ObservableObject {
                 self?.uploadStatus = "Latest ride saved to your website."
             } catch {
                 guard self?.generation == current else { return }
-                self?.uploadStatus = "Upload failed. Your ride is on this Mac. Retry below."
+                self?.uploadStatus = "Upload failed. Your ride is on this device. Retry below."
             }
         }
     }

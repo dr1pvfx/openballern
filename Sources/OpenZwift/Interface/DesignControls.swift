@@ -114,8 +114,14 @@ struct DesignRow: View {
             }
             Spacer(minLength:0)
             ColorPicker(field.label,selection:Binding(get:{ RiderKit.color(rgb) },set:{ next in
+                #if os(macOS)
                 guard let c = NSColor(next).usingColorSpace(.sRGB) else { return }
                 let bytes = [c.redComponent,c.greenComponent,c.blueComponent].map { min(255,max(0,Int(($0*255).rounded()))) }
+                #else
+                var red: CGFloat = 0, green: CGFloat = 0, blue: CGFloat = 0
+                guard UIColor(next).getRed(&red, green: &green, blue: &blue, alpha: nil) else { return }
+                let bytes = [red, green, blue].map { min(255, max(0, Int(($0 * 255).rounded()))) }
+                #endif
                 apply(String(format:"#%02X%02X%02X",bytes[0],bytes[1],bytes[2]))
             }), supportsOpacity:false).labelsHidden().frame(width:31)
             Button {

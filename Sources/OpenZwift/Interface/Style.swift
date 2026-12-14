@@ -129,3 +129,26 @@ struct BlockGraph: View {
         }
     }
 }
+
+extension View {
+    /// Allow room for the wide route and trainer editors on iPad.
+    @ViewBuilder
+    func rideSheet<Item: Identifiable, Content: View>(
+        item: Binding<Item?>, onDismiss: (() -> Void)? = nil,
+        @ViewBuilder content: @escaping (Item) -> Content
+    ) -> some View {
+        #if os(iOS)
+        fullScreenCover(item: item, onDismiss: onDismiss) { value in
+            ZStack {
+                Paint.ink.ignoresSafeArea()
+                ScrollView([.horizontal, .vertical]) {
+                    content(value)
+                }.scrollBounceBehavior(.basedOnSize)
+                    .defaultScrollAnchor(.center)
+            }.preferredColorScheme(.dark)
+        }
+        #else
+        sheet(item: item, onDismiss: onDismiss, content: content)
+        #endif
+    }
+}

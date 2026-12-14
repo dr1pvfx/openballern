@@ -87,7 +87,7 @@ struct DevicesPane: View {
                     .help("Pair a trainer and finish any active ride to calibrate virtual shifting.")
             }
         }.font(.system(size: 14))
-            .sheet(item: $sheet) { sheet in
+            .rideSheet(item: $sheet) { sheet in
                 switch sheet {
                 case .hardwareSupport:
                     HardwareSupportPane(online: game.online, devices: devices)

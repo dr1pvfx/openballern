@@ -1,4 +1,8 @@
+#if os(macOS)
 import AppKit
+#else
+import UIKit
+#endif
 import Network
 import Security
 
@@ -17,7 +21,7 @@ enum StravaLoginError: LocalizedError {
         case .disconnected: return "Connect Strava for this rider first."
         case .network: return "Couldn’t reach Strava. Check your internet connection and retry."
         case .rejected: return "Strava rejected the sign-in. Check the client ID and secret, then reconnect."
-        case .keychain: return "Couldn’t access the macOS Keychain. Check your login keychain and try again."
+        case .keychain: return "Couldn’t access Keychain. Unlock your device and try again."
         }
     }
 }
@@ -120,7 +124,11 @@ final class StravaLogin {
     private var refreshes: [UUID: Task<String, Error>] = [:]
 
     convenience init() {
+        #if os(macOS)
         self.init(store: StravaKeychain(), open: { NSWorkspace.shared.open($0) }, send: StravaTokenTransport.send)
+        #else
+        self.init(store: StravaKeychain(), open: iPadFiles.authorize, send: StravaTokenTransport.send)
+        #endif
     }
 
     init(store: StravaCredentialStore, open: @escaping (URL) -> Bool,
@@ -142,6 +150,9 @@ final class StravaLogin {
         let task = Task {
             try Task.checkCancellation()
             let callback = try StravaCallback()
+            #if os(iOS)
+            defer { iPadFiles.closeAuthorization() }
+            #endif
             let code = try await callback.authorize(clientID: id, open: open)
             try Task.checkCancellation()
             _ = try await exchange(rider, clientID: id, secret: key, code: code, refresh: nil)

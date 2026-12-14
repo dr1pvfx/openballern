@@ -8,14 +8,14 @@ struct TrainerPane: View {
             HStack(spacing: 13) {
                 Image(systemName: "waveform.circle.fill").font(.system(size: 35)).foregroundStyle(Paint.mint)
                 VStack(alignment: .leading, spacing: 3) {
-                    Text("AI Trainer").font(.system(size: 21, weight: .heavy, design: .rounded))
+                    Text(Panel.coach.rawValue).font(.system(size: 21, weight: .heavy, design: .rounded))
                     Text(coach.enabled ? "Coaching turns off when this ride ends." : "Turn on coaching for this ride only.")
                         .foregroundStyle(Paint.dim)
                 }
                 Spacer()
                 Text(coach.enabled ? coach.status : "Coaching off")
                     .fontWeight(.medium).foregroundStyle(coach.enabled ? Paint.mint : Paint.dim)
-                Toggle("Enable AI Trainer", isOn: $coach.enabled).labelsHidden().toggleStyle(.switch)
+                Toggle("Enable Coach", isOn: $coach.enabled).labelsHidden().toggleStyle(.switch)
             }.padding(.horizontal, 16).frame(height: 74).tile(coach.enabled)
             HStack(spacing: 12) {
                 coaching
@@ -28,15 +28,27 @@ struct TrainerPane: View {
 
     private var coaching: some View {
         VStack(alignment: .leading, spacing: 9) {
+            #if os(macOS)
             Toggle("Automatic Codex cues", isOn: $coach.automatic).fontWeight(.bold)
+            #else
+            Toggle("Automatic cues", isOn: $coach.automatic).fontWeight(.bold)
+            #endif
             Picker("Check every", selection: $coach.minutes) {
                 ForEach([2,3,5], id: \.self) { Text("\($0) min").tag($0) }
             }.pickerStyle(.segmented).disabled(!coach.automatic)
+            #if os(macOS)
             copy("After 30 seconds, the signed-in Codex CLI sends a ride summary to OpenAI on this schedule. Uses your Codex allowance. If unavailable, you get a local tip.")
             Spacer(minLength: 0)
             Divider()
             Label("Live coaching in Codex", systemImage: "bubble.left.and.bubble.right.fill").fontWeight(.bold)
             copy("When enabled, local MCP shares power, cadence, heart rate, grade, gear, FTP, targets and five minutes of averages. Ask Codex to send a short cue.")
+            #else
+            copy("After 30 seconds, get pacing and cadence tips based on this ride. All coaching stays on your iPad.")
+            Spacer(minLength: 0)
+            Divider()
+            Label("Workout guidance", systemImage: "waveform").fontWeight(.bold)
+            copy("Turn on spoken cues to hear interval changes and targets as you ride.")
+            #endif
             Text("No trainer control or access to saved rides.")
                 .font(.system(size: 13, weight: .medium)).foregroundStyle(Paint.mint)
         }.padding(16).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).tile()
@@ -49,8 +61,8 @@ struct TrainerPane: View {
                 Spacer()
                 Toggle("Spoken cues", isOn: $coach.speechEnabled).labelsHidden().toggleStyle(.switch)
             }
-            copy("Hear coaching tips, workout targets and upcoming interval changes. Speech stays on this Mac.")
-            Text("VOICE ON THIS MAC").captionStyle()
+            copy("Hear coaching tips, workout targets and upcoming interval changes. Speech stays on this device.")
+            Text("INSTALLED VOICE").captionStyle()
             Picker("Installed voice", selection: $coach.voiceID) {
                 Text("Automatic · English").tag("")
                 ForEach(coach.voices) { Text($0.label).tag($0.id) }
@@ -79,10 +91,10 @@ struct TrainerPane: View {
 
     private var voiceStatus: String {
         if coach.voiceUnavailable { return "Check installed voices in System Settings." }
-        if !coach.enabled { return "Enable AI Trainer to preview." }
+        if !coach.enabled { return "Enable Coach to preview." }
         if !coach.speechEnabled { return "On-screen cues only." }
         if coach.volume == 0 { return "Voice muted." }
-        return coach.previewing ? "Playing on this Mac" : "Voice settings are saved."
+        return coach.previewing ? "Playing on this device" : "Voice settings are saved."
     }
 
     private func copy(_ text: String) -> some View {

@@ -66,7 +66,7 @@ struct OfflineMapSheet: View {
                 .font(.system(size: 15, weight: .bold)).foregroundStyle(Paint.mint)
             Text("Save terrain, roads, water, buildings and green spaces along the course. The game places vegetation using the available map data. No AI assistant needed.")
             if !ready {
-                Text("OpenFreeMap and Mapzen terrain on AWS receive tile numbers that reveal the route area. The GPX stays on this Mac. Live scenery and weather stay as you set them.")
+                Text("OpenFreeMap and Mapzen terrain on AWS receive tile numbers that reveal the route area. The GPX stays on this device. Live scenery and weather stay as you set them.")
                     .foregroundStyle(Paint.dim)
             }
             if let notice {
@@ -113,7 +113,7 @@ struct OfflineMapSheet: View {
             Button("Remove", role: .destructive) { start(removal: true) }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("Other routes and profiles on this Mac might need to download these tiles again. Premade maps, imported AI tiles and GPX files are kept.")
+            Text("Other routes and profiles on this device might need to download these tiles again. Premade maps, imported AI tiles and GPX files are kept.")
         }
     }
 

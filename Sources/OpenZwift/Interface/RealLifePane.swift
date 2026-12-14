@@ -116,8 +116,9 @@ struct RealLifePane: View {
         .onChange(of: gpxLive) { _, allow in
             if !allow && game.ride.roam == nil { game.liveEarth = false }
         }
+        #if os(macOS)
         .task(id: selected?.id) { await checkCoverage() }
-        .sheet(item: $survey, onDismiss: {
+        .rideSheet(item: $survey, onDismiss: {
             refresh &+= 1
             Task { await checkCoverage() }
         }) { route in
@@ -127,20 +128,21 @@ struct RealLifePane: View {
                 inspecting = true
             }
         }
-        .sheet(item: $studio, onDismiss: { refresh &+= 1 }) { route in
+        #endif
+        .rideSheet(item: $studio, onDismiss: { refresh &+= 1 }) { route in
             MapStudio(track: route, online: game.online, premade: isPremade(route), apply: { look in
                 mapStyle = look.map(RideMapLook.game)
                 inspecting = true
             }, style: mapStyle?.quality ?? .normal)
         }
-        .sheet(item: $download, onDismiss: { refresh &+= 1 }) { route in
+        .rideSheet(item: $download, onDismiss: { refresh &+= 1 }) { route in
             OfflineMapSheet(track: route) {
                 mapStyle = .game(.normal)
                 inspecting = true
             }
         }
         .onDisappear { importing?.cancel() }
-        .alert("Remove this route from this Mac?",isPresented:$confirm) {
+        .alert("Remove this route from this device?",isPresented:$confirm) {
             Button("Remove",role:.destructive) {
                 guard let t = selected, !browsingPremade, tracks.contains(t) else { return }
                 do {
@@ -153,7 +155,7 @@ struct RealLifePane: View {
                 } catch { message = error.localizedDescription }
             }
             Button("Cancel",role:.cancel) {}
-        } message: { Text("Past ride summaries and FIT files stay on this Mac, including any route maps saved with those rides.") }
+        } message: { Text("Past ride summaries and FIT files stay on this device, including any route maps saved with those rides.") }
     }
 
     private func isPremade(_ route: RealTrack) -> Bool { premade.contains { $0.covers(route) } }
@@ -172,6 +174,7 @@ struct RealLifePane: View {
 
     private var lookPicker: some View {
         HStack(spacing: 7) {
+            #if os(macOS)
             Picker("Map look", selection: Binding(get: { mapStyle == .realistic }, set: { realistic in
                 if realistic {
                     lastQuality = mapStyle?.quality
@@ -185,6 +188,9 @@ struct RealLifePane: View {
                 Text("Game").tag(false)
                 Text("Realistic").tag(true)
             }.labelsHidden().pickerStyle(.segmented)
+            #else
+            Text("Game quality").font(.caption.bold())
+            #endif
             if mapStyle == .realistic {
                 Label("Local", systemImage: "lock.fill").foregroundStyle(Paint.mint)
                     .frame(width: 96)
@@ -292,12 +298,16 @@ struct RealLifePane: View {
     }
 
     private func pick() {
+        #if os(macOS)
         let picker = NSOpenPanel()
         picker.allowedContentTypes = [UTType(filenameExtension:"gpx") ?? .xml]
         picker.canChooseDirectories = false
         picker.allowsMultipleSelection = false
         picker.prompt = "Import route"
         if picker.runModal() == .OK, let url = picker.url { read(url) }
+        #else
+        iPadFiles.pick([UTType(filenameExtension: "gpx") ?? .xml]) { read($0[0]) }
+        #endif
     }
 
     private func read(_ url: URL) {

@@ -15,7 +15,14 @@ final class RoamControls: ObservableObject {
         didSet { if !focused { reset() } }
     }
 
-    private enum Action { case left, right, brake }
+    enum Action { case left, right, brake }
+    private var touches = Set<Action>()
+
+    func touch(_ action: Action, down: Bool) {
+        if down && focused { touches.insert(action) }
+        else { touches.remove(action) }
+    }
+
     private var held: [UInt16: Action] = [:]
     private var pulse = 0, arrows = 0
     private var pulseUntil = 0.0, arrowsUntil = 0.0
@@ -38,6 +45,7 @@ final class RoamControls: ObservableObject {
 
     func reset() {
         held.removeAll()
+        touches.removeAll()
         pulseUntil = 0
         arrowsUntil = 0
         needsNeutral = true
@@ -97,9 +105,10 @@ final class RoamControls: ObservableObject {
         let time = now()
         if time < pulseUntil { steer = Double(pulse) }
         if time < arrowsUntil && arrows != 0 { steer = Double(arrows) }
-        let left = held.values.contains(.left), right = held.values.contains(.right)
+        let left = held.values.contains(.left) || touches.contains(.left)
+        let right = held.values.contains(.right) || touches.contains(.right)
         if left || right { steer = left == right ? 0 : (left ? -1 : 1) }
-        return (steer, held.values.contains(.brake) ? 1 : brake)
+        return (steer, held.values.contains(.brake) || touches.contains(.brake) ? 1 : brake)
     }
 
     struct Pad {

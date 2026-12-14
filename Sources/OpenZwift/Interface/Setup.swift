@@ -17,7 +17,7 @@ struct SetupPanel: View {
                     }
                     .font(.system(size: 13, weight: .semibold)).padding(.horizontal, 10)
                     .frame(height: 32).tile(false)
-                }.buttonStyle(.plain).help("Choose bike  ·  B").padding(.leading, 4)
+                }.buttonStyle(.plain).accessibilityLabel("Garage").help("Choose bike  ·  B").padding(.leading, 4)
                 OnlineButton(game: game, online: game.online).fixedSize()
                 Spacer(minLength: 0)
                 Button { game.openCareer() } label: {
@@ -88,13 +88,19 @@ struct SetupPanel: View {
                     Spacer()
                     Button("Back to ride") { game.close() }.buttonStyle(Press(accent: true))
                 } else if game.panel != .setup {
+                    #if os(macOS)
                     if game.allowsDemoRides { Text("Esc  ·  Back to demo").foregroundStyle(Paint.dim) }
+                    #else
+                    if game.allowsDemoRides { Button("Back to demo") { game.close() }.buttonStyle(Press()) }
+                    #endif
                     Spacer()
                     Button("Ride setup") { game.panel = .setup }.buttonStyle(Press())
                 } else {
+                    #if os(macOS)
                     Toggle("Desktop HUD", isOn: $game.startOnDesktop).toggleStyle(.switch)
                         .help("Start directly over your desktop. Use the bike in the menu bar for controls.")
                     Divider().frame(height:22)
+                    #endif
                     if game.ride.roam == nil { TrafficControls(game:game) }
                     Spacer()
                     if game.ride.roam?.ready != false && !game.trafficEnabled {
@@ -168,7 +174,7 @@ private struct SetupPane: View {
                             Button("Worlds") { game.open(.worlds) }.buttonStyle(Press(small:true)).disabled(!game.preview)
                         }
                         ProfileGraph(distance: 0, world:game.world).frame(height: 74)
-                        Text("Sprint from 250 to 450 m for green. Press E to switch between gears and ERG. Click or ↑ / ↓ changes gear or target power.")
+                        Text("Sprint from 250 to 450 m for green. Switch between gears and ERG while riding. Use − and + to change gear or target power.")
                             .foregroundStyle(Paint.dim).lineSpacing(3).fixedSize(horizontal: false, vertical: true)
                         Divider()
                         HStack(spacing: 8) {
@@ -219,7 +225,7 @@ private struct SetupPane: View {
                 } else if !game.preview && game.ride.mode == .free {
                     Text(game.ride.target.map { "ERG · \($0) W" } ?? "Free shifting")
                         .digits(15).foregroundStyle(Paint.mint)
-                    Text("Resume and press E to switch control.").foregroundStyle(Paint.dim)
+                    Text("Resume to switch control.").foregroundStyle(Paint.dim)
                 }
                 if game.world.track?.isRoaming == false && game.mode != .free {
                     Text("GPX · Ends at route finish or plan end.").font(.system(size:12,weight:.medium)).foregroundStyle(Paint.mint)
@@ -230,7 +236,7 @@ private struct SetupPane: View {
                         Text(game.mode == .twenty ? "ERG PREP  ·  SELF-PACED TEST" : "ERG  ·  AUTOMATIC POWER")
                             .captionStyle(Paint.mint).padding(.top, 5)
                     }
-                    Text("Close other trainer apps. Spin above 45 rpm to start. Esc ends the ride and releases control.")
+                    Text("Close other trainer apps. Spin above 45 rpm to start. Use End & release to stop.")
                         .font(.system(size: 13)).foregroundStyle(Paint.dim).fixedSize(horizontal: false, vertical: true)
                     if (game.mode == .free && !game.startFreeERG) || game.mode == .twenty {
                         Picker("Gear range", selection: $game.strength) {

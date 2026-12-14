@@ -153,6 +153,14 @@ final class HardwareSupportSession: ObservableObject {
         }
     }
 
+    #if os(iOS)
+    func review(_ draft: HardwareSupportPackage) {
+        guard stage == .noDraft, !probe.busy, draft.bluetooth == probe.capture else { return }
+        package = draft
+        stage = .awaitingConfirmation
+    }
+    #endif
+
     func discard() {
         guard stage != .uploading else { return }
         probe.close()
