@@ -270,6 +270,9 @@ struct Garage: View {
                                 : "Crankset, derailleur and cassette selections override the groupset. Reset each part to follow the groupset."
                             Text(text).font(.system(size:12)).foregroundStyle(Paint.dim).padding(.vertical,8)
                         }
+                        if group == "Cosmetics" {
+                            Text("Appearance only").font(.system(size:12)).foregroundStyle(Paint.dim).padding(.vertical,8)
+                        }
                         if group == "Hubs" {
                             HubAudition(kit:$editor.draft,audio:audio,level:level).padding(.bottom,5)
                         }

@@ -19,6 +19,7 @@ enum BikeMesh {
         saddle(&m, kit, contact: contact)
         equipment(&m, kit, contact: contact)
         rewardAccessories(&m, kit: kit, contact: contact)
+        cosmeticAccessories(&m, kit: kit)
         BikeRunningGear.append(to: &m, kit: kit)
         m.joint = 4
     }
