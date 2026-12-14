@@ -227,7 +227,7 @@ The native game and Go server run independently. A server hosts the [landing pag
 | O | Switch the current ride to the desktop HUD |
 | C / H | Cycle through Chase, Wide, First person and Drive side / hide or restore the HUD |
 | T / A | Toggle Traffic on a fixed course / report the current car with Anzeigen |
-| X | Push a parked e-scooter or kick off a parked car door when prompted on a fixed course |
+| X | Push a parked e-scooter or kick off a parked car’s side mirror when prompted on a fixed course |
 | N | Skip a workout interval |
 | W / S | Raise or lower power in a development demo free ride |
 | Control + Command + F | Toggle full screen |
@@ -265,7 +265,7 @@ A random hatchback, wagon or SUV honks, overtakes and cuts in every 2–4 minute
 
 After cutting in, the car aims for 30% above your speed at the merge. Close the gap and it speeds up to stay ahead for up to 500 m. Drop back and the draft fades out. The strongest car or rider draft applies, with the same sprint and test exclusions. Drafting changes virtual speed and leaves your measured power, trainer settings and ERG targets alone.
 
-As you approach a parked e-scooter or car, click **Push scooter** or **Kick door off**, or press **X**. The action plays as you pass. These roadside interactions are just for fun and earn no XP.
+As you approach a parked e-scooter or car, click **Push scooter** or **Kick mirror off**, or press **X**. The action plays as you pass. These roadside interactions are just for fun and earn no XP.
 
 Traffic is local, even on group rides. Reports go to the fictional OZ Polizei in the game. Only the count is saved. Pausing, opening the ride menu or switching to Desktop HUD suspends traffic and silences the horn.
 
