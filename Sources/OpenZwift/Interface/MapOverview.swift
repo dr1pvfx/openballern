@@ -4,11 +4,12 @@ import SwiftUI
 /// never moves the current ride or requests tiles from a server.
 struct MapOverview: View {
     let track: RealTrack
-    let style: MapStyle?
+    let style: RideMapLook?
     let refresh: Int
+    var initialDistance: Double = 0
 
     private struct Position: Hashable {
-        let style: MapStyle?
+        let style: RideMapLook?
         let meters: Int
         let refresh: Int
     }
@@ -37,14 +38,25 @@ struct MapOverview: View {
                                 .padding(8)
                         }
                         .overlay(alignment: .bottomLeading) {
-                            if snapshot.mapCredits.contains(where: { $0.contains(MapLibrary.satelliteCredit) }) {
+                            if !snapshot.context.photogrammetry.isEmpty, let credit = snapshot.mapCredits.first {
+                                Text(credit).font(.system(size: 10)).foregroundStyle(.white)
+                                    .fixedSize(horizontal: false, vertical: true)
+                                    .padding(4).background(.black.opacity(0.7))
+                            } else if snapshot.mapCredits.contains(where: { $0.contains(MapLibrary.satelliteCredit) }) {
                                 Text(MapLibrary.satelliteCredit).font(.system(size: 10)).foregroundStyle(.white)
                                     .padding(4).background(.black.opacity(0.7))
                             }
                         }
+                        .overlay(alignment: .topLeading) {
+                            if style == .realistic && snapshot.context.photogrammetry.isEmpty {
+                                Text("Outside scan · Game").font(.system(size: 11, weight: .semibold))
+                                    .padding(6).background(.black.opacity(0.7), in: Capsule()).padding(8)
+                            }
+                        }
                         .help(snapshot.mapCredits.joined(separator: "\n"))
                 } else if !loading {
-                    Text("No offline scenery here yet. Download the map or import local tiles.")
+                    Text(style == .realistic ? "No local survey here. Open Local 3D maps to import one." :
+                        "No offline scenery here yet. Download the map or import local tiles.")
                         .foregroundStyle(Paint.dim).multilineTextAlignment(.center).padding(12)
                 }
                 if loading { ProgressView().controlSize(.small).padding(10).glass(10) }
@@ -57,13 +69,15 @@ struct MapOverview: View {
                     .frame(width: 76, alignment: .trailing)
             }
         }
+        .onAppear { fraction = initialDistance / track.length }
+        .onChange(of: initialDistance) { _, value in fraction = value / track.length }
         .task(id: Position(style: style, meters: Int(fraction * track.length), refresh: refresh)) {
             loading = true
             let distance = fraction * track.length
             do { try await Task.sleep(nanoseconds: 160_000_000) } catch { return }
             revision &+= 1
             let scene = await source.load(track: track, distance: distance, revision: revision,
-                                          online: false, style: style)
+                                          online: false, look: style)
             guard !Task.isCancelled else { return }
             snapshot = scene
             renderedDistance = distance

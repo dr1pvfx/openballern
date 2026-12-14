@@ -9,7 +9,7 @@ final class RealScenery: ObservableObject {
     @Published private(set) var status = "GPX only"
     @Published private(set) var snapshot: RealScenerySnapshot?
     // A nil style automatically uses the best available regional look.
-    var mapStyle: MapStyle? {
+    var mapStyle: RideMapLook? {
         didSet { if mapStyle != oldValue { stop() } }
     }
     private let source: RealScenerySource
@@ -63,7 +63,7 @@ final class RealScenery: ObservableObject {
         if snapshot == nil && online { status = track.isRoaming ? "Loading streets…" : "Loading scenery…" }
         task = Task { [weak self,source,mapStyle] in
             let scene = await source.load(track:track,distance:current,revision:request,roam:roam,
-                                          online:online,style:mapStyle,server:server)
+                                          online:online,look:mapStyle,server:server)
             guard !Task.isCancelled, let self, self.revision == request else { return }
             self.task = nil
             if let scene, !track.isRoaming || scene.roamSurface?.contains(self.latestPosition) == true {
@@ -71,7 +71,7 @@ final class RealScenery: ObservableObject {
                 self.snapshot = scene
                 self.status = scene.description
                 self.retry = scene.partial ? Date().addingTimeInterval(45) : .distantFuture
-            } else if !online {
+            } else if !online || mapStyle == .realistic {
                 self.snapshot = nil
                 self.displayedPosition = nil
                 self.status = "GPX only"
@@ -114,7 +114,7 @@ struct RealScenerySnapshot: Sendable {
     var mapCredits: [String] = []
 
     func segment(_ index: Int,track: RealTrack) -> (WorldMesh,Int) {
-        Self.road(index,track:track,offline:track.id != trackID)
+        Self.road(index,track:track,offline:track.id != trackID, survey: !context.photogrammetry.isEmpty)
     }
 
     static func fallback(_ index: Int,track: RealTrack) -> (WorldMesh,Int) {
@@ -123,7 +123,7 @@ struct RealScenerySnapshot: Sendable {
 
     /// The GPX line is the authoritative surface under the tyres, including
     /// on bridges, at intersections, or when the map and GPS disagree.
-    private static func road(_ index: Int,track: RealTrack,offline: Bool) -> (WorldMesh,Int) {
+    private static func road(_ index: Int,track: RealTrack,offline: Bool, survey: Bool = false) -> (WorldMesh,Int) {
         var mesh = WorldMesh()
         guard !track.isRoaming else { return (mesh,0) }
         mesh.vertices.reserveCapacity(9400)
@@ -133,6 +133,18 @@ struct RealScenerySnapshot: Sendable {
             let b = track.sample(start+Float(i+1))
             func lane(_ lo: Float,_ hi: Float,_ tint: UInt32,_ low: Float = 0,_ high: Float = 0) {
                 mesh.quad(a.point(lo,low),a.point(hi,high),b.point(hi,high),b.point(lo,low),tint)
+            }
+            if survey {
+                // Only cover the smoothed ride surface. Keep photographed
+                // shoulders and crossings visible right up to the lane.
+                lane(-2.44,2.44,0x67696a)
+                for s: Float in [-1,1] {
+                    lane(s*2.44,s*2.51,0xd4d2c8)
+                    lane(s*2.51,s*2.69,0x626465)
+                    lane(s*2.69,s*2.98,0x595a59,0,-0.25)
+                }
+                a = b
+                continue
             }
             lane(-0.06,0.06,i%8 < 3 ? 0xffe69f : 0x656e79)
             for s: Float in [-1,1] {
@@ -169,6 +181,7 @@ actor RealScenerySource {
     private let library: MapLibrary
     private let community: CommunityMaps
     private let offline: OfflineMaps
+    private let photoScene: PhotoMapScene
     private var preparedVectors = [RealTileID:(track: String, data: Data, features: [RealMapFeature])]()
     private var preparedHeights = [RealTileID:(Data,RealHeightTile)]()
     private var template: String?
@@ -182,10 +195,11 @@ actor RealScenerySource {
     private var hostRetry = [String:Date]()
 
     init(library: MapLibrary = .shared, community: CommunityMaps = CommunityMaps(),
-         offline: OfflineMaps = .shared) {
+         offline: OfflineMaps = .shared, photoMaps: PhotoMapLibrary = .shared) {
         self.library = library
         self.community = community
         self.offline = offline
+        photoScene = PhotoMapScene(library: photoMaps)
         let config = URLSessionConfiguration.ephemeral
         config.urlCache = nil
         config.httpShouldSetCookies = false
@@ -278,6 +292,36 @@ actor RealScenerySource {
         return result
     }
 
+    /// Only explicit Realistic rides read the heavy mesh library. They never
+    /// look up community or provider tiles, including at the edge of a scan.
+    func load(track: RealTrack, distance: Double, revision: Int, roam: RoamPose? = nil,
+              online: Bool, look: RideMapLook?, server: OnlineServer = .defaultMaps) async -> RealScenerySnapshot? {
+        guard look == .realistic, !track.isRoaming else {
+            await photoScene.reset()
+            return await load(track: track, distance: distance, revision: revision, roam: roam,
+                              online: online, style: look?.quality, server: server)
+        }
+        let photo = await photoScene.load(track: track, distance: distance)
+        guard !Task.isCancelled else { return nil }
+        // Keep the 2D streets and game geometry available for the minimap,
+        // coverage gaps or a GPU that cannot allocate the photographic page.
+        var game = await load(track: track, distance: distance, revision: revision, online: false,
+                              style: photo == nil ? .high : .normal)
+        if game == nil, photo == nil, !Task.isCancelled {
+            game = await load(track: track, distance: distance, revision: revision, online: false, style: .normal)
+        }
+        guard !Task.isCancelled, game != nil || photo != nil else { return nil }
+        var context = game?.context ?? WorldMesh()
+        context.photogrammetry = photo?.surfaces ?? []
+        let description = photo == nil ? (game?.description ?? "GPX") + " · no 3D scan" : "Realistic · Local 3D"
+        var result = RealScenerySnapshot(trackID: track.id, revision: revision, context: context,
+                                         shadowStart: game?.shadowStart ?? 0, mapRoads: game?.mapRoads ?? [],
+                                         areaLabel: game?.areaLabel, description: description,
+                                         partial: photo == nil, buildingCount: game?.buildingCount ?? 0)
+        result.mapCredits = (photo?.credits ?? []) + (game?.mapCredits ?? [])
+        return result
+    }
+
     func load(track: RealTrack,distance: Double,revision: Int,roam: RoamPose? = nil,
               online: Bool = true, style: MapStyle? = nil,
               server: OnlineServer = .defaultMaps) async -> RealScenerySnapshot? {
@@ -301,11 +345,11 @@ actor RealScenerySource {
         var bundled = 0, downloaded = false, surveyed = false
         for id in maps {
             guard !Task.isCancelled else { return nil }
-            var tile = await library.local(id, style: style ?? .game)
-            if tile == nil && style == nil { tile = await library.local(id, style: .realistic) }
+            var tile = await library.local(id, style: style ?? .normal)
+            if tile == nil && style == nil { tile = await library.local(id, style: .high) }
             if tile == nil && online { tile = await community.approved(id, style: style, server: server) }
             if tile == nil {
-                tile = await library.bundled(id, style: style ?? .game)
+                tile = await library.bundled(id, style: style ?? .normal)
                 if tile != nil { bundled += 1 }
                 if let survey = await library.vegetation(id) {
                     features += survey.features(track: track)

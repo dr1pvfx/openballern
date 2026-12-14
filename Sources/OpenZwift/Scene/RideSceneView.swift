@@ -741,7 +741,7 @@ private final class RideRenderer {
         draw.drawPrimitives(type:.triangle,vertexStart:0,vertexCount:3)
         draw.setRenderPipelineState(opaque)
         draw.setDepthStencilState(depth)
-        if state.mode != 2 { cyclist.draw(draw) }
+        if state.mode != 2 || state.aerialPreview { cyclist.draw(draw) }
         if drawWorld {
             if showRoad {
                 for i in range { terrain[i]?.draw(draw) }

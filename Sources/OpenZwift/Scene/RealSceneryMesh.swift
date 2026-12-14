@@ -37,7 +37,7 @@ enum RealSceneryMesh {
             }
         }
         guard !Task.isCancelled else { return nil }
-        let photos = enhancements.filter { $0.value.style == .realistic }
+        let photos = enhancements.filter { $0.value.style == .high }
         let combined = terrainTiles(tiles,adding:enhancements)
         let terrain = RealSceneryTerrain(track:track,distance:distance,at:center,tiles:combined,areas:local)
         var surface = track.isRoaming ? RoamSurface(land:terrain,coverage:coverage) : nil
@@ -110,7 +110,7 @@ enum RealSceneryMesh {
         if enhancements.isEmpty && mapSource != .downloaded {
             label = mapped ? (tiles.isEmpty ? "Map only" : "Map + terrain") : "Terrain only"
         } else {
-            let style = photos.isEmpty ? "Game look" : photos.count == enhancements.count ? "Realistic" : "Mixed"
+            let style = photos.isEmpty ? MapStyle.normal.title : photos.count == enhancements.count ? MapStyle.high.title : "Game · Mixed"
             label = mapSource.rawValue + " · " + style
         }
         return RealScenerySnapshot(trackID:track.id,revision:revision,context:mesh,shadowStart:shadowStart,
