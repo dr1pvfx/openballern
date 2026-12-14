@@ -116,6 +116,8 @@ function show(element, caption) {
   media.scrollTo(0, 0);
 }
 const captions = {
+  "ultra-hamburg": "ULTRA · A fixed route through Hamburg’s 2022 aerial survey. Rendered frame by frame on Mac.",
+  "ultra-rider": "ULTRA · The ride simulation drives the pedals, wheels and rider at 87 rpm. Rendered frame by frame on Mac.",
   traffic: "Traffic mode · A driver cuts in. Hit Anzeigen within 12 seconds to earn 5 XP on a saved trainer ride.",
   "rider-studio": "Garage · Rider fit, helmets, custom wheels and two different drivetrains in motion.",
   hamburg: "Real roads · Riding a GPX track around Hamburg’s Außenalster.",
@@ -136,7 +138,7 @@ for (const button of document.querySelectorAll("[data-zoom]")) {
   button.onclick = () => {
     const source = button.closest("figure").querySelector("img");
     const image = new Image();
-    image.src = source.src;
+    image.src = button.dataset.full ? "/assets/" + button.dataset.full : source.src;
     image.alt = source.alt;
     show(image, source.alt);
   };

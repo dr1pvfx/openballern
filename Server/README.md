@@ -45,9 +45,11 @@ The proxy must replace [X-Forwarded-For](https://developer.mozilla.org/en-US/doc
 
 ### Website and download
 
+The experimental ULTRA button links directly to the separate Apple silicon ULTRA ZIP on the same GitHub tag. Keep the site link, both signed feeds, the checksum list and the release assets in sync. Only the standard app is installed at the local download endpoint.
+
 The optional `-site` points to a real directory containing only public files. Copy the contents of `Website/` there. The server exposes the index, `/connections` (from `connections.html`), `style.css`, `ride.js`, favicons and supported media, font, script and style files under `/assets/`. The `/signup`, `/login`, `/verify`, `/reset` and `/companion` pages share `companion.html`. The built-in garage catalog is available at `/assets/catalog.json`. It rejects directory listings, dotfiles and symbolic links. Serve scripts and styles from the same origin. The embedded `/status` page and `/health` work without a website.
 
-For local downloads place `openballern-macOS-arm64.zip` at the site root. Publish a finished archive by atomic rename to that exact filename. `GET` and `HEAD` on `/download` support HTTP byte ranges. With no local archive they redirect to the matching asset on GitHub release `v0.1.5-alpha.6`. Update the fallback tag in `site.go` before shipping a new release. The service opens its site root once, so restart after replacing the directory itself.
+For local downloads place `openballern-macOS-arm64.zip` at the site root. Publish a finished archive by atomic rename to that exact filename. `GET` and `HEAD` on `/download` support HTTP byte ranges. With no local archive they redirect to the matching asset on GitHub release `v0.1.6-alpha.7`. Update the fallback tag in `site.go` before shipping a new release. The service opens its site root once, so restart after replacing the directory itself.
 
 ### Optional LiveKit voice and video
 

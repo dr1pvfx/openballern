@@ -24,7 +24,13 @@ actor UltraScenery {
         weak var surface: PhotogrammetrySurface?
         let file: UInt32
     }
-    private var tiles: [ObjectIdentifier: Resident] = [:]
+    private enum Tile: Hashable {
+        case photo(ObjectIdentifier)
+        case streets
+        case horizon(UInt32)
+        case block(UInt32, Int)
+    }
+    private var tiles: [Tile: Resident] = [:]
 
     init() throws {
         let temp = FileManager.default.temporaryDirectory
@@ -65,8 +71,70 @@ actor UltraScenery {
         return id
     }
 
+    // Send the original triangles, including bridge decks, courtyard holes,
+    // route landmarks and sprint gates. No second map loader or collision model.
+    private func geometry(_ mesh: WorldMesh, backdrop: Bool = false) throws -> UInt32 {
+        let count = mesh.vertices.count
+        guard MemoryLayout<WorldVertex>.stride == 20, (3...1_500_000).contains(count),
+              count.isMultiple(of: 3), mesh.plantings.count <= 8192 else { throw CocoaError(.fileWriteUnknown) }
+        var data = Data("GEO1".utf8)
+        [UInt32(count), backdrop ? 1 : 0, UInt32(mesh.plantings.count)]
+            .withUnsafeBytes { data.append(contentsOf: $0) }
+        mesh.vertices.withUnsafeBytes { data.append(contentsOf: $0) }
+        for tree in mesh.plantings {
+            [tree.root.x, tree.root.y, tree.root.z, tree.height, tree.radius]
+                .withUnsafeBytes { data.append(contentsOf: $0) }
+            [UInt32(tree.range.lowerBound), UInt32(tree.range.upperBound), tree.fir ? 1 : 0]
+                .withUnsafeBytes { data.append(contentsOf: $0) }
+        }
+        return try write(data)
+    }
+
+    func scenery(_ world: RideWorld, block: Int, scene: RealScenerySnapshot?) throws -> UInt32 {
+        if let track = world.track {
+            guard let scene, scene.trackID == track.id else { return try page([], credits: []) }
+            if !track.isRoaming && !scene.context.photogrammetry.isEmpty {
+                return try page(scene.context.photogrammetry, credits: scene.mapCredits)
+            }
+            guard !scene.context.vertices.isEmpty else { return try page([], credits: []) }
+            return try publish([.streets], credits: scene.mapCredits) { _ in
+                Resident(surface: nil, file: try geometry(scene.context))
+            }
+        }
+        // Current block first, then the reverse camera, horizon and draw distance.
+        // Preserve the overlapping files on each normal 100 m advance.
+        let id = world.ultraID
+        let keys: [Tile] = [.block(id, block), .block(id, block-1), .horizon(id)]
+            + (1...4).map { .block(id, block+$0) }
+        return try publish(keys, credits: []) { key in
+            if let cached = tiles[key] { return cached }
+            if case .block(_, let index) = key {
+                return Resident(surface: nil, file: try geometry(Coast.segment(index, world: world, ultra: true).0))
+            }
+            return Resident(surface: nil, file: try geometry(Coast.horizon(world: world, ultra: true), backdrop: true))
+        }
+    }
+
     func page(_ surfaces: [PhotogrammetrySurface], credits: [String]) throws -> UInt32 {
-        guard !surfaces.isEmpty else {
+        guard MemoryLayout<PhotogrammetryVertex>.stride == 20, surfaces.isEmpty || PhotogrammetrySurface.fits(surfaces)
+        else { throw CocoaError(.fileWriteUnknown) }
+        var index = 0
+        return try publish(surfaces.map { .photo(ObjectIdentifier($0)) }, credits: credits) { key in
+            let surface = surfaces[index]
+            index += 1
+            if let cached = tiles[key], cached.surface === surface { return cached }
+            var bytes = Data("TIL1".utf8)
+            let header = [surface.vertices.count, surface.indices.count, surface.width, surface.height].map(UInt32.init)
+            header.withUnsafeBytes { bytes.append(contentsOf: $0) }
+            surface.vertices.withUnsafeBytes { bytes.append(contentsOf: $0) }
+            surface.indices.withUnsafeBytes { bytes.append(contentsOf: $0) }
+            bytes.append(surface.rgba)
+            return Resident(surface: surface, file: try write(bytes))
+        }
+    }
+
+    private func publish(_ keys: [Tile], credits: [String], load: (Tile) throws -> Resident) throws -> UInt32 {
+        guard !keys.isEmpty else {
             for tile in tiles.values { remove(tile.file) }
             tiles.removeAll()
             remove(manifest)
@@ -74,30 +142,17 @@ actor UltraScenery {
             return 0
         }
         let credit = Data(credits.joined(separator: " · ").utf8)
-        guard MemoryLayout<PhotogrammetryVertex>.stride == 20, PhotogrammetrySurface.fits(surfaces),
-              credit.count <= 65536 else { throw CocoaError(.fileWriteUnknown) }
+        guard credit.count <= 65536 else { throw CocoaError(.fileWriteUnknown) }
         var ids = [UInt32]()
-        var updated = [ObjectIdentifier: Resident]()
+        var updated = [Tile: Resident]()
         var created = [UInt32]()
         do {
-            for surface in surfaces {
+            for key in keys {
                 try Task.checkCancellation()
-                let key = ObjectIdentifier(surface)
-                if let cached = tiles[key], cached.surface === surface {
-                    updated[key] = cached
-                    ids.append(cached.file)
-                } else {
-                    var bytes = Data("TIL1".utf8)
-                    let header = [surface.vertices.count, surface.indices.count, surface.width, surface.height].map(UInt32.init)
-                    header.withUnsafeBytes { bytes.append(contentsOf: $0) }
-                    surface.vertices.withUnsafeBytes { bytes.append(contentsOf: $0) }
-                    surface.indices.withUnsafeBytes { bytes.append(contentsOf: $0) }
-                    bytes.append(surface.rgba)
-                    let file = try write(bytes)
-                    created.append(file)
-                    ids.append(file)
-                    updated[key] = Resident(surface: surface, file: file)
-                }
+                let item = try updated[key] ?? load(key)
+                if tiles[key]?.file != item.file { created.append(item.file) }
+                ids.append(item.file)
+                updated[key] = item
             }
             var data = Data("MAP1".utf8)
             ([UInt32(ids.count), UInt32(credit.count)] + ids).withUnsafeBytes { data.append(contentsOf: $0) }
@@ -122,7 +177,7 @@ final class UltraStream {
     var directory: URL { files.directory }
     private var kit: RiderKit?
     private var body: RiderBody?
-    private var track: RealTrack?
+    private var world: RideWorld?
     private var revision: Int?
     private var writing = false
     private var rig: UInt32 = 0
@@ -138,12 +193,14 @@ final class UltraStream {
     func frame(_ game: Game, moving: Bool) -> Data? {
         let ride = game.ride
         let nextKit = ride.rider.kit ?? .standard, nextBody = ride.rider.body
-        let route = ride.world.track
-        let scene = game.scenery.snapshot
-        let scan = game.scenery.mapStyle == .realistic && scene?.trackID == route?.id
-            && scene?.context.photogrammetry.isEmpty == false ? scene : nil
+        guard (0...10_000_000).contains(ride.routeDistance) else { return nil }
+        let course = ride.world
+        let scene = game.scenery.snapshot.flatMap { $0.trackID == course.track?.id ? $0 : nil }
+        let block = Int(ride.routeDistance) / Coast.block
+        let version = course.track == nil ? block : scene?.revision
+        let sameWorld = world == course && world?.track === course.track
         let newRig = kit != nextKit || body != nextBody
-        let newPage = track !== route || revision != scan?.revision
+        let newPage = !sameWorld || revision != version
         if !writing && (newRig || newPage) {
             writing = true
             Task {
@@ -156,17 +213,17 @@ final class UltraStream {
                     catch { rig = 0; warning = "ULTRA could not prepare the rider." }
                 }
                 if newPage {
-                    if track !== route { page = 0 }
-                    track = route
-                    revision = scan?.revision
-                    do { page = try await files.page(scan?.context.photogrammetry ?? [], credits: scan?.mapCredits ?? []) }
-                    catch { page = 0; warning = "ULTRA could not prepare the scan. Using the GPX road." }
+                    if !sameWorld { page = 0 }
+                    world = course
+                    revision = version
+                    do { page = try await files.scenery(course, block: block, scene: scene) }
+                    catch { page = 0; warning = "ULTRA could not prepare the scenery." }
                 }
             }
         }
         return road.packet(ride, moving: moving, phase: game.pedalClock.phase, rpm: game.pedalClock.rpm,
                            camera: game.camera, rig: newRig ? 0 : rig,
-                           page: scan != nil && track === route ? page : 0)
+                           page: sameWorld && version != nil ? page : 0)
     }
 
     func reportIssue(to game: Game) {

@@ -1,0 +1,20 @@
+<?xml version="1.0" standalone="yes"?><!-- sparkle-sign-warning:
+IMPORTANT: This file was signed by Sparkle. Any modifications to this file requires re-signing this file with generate_appcast or sign_update! The signed signature will be embedded at the end of this file.
+--><rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle" version="2.0">
+    <channel>
+        <title>openballern ULTRA</title>
+        <sparkle:bundleIdentifier>local.openzwift.ride.ultra</sparkle:bundleIdentifier>
+        <item>
+            <title>0.1.6</title>
+            <pubDate>Mon, 14 Dec 2026 08:00:57 +0100</pubDate>
+            <sparkle:version>9</sparkle:version>
+            <sparkle:shortVersionString>0.1.6</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+            <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
+            <enclosure url="https://github.com/dr1pvfx/openballern/releases/download/v0.1.6-alpha.7/openballern-ULTRA-macOS-arm64.zip" length="875595556" type="application/octet-stream" sparkle:edSignature="4pVyqHti5lSv9kJ470zal50ahV79Au8ZF3mt85MuC1kmQf2Yv6UJIq/Cj0VBwlgRH5vWdwc1l0nvP/Rh1KO0Dg=="></enclosure>
+        </item>
+    </channel>
+</rss><!-- sparkle-signatures:
+edSignature: fKyy3OUbAgD8WT8sGHfvALbz6lSQNTxu0+2+LWCgwUhNfNSktiivdnKQZZopzD953mPVqZAqY30y90GWL2GFBA==
+length: 1244
+-->

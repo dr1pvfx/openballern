@@ -80,6 +80,34 @@ UInstancedStaticMeshComponent* Batch(AActor* Owner, const TCHAR* Asset, const FC
     BatchMesh->SetMaterial(0, Tint(BatchMesh, Color));
     return BatchMesh;
 }
+
+// Scanned cliffs have different pivots and long axes. Fit the short axis
+// across the slope, then reject anything whose footprint reaches a bend.
+void PlaceCliff(UInstancedStaticMeshComponent* Walls, const TArray<FVector>& Path,
+                int32 At, const FVector& Across, bool bCoast, FRandomStream& Seed)
+{
+    const FBox Bounds = Walls->GetStaticMesh()->GetBoundingBox();
+    const FVector Size = Bounds.GetSize();
+    if (Size.GetMin() <= 0.) return;
+    const bool bLongX = Size.X > Size.Y;
+    const double Depth = bCoast ? 840. : 515.;
+    const double Length = bCoast ? 2670. : 1080.;
+    const double Rise = Seed.FRandRange(.76f, 1.65f) * (bCoast ? 1220. : 720.);
+    const FVector Scale((bLongX ? Length : Depth) / Size.X,
+                        (bLongX ? Depth : Length) / Size.Y, Rise / Size.Z);
+    const FRotator Rotation(0., Across.Rotation().Yaw + (bLongX ? -90. : 0.), 0.);
+    const FVector Center = Path[At] - Across * (Depth*.5 + 570.) + FVector(0,0,Rise*.5-195.);
+    const FTransform Transform(Rotation, Center-Rotation.RotateVector(Bounds.GetCenter()*Scale), Scale);
+    // Samples are 2 m apart. The extra metre protects the whole interval.
+    for (const FVector& Sample : Path)
+    {
+        const auto Local = Rotation.UnrotateVector(Sample-Center);
+        const double X = FMath::Max(0., FMath::Abs(Local.X) - Size.X*Scale.X*.5);
+        const double Y = FMath::Max(0., FMath::Abs(Local.Y) - Size.Y*Scale.Y*.5);
+        if (X*X + Y*Y < 540.*540.) return;
+    }
+    Walls->AddInstance(Transform);
+}
 }
 
 void AUltraGameMode::Rebuild()
@@ -103,14 +131,39 @@ void AUltraGameMode::Rebuild()
         return Road[I] + Right[I] * Offset + FVector::UpVector * Height;
     };
 
+    const bool bCourse = bSurvey && Course != ERideWorld::Route;
     auto* Timber = bSurvey ? nullptr : Batch(LandscapeRoot, TEXT("/Engine/BasicShapes/Cube.Cube"), FColor(154, 126, 87));
     UStaticMesh* Tree = RoadAsset<UStaticMesh>(TEXT("/Game/RoadKit/Tree"));
     auto* Trees = Tree ? Batch(LandscapeRoot, Tree) : nullptr;
-    UStaticMesh* Boulder = bSurvey ? nullptr : RoadAsset<UStaticMesh>(TEXT("/Game/RoadKit/Boulder"));
+    UStaticMesh* Boulder = bSurvey && !bCourse ? nullptr : RoadAsset<UStaticMesh>(TEXT("/Game/RoadKit/Boulder"));
     auto* Rocks = Boulder ? Batch(LandscapeRoot, Boulder) : nullptr;
+    const bool bCoast = bCourse && (Course == ERideWorld::Fjord || Course == ERideWorld::Azure);
+    const bool bRidge = bCourse && (Course == ERideWorld::Ember || Course == ERideWorld::Canyon ||
+                                   Course == ERideWorld::Alpine);
+    UStaticMesh* Stone = bCoast ? RoadAsset<UStaticMesh>(TEXT("/Game/RoadKit/Cliff")) :
+        bRidge ? RoadAsset<UStaticMesh>(TEXT("/Game/RoadKit/Crag")) : nullptr;
+    auto* Walls = Stone ? Batch(LandscapeRoot, Stone) : nullptr;
     for (int32 I=0; I+1<Road.Num(); ++I)
     {
         const int32 Metre = FMath::RoundToInt(Anchor) + I * 2;
+        if (bCourse)
+        {
+            // The authored section already owns its road, paint and verge.
+            // Plant detailed foreground assets on the flat 4–5 m shoulder.
+            if (Course == ERideWorld::Midnight) continue;
+            FRandomStream Seed(Metre * 41);
+            const FRotator Yaw(0, Seed.FRandRange(0, 360), 0);
+            if (Rocks && Seed.FRand() < .38f)
+            {
+                const double Scale = Seed.FRandRange(.13f, .44f);
+                Rocks->AddInstance(FTransform(Yaw, Point(I,-487,-7), FVector(Scale)));
+            }
+            if (Walls && Metre % (bCoast ? 24 : 8) == 0 && Seed.FRand() < .78f)
+            {
+                PlaceCliff(Walls, Road, I, Right[I], bCoast, Seed);
+            }
+            continue;
+        }
         auto Strip = [&](FRibbon& S, double A, double B, double H1, double H2)
         {
             S.Quad(Point(I,A,H1), Point(I,B,H2), Point(I+1,B,H2), Point(I+1,A,H1),
@@ -195,6 +248,7 @@ void AUltraGameMode::Rebuild()
             }
         }
     }
+    if (bCourse) return;
     Asphalt.Finish(Mesh, 0, FColor(68, 69, 70), TEXT("/Game/RoadKit/Asphalt"));
     Paint.Finish(Mesh, 1, FColor(236, 232, 214));
     Verge.Finish(Mesh, 2, FColor(135, 148, 79), TEXT("/Game/RoadKit/Grass"));

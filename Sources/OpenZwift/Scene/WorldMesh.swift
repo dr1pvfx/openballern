@@ -42,8 +42,25 @@ struct WorldMesh {
     var vertices = [WorldVertex]()
     var photogrammetry = [PhotogrammetrySurface]()
     var joint: Int8 = 0
-    // Opt into denser analytic sweeps only for the local ULTRA rider.
+    // Denser analytic sweeps for the ULTRA rider and nearby landmarks.
     var closeUp = false
+    // Preserve each tree's footprint and the range of its fallback triangles.
+    // The Mac view draws the triangles. ULTRA can instance a detailed tree
+    // at exactly this location if its cooked mesh is present.
+    struct Planting {
+        var root: V3
+        let height, radius: Float
+        let fir: Bool
+        let range: Range<Int>
+    }
+    var plantings: [Planting] = []
+
+    mutating func recordTree(from first: Int, at p: V3, height: Float, radius: Float, fir: Bool) {
+        #if DEBUG || OPENBALLERN_ULTRA
+        guard first < vertices.count else { return }
+        plantings.append(Planting(root: p, height: height, radius: radius, fir: fir, range: first..<vertices.count))
+        #endif
+    }
 
     mutating func face(_ a: V3, _ b: V3, _ c: V3, _ tint: UInt32, _ hint: V3 = up) {
         var n = cross(b - a, c - a)

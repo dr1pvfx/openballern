@@ -1,8 +1,8 @@
 #!/bin/bash
 set -euo pipefail
 
-if [[ $# != 4 ]]; then
-    echo "Usage: scripts/release-macos.sh VERSION BUILD TAG OUTPUT_DIR" >&2
+if [[ $# != 4 && !( $# == 6 && $5 == --ultra ) ]]; then
+    echo "Usage: scripts/release-macos.sh VERSION BUILD TAG OUTPUT_DIR [--ultra COOKED_APP]" >&2
     echo "Set OPENBALLERN_SIGN_IDENTITY, OPENBALLERN_NOTARY_PROFILE and SPARKLE_BIN." >&2
     exit 2
 fi
@@ -31,28 +31,42 @@ fi
 cd "$(dirname "$0")/.."
 release_plist="Resources/Info.plist"
 feed_url="$(plutil -extract SUFeedURL raw "$release_plist")"
+name=openballern
+identifier=local.openzwift.ride
+archive_name=openballern-macOS-arm64.zip
+feed=appcast.xml
+if [[ $# == 6 ]]; then
+    name="openballern ULTRA"
+    identifier=local.openzwift.ride.ultra
+    archive_name=openballern-ULTRA-macOS-arm64.zip
+    feed=ultra.xml
+    feed_url="${feed_url%/*}/$feed"
+fi
 public_key="$(plutil -extract SUPublicEDKey raw "$release_plist")"
 if [[ "$("$sparkle_bin/generate_keys" --account openballern -p)" != "$public_key" ]]; then
     echo "The openballern Keychain signing key does not match SUPublicEDKey." >&2
     exit 1
 fi
-"$sparkle_bin/sign_update" --account openballern --verify Updates/appcast.xml
-python3 - "$build" <<'PY'
+for previous in Updates/appcast.xml Updates/ultra.xml; do
+    if [[ $previous == Updates/ultra.xml && ! -e $previous ]]; then continue; fi
+    "$sparkle_bin/sign_update" --account openballern --verify "$previous"
+    python3 - "$build" "$previous" <<'PY'
 import sys
 import xml.etree.ElementTree as ET
 
 namespace = "{http://www.andymatuschak.org/xml-namespaces/sparkle}"
-items = ET.parse("Updates/appcast.xml").findall("channel/item")
+items = ET.parse(sys.argv[2]).findall("channel/item")
 versions = [int(item.findtext(f"{namespace}version")) for item in items]
 if versions and int(sys.argv[1]) <= max(versions):
     sys.exit("The build number must exceed every build already advertised in the appcast.")
 PY
+done
 
 stage="$(mktemp -d "$(dirname "$output")/.openballern-release.XXXXXX")"
 trap 'rm -rf "$stage"' EXIT
 mkdir "$stage/artifacts"
-app="$stage/openballern.app"
-OPENBALLERN_APP_OUTPUT="$app" ./scripts/build.sh
+app="$stage/$name.app"
+OPENBALLERN_APP_OUTPUT="$app" ./scripts/build.sh "${@:5}"
 if [[ "$(lipo -archs "$app/Contents/MacOS/openballern")" != arm64 ]]; then
     echo "The macOS release archive expects an Apple silicon build." >&2
     exit 1
@@ -61,6 +75,7 @@ plist="$app/Contents/Info.plist"
 plutil -replace CFBundleShortVersionString -string "$version" "$plist"
 plutil -replace CFBundleVersion -string "$build" "$plist"
 plutil -insert SUFeedURL -string "$feed_url" "$plist"
+[[ $(plutil -extract CFBundleIdentifier raw "$plist") == "$identifier" ]]
 
 sign() {
     codesign --force --options runtime --timestamp --sign "$OPENBALLERN_SIGN_IDENTITY" "$@"
@@ -74,6 +89,14 @@ sign "$sparkle/XPCServices/Installer.xpc"
 sign "$frameworks/Sparkle.framework"
 sign "$frameworks/LiveKitWebRTC.framework"
 sign "$frameworks/RustLiveKitFFI.framework"
+if [[ $# == 6 ]]; then
+    helper="$app/Contents/Helpers/BallernUltra.app"
+    while IFS= read -r -d '' library; do
+        sign "$library"
+    done < <(find "$helper" -type f -name '*.dylib' -print0)
+    sign "$helper"
+    codesign --verify --deep --strict "$helper"
+fi
 sign --entitlements Resources/Release.entitlements "$app"
 codesign --verify --deep --strict "$app"
 
@@ -97,12 +120,12 @@ if [[ "$status" != Accepted ]]; then
 fi
 xcrun stapler staple "$app"
 
-archive="$stage/artifacts/openballern-macOS-arm64.zip"
+archive="$stage/artifacts/$archive_name"
 ./scripts/heavy -- bash -ec '
     ditto -c -k --keepParent "$1" "$2"
     ditto -x -k "$2" "$3"
 ' bash "$app" "$archive" "$stage/verify"
-extracted="$stage/verify/openballern.app"
+extracted="$stage/verify/$name.app"
 codesign --verify --deep --strict "$extracted"
 xcrun stapler validate "$extracted"
 spctl --assess --type execute --verbose=2 "$extracted"
@@ -111,17 +134,17 @@ syspolicy_check distribution "$extracted"
 "$extracted/Contents/MacOS/openballern" --mcp </dev/null
 
 download_url="https://github.com/dr1pvfx/openballern/releases/download/$tag/"
+appcast="$stage/artifacts/$feed"
 ./scripts/heavy -- "$sparkle_bin/generate_appcast" --account openballern \
-    --maximum-deltas 0 --download-url-prefix "$download_url" "$stage/artifacts"
-appcast="$stage/artifacts/appcast.xml"
+    --maximum-deltas 0 --download-url-prefix "$download_url" -o "$appcast" "$stage/artifacts"
 "$sparkle_bin/sign_update" --account openballern --verify "$appcast"
-python3 - "$appcast" "$build" "$download_url$(basename "$archive")" > "$stage/signature" <<'PY'
+python3 - "$appcast" "$build" "$download_url$(basename "$archive")" "$identifier" > "$stage/signature" <<'PY'
 import sys
 import xml.etree.ElementTree as ET
 
 namespace = "{http://www.andymatuschak.org/xml-namespaces/sparkle}"
 channel = ET.parse(sys.argv[1]).getroot().find("channel")
-assert channel.findtext(f"{namespace}bundleIdentifier") == "local.openzwift.ride"
+assert channel.findtext(f"{namespace}bundleIdentifier") == sys.argv[4]
 item, = channel.findall("item")
 assert item.findtext(f"{namespace}version") == sys.argv[2]
 enclosure = item.find("enclosure")
@@ -131,7 +154,7 @@ PY
 "$sparkle_bin/sign_update" --account openballern --verify "$archive" "$(cat "$stage/signature")"
 (
     cd "$stage/artifacts"
-    shasum -a 256 openballern-macOS-arm64.zip > SHA256SUMS-macOS
+    shasum -a 256 "$archive_name" > SHA256SUMS-macOS
 )
 python3 - "$stage/artifacts" "$output" <<'PY'
 import os
