@@ -1,0 +1,181 @@
+#include "UltraGameMode.h"
+#include "Components/InstancedStaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/World.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "Misc/PackageName.h"
+#include "ProceduralMeshComponent.h"
+
+namespace
+{
+// The optional kit is generated locally. A clean checkout still renders.
+template<class T>
+T* RoadAsset(const TCHAR* Package)
+{
+    if (!FPackageName::DoesPackageExist(Package)) return nullptr;
+    const FString Object = FString(Package) + TEXT(".") + FPackageName::GetShortName(Package);
+    return LoadObject<T>(nullptr, *Object);
+}
+
+UMaterialInstanceDynamic* Tint(UObject* Outer, const FColor& Color)
+{
+    auto* Parent = LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"));
+    auto* Result = UMaterialInstanceDynamic::Create(Parent, Outer);
+    Result->SetVectorParameterValue(TEXT("Color"), FLinearColor::FromSRGBColor(Color));
+    return Result;
+}
+
+// Combine the full road ribbon into one section per surface. All winding,
+// UVs and heights are shared across adjacent 2 m intervals.
+struct FRibbon
+{
+    TArray<FVector> Vertices, Normals;
+    TArray<FProcMeshTangent> Tangents;
+    TArray<FVector2D> UV;
+    TArray<int32> Indices;
+    double Tile;
+
+    explicit FRibbon(double TileMetres = 4.) : Tile(TileMetres) {}
+
+    void Quad(const FVector& A, const FVector& B, const FVector& C, const FVector& D,
+              double Metre, double Width)
+    {
+        const int32 At = Vertices.Num();
+        Vertices.Append({A, B, C, D});
+        const FVector Up = FVector::CrossProduct(C-A, B-A).GetSafeNormal();
+        const FProcMeshTangent Across((B-A).GetSafeNormal(), true);
+        for (int32 I=0; I<4; ++I)
+        {
+            Normals.Add(Up);
+            Tangents.Add(Across);
+        }
+        const double U = Width / Tile, V = Metre / Tile, Next = (Metre+2.) / Tile;
+        UV.Append({{0, V}, {U, V}, {U, Next}, {0, Next}});
+        Indices.Append({At, At+1, At+2, At, At+2, At+3});
+    }
+
+    void Finish(UProceduralMeshComponent* Mesh, int32 Section, const FColor& Color, const TCHAR* Asset = nullptr)
+    {
+        Mesh->CreateMeshSection(Section, Vertices, Indices, Normals, UV, {}, Tangents, false);
+        UMaterialInterface* Material = Asset ? RoadAsset<UMaterialInterface>(Asset) : nullptr;
+        Mesh->SetMaterial(Section, Material ? Material : Tint(Mesh, Color));
+    }
+};
+
+UInstancedStaticMeshComponent* Batch(AActor* Owner, UStaticMesh* Asset)
+{
+    auto* BatchMesh = NewObject<UInstancedStaticMeshComponent>(Owner);
+    BatchMesh->SetupAttachment(Owner->GetRootComponent());
+    BatchMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+    BatchMesh->SetCanEverAffectNavigation(false);
+    BatchMesh->SetStaticMesh(Asset);
+    BatchMesh->RegisterComponent();
+    return BatchMesh;
+}
+
+UInstancedStaticMeshComponent* Batch(AActor* Owner, const TCHAR* Asset, const FColor& Color)
+{
+    auto* BatchMesh = Batch(Owner, LoadObject<UStaticMesh>(nullptr, Asset));
+    BatchMesh->SetMaterial(0, Tint(BatchMesh, Color));
+    return BatchMesh;
+}
+}
+
+void AUltraGameMode::Rebuild()
+{
+    if (LandscapeRoot) LandscapeRoot->Destroy();
+    LandscapeRoot = GetWorld()->SpawnActor<AActor>();
+    auto* Mesh = NewObject<UProceduralMeshComponent>(LandscapeRoot);
+    LandscapeRoot->SetRootComponent(Mesh);
+    Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+    Mesh->SetCanEverAffectNavigation(false);
+    Mesh->RegisterComponent();
+    FRibbon Asphalt(4.04), Paint, Verge(2.51), Gravel;
+    TArray<FVector> Right;
+    for (int32 I = 0; I < Road.Num(); ++I)
+    {
+        const FVector Line = Road[FMath::Min(I+1, Road.Num()-1)] - Road[FMath::Max(I-1, 0)];
+        Right.Add(FVector::CrossProduct(FVector::UpVector, Line).GetSafeNormal());
+    }
+    auto Point = [this, &Right](int32 I, double Offset, double Height)
+    {
+        return Road[I] + Right[I] * Offset + FVector::UpVector * Height;
+    };
+
+    auto* Timber = Batch(LandscapeRoot, TEXT("/Engine/BasicShapes/Cube.Cube"), FColor(154, 126, 87));
+    UStaticMesh* Tree = RoadAsset<UStaticMesh>(TEXT("/Game/RoadKit/Tree"));
+    auto* Trees = Tree ? Batch(LandscapeRoot, Tree) : nullptr;
+    UStaticMesh* Boulder = RoadAsset<UStaticMesh>(TEXT("/Game/RoadKit/Boulder"));
+    auto* Rocks = Boulder ? Batch(LandscapeRoot, Boulder) : nullptr;
+    for (int32 I=0; I+1<Road.Num(); ++I)
+    {
+        const int32 Metre = FMath::RoundToInt(Anchor) + I * 2;
+        auto Strip = [&](FRibbon& S, double A, double B, double H1, double H2)
+        {
+            S.Quad(Point(I,A,H1), Point(I,B,H2), Point(I+1,B,H2), Point(I+1,A,H1),
+                   Metre, (B-A)/100.);
+        };
+        Strip(Asphalt, -360, 360, 0, 0);
+        if (Metre % 8 == 0) Strip(Paint, -5, 5, 1, 1);
+        for (int32 Side : {-1, 1})
+        {
+            const double X = Side * 332;
+            Strip(Paint, X-6, X+6, 1, 1);
+            if (Side > 0)
+            {
+                Strip(Gravel, 360, 475, 0, -8);
+                Strip(Verge, 475, 6500, -8, 460);
+            }
+            else
+            {
+                Strip(Gravel, -475, -360, -8, 0);
+                Strip(Verge, -6500, -475, 280, -8);
+            }
+            // Seed by absolute route distance so a new window keeps existing foliage.
+            FRandomStream Random(Metre * 41 + Side);
+            if (Rocks && Side > 0 && Metre % 12 == 0 && Random.FRand() < .75f)
+            {
+                const double Scale = Random.FRandRange(.45f, 1.4f);
+                const FRotator Rotation(0., Random.FRandRange(0.f, 360.f), 0.);
+                Rocks->AddInstance(FTransform(Rotation, Point(I, Random.FRandRange(550.f, 760.f), -8),
+                                              FVector(Scale)));
+            }
+            if (Trees && Metre % 6 == 0)
+            {
+                // Match both rows of roots to the slope of the verge above.
+                for (int32 Row : {0, 1})
+                {
+                    if (Random.FRand() < (Row ? .18f : .32f)) continue;
+                    const double Offset = Row ? Random.FRandRange(1620.f, 2500.f) : Random.FRandRange(765.f, 1210.f);
+                    const double Ground = -8. + (Offset-475.) / 6025. * (Side > 0 ? 468. : 288.);
+                    const double Scale = Random.FRandRange(1.35f, 2.35f);
+                    const double Height = Scale * Random.FRandRange(.88f, 1.24f);
+                    const FRotator Rotation(0., Random.FRandRange(0.f, 360.f), 0.);
+                    Trees->AddInstance(FTransform(Rotation, Point(I, Side*Offset, Ground-9.),
+                                                  FVector(Scale, Scale, Height)));
+                }
+            }
+            if (Side < 0)
+            {
+                const FVector Start = Point(I,-534,76);
+                const FVector End = Point(I+1,-534,76);
+                Timber->AddInstance(FTransform(FQuat::Identity, Start - FVector(0,0,30), FVector(.12,.12,1.15)));
+                for (int32 Level : {0, -35})
+                {
+                    Timber->AddInstance(FTransform((End-Start).Rotation(), (Start+End)*.5 + FVector(0,0,Level),
+                                                  FVector((End-Start).Size()/100., .08, .11)));
+                }
+            }
+        }
+    }
+    Asphalt.Finish(Mesh, 0, FColor(68, 69, 70), TEXT("/Game/RoadKit/Asphalt"));
+    Paint.Finish(Mesh, 1, FColor(236, 232, 214));
+    Verge.Finish(Mesh, 2, FColor(135, 148, 79), TEXT("/Game/RoadKit/Grass"));
+    Gravel.Finish(Mesh, 3, FColor(163, 147, 122));
+    if (bSmoke)
+    {
+        UE_LOG(LogTemp, Display, TEXT("OBU1 road materials: %s %s rocks=%d trees=%d"),
+               *GetNameSafe(Mesh->GetMaterial(0)), *GetNameSafe(Mesh->GetMaterial(2)),
+               Rocks ? Rocks->GetInstanceCount() : 0, Trees ? Trees->GetInstanceCount() : 0);
+    }
+}

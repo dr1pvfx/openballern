@@ -57,6 +57,9 @@ struct RideOverlay: View {
                 }
             }.frame(width: proxy.size.width, height: proxy.size.height)
         }.foregroundStyle(.white).preferredColorScheme(.dark).tint(Paint.orange)
+        #if OPENBALLERN_ULTRA
+        .task { await UltraDisplay.present(game) }
+        #endif
         .sheet(item: $game.exportRide) { StravaPane(ride: $0, login: game.strava) }
     }
 }
