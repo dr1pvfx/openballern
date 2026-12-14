@@ -253,7 +253,7 @@ struct Garage: View {
                     BikeCatalogueControls(kit:$editor.draft, level:level)
                 }.scrollBounceBehavior(.basedOnSize)
             } else {
-                let fields = group == "Originals" ? DesignCatalog.base[section.rawValue].filter { !["clubBike", "catalogueBike"].contains($0.key) }
+                let fields = group == "Originals" ? DesignCatalog.base[section.rawValue].filter { $0.group != "Frames" }
                     : section.fields.filter { $0.group == group }
                 ScrollView {
                     VStack(alignment:.leading,spacing:0) {
@@ -331,11 +331,7 @@ struct Garage: View {
                     let keys = DesignCatalog.base[section.rawValue]+section.fields
                     let changes = Dictionary(uniqueKeysWithValues:keys.map { ($0.key,"") })
                     if section == .bike {
-                        if let reward = draft.catalogueBike {
-                            editor.draft.select(reward)
-                        } else {
-                            editor.draft.select(draft.model)
-                        }
+                        editor.draft.restoreStockBike()
                         return
                     }
                     if let reset = try? DesignCatalog.applying(changes,to:draft) { editor.draft = reset }

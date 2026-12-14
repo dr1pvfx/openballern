@@ -93,12 +93,22 @@ enum DesignCatalog {
         return field
     }()
 
+    private static let bonus: DesignField = {
+        var field = DesignField.choice("bonusBike", "RSVE bonus bike", "Frames", ClubBike.allCases.map(\.rawValue))
+        field.read = { $0.bonusBike?.rawValue ?? "" }
+        field.write = { kit, value in
+            if let bike = ClubBike(rawValue: value) { kit.select(bike, bonus: true) }
+            else if kit.bonusBike != nil { kit.select(kit.model) }
+        }
+        return field
+    }()
+
     static let base: [[DesignField]] = [
         [.base("jersey", "Jersey", \.jersey), .base("pattern", "Pattern", \.pattern)],
         [.base("skin", "Skin tone", \.skin), .base("build", "Build", \.build),
          .base("helmet", "Helmet", \.helmet), .base("shell", "Shell", \.shell),
          .base("shorts", "Shorts", \.shorts), .base("socks", "Socks", \.socks)],
-        [club, reward, .base("frame", "Frame paint", \.frame), .base("bike", "Livery", \.bike),
+        [club, reward, bonus, .base("frame", "Frame paint", \.frame), .base("bike", "Livery", \.bike),
          .base("wheels", "Wheelset", \.wheels)]
     ]
     static let buildFields = bikeFields + BikeCatalogue.extraFields
@@ -140,6 +150,7 @@ enum DesignCatalog {
         for (key, value) in result { result[key] = canonicalOption(value, for:key) }
         for field in base.joined() { result[field.key] = field.read?(kit) }
         if kit.catalogueBike == nil { result["catalogueBike"] = nil }
+        if kit.bonusBike == nil { result["bonusBike"] = nil }
         return result
     }
 
@@ -148,15 +159,20 @@ enum DesignCatalog {
     static func applying(_ changes: [String:String], to original: RiderKit) throws -> RiderKit {
         var kit = original
         let catalogue = try changes["catalogueBike"].map(reward.validated)
+        let bonusBike = try changes["bonusBike"].map(bonus.validated)
         let frame = try changes["clubBike"].map(club.validated)
         if let catalogue, !catalogue.isEmpty {
             reward.write?(&kit, catalogue)
+        } else if let bonusBike, !bonusBike.isEmpty {
+            bonus.write?(&kit, bonusBike)
         } else if let frame {
             club.write?(&kit, frame)
-        } else if let catalogue {
+        } else if let catalogue, kit.catalogueBike != nil {
             reward.write?(&kit, catalogue)
+        } else if let bonusBike {
+            bonus.write?(&kit, bonusBike)
         }
-        for f in base.joined() where f.key != "clubBike" && f.key != "catalogueBike" {
+        for f in base.joined() where f.group != "Frames" {
             guard let raw = changes[f.key] else { continue }
             f.write?(&kit, try f.validated(raw))
             for key in overrides[f.key] ?? [] { kit.design?[key] = nil }

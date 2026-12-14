@@ -150,6 +150,7 @@ struct RiderKit: Codable, Equatable {
     var clubBike: ClubBike? = nil
     // Older kits decode as custom builds and retain their saved components.
     var catalogueBike: CatalogueBike? = nil
+    var rsveBonus: Bool? = nil
     var factoryPaint: Bool? = nil
     var factoryWheels: Bool? = nil
     static var standard: Self {
@@ -164,8 +165,10 @@ struct RiderKit: Codable, Equatable {
         return kit
     }
     var model: ClubBike { catalogueBike?.spec.base ?? clubBike ?? .terraRace }
+    var bonusBike: ClubBike? { rsveBonus == true ? clubBike : nil }
     var bikeName: String {
         if let catalogueBike { return catalogueBike.name }
+        if let bonusBike { return bonusBike.name }
         let name = design?["frameName"]?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         return name.isEmpty ? "Custom bike" : name
     }
@@ -183,18 +186,24 @@ struct RiderKit: Codable, Equatable {
         catalogueBike = reward
     }
 
-    mutating func select(_ model: ClubBike) {
+    mutating func select(_ model: ClubBike, bonus: Bool = false) {
         if design != nil {
             for field in DesignCatalog.buildFields { design?[field.key] = nil }
             if design?.isEmpty == true { design = nil }
         }
         clubBike = model
         catalogueBike = nil
+        rsveBonus = bonus ? true : nil
         frame = .mint
         bike = .road
         wheels = .light
         factoryPaint = true
         factoryWheels = true
+    }
+
+    mutating func restoreStockBike() {
+        if let catalogueBike { select(catalogueBike) }
+        else { select(model, bonus: bonusBike != nil) }
     }
 
     var jerseyColor: Color { Self.color(jerseyRGB) }
