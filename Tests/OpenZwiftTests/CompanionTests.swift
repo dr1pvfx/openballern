@@ -1,4 +1,5 @@
 import Foundation
+import SwiftUI
 import XCTest
 @testable import OpenZwift
 
@@ -58,6 +59,62 @@ final class CompanionTests: XCTestCase {
         XCTAssertThrowsError(try OnlineAccess.login.request(to:server, email:"sample", password:password))
         XCTAssertThrowsError(try OnlineAccess.register.request(to:server, email:email, username:"sample", password:"🔥🔥🔥🔥"))
         XCTAssertThrowsError(try OnlineAccess.register.request(to:server, email:email, username:"sample", password:"short pass"))
+    }
+
+    @MainActor
+    func testWelcomeWaitsForVerificationAndKeepsLocalRider() async throws {
+        _ = NSApplication.shared
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [EmailFixture.self]
+        let online = Multiplayer(session: URLSession(configuration: config))
+        let game = Game(previewOnly: true, previewOnline: online)
+        let rider = game.library.active
+        game.open(.welcome)
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 940, height: 632),
+                              styleMask: [.borderless], backing: .buffered, defer: false)
+        window.contentView = NSHostingView(rootView: WelcomePanel(game: game, online: online))
+        defer { window.contentView = nil }
+        window.contentView?.layoutSubtreeIfNeeded()
+
+        online.address = "https://account.invalid"
+        await online.join(.register, email: "sample@example.com", username: "sample", password: "test password")
+        XCTAssertEqual(game.panel, .welcome)
+        XCTAssertFalse(online.enabled)
+        await online.verify("000123", password: "test password")
+        for _ in 0..<100 where game.panel == .welcome {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertEqual(game.panel, .setup)
+        XCTAssertTrue(online.enabled)
+        XCTAssertFalse(online.riding)
+        XCTAssertEqual(game.library.active, rider)
+    }
+
+    @MainActor
+    func testContinueOfflineClearsPendingVerificationAndAllowsLaterLogin() async {
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [EmailFixture.self]
+        let online = Multiplayer(session: URLSession(configuration: config))
+        let game = Game(previewOnly: true, previewOnline: online)
+        game.open(.welcome)
+        online.address = "https://account.invalid"
+        await online.join(.register, email: "sample@example.com", username: "sample", password: "test password")
+        XCTAssertNotNil(online.verificationEmail)
+        game.close()
+        XCTAssertEqual(game.panel, .setup)
+        XCTAssertNil(online.verificationEmail)
+        XCTAssertNil(online.identity)
+        XCTAssertFalse(online.enabled)
+        XCTAssertFalse(game.liveEarth)
+        XCTAssertTrue(game.preview)
+        game.open(.online)
+        XCTAssertEqual(game.panel, .online)
+        XCTAssertEqual(online.address, OnlineServer.suggested)
+        online.address = "https://account.invalid"
+        await online.join(.login, email: "sample@example.com", password: "test password")
+        await online.verify("000123", password: "test password")
+        XCTAssertTrue(online.enabled)
+        XCTAssertEqual(game.panel, .online)
     }
 
     @MainActor
