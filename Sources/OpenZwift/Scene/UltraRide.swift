@@ -100,11 +100,14 @@ final class UltraChannel {
         }
     }
 
-    // The only reply is a one-byte acknowledgement that a camera frame ran.
-    func acknowledged() -> Bool {
+    // Live rides receive 1 when a camera frame ran. The packaged smoke test
+    // also asks for a one-byte status while waiting for the full scene.
+    func reply() -> UInt8? {
         var byte: UInt8 = 0
-        return recv(output.fileDescriptor, &byte, 1, MSG_DONTWAIT) == 1 && byte == 1
+        return recv(output.fileDescriptor, &byte, 1, MSG_DONTWAIT) == 1 ? byte : nil
     }
+
+    func acknowledged() -> Bool { reply() == 1 }
 }
 
 #if OPENBALLERN_ULTRA
@@ -133,9 +136,13 @@ enum UltraDisplay {
         guard let renderer = ultraEditor() else { return }
         #else
         let renderer = Process()
-        renderer.executableURL = Bundle.main.bundleURL
-            .appendingPathComponent("Contents/Helpers/BallernUltra.app/Contents/MacOS/BallernUltra")
-        renderer.arguments = ["-UltraStream"]
+        let helper = Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/BallernUltra.app")
+        guard let executable = Bundle(url: helper)?.executableURL else {
+            game.problem = "ULTRA renderer is missing. Continuing in Normal."
+            return
+        }
+        renderer.executableURL = executable
+        renderer.arguments = ["-UltraStream", "-windowed", "-ResX=1600", "-ResY=900", "-NoSound", "-NoSplash"]
         #endif
 
         if !CommandLine.arguments.contains("--ultra") {
@@ -146,6 +153,23 @@ enum UltraDisplay {
             choice.addButton(withTitle: "Normal")
             guard choice.runModal() == .alertFirstButtonReturn else { return }
         }
+        #if !DEBUG
+        let agreement = "UltraRendererTerms1"
+        if !UserDefaults.standard.bool(forKey: agreement) {
+            let terms = NSAlert()
+            terms.messageText = "Experimental ULTRA renderer"
+            terms.informativeText = """
+            You may use the embedded Unreal Engine technology only as part of openballern ULTRA. To the fullest extent allowed by law, openballern, Epic Games and its licensors disclaim all representations, warranties, conditions and liabilities related to that technology. Your statutory rights remain unaffected.
+
+            openballern ULTRA uses Unreal® Engine. Unreal® is a trademark or registered trademark of Epic Games, Inc. in the United States of America and elsewhere.
+            Unreal® Engine, Copyright 1998 – 2026, Epic Games, Inc. All rights reserved.
+            """
+            terms.addButton(withTitle: "Agree and use ULTRA")
+            terms.addButton(withTitle: "Use Normal")
+            guard terms.runModal() == .alertFirstButtonReturn else { return }
+            UserDefaults.standard.set(true, forKey: agreement)
+        }
+        #endif
         do {
             let channel = try UltraChannel()
             let stream = try UltraStream(renderer)

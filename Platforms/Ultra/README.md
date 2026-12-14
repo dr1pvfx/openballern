@@ -1,6 +1,10 @@
 # ULTRA for Mac
 
-An optional Unreal Engine 5.9 view of a live openballern ride. This is a developer build for Apple silicon. The existing app owns the workout, sensors, trainer, route, time, network and saves. Unreal renders the road, local surveys, your Garage bike and an articulated rider. Closing the Unreal window leaves the ride in the Mac app.
+An optional Unreal Engine 5.9 view of a live openballern ride. It runs on Apple silicon. The existing app owns the workout, sensors, trainer, route, time, network and saves. Unreal renders the road, local surveys, your Garage bike and an articulated rider. Closing the Unreal window leaves the ride in the Mac app.
+
+## Install the experimental edition
+
+Unzip **openballern-ULTRA-macOS-arm64.zip** and move **openballern ULTRA.app** to Applications. It includes the game renderer, an animated cyclist with a fitted MetaHuman face and the base road kit. No editor installation is needed. Run one edition at a time. The apps share local rides and profiles, with separate update feeds. Choose ULTRA for fixed routes or Normal for the full set of views. For scanned Hamburg scenery follow [the import steps](#ride-a-local-hamburg-survey).
 
 ## Build and ride
 
@@ -10,7 +14,7 @@ An optional Unreal Engine 5.9 view of a live openballern ride. This is a develop
 scripts/heavy -- swift build --product openballern
 ```
 
-**ULTRA** needs Xcode with the Metal toolchain and Unreal Engine 5.9. The helper uses the default Epic installation. For another installation, point `UE_ROOT` at the directory containing `Engine`. Run these commands from the repository root. Each enters the shared build queue.
+**Building ULTRA from source** needs Xcode with the Metal toolchain and Unreal Engine 5.9. The helper uses the default Epic installation. For another installation, point `UE_ROOT` at the directory containing `Engine`. Run these commands from the repository root. Each enters the shared build queue.
 
 ```sh
 scripts/ultra.sh build
@@ -25,7 +29,7 @@ To keep a local debug app after removing a worktree, set `OPENBALLERN_ULTRA_OUTP
 
 ### Ride a local Hamburg survey
 
-1. Open the developer app, choose **ULTRA** and return to the Mac control window. Choose a rider and bike in the Garage.
+1. Open **openballern ULTRA**, choose **ULTRA** and return to the Mac control window. Choose a rider and bike in the Garage.
 2. Open **Real Life → GPX route → Try Hamburg**. Select **Realistic**. If the route does not show **Installed**, use **Local 3D maps** to import a compatible [survey pack](../../Photogrammetry.md) first. Live data is optional.
 3. Choose **Use route**, select a demo or your trainer and start the ride. The Unreal window shows speed, power, cadence and grade. Press **C** in the Mac window to cycle chase, wide, first person and drive side. Use the same window for pause, resume and finish. Press **V** in the Unreal window to toggle a front close-up.
 
@@ -60,10 +64,17 @@ Each 2,036-byte little-endian `OBU2` frame contains six floats for the road anch
 
 The host stages immutable bulk data off the main actor in a private per-launch directory. Numeric IDs resolve only inside this directory. `RIG1` holds the high-detail bike and rider. `MAP1` references the current set of `TIL1` indexed survey meshes with RGBA atlases and carries attribution. Unchanged tiles survive paging. Unreal imports at most one new tile per received frame with the same page budgets as the host. A clean shutdown removes the temporary files. Treat scratch data and screenshots as private.
 
+## Capture the Hamburg route
+
+With the editor, local survey and both art sets installed, select shots as `metres/view/frames` separated by commas. Use 0 for chase, 1 for wide, 2 for first person, 4 for drive side and 5 for portrait. Use a new directory each time. This test exports 3840 × 2160 PNGs at 30 simulation steps per second. It waits for the tiles at each start position. Allow a short lead-in for exposure and texture streaming. Set `OPENBALLERN_ULTRA_PREVIEW=1` for 720p scouting. Capture timing does not measure live frame rate.
+
+```sh
+OPENBALLERN_ULTRA_OUTPUT="$HOME/Movies/Alster-take-1" OPENBALLERN_ULTRA_TAKES="94/0/150,94/4/150" scripts/ultra.sh sequence
+```
+
 ## Next milestones
 
-The Mac editor view still lacks traffic, weather, multiplayer riders and free-roam collision.
+The experimental view still lacks traffic, weather, multiplayer riders and free-roam collision.
 
 1. Stream dynamic cells along arbitrary GPX routes. Let riders prepare richer areas locally by assembling versioned, pre-cooked meshes from deterministic placement data. Reuse prepared regions across routes and invalidate only changed cells.
 2. After the Mac visual milestone, port the host boundary and platform services to Windows. Require DLSS Super Resolution, Frame Generation and Reflex integration from the first Windows ULTRA build. Profile hardware Lumen, ray-traced reflections, Nanite and shadow quality on real hardware. Track rendered and displayed FPS separately.
-3. Keep two independently downloadable editions built from the same commit. Normal keeps its current packaging. ULTRA will need a cooked, bundled Unreal game, the compatible Swift host, base content, a separate update feed and an offline Normal fallback. The editor-based debug app is for local development only.

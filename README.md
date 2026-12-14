@@ -1,8 +1,12 @@
 # openballern
 
-**0.1.5 alpha · Apple silicon · macOS 14+**
+**0.1.6 alpha · Apple silicon · macOS 14+**
 
-[Download the Mac app](https://github.com/dr1pvfx/openballern/releases/download/v0.1.5-alpha.6/openballern-macOS-arm64.zip) · [Website](https://ballern.finn.wtf) · [Build from source](#build-and-verification)
+[Download the Mac app](https://github.com/dr1pvfx/openballern/releases/download/v0.1.6-alpha.7/openballern-macOS-arm64.zip) · [Website](https://ballern.finn.wtf) · [Build from source](#build-and-verification)
+
+[Download experimental ULTRA](https://github.com/dr1pvfx/openballern/releases/download/v0.1.6-alpha.7/openballern-ULTRA-macOS-arm64.zip) · [4K captures](https://ballern.finn.wtf/#ultra) · [Ride Hamburg](Platforms/Ultra/README.md#ride-a-local-hamburg-survey)
+
+ULTRA is a separate Mac app with a bundled Unreal Engine 5.9 renderer. Keep the controls open and ride a fixed course in the second window. Both editions use the same local rider library. Run one edition at a time. Free roam uses Normal. The optional Hamburg photo pack is a separate [local build](Photogrammetry.md).
 
 > Early hardware tests exposed excessive trainer resistance. The revised controls still need verification on a physical trainer. See [First ride](#first-ride) before pairing.
 

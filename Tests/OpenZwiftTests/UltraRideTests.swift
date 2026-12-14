@@ -6,20 +6,118 @@ import simd
 
 final class UltraRideTests: XCTestCase {
     #if OPENBALLERN_ULTRA
+    // Export fixed-time frames from a real offline ride. Wait for the PNG
+    // before advancing the simulation, independent of GPU or disk speed.
+    func testHamburgSequence() async throws {
+        guard ultraSetting("CHECK") == "sequence" else { throw XCTSkip("Opt-in editor recording") }
+        let output = URL(fileURLWithPath: try XCTUnwrap(ultraSetting("OUTPUT")), isDirectory: true)
+        try FileManager.default.createDirectory(at: output, withIntermediateDirectories: false)
+        let process = try XCTUnwrap(ultraEditor())
+        let files = try UltraScenery()
+        defer { withExtendedLifetime(files) {} }
+        let width = ultraSetting("PREVIEW") == "1" ? 1280 : 3840
+        process.arguments?.removeAll { $0.hasPrefix("-Res") }
+        process.arguments?.append(contentsOf: ["-UltraSmoke", "-UltraSequence=" + output.path,
+            "-UltraData=" + files.directory.path, "-RenderOffscreen", "-ForceRes",
+            "-ResX=\(width)", "-ResY=\(width * 9 / 16)", "-corelimit=2", "-NoCrashDialog",
+            "-unattended", "-nop4", "-abslog=" + output.appendingPathComponent("editor.log").path,
+            "-ExecCmds=r.ScreenPercentage 100"])
+        let channel = try UltraChannel()
+        process.standardInput = channel.input
+        process.standardOutput = FileHandle.nullDevice
+        process.standardError = FileHandle.nullDevice
+        let track = try await RealResources.read(RealResources.url("Hamburg.gpx"), online: false)
+        // A release capture can isolate a single public pack even if the
+        // operator also has private or overlapping surveys installed.
+        let photos: RealScenerySource
+        var sourceCredit: String?
+        if let source = ProcessInfo.processInfo.environment["OPENBALLERN_PHOTO_PACK"] {
+            let library = PhotoMapLibrary(directory: files.directory.appendingPathComponent("survey"))
+            let pack = try await library.install(URL(fileURLWithPath: source, isDirectory: true), for: track)
+            sourceCredit = pack.credit
+            photos = RealScenerySource(library: MapLibrary(directory: files.directory), photoMaps: library)
+        } else {
+            photos = RealScenerySource()
+        }
+        var ride = Ride(rider: Rider(), source: .demo, mode: .free, world: .real(track))
+        var road = UltraRoad()
+        let rig = try await files.rider(ride.rider.kit ?? .standard, body: ride.rider.body)
+        ride.speed = 9
+        ride.watts = 214
+        ride.rpm = 87
+        var shot = 0
+        try process.run()
+        defer { if process.isRunning { process.terminate() } }
+        try channel.input.close()
+        for take in try XCTUnwrap(ultraSetting("TAKES")).split(separator: ",") {
+            let values = take.split(separator: "/").compactMap { Int($0) }
+            guard values.count == 3, (1...600).contains(values[2]), [0,1,2,4,5].contains(values[1]) else {
+                return XCTFail("Expected metres/view/frames")
+            }
+            let start = Double(values[0])
+            let result = await photos.load(track: track, distance: start, revision: shot+1, online: false, look: .realistic)
+            let scene = try XCTUnwrap(result)
+            let credits = sourceCredit.map { [$0, "© OpenStreetMap contributors"] } ?? scene.mapCredits
+            let page = try await files.page(scene.context.photogrammetry, credits: credits)
+            guard page != 0 else { return XCTFail("No local survey coverage at \(start) m") }
+            print("Take \(take) starts at frame \(shot+1) with \(scene.context.photogrammetry.count) tiles")
+            for frame in 0..<values[2] {
+                shot += 1
+                ride.elapsed = Double(frame)/30
+                ride.distance = start + ride.elapsed * ride.speed
+                let packet = try XCTUnwrap(road.packet(ride, moving: true, phase: ride.elapsed * 87 * .pi / 30,
+                    camera: shot * 256 + values[1], rig: rig, page: page))
+                let file = output.appendingPathComponent(String(format: "ride-%05d.png", shot))
+                let deadline = Date().addingTimeInterval(180)
+                while !FileManager.default.fileExists(atPath: file.path) {
+                    guard process.isRunning, Date() < deadline else { return XCTFail("Missing \(file.path)") }
+                    channel.publish(packet)
+                    try await Task.sleep(nanoseconds: 12_000_000)
+                }
+            }
+        }
+        try await stop(process, channel)
+        XCTAssertGreaterThan(shot, 0)
+    }
+
+    private func stop(_ process: Process, _ channel: UltraChannel) async throws {
+        // Metal waits for outstanding pipeline compilation on a cold launch.
+        let deadline = Date().addingTimeInterval(120)
+        while process.isRunning && Date() < deadline {
+            channel.publish(Data("STOP".utf8))
+            try await Task.sleep(nanoseconds: 100_000_000)
+        }
+        guard !process.isRunning else { return XCTFail("Renderer did not shut down") }
+        XCTAssertEqual(process.terminationStatus, 0)
+    }
+
     func testUnrealReceivesTheRide() async throws {
         guard let check = ProcessInfo.processInfo.environment["OPENBALLERN_ULTRA_CHECK"] else {
             throw XCTSkip("Run scripts/ultra.sh check to launch the editor.")
         }
-        let process = try XCTUnwrap(ultraEditor())
+        if check == "sequence" { throw XCTSkip("Running sequence instead") }
+        let process: Process
+        let packaged = check == "packaged"
+        if packaged {
+            process = Process()
+            process.executableURL = URL(fileURLWithPath: try XCTUnwrap(ultraSetting("GAME")))
+            process.arguments = ["-UltraStream", "-UltraVerify", "-windowed", "-ResX=1280", "-ResY=720", "-NoSound"]
+        } else {
+            process = try XCTUnwrap(ultraEditor())
+        }
         let log = FileManager.default.temporaryDirectory.appendingPathComponent("ultra-\(UUID()).log")
-        let hamburg = check == "hamburg"
+        let hamburg = check == "hamburg" || packaged
         let capture = check == "capture" || hamburg
         let files = try UltraScenery()
         defer { withExtendedLifetime(files) {} }
         process.arguments?.append("-UltraData=" + files.directory.path)
-        process.arguments?.append(contentsOf: ["-UltraSmoke", "-unattended", "-NoCrashDialog",
-                                               "-nop4", "-corelimit=2", "-abslog=\(log.path)"])
-        process.arguments?.append(contentsOf: capture ? ["-UltraCapture", "-RenderOffscreen"] : ["-nullrhi"])
+        if packaged {
+            process.arguments?.append(contentsOf: ["-unattended", "-corelimit=2", "-RenderOffscreen"])
+        } else {
+            process.arguments?.append(contentsOf: ["-UltraSmoke", "-unattended", "-NoCrashDialog",
+                                                   "-nop4", "-corelimit=2", "-abslog=\(log.path)"])
+            process.arguments?.append(contentsOf: capture ? ["-UltraCapture", "-RenderOffscreen"] : ["-nullrhi"])
+        }
         let channel = try UltraChannel()
         process.standardInput = channel.input
         process.standardOutput = FileHandle.nullDevice
@@ -51,8 +149,9 @@ final class UltraRideTests: XCTestCase {
         try process.run()
         defer { if process.isRunning { process.terminate() } }
         try channel.input.close()
-        let deadline = ProcessInfo.processInfo.systemUptime + (capture ? 900 : 120)
+        let deadline = ProcessInfo.processInfo.systemUptime + (capture && !packaged ? 900 : 120)
         var ready = false
+        var status: UInt8 = 0
         var step = 0
         while process.isRunning && ProcessInfo.processInfo.systemUptime < deadline {
             ride.elapsed = Double(step)/30
@@ -61,11 +160,21 @@ final class UltraRideTests: XCTestCase {
             let view = step < tileCount + 78 ? 4 : 0
             let packet = try XCTUnwrap(road.packet(ride, moving: true, phase: phase, camera: view, rig: rig, page: page))
             channel.publish(packet)
-            if channel.acknowledged() {
+            let reply = channel.reply()
+            if let reply { status = reply }
+            if reply == 1 {
                 ready = true
                 step += 1
+                if packaged && step == tileCount + 90 {
+                    try await stop(process, channel)
+                    return
+                }
             }
             try await Task.sleep(nanoseconds: 33_333_333)
+        }
+        if packaged {
+            let waiting = ["stream", "frames", "rig", "face", "survey"]
+            return XCTFail("Packaged renderer stopped after \(step) frames waiting for \(waiting[Int(min(status, 4))])")
         }
         XCTAssertTrue(ready || channel.acknowledged())
         guard !process.isRunning, process.terminationStatus == 0,

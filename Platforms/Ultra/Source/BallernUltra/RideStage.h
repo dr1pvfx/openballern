@@ -37,6 +37,7 @@ public:
     bool Surveyed() const { return Tiles.Num() > 0; }
     bool Ready() const { return RigID && bRigLoaded; }
     bool PageReady() const { return Surveyed() && Pending.IsEmpty(); }
+    bool HasFace() const { return Face != nullptr; }
     bool HasCover(const FVector& Roadside) const;
     const FString& Credit() const { return Attribution; }
 

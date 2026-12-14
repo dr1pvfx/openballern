@@ -3,8 +3,8 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 case "${1:-build}" in
-    build|check|capture|hamburg|assets|metahuman|dev-app|run) action=${1:-build} ;;
-    *) echo "Usage: $0 [build|check|capture|hamburg|assets|metahuman|dev-app|run [--normal|--ultra]]" >&2; exit 2 ;;
+    build|check|capture|hamburg|sequence|assets|metahuman|dev-app|run) action=${1:-build} ;;
+    *) echo "Usage: $0 [build|check|capture|hamburg|sequence|assets|metahuman|dev-app|run [--normal|--ultra]]" >&2; exit 2 ;;
 esac
 if (( $# > 1 )); then
     [[ $# == 2 && $action == run && ( $2 == --normal || $2 == --ultra ) ]] || exit 2
@@ -61,7 +61,7 @@ if [[ $action == metahuman ]]; then
     exit 0
 fi
 flags=(-j "$OPENBALLERN_JOBS" -Xswiftc -DOPENBALLERN_ULTRA)
-if [[ $action == check || $action == capture || $action == hamburg ]]; then
+if [[ $action == check || $action == capture || $action == hamburg || $action == sequence ]]; then
     export OPENBALLERN_ULTRA_CHECK="$action"
     exec swift test "${flags[@]}" --filter UltraRideTests
 fi

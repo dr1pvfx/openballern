@@ -146,8 +146,11 @@ void AUltraGameMode::BeginPlay()
 {
     Super::BeginPlay();
     bStream = FParse::Param(FCommandLine::Get(), TEXT("UltraStream"));
+#if WITH_EDITOR
     bSmoke = FParse::Param(FCommandLine::Get(), TEXT("UltraSmoke"));
+    if (bSmoke) FParse::Value(FCommandLine::Get(), TEXT("UltraSequence="), SequenceDirectory);
     if (bSmoke && FParse::Param(FCommandLine::Get(), TEXT("UltraCapture"))) CaptureFrames = 120;
+#endif
     LastPacket = FPlatformTime::Seconds();
     UWorld* World = GetWorld();
     Stage = World->SpawnActor<ARideStage>();
@@ -185,9 +188,13 @@ void AUltraGameMode::BeginPlay()
     // Swift host can move a ride or decide that it is finished.
     if (!bStream)
     {
+#if WITH_EDITOR
         for (int32 I = 0; I < SampleCount; ++I) Road.Emplace(I * Step * 100, 0., 0.);
         Rebuild();
         MoveCamera(20.);
+#else
+        FPlatformMisc::RequestExit(false);
+#endif
     }
 }
 
@@ -214,6 +221,13 @@ void AUltraGameMode::Tick(float DeltaSeconds)
         if (View != Frame.View) bPortrait = false;
         View = Frame.View;
         if (bSmoke) bPortrait = CaptureFrames > 94;
+#if WITH_EDITOR
+        if (!SequenceDirectory.IsEmpty())
+        {
+            View &= 255;
+            bPortrait = View == 5;
+        }
+#endif
         const bool bRebuild = Anchor != Frame.Start || Incoming != Road || bSurvey != Stage->Surveyed()
             || (Stage->PageReady() && !bSurveyReady);
         bSurveyReady = Stage->PageReady();
@@ -239,9 +253,29 @@ void AUltraGameMode::Tick(float DeltaSeconds)
             Rebuild();
         }
         MoveCamera(Distance - Anchor);
+#if WITH_EDITOR
+        // A slow GPU can receive several copies of a pose. Save it once and
+        // only after all of the requested survey tiles have been assembled.
+        if (!SequenceDirectory.IsEmpty())
+        {
+            const uint32 Shot = Frame.View >> 8;
+            if (Shot && Shot != LastShot && Stage->Ready() && (!Frame.Page || Stage->PageReady())
+                && !FScreenshotRequest::IsScreenshotRequested())
+            {
+                LastShot = Shot;
+                FScreenshotRequest::RequestScreenshot(
+                    SequenceDirectory / FString::Printf(TEXT("ride-%05u.png"), Shot), false, false);
+            }
+            return;
+        }
+#endif
 #if PLATFORM_MAC
-        const uint8 Ready = 1;
-        if (Stage->Ready()) send(STDIN_FILENO, &Ready, 1, MSG_DONTWAIT | MSG_NOSIGNAL);
+        // Verification requests the full cooked scene before accepting a
+        // frame. During a ride the rider can appear while tiles stream in.
+        static const bool Verify = FParse::Param(FCommandLine::Get(), TEXT("UltraVerify"));
+        const uint8 Ready = !Stage->Ready() ? 2 : Verify && !Stage->HasFace() ? 3 :
+            Verify && Frame.Page && !Stage->PageReady() ? 4 : 1;
+        if (Ready == 1 || Verify) send(STDIN_FILENO, &Ready, 1, MSG_DONTWAIT | MSG_NOSIGNAL);
 #endif
         if (bSmoke)
         {
@@ -294,7 +328,13 @@ void AUltraGameMode::MoveCamera(double Along)
     const FVector Up = FVector::CrossProduct(Forward, Right).GetSafeNormal();
     const FVector Rider = P + 148. * Right;
     const FQuat Orientation = FRotationMatrix::MakeFromXY(Forward, Right).ToQuat();
-    Stage->Animate(FTransform(Orientation, Rider), FPlatformTime::Seconds());
+    double PoseTime = FPlatformTime::Seconds();
+#if WITH_EDITOR
+    // Recorded poses are already sampled on the fixed timeline. Complete
+    // the live stream's 50 ms interpolation before requesting the still.
+    if (!SequenceDirectory.IsEmpty()) PoseTime += .05;
+#endif
+    Stage->Animate(FTransform(Orientation, Rider), PoseTime);
     // Keep a useful view of the road ahead while framing both contact patches.
     FVector Eye = Rider - 398.*Forward - 92.*Right + 165.*Up;
     FVector Look = Rider + 83.*Up + 100.*Forward;

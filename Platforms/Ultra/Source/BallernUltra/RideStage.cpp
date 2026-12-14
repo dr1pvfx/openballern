@@ -3,6 +3,7 @@
 #include "Components/PointLightComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/Texture2D.h"
+#include "HAL/PlatformFile.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Misc/PackageName.h"
 #include "ProceduralMeshComponent.h"
@@ -136,11 +137,13 @@ bool ARideStage::Read(uint32 ID, const char* Magic, int64 Limit, TArray<uint8>& 
     // The host chooses one private directory at launch. Frame data can only
     // select numeric IDs in that directory, never paths or engine packages.
     const FString Path = Directory / LexToString(ID);
-    TUniquePtr<FArchive> File(IFileManager::Get().CreateFileReader(*Path, FILEREAD_Silent));
-    if (!File || File->TotalSize() < 12 || File->TotalSize() > Limit) return false;
-    Bytes.SetNumUninitialized(int32(File->TotalSize()));
-    File->Serialize(Bytes.GetData(), Bytes.Num());
-    return !File->IsError() && FMemory::Memcmp(Bytes.GetData(), Magic, 4) == 0;
+    // These are private host files outside the game's cooked filesystem.
+    TUniquePtr<IFileHandle> File(IPlatformFile::GetPlatformPhysical().OpenRead(*Path));
+    if (!File) return false;
+    const int64 Size = File->Size();
+    if (Size < 12 || Size > Limit) return false;
+    Bytes.SetNumUninitialized(int32(Size));
+    return File->Read(Bytes.GetData(), Size) && FMemory::Memcmp(Bytes.GetData(), Magic, 4) == 0;
 }
 
 UProceduralMeshComponent* ARideStage::Section(USceneComponent* Parent)

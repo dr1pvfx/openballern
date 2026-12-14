@@ -44,6 +44,10 @@ private:
     bool bSmoke = false;
     bool bStream = false;
     int32 CaptureFrames = 0;
+#if WITH_EDITOR
+    FString SequenceDirectory;
+    uint32 LastShot = 0;
+#endif
     uint32 View = 0;
     bool bPortrait = false;
     bool bSurvey = false;
