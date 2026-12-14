@@ -1,4 +1,5 @@
 #include "UltraGameMode.h"
+#include "RideStage.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
@@ -90,7 +91,7 @@ void AUltraGameMode::Rebuild()
     Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
     Mesh->SetCanEverAffectNavigation(false);
     Mesh->RegisterComponent();
-    FRibbon Asphalt(4.04), Paint, Verge(2.51), Gravel;
+    FRibbon Asphalt(4.04), Paint, Verge(2.51), Gravel, Kerb, Gutter;
     TArray<FVector> Right;
     for (int32 I = 0; I < Road.Num(); ++I)
     {
@@ -102,10 +103,10 @@ void AUltraGameMode::Rebuild()
         return Road[I] + Right[I] * Offset + FVector::UpVector * Height;
     };
 
-    auto* Timber = Batch(LandscapeRoot, TEXT("/Engine/BasicShapes/Cube.Cube"), FColor(154, 126, 87));
+    auto* Timber = bSurvey ? nullptr : Batch(LandscapeRoot, TEXT("/Engine/BasicShapes/Cube.Cube"), FColor(154, 126, 87));
     UStaticMesh* Tree = RoadAsset<UStaticMesh>(TEXT("/Game/RoadKit/Tree"));
     auto* Trees = Tree ? Batch(LandscapeRoot, Tree) : nullptr;
-    UStaticMesh* Boulder = RoadAsset<UStaticMesh>(TEXT("/Game/RoadKit/Boulder"));
+    UStaticMesh* Boulder = bSurvey ? nullptr : RoadAsset<UStaticMesh>(TEXT("/Game/RoadKit/Boulder"));
     auto* Rocks = Boulder ? Batch(LandscapeRoot, Boulder) : nullptr;
     for (int32 I=0; I+1<Road.Num(); ++I)
     {
@@ -121,6 +122,32 @@ void AUltraGameMode::Rebuild()
         {
             const double X = Side * 332;
             Strip(Paint, X-6, X+6, 1, 1);
+            if (bSurvey)
+            {
+                // Fit a drain, bevelled stone kerb and narrow planted verge
+                // inside the lane cleared by the host. Sink the outer edge
+                // into the survey instead of stretching it across the road.
+                auto Edge = [&](FRibbon& S, double A, double B, double H1, double H2)
+                {
+                    if (Side > 0) Strip(S, A, B, H1, H2);
+                    else Strip(S, -B, -A, H2, H1);
+                };
+                Edge(Gutter, 360, 382, 0, -1.5);
+                Edge(Kerb, 382, 383, -1.5, 9);
+                Edge(Kerb, 383, 386, 9, 12);
+                Edge(Kerb, 386, 401, 12, 12);
+                Edge(Verge, 401, 496, 11, 6);
+                Edge(Verge, 496, 575, 6, -45);
+                if (Trees && Metre % 10 == 0 &&
+                    (Stage->HasCover(Point(I, Side*914, 0)) || Stage->HasCover(Point(I, Side*1250, 0))))
+                {
+                    FRandomStream Seed(Metre * 41 + Side);
+                    const double Scale = Seed.FRandRange(1.35f, 1.90f);
+                    const FRotator Rotation(0., Seed.FRandRange(0.f, 360.f), 0.);
+                    Trees->AddInstance(FTransform(Rotation, Point(I, Side*467, -5), FVector(Scale)));
+                }
+                continue;
+            }
             if (Side > 0)
             {
                 Strip(Gravel, 360, 475, 0, -8);
@@ -171,10 +198,15 @@ void AUltraGameMode::Rebuild()
     Asphalt.Finish(Mesh, 0, FColor(68, 69, 70), TEXT("/Game/RoadKit/Asphalt"));
     Paint.Finish(Mesh, 1, FColor(236, 232, 214));
     Verge.Finish(Mesh, 2, FColor(135, 148, 79), TEXT("/Game/RoadKit/Grass"));
-    Gravel.Finish(Mesh, 3, FColor(163, 147, 122));
+    if (bSurvey)
+    {
+        Kerb.Finish(Mesh, 3, FColor(136, 136, 132));
+        Gutter.Finish(Mesh, 4, FColor(69, 71, 72));
+    }
+    else Gravel.Finish(Mesh, 3, FColor(163, 147, 122));
     if (bSmoke)
     {
-        UE_LOG(LogTemp, Display, TEXT("OBU1 road materials: %s %s rocks=%d trees=%d"),
+        UE_LOG(LogTemp, Display, TEXT("OBU2 road materials: %s %s rocks=%d trees=%d"),
                *GetNameSafe(Mesh->GetMaterial(0)), *GetNameSafe(Mesh->GetMaterial(2)),
                Rocks ? Rocks->GetInstanceCount() : 0, Trees ? Trees->GetInstanceCount() : 0);
     }

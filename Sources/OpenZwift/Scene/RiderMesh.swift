@@ -16,6 +16,37 @@ struct RiderMesh {
         shape = RiderAnatomy(body, kit: kit)
     }
 
+    // Sample the jersey between the design stations. The sleeve, pocket and
+    // graphic layers have 2 mm of clearance, so keep the relief below that.
+    private func jerseyRows(_ rows: [Ring]) -> [Ring] {
+        var detailed = [Ring]()
+        for (lower, upper) in zip(rows, rows.dropFirst()) {
+            detailed.append(lower)
+            let count = Int(ceil((upper.y - lower.y) / 4))
+            if count > 1 {
+                for i in 1..<count {
+                    let y = lower.y + Float(i) / Float(count) * (upper.y - lower.y)
+                    detailed.append(lower.towards(upper, at: y))
+                }
+            }
+        }
+        if let last = rows.last { detailed.append(last) }
+        return detailed
+    }
+
+    private func cloth(_ row: Ring, _ x: Float, _ z: Float) -> V3 {
+        let point = row.surface(x,z)
+        // Compression around the waist and under the arms, tension on the
+        // stretched upper back. The folds stay attached as the rider rocks.
+        let y = row.y / size.torso
+        let waist = max(0, 1 - abs(y - 202) / 115)
+        let sleeve = max(0, 1 - abs(y - 468) / 114)
+        let load = waist * (0.32 + 0.68*x*x) + sleeve * x*x*x*x
+        let t = y * 0.19 + 4.5*x + 7*z*z + 1.2*sin(0.048*y + z)
+        let fold = 0.00094 * sin(t) + 0.00053 * sin(1.76*t + x)
+        return point + V3(x,0,z) * (load * fold)
+    }
+
     let ink: UInt32 = 0x101729, graphite: UInt32 = 0x293449, pearl: UInt32 = 0xfffcf1
     // Flags for the sprint jersey and the skin material in the Metal shader.
     var jersey: UInt32 { kit.jerseyRGB | 0x01000000 }
@@ -72,7 +103,9 @@ struct RiderMesh {
     /// torso transition uses the same principle but bridges two joint spaces.
     func sweep(_ mesh: inout WorldMesh, _ color: UInt32, _ rows: [Ring],
                n: Int = 16, start: Int8? = nil, end: Int8? = nil, pelvis: [Ring] = []) {
-        let sections = pelvis + rows
+        let n = mesh.closeUp ? n * 3 : n
+        let fabric = mesh.closeUp && !pelvis.isEmpty
+        let sections = pelvis + (fabric ? jerseyRows(rows) : rows)
         var previous = [(V3,V3,Int8)]()
         var tint = color
         for (index,r) in sections.enumerated() {
@@ -92,6 +125,11 @@ struct RiderMesh {
                 if seam != nil {
                     p.y = 0
                     normal = V3(x,0,z)
+                } else if fabric && index > pelvis.count {
+                    p = cloth(r, x, z)
+                    let along = cloth(above, x, z) - cloth(below, x, z)
+                    let around = cloth(r, cos(t + 0.01), sin(t + 0.01)) - cloth(r, cos(t - 0.01), sin(t - 0.01))
+                    normal = normalize(cross(along, around))
                 } else {
                     normal = normalize(cross(axis,tangent))
                 }

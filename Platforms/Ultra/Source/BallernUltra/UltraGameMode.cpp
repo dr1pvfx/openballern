@@ -1,4 +1,5 @@
 #include "UltraGameMode.h"
+#include "RideStage.h"
 #include "Camera/CameraActor.h"
 #include "Camera/CameraComponent.h"
 #include "Components/DirectionalLightComponent.h"
@@ -10,7 +11,9 @@
 #include "Engine/SkyLight.h"
 #include "Engine/World.h"
 #include "Engine/Canvas.h"
+#include "Engine/Engine.h"
 #include "GameFramework/PlayerController.h"
+#include "InputCoreTypes.h"
 #include "Modules/ModuleManager.h"
 #include "UnrealClient.h"
 #if PLATFORM_MAC
@@ -25,23 +28,29 @@ namespace
 constexpr int32 SampleCount = 129;
 constexpr double Step = 2.0;
 
-// OBU1 is intentionally smaller than a 2 KiB local datagram. The route
+// OBU2 is intentionally smaller than a 2 KiB local datagram. The route
 // origin, coordinates and speed are in metres, not Unreal centimetres.
 struct FRoadFrame
 {
     uint8 Tag[4];
     float Start, Distance, Speed, Grade, Watts, Cadence;
     float Samples[SampleCount][3];
+    uint32 Rig, Page, View;
+    FRideJoint Joints[32];
 
     bool IsValid() const
     {
-        if (FMemory::Memcmp(Tag, "OBU1", 4) != 0 ||
+        if (FMemory::Memcmp(Tag, "OBU2", 4) != 0 ||
             !FMath::IsFinite(Start) || !FMath::IsFinite(Distance) ||
             !FMath::IsFinite(Speed) || Speed < 0 || Speed > 200 ||
             !FMath::IsFinite(Grade) || !FMath::IsFinite(Watts) || !FMath::IsFinite(Cadence) ||
             Distance < 0 || Distance - Start < 15 || Distance - Start > 49)
         {
             return false;
+        }
+        for (const auto& Joint : Joints)
+        {
+            if (!FMath::IsNearlyEqual(Joint.Rotation().SizeSquared(), 1., .001)) return false;
         }
         for (const auto& Point : Samples)
         {
@@ -53,7 +62,7 @@ struct FRoadFrame
         return true;
     }
 };
-static_assert(sizeof(FRoadFrame) == 1576 && PLATFORM_LITTLE_ENDIAN);
+static_assert(sizeof(FRoadFrame) == 2036 && PLATFORM_LITTLE_ENDIAN);
 
 bool ReadLatest(FRoadFrame& Latest)
 {
@@ -88,15 +97,42 @@ void AUltraHUD::DrawHUD()
 {
     Super::DrawHUD();
     if (!Canvas) return;
-    const float Scale = FMath::Clamp(Canvas->SizeX / 900.f, 1.f, 3.f);
+    const float Scale = FMath::Clamp(Canvas->SizeX / 1280.f, .75f, 3.f);
+    UFont* Font = GEngine->GetLargeFont();
     const FString Text = FString::Printf(TEXT("%.1f km/h     %.0f W     %.0f rpm     %+.1f%%"),
                                          Kph, Watts, Cadence, Grade);
     float Width = 0, Height = 0;
-    GetTextSize(Text, Width, Height, nullptr, Scale);
+    GetTextSize(Text, Width, Height, Font, Scale);
     const float X = (Canvas->SizeX - Width) * .5f;
     DrawRect(FLinearColor(.008f,.016f,.022f,.8f), X-14*Scale, 14*Scale, Width+28*Scale, Height+16*Scale);
     DrawRect(FLinearColor(1.f,.24f,.025f), X-14*Scale, 14*Scale, 3*Scale, Height+16*Scale);
-    DrawText(Text, FLinearColor::White, X, 22*Scale, nullptr, Scale);
+    DrawText(Text, FLinearColor::White, X, 22*Scale, Font, Scale);
+    if (!Credit.IsEmpty())
+    {
+        const float LabelScale = FMath::Max(.85f, Scale);
+        TArray<FString> Words, Lines;
+        Credit.ParseIntoArrayWS(Words);
+        float W = 0, H = 0;
+        FString Line;
+        for (const FString& Word : Words)
+        {
+            const FString Next = Line.IsEmpty() ? Word : Line + TEXT(" ") + Word;
+            GetTextSize(Next, W, H, nullptr, LabelScale);
+            if (W > Canvas->SizeX - 24 && !Line.IsEmpty())
+            {
+                Lines.Add(Line);
+                Line = Word;
+                if (Lines.Num() == 5) break;
+            }
+            else Line = Next;
+        }
+        Lines.Add(Line);
+        const float Top = Canvas->SizeY - (H+2)*Lines.Num() - 12;
+        DrawRect(FLinearColor(0,0,0,.62), 0, Top, Canvas->SizeX, Canvas->SizeY - Top);
+        for (int32 I=0; I<Lines.Num(); ++I)
+            DrawText(Lines[I], FLinearColor::White, 12,
+                     Top+6+I*(H+2), nullptr, LabelScale);
+    }
 }
 
 AUltraGameMode::AUltraGameMode()
@@ -114,8 +150,12 @@ void AUltraGameMode::BeginPlay()
     if (bSmoke && FParse::Param(FCommandLine::Get(), TEXT("UltraCapture"))) CaptureFrames = 120;
     LastPacket = FPlatformTime::Seconds();
     UWorld* World = GetWorld();
+    Stage = World->SpawnActor<ARideStage>();
     Camera = World->SpawnActor<ACameraActor>();
     Camera->GetCameraComponent()->SetFieldOfView(84.f);
+    auto& Post = Camera->GetCameraComponent()->PostProcessSettings;
+    Post.bOverride_AutoExposureBias = true;
+    Post.AutoExposureBias = -.22f;
     if (APlayerController* PC = World->GetFirstPlayerController())
     {
         PC->bAutoManageActiveCameraTarget = false;
@@ -127,12 +167,13 @@ void AUltraGameMode::BeginPlay()
     Light->SetMobility(EComponentMobility::Movable);
     Light->SetAtmosphereSunLight(true);
     Light->SetIntensity(6.5f);
-    Light->SetLightColor(FLinearColor(1.f, .85f, .66f));
+    Light->SetLightColor(FLinearColor(1.f, .93f, .83f));
     Light->SetDynamicShadowDistanceMovableLight(16000.f);
     Sun->SetActorRotation(FRotator(-27, 128, 0));
     World->SpawnActor<ASkyAtmosphere>();
     auto* Fill = World->SpawnActor<ASkyLight>()->GetLightComponent();
     Fill->SetMobility(EComponentMobility::Movable);
+    Fill->SetIntensity(2.2f);
     Fill->RecaptureSky();
     auto* Fog = World->SpawnActor<AExponentialHeightFog>()->GetComponent();
     Fog->SetMobility(EComponentMobility::Movable);
@@ -154,6 +195,10 @@ void AUltraGameMode::Tick(float DeltaSeconds)
 {
     Super::Tick(DeltaSeconds);
     if (!bStream || !Camera) return;
+    if (auto* Player = GetWorld()->GetFirstPlayerController())
+    {
+        if (!bSmoke && Player->WasInputKeyJustPressed(EKeys::V)) bPortrait = !bPortrait;
+    }
     const double Now = FPlatformTime::Seconds();
     FRoadFrame Frame;
     const bool bReceived = ReadLatest(Frame);
@@ -165,7 +210,14 @@ void AUltraGameMode::Tick(float DeltaSeconds)
         {
             Incoming.Emplace(double(P[0]) * 100, double(P[1]) * 100, double(P[2]) * 100);
         }
-        const bool bRebuild = Anchor != Frame.Start || Incoming != Road;
+        Stage->Apply(Frame.Rig, Frame.Page, Frame.Joints, Now);
+        if (View != Frame.View) bPortrait = false;
+        View = Frame.View;
+        if (bSmoke) bPortrait = CaptureFrames > 94;
+        const bool bRebuild = Anchor != Frame.Start || Incoming != Road || bSurvey != Stage->Surveyed()
+            || (Stage->PageReady() && !bSurveyReady);
+        bSurveyReady = Stage->PageReady();
+        bSurvey = Stage->Surveyed();
         Anchor = Frame.Start;
         Distance = Frame.Distance;
         Speed = Frame.Speed;
@@ -178,6 +230,7 @@ void AUltraGameMode::Tick(float DeltaSeconds)
                 HUD->Grade = Frame.Grade;
                 HUD->Watts = Frame.Watts;
                 HUD->Cadence = Frame.Cadence;
+                HUD->Credit = bSurvey ? Stage->Credit() : FString();
             }
         }
         if (bRebuild)
@@ -188,12 +241,21 @@ void AUltraGameMode::Tick(float DeltaSeconds)
         MoveCamera(Distance - Anchor);
 #if PLATFORM_MAC
         const uint8 Ready = 1;
-        send(STDIN_FILENO, &Ready, 1, MSG_DONTWAIT | MSG_NOSIGNAL);
+        if (Stage->Ready()) send(STDIN_FILENO, &Ready, 1, MSG_DONTWAIT | MSG_NOSIGNAL);
 #endif
         if (bSmoke)
         {
+            if (!Stage->Ready() || (Frame.Page && !Stage->PageReady())) return;
             if (CaptureFrames > 0)
             {
+                if (CaptureFrames == 100)
+                {
+                    FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir() / TEXT("UltraPortrait.png"), false, false);
+                }
+                if (CaptureFrames == 60)
+                {
+                    FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir() / TEXT("UltraMotion.png"), false, false);
+                }
                 if (--CaptureFrames == 0)
                 {
                     const FString File = FPaths::ProjectSavedDir() / TEXT("UltraCheck.png");
@@ -202,7 +264,7 @@ void AUltraGameMode::Tick(float DeltaSeconds)
                 return;
             }
             if (FScreenshotRequest::IsScreenshotRequested()) return;
-            UE_LOG(LogTemp, Display, TEXT("OBU1 road ready: samples=%d distance=%.2f speed=%.2f"), Road.Num(), Distance, Speed);
+            UE_LOG(LogTemp, Display, TEXT("OBU2 road ready: samples=%d distance=%.2f speed=%.2f"), Road.Num(), Distance, Speed);
             FPlatformMisc::RequestExit(false);
             return;
         }
@@ -227,8 +289,40 @@ void AUltraGameMode::MoveCamera(double Along)
                                   Road[I+1], (Road[I+2] - Road[I]) * .5, T-I);
     };
     const FVector P = Sample(Along);
-    const FVector Forward = (Sample(Along+4) - P).GetSafeNormal();
+    const FVector Forward = (Sample(Along+.55) - Sample(Along-.55)).GetSafeNormal();
     const FVector Right = FVector::CrossProduct(FVector::UpVector, Forward).GetSafeNormal();
-    const FVector Eye = P + 148. * Right + 154. * FVector::UpVector;
-    Camera->SetActorLocationAndRotation(Eye, (Forward - .065 * FVector::UpVector).Rotation());
+    const FVector Up = FVector::CrossProduct(Forward, Right).GetSafeNormal();
+    const FVector Rider = P + 148. * Right;
+    const FQuat Orientation = FRotationMatrix::MakeFromXY(Forward, Right).ToQuat();
+    Stage->Animate(FTransform(Orientation, Rider), FPlatformTime::Seconds());
+    // Keep a useful view of the road ahead while framing both contact patches.
+    FVector Eye = Rider - 398.*Forward - 92.*Right + 165.*Up;
+    FVector Look = Rider + 83.*Up + 100.*Forward;
+    float Fov = 69;
+    if (bPortrait)
+    {
+        Eye = Rider + 125.*Forward + 82.*Right + 160.*Up;
+        Look = Rider + 39.*Forward + 149.*Up;
+        Fov = 60;
+    }
+    else if (View == 1)
+    {
+        Eye = Rider - 665.*Forward - 202.*Right + 324.*Up;
+        Look = Rider + 100.*Up + 330.*Forward;
+        Fov = 76;
+    }
+    else if (View == 2)
+    {
+        Eye = Rider + 66.*Forward + 155.*Up;
+        Look = Eye + 100.*Forward - 6.*Up;
+        Fov = 85;
+    }
+    else if (View == 4)
+    {
+        Eye = Rider + 318.*Right - 43.*Forward + 96.*Up;
+        Look = Rider + 85.*Up;
+        Fov = 61;
+    }
+    Camera->GetCameraComponent()->SetFieldOfView(Fov);
+    Camera->SetActorLocationAndRotation(Eye, (Look-Eye).Rotation());
 }
