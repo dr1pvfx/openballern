@@ -45,6 +45,8 @@ Open the **Speed** tab beside **Ride setup**. Choose **Position & road** to set 
 
 **Calibration** accepts optional measurements. In **Garage → Bike** and **Garage → Rider**, the same numbers update as you change parts or measurements. The info button explains each value. Gold labels identify manual overrides or a bike’s minimum drag or rolling resistance.
 
+**Compare with your equipped setup.** Change parts in the Garage or try a position in Speed. Signed values under each total show changes from the saved setup. Choose a speed and gradient beside **vs equipped** to see how many watts the new setup saves or costs. The default is 35 km/h on the flat. Both setups use the selected surface and power meter in dry, calm conditions at sea level. The info button shows power for each setup. Saving makes the new setup the reference.
+
 ![Road speed settings and steady speeds](Preview/Speed-Model.png)
 
 * **Trainer / hub** is the default for KICKR CORE. It uses reported watts at the driven wheel. Choose **Pedals / crank** if your power feed is upstream of the chain. That option and simulated demo power allow 2.5% drivetrain loss on geared builds and 2% on straight single-speed builds. This setting describes the existing power feed and does not pair a second device. [Wahoo explains the importance of meter location](https://support.wahoofitness.com/hc/en-us/articles/20511148811154-Power-accuracy-KICKR-MOVE-CORE-tsg).

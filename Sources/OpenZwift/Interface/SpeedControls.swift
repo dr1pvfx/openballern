@@ -13,9 +13,9 @@ struct SpeedControls: View {
             } else {
                 Label(draft.message ?? "Check your measurements.", systemImage: "exclamationmark.triangle")
                     .foregroundStyle(Paint.gold).padding(.horizontal, 14)
-                    .frame(maxWidth: .infinity, alignment: .leading).frame(height: 76).tile()
+                    .frame(maxWidth: .infinity, alignment: .leading).frame(height: RideSetupSummary.height).tile()
             }
-            VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 9) {
                 HStack {
                     Picker("Speed settings", selection: $calibrating) {
                         Text("Position & road").tag(false)
@@ -30,7 +30,7 @@ struct SpeedControls: View {
                 } else {
                     conditions
                 }
-            }.padding(14).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).tile()
+            }.padding(12).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).tile()
         }.frame(width: 460)
     }
 
