@@ -226,7 +226,7 @@ type workoutPlan struct {
 func (p workoutPlan) checkReferences(tx *sql.Tx, account string) error {
 	check := func(kind, id string) error {
 		var found bool
-		if err := tx.QueryRow("SELECT EXISTS(SELECT 1 FROM companion WHERE account=? AND kind=? AND id=?)",
+		if err := tx.QueryRow("SELECT EXISTS(SELECT 1 FROM companion WHERE account=$1 AND kind=$2 AND lower(id)=lower($3))",
 			account, kind, id).Scan(&found); err != nil {
 			return err
 		}

@@ -1,8 +1,8 @@
 # openballern
 
-**0.1.2 alpha · Apple silicon · macOS 14+**
+**0.1.5 alpha · Apple silicon · macOS 14+**
 
-[Download the Mac app](https://github.com/dr1pvfx/openballern/releases/download/v0.1.2-alpha.3/openballern-macOS-arm64.zip) · [Website](https://ballern.finn.wtf) · [Build from source](#build-and-verification)
+[Download the Mac app](https://github.com/dr1pvfx/openballern/releases/download/v0.1.5-alpha.6/openballern-macOS-arm64.zip) · [Website](https://ballern.finn.wtf) · [Build from source](#build-and-verification)
 
 > Early hardware tests exposed excessive trainer resistance. The revised controls still need verification on a physical trainer. See [First ride](#first-ride) before pairing.
 
@@ -19,6 +19,19 @@ A native macOS indoor cycling game built with Swift, MetalKit, SwiftUI and CoreB
 5. The trainer must acknowledge the lowest requested load. Several fresh readings at or above 45 rpm are needed before starting or resuming. Low or missing cadence returns the game to an easy start. Free shifting restarts in gear 1. If resistance feels excessive, **stop pedaling**. Use **Esc** or **End & release**. The summary reports whether the trainer acknowledged reset. A Bluetooth acknowledgment cannot verify mechanical resistance.
 
 **Current validation limit**. Physical checks established power, cadence, heart rate, Click presses, ERG responses and simulation responses. Early testing exposed excessive resistance. The subsequent gear 1, restart, low-cadence and release changes have been tested with simulated inputs only. The new resistance feel still needs verification on the bike. See [Wahoo’s CORE firmware notes](https://support.wahoofitness.com/hc/en-us/articles/360000217839-KICKR-CORE-Firmware-Release-Notes) for device-specific issues.
+
+## Rider companion
+
+You can set up your rider in the browser before installing the game. Use a matching build of the website, server and Mac app. Install this release manually to enable [in-app updates](Updates.md).
+
+1. Open **Sign up** on the game server, choose a public username and enter your email and a password of at least 12 characters. Confirm the password with the emailed link or six-digit code. Use your email to sign in on either device. For an older account, open **Sign in → Have a username-only account?** to link your email and keep your results.
+2. In **Profile**, enter your display name, weight, height, FTP and weekly goal. **Estimate** offers editable ranges, watts per kilo or 95% of a 20-minute test. The preview shows the same power zones as the game. You can also choose a starting world, traffic and horn settings.
+3. In **Garage**, choose a club bike, set the paint and select parts. Switch to **Jersey → Print** to draw or import a team logo. The browser previews the painted frame. The Mac renders all equipped parts and checks any Originals level requirements.
+4. Save intervals in **Workouts**. **Training plans** pairs each session with a date, time and route. The calendar also handles solo rides and friend invitations. For a GPX group ride, each rider needs the matching track. You can export your route from **Routes**.
+5. On the Mac, sign in under **Ride setup → Multiplayer**. Open **Companion → Use website setup** to apply the web profile and kit to the active local rider and add new workouts. Review conflicting workouts individually. **Plans → Set up** loads a session, and **Routes → Use route** adds the track to Real Life for all local profiles.
+6. In **Companion → Rides**, send past ride summaries with or without the original FIT and CSV files. The optional switch for new online trainer rides lasts until sign-out. In the browser, **Ride history** exports summaries as CSV and downloads the original files when available.
+
+**Privacy.** Your display name and username are visible to other riders. The server stores private companion records in your account, including any GPX geometry and ride files you send. Files can contain heart rate and location data. These transfers are separate from sharing a design or live position with other riders. Offline play works without registration. Read the [companion setup and storage guide](Server/companion.md) for local testing and retention details.
 
 ## Road speed
 
@@ -78,11 +91,11 @@ The rider gently follows the street direction when you release steering near the
 
 For invite-only GPX rides see [Friends and group rides](#friends-and-group-rides). For a room you can share by code, join **Multiplayer** as a guest or with an account. Use the same nonempty alphanumeric room code and enable **Ride online**. Choose the same GPX file and direction to see each other on the road, cheer, draft or use **Stay together**. Different routes in the same room can still share map positions. Free roam uses this map sharing, with independent steering and pacing. Drafting, traffic events and scheduled group starts require a fixed course.
 
-Each rider opts in with **Share virtual position** in Free ride setup or **Share my position** on the expanded map. This displays up to 64 other sharing riders in the room. Selecting a rider highlights their location on the world map. Sharing suspends on pause and resets on finish. Anyone who knows an ordinary room code and can reach the server can join that room. Use a hard-to-guess code. The app uses your simulated position on the GPX or your steered position in free roam. It never requests the Mac’s physical location.
+**Ride online** shares your virtual position with the room, including during pauses. A blank room code puts you on the public map. Turn off **Ride online** or finish to stop sharing. Friends can only join your free roam when you separately enable joining in a coded room. Anyone who knows an ordinary room code and can reach the server can join that room. Use a hard-to-guess code. The app uses your simulated position on the GPX or your steered position in free roam. It never requests the Mac’s physical location.
 
 ### What stays local
 
-* Imports remain on this Mac in `~/Library/Application Support/OpenZwift/Tracks`. All local profiles can use them. Removing a route deletes the reusable track. Previous ride summaries and FIT files, including any maps of ridden sections, remain on the Mac. The GPX file, original activity timestamps and device metadata are never uploaded to the game server.
+* Imports remain on this Mac in `~/Library/Application Support/OpenZwift/Tracks`. All local profiles can use them. Removing a route deletes the reusable track. Previous ride summaries and FIT files, including any maps of ridden sections, remain on the Mac. Importing a GPX does not send the file to the game server. You can separately save it to your private companion library.
 * **Download map** sends tile numbers that reveal the course area to OpenFreeMap and Mapzen terrain on AWS. This is a separate choice from live data. **Remove download** clears those tiles for all routes and profiles on this Mac.
 * **Real Life exports** include location by default. Review the [Strava and Garmin options](#strava-and-garmin) before sharing a route that starts or finishes near home. These exports are separate from live position sharing.
 * **Live scenery & weather** requests surrounding map and elevation tiles, plus weather at virtual coordinates rounded to 0.01°. When GPX heights are missing, online import can send sampled route coordinates to the elevation provider. Offline imports interpolate available elevations or use a flat fallback. Reimport with live data enabled to fill missing heights. Online requests may reveal the general area of your route.
@@ -127,7 +140,7 @@ Choose **Ride setup → Worlds**. Select a route, then choose Free ride, a worko
 ### Riding with someone
 
 1. Use the same game server. Multiplayer defaults to `https://ballern.finn.wtf`. Enter a different HTTPS address to ride on a self-hosted server.
-2. Open **Multiplayer**. Choose **Guest** for a random nickname or **Sign up** with a username and password. A display name is optional. Accounts have no email or password recovery.
+2. Open **Multiplayer** or press **L** during a ride. Choose **Guest** for a random nickname or **Sign up** with your email, password and a public username. Verify the email, then choose **Lobby** to set up multiplayer. See [Rider companion](#rider-companion) for account setup and transfers.
 3. Pick the same world and leave the room code blank to meet in public. Enter the same code of up to 16 letters or digits for a smaller group. Anyone who knows the code can join. Use a random code or an invite-only scheduled ride for privacy. Each rider who wants group pacing should enable **Stay together**.
 4. Return to **Ride setup** and start a ride. Pair your trainer in **Devices** before starting. Riders running a development build can use a separate demo classification for sprints and group pace.
 5. The nearby list shows position gaps, power and jersey colors. Click the clapping hands to cheer. Choose **Leave** or **Sign out** to disconnect. Switching local profiles clears the online session. To keep your membership but ride offline, turn off **Ride online** before starting.
@@ -140,21 +153,23 @@ Choose **Ride setup → Worlds**. Select a route, then choose Free ride, a worko
 
 ![Synthetic riders at the sprint gate](Server/web/pack.png)
 
-**Privacy and records.** The server receives a nickname, session identity, world, room, bike model and primary jersey color, ride mode flags, position, climbing, speed, cadence and power. Sharing the full design is optional in Garage. Heart rate, FTP, detailed workout plans and the local library stay on the Mac. Guests and demos earn no persistent online credit. Guests can view the leaderboard, including display names and totals. Other registered users can look you up by username. Registered trainer rides add to global distance, ascent, time, ride count, wins and per-world sprint records. Results rely on client telemetry. The app keeps the session in memory. An interrupted connection retries while the local ride continues.
+**Privacy and records.** The server receives a nickname, session identity, world, room, bike model and primary jersey color, ride mode flags, position, climbing, speed, cadence and power. Sharing the full design is optional in Garage. Multiplayer telemetry excludes heart rate, FTP and your workout library. You can separately save personal data and files to [Rider companion](#rider-companion). Guests and demos earn no persistent online credit. Guests can view the leaderboard, including display names and totals. Other registered users can look you up by username. Registered trainer rides add to global distance, ascent, time, ride count, wins and per-world sprint records. Results rely on client telemetry. The app keeps the session in memory. An interrupted connection retries while the local ride continues.
 
 ### Friends and group rides
 
-Open **Ride menu → Friends**, or press **J** during a ride. Sign in with a username and password on the same server as your friends. Guest and offline rides work independently. Your friends and calendar follow your online account. Switching local profiles signs you out.
+Open **Ride menu → Friends**, or press **J** during a ride. Sign in with your email and password on the same server as your friends. Guest and offline rides work independently. Your friends and calendar follow your online account. Switching local profiles signs you out.
 
 1. Enter a friend's **username** with or without the @ and choose **Add**. They can accept or decline in Friends. Use the menu beside a confirmed friend to plan a ride together or remove them.
-2. For a spontaneous ride, switch on **Let friends join my ride** before starting or during an online ride. Resume riding after leaving the menu. Accepted friends can see the course and input type, then choose **Join** to get your current position, room and pacing setting. Pauses hide your ride. Access switches off on finish. Turning it off stops new lookups. Anyone who already knows an ordinary room code can still use it.
+2. Turn on **Ride online** and **Let friends join** in the lobby or **Let friends join this ride** in Friends. Start or resume your ride. Friends can now see your course, progress, Demo or Trainer input and group pacing in **Riding now**. The list refreshes every five seconds while open. Pausing hides your ride. Finishing turns sharing off. Anyone who already knows an ordinary room code can still use it.
 3. For an invite-only ride, choose **Schedule**, enter a title, set your local date and time, pick a virtual world or a Real Life route, select friends and choose **Schedule & invite**. **Stay together** starts on. Invitations and replies appear inside the game. The Friends tab shows a gold dot for requests and invitations or mint when a ride is available.
 4. Open an invitation and choose **Going** or **Decline**. Hosts can cancel. The room opens 15 minutes early and closes 12 hours after the planned start. Joining marks you going. The first active participant can start without the host. Late arrivals start with the active host or the earliest active participant. Cancelling a ride, declining or losing access to an invitation disconnects affected riders from that room. Their current ride continues offline.
-5. Check your selected mode and input and click **Join & start**. To switch sessions during a ride, first finish it and then start the next ride. Joining starts your own distance and climbing at zero. The initial incomplete lap is untimed. Scheduled rides are visible only to the host and invitees, who see each other's usernames and replies.
+5. Choose **Join** beside an active friend. In a development build, a compatible demo can start in one click. Review trainer input and ERG settings before starting a recorded ride. If already riding, finish the current session first. Distance and climbing start at zero even when you join halfway through a lap. For scheduled rides, **Show me to invited friends** lists you only for friends who also have access to the event.
 
-**Real Life routes.** Everyone needs the same GPX. All six premade courses are available on every Mac. The invitation includes a directional route fingerprint and, if you opt in, the route name. Share a custom GPX separately. Import it from the invitation to verify the route, or use the local reverse when offered. This import runs offline. For a route missing elevation, import it from Real Life first with live data enabled if you want to fetch heights. Map sharing is a separate choice on the expanded map.
+**Free roam.** Host in a coded room and enable both **Ride online** and **Let friends join this ride**. Your friend chooses **Join**, accepts live map data and room position sharing, then chooses **Load & join free roam**. When the streets have loaded, press **Start** to ride near your friend and steer independently. The server sends the virtual starting point and direction only when a join is authorized. The friends list contains no coordinates. Other riders sharing in the room can see your marker.
 
-![Friends and upcoming rides](Preview/Friends.png)
+**Real Life routes.** Everyone needs the same GPX. All six premade courses are available on every Mac. The invitation includes a directional route fingerprint and, if you opt in, the route name. Share a custom GPX separately. Import it from the invitation to verify the route, or use the local reverse when offered. This import runs offline. For a route missing elevation, import it from Real Life first with live data enabled if you want to fetch heights. Online riders share their virtual position on the live map.
+
+![Riding now and upcoming rides](Preview/Friends-Live.png)
 
 [Plan a ride](Preview/Ride-Planner.png) · [Join a friend](Preview/Join-Friend.png) · [Scheduled GPX ride](Preview/Group-Ride.png)
 
@@ -176,6 +191,10 @@ Sign in or join as a guest. Press **L → Voice** and turn on **Proximity voice 
 - Use the speaker button on the multiplayer HUD or turn off **Proximity voice chat** to silence everyone and disconnect media. Pausing, opening a menu or leaving the ride disconnects media. Losing focus releases the talk button. A single press cuts off after 60 seconds.
 
 Nearby people in your room may record what they receive. The game works without chat. See [LiveKit setup](deploy/voice/README.md) and [local media tests](Multiplayer.md#local-voice-and-block-tests).
+
+### Discord on Mac
+
+While the app is running, open **Discord → User Settings → Registered Games**. Choose **Add it**, select the running app and set the display name to **openBallern**. This is a local Discord setting. Check your activity sharing preferences in Discord to choose who can see it.
 
 ### Hosting a server
 
@@ -406,7 +425,7 @@ The local cache in `~/Library/Caches/OpenZwift/Trainer` is cleared on pause, fin
 
 ## Build and verification
 
-Requires macOS 14 or newer and Xcode with Swift 6.2 or newer. SwiftPM downloads the [LiveKit Swift SDK](https://github.com/livekit/client-sdk-swift) and its WebRTC and FFI frameworks on the first build. The build script embeds the frameworks and creates an ad-hoc signed app for local use. The public alpha ZIP is signed with Developer ID and has not been notarized. macOS may block it. The original bundle identifier, Keychain service and application support directories are retained for upgrades from OpenZwift. Launch the bundle for Bluetooth, microphone and camera permission prompts.
+Requires macOS 14 or newer and Xcode with Swift 6.2 or newer. SwiftPM downloads the [LiveKit Swift SDK](https://github.com/livekit/client-sdk-swift) and its WebRTC and FFI frameworks on the first build. The build script embeds the frameworks and creates an ad-hoc signed app for local use. The public alpha ZIP contains a Developer ID–signed, Apple-notarized app. The original bundle identifier, Keychain service and application support directories are retained for upgrades from OpenZwift. Launch the bundle for Bluetooth, microphone and camera permission prompts.
 
 ```sh
 scripts/heavy -- swift test -c release

@@ -87,18 +87,18 @@ func (a *app) submitMap(w http.ResponseWriter, r *http.Request, s session) {
 	digest := sha256.Sum256(data)
 	err = a.db.transaction(func(tx *sql.Tx) error {
 		var known bool
-		if err := tx.QueryRow("SELECT EXISTS(SELECT 1 FROM map_tiles WHERE digest=?)", digest[:]).Scan(&known); err != nil || known {
+		if err := tx.QueryRow("SELECT EXISTS(SELECT 1 FROM map_tiles WHERE digest=$1)", digest[:]).Scan(&known); err != nil || known {
 			return err
 		}
 		var pending, mine int
-		if err := tx.QueryRow(`SELECT COUNT(*), (SELECT COUNT(*) FROM map_tiles WHERE uploader=?)
+		if err := tx.QueryRow(`SELECT COUNT(*), (SELECT COUNT(*) FROM map_tiles WHERE uploader=$1)
 				FROM map_tiles WHERE uploader IS NOT NULL`, s.ID).Scan(&pending, &mine); err != nil {
 			return err
 		}
 		if pending >= 1024 || mine >= 128 {
 			return problem{429, "Map review queue full. Try again after review."}
 		}
-		_, err := tx.Exec("INSERT INTO map_tiles(style,x,y,digest,tile,uploader) VALUES(?,?,?,?,?,?)",
+		_, err := tx.Exec("INSERT INTO map_tiles(style,x,y,digest,tile,uploader) VALUES($1,$2,$3,$4,$5,$6)",
 			tile.Style, *tile.X, *tile.Y, digest[:], data, s.ID)
 		return err
 	})
@@ -136,7 +136,7 @@ func (a *app) publicMap(w http.ResponseWriter, r *http.Request) {
 	}
 	var tile []byte
 	err := a.db.QueryRowContext(r.Context(),
-		`SELECT tile FROM map_tiles WHERE style IN (?,?) AND x=? AND y=? AND uploader IS NULL
+		`SELECT tile FROM map_tiles WHERE style IN ($1,$2) AND x=$3 AND y=$4 AND uploader IS NULL
 		 ORDER BY style LIMIT 1`, first, second, x, y).Scan(&tile)
 	if errors.Is(err, sql.ErrNoRows) {
 		fail(w, 404, "Map unavailable.")
@@ -173,7 +173,7 @@ func (a *app) nextMap(w http.ResponseWriter, r *http.Request) {
 	var result mapComparison
 	var current []byte
 	err := a.db.QueryRowContext(r.Context(), "SELECT p.id,p.tile,COALESCE(c.id,0),c.tile"+mapPair+
-		" AND p.id>? ORDER BY p.id LIMIT 1", after).Scan(&result.ID, &result.Candidate, &result.CurrentID, &current)
+		" AND p.id>$1 ORDER BY p.id LIMIT 1", after).Scan(&result.ID, &result.Candidate, &result.CurrentID, &current)
 	if errors.Is(err, sql.ErrNoRows) {
 		w.WriteHeader(204)
 		return
@@ -198,7 +198,7 @@ func (a *app) decideMap(w http.ResponseWriter, r *http.Request) {
 	}
 	err := a.db.transaction(func(tx *sql.Tx) error {
 		var current int64
-		err := tx.QueryRow("SELECT COALESCE(c.id,0)"+mapPair+" AND p.id=?", decision.ID).Scan(&current)
+		err := tx.QueryRow("SELECT COALESCE(c.id,0)"+mapPair+" AND p.id=$1", decision.ID).Scan(&current)
 		if errors.Is(err, sql.ErrNoRows) || (err == nil && current != *decision.CurrentID) {
 			return problem{409, "Map pair changed. Review again."}
 		}
@@ -206,16 +206,16 @@ func (a *app) decideMap(w http.ResponseWriter, r *http.Request) {
 			return err
 		}
 		if decision.Decision == "reject" {
-			_, err := tx.Exec("DELETE FROM map_tiles WHERE id=?", decision.ID)
+			_, err := tx.Exec("DELETE FROM map_tiles WHERE id=$1", decision.ID)
 			return err
 		}
 		if current != 0 {
-			if _, err := tx.Exec("DELETE FROM map_tiles WHERE id=?", current); err != nil {
+			if _, err := tx.Exec("DELETE FROM map_tiles WHERE id=$1", current); err != nil {
 				return err
 			}
 		}
 		// Drop the uploader link at publication.
-		_, err = tx.Exec("UPDATE map_tiles SET uploader=NULL WHERE id=?", decision.ID)
+		_, err = tx.Exec("UPDATE map_tiles SET uploader=NULL WHERE id=$1", decision.ID)
 		return err
 	})
 	socialReply(w, nil, err)

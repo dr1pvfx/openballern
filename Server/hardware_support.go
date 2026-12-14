@@ -144,7 +144,7 @@ func (a *app) hardwareSupport(w http.ResponseWriter, r *http.Request, s session)
 		return
 	}
 	res, err := a.db.ExecContext(r.Context(), `INSERT INTO hardware_support_tickets(id,received_at,package)
-		VALUES(?,?,?) ON CONFLICT(id) DO NOTHING`, p.ID, time.Now().Unix(), string(body))
+		VALUES($1,$2,$3) ON CONFLICT(id) DO NOTHING`, p.ID, time.Now().Unix(), string(body))
 	if err != nil {
 		unavailable(w)
 		return
@@ -157,7 +157,7 @@ func (a *app) hardwareSupport(w http.ResponseWriter, r *http.Request, s session)
 		return
 	}
 	var previous string
-	if err := a.db.QueryRowContext(r.Context(), "SELECT package FROM hardware_support_tickets WHERE id=?", p.ID).Scan(&previous); err != nil {
+	if err := a.db.QueryRowContext(r.Context(), "SELECT package FROM hardware_support_tickets WHERE id=$1", p.ID).Scan(&previous); err != nil {
 		unavailable(w)
 		return
 	}

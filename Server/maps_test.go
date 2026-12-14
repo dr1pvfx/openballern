@@ -143,7 +143,7 @@ func TestMapUnavailable(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.app.db.Exec("INSERT INTO map_tiles(style,x,y,digest,tile) VALUES('game',8646,5300,randomblob(32),?)", tile); err != nil {
+	if _, err := f.app.db.Exec("INSERT INTO map_tiles(style,x,y,digest,tile) VALUES('game',8646,5300,$1,$2)", []byte(randomID(24)), tile); err != nil {
 		t.Fatal(err)
 	}
 	f.api(t, "/v1/maps/auto/8646/5300", nil, "", 200, nil)
@@ -181,9 +181,11 @@ func TestMapQueueQuota(t *testing.T) {
 	f := local(t)
 	var user ticket
 	f.api(t, "/v1/register", credentials{Username: "mapper", Password: "fixture password", Email: "mapper@example.invalid"}, "", 200, &user)
-	if _, err := f.app.db.Exec(`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<128)
-		INSERT INTO map_tiles(style,x,y,digest,tile,uploader) SELECT 'game',i,0,randomblob(32),'{}',? FROM n`, user.ID); err != nil {
-		t.Fatal(err)
+	for i := 1; i <= 128; i++ {
+		if _, err := f.app.db.Exec("INSERT INTO map_tiles(style,x,y,digest,tile,uploader) VALUES('game',$1,0,$2,$3,$4)",
+			i, []byte(randomID(24)), []byte("{}"), user.ID); err != nil {
+			t.Fatal(err)
+		}
 	}
 	f.api(t, "/v1/maps", testMap(), user.Token, 429, nil)
 }

@@ -200,16 +200,16 @@ func (a *app) account(w http.ResponseWriter, r *http.Request) {
 	pending := false
 	if email == "" {
 		err = a.db.QueryRow(`SELECT id,name,username,salt,password_hash FROM accounts
-			WHERE username=? AND NOT EXISTS (SELECT 1 FROM account_emails WHERE account=id)`, username).
+			WHERE username=$1 AND NOT EXISTS (SELECT 1 FROM account_emails WHERE account=id)`, username).
 			Scan(&user.ID, &user.Name, &user.username, &user.salt, &user.hash)
 	} else {
 		user.email = email
 		err = a.db.QueryRow(`SELECT id,name,username,salt,password_hash FROM accounts
-			JOIN account_emails ON account=id WHERE email=?`, email).
+			JOIN account_emails ON account=id WHERE email=$1`, email).
 			Scan(&user.ID, &user.Name, &user.username, &user.salt, &user.hash)
 		if errors.Is(err, sql.ErrNoRows) {
-			err = a.db.QueryRow(`SELECT salt,password_hash FROM auth_challenges WHERE email=? AND action='signup'
-				AND expires>? ORDER BY rowid DESC LIMIT 1`, email, time.Now().Unix()).Scan(&user.salt, &user.hash)
+			err = a.db.QueryRow(`SELECT salt,password_hash FROM auth_challenges WHERE email=$1 AND action='signup'
+				AND expires>$2 ORDER BY rowid DESC LIMIT 1`, email, time.Now().Unix()).Scan(&user.salt, &user.hash)
 			pending = err == nil
 		}
 	}
@@ -244,7 +244,7 @@ func (a *app) linkEmail(w http.ResponseWriter, r *http.Request, s session) {
 		fail(w, 400, "Enter a valid email address.")
 		return
 	}
-	if err := a.db.QueryRow("SELECT username FROM accounts WHERE id=?", s.ID).Scan(&user.username); err != nil {
+	if err := a.db.QueryRow("SELECT username FROM accounts WHERE id=$1", s.ID).Scan(&user.username); err != nil {
 		unavailable(w)
 		return
 	}

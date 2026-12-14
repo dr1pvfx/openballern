@@ -1,0 +1,24 @@
+[Unit]
+Description=Encrypted openballern PostgreSQL and attachment snapshot
+After=postgresql@17-openballern.service
+Requires=postgresql@17-openballern.service
+
+[Service]
+Type=oneshot
+ExecStart=/opt/openballern/current/backup-postgres.sh
+TimeoutStartSec=9h
+UMask=0077
+Nice=10
+IOSchedulingClass=best-effort
+IOSchedulingPriority=7
+LimitCORE=0
+MemorySwapMax=0
+MemoryMax=512M
+NoNewPrivileges=yes
+ProtectSystem=full
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes

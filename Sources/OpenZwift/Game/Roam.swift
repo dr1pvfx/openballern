@@ -5,6 +5,7 @@ import simd
 struct RoamStart: Codable, Equatable, Sendable {
     let name: String
     let latitude, longitude, bearing: Double
+    var atFriend = false
     var valid: Bool {
         (-85...85).contains(latitude) && (-180...180).contains(longitude) &&
         (0...360).contains(bearing) && !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
@@ -76,7 +77,9 @@ struct RoamState {
         guard revision != scene.revision else { return }
         revision = scene.revision
         ground = land
-        if startFix == nil {
+        // The host may be between streets or turning at a junction. Start
+        // at the actual shared fix with its bearing when the spot is clear.
+        if startFix == nil && (!start.atFriend || land.blocked(at: .zero)) {
             guard let street = land.nearestRoad(to: .zero, within: 260) else {
                 status = "No nearby street · Choose another start"
                 return

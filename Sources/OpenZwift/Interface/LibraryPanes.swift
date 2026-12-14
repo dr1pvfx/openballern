@@ -38,7 +38,14 @@ struct Profiles: View {
                         }
                     }
                 }
-                Label("Measurements stay on this Mac.", systemImage: "lock.fill").font(.caption).foregroundStyle(Paint.dim)
+                Menu("Weekly goal · \(draft.weeklyMinutes ?? 90) min") {
+                    Text("How many 30-minute rides fit your week?")
+                    ForEach(1...7, id:\.self) { days in
+                        Button("\(days) × 30 min · \(days * 30) min/week") { draft.weeklyMinutes = days * 30 }
+                    }
+                }.help("Start with half-hour rides. Adjust in five-minute steps under Career → Missions.")
+                FTPEstimateMenu(text:$ftpText, weight:measurements.kg)
+                Label("Local until you send your profile.", systemImage: "lock.fill").font(.caption).foregroundStyle(Paint.dim)
                 Text("FTP sets power zones. Weight affects climbing speed. Preview your fit in Garage → Rider.")
                     .font(.system(size: 12)).lineSpacing(2).foregroundStyle(Paint.dim).fixedSize(horizontal: false, vertical: true)
             }.frame(width: 264)
@@ -51,6 +58,7 @@ struct Profiles: View {
                     VStack(alignment: .leading, spacing: 6) {
                         Text("FTP  /  W").captionStyle()
                         TextField("40–600", text: $ftpText).fieldStyle().accessibilityLabel("FTP in watts")
+                            .help("Functional threshold power sets your zones and scales workouts. Use an estimate or take a ramp test in Ride setup.")
                     }.frame(width: 120)
                 }
                 BodyEditor(draft: $measurements, compact: true)

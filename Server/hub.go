@@ -31,6 +31,7 @@ type peer struct {
 	key                         roomKey
 	demo, band, friends         bool
 	schedule                    string
+	roaming                     bool
 	cancel                      context.CancelFunc
 	frames                      chan []byte
 	mapFrames                   chan []byte
@@ -129,7 +130,9 @@ func (h *hub) persist(done chan struct{}) {
 			waiters = append(waiters, next.ack)
 		}
 		err := h.db.save(batch)
-		for retry := 1; err != nil && retry <= 3; retry++ {
+		// PostgreSQL retries proven aborts inside the transaction. Replaying a
+		// lost commit acknowledgement could credit the same distance twice.
+		for retry := 1; err != nil && !h.db.postgres && retry <= 3; retry++ {
 			time.Sleep(time.Duration(retry) * 100 * time.Millisecond)
 			err = h.db.save(batch)
 		}
@@ -161,7 +164,7 @@ func (h *hub) save(p *peer, ack chan bool) {
 }
 
 func (h *hub) detach(p *peer, now time.Time, ack chan bool) {
-	p.previous.Latitude, p.previous.Longitude = nil, nil
+	p.clearLocation()
 	delete(h.users, p.ID)
 	h.online.Add(-1)
 	r := h.rooms[p.key]
@@ -229,6 +232,12 @@ func (h *hub) apply(e event) {
 	case "tick":
 		if e.msg.Friends != nil && !p.Guest && p.schedule == "" {
 			p.friends = *e.msg.Friends
+		}
+		if e.msg.RoamBearing != nil {
+			// A withdrawn fix must never downgrade a roaming session to
+			// a joinable ordinary GPX room with the same random track ID.
+			p.roaming = true
+			p.band = false
 		}
 		if e.msg.Design != nil {
 			p.design = *e.msg.Design
@@ -415,6 +424,9 @@ func (r *room) publish(now time.Time, lap float64, markers ...mapMarker) {
 		b = append(b, `,"liveMap":true`...)
 		if p.key.privateTrack() {
 			b = append(b, `,"mapAvailable":true`...)
+			if p.allowsRoamJoin() {
+				b = append(b, `,"roamJoin":true`...)
+			}
 			if !p.previous.LiveMap && p.sharing(now) {
 				b = appendLocations(b, markers, p.ID)
 			}
