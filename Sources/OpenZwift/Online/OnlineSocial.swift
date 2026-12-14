@@ -145,6 +145,8 @@ struct SocialClient {
             return value
         case 401: throw OnlineError.expired
         case 404 where path == "/v1/social": throw OnlineError.message("Friends are unavailable on this server.")
+        case 404 where path == "/v1/clubs" && body == nil:
+            throw OnlineError.message("Clubs are unavailable on this server.")
         case 429: throw OnlineError.message("Too many requests. Wait a minute before trying again.")
         case 500...599: throw OnlineError.message("Server unavailable. Try again shortly.")
         default:
@@ -159,6 +161,49 @@ struct SocialClient {
         let value: OnlineSocial = try await send("/v1/social")
         guard value.valid else { throw OnlineError.badResponse }
         return value
+    }
+
+    func clubs() async throws -> OnlineClubs {
+        let result: OnlineClubs = try await send("/v1/clubs")
+        guard result.clubs.count <= 32, result.invitations.count <= 128,
+              Set(result.clubs.map(\.id)).count == result.clubs.count,
+              Set(result.invitations.map(\.id)).count == result.invitations.count,
+              result.clubs.allSatisfy({ validClub($0.id, $0.name, $0.owner) && (1...256).contains($0.memberCount) }),
+              result.invitations.allSatisfy({ validClub($0.id, $0.name, $0.owner) })
+        else { throw OnlineError.badResponse }
+        return result
+    }
+
+    func club(_ id: String) async throws -> OnlineClubRoster {
+        guard ClubInviteLink.validKey(id, bytes: 16) else { throw OnlineError.badResponse }
+        let result: OnlineClubRoster = try await send("/v1/clubs/" + id)
+        guard validClub(id, result.name, result.owner), (1...256).contains(result.members.count),
+              Set(result.members.map(\.id)).count == result.members.count,
+              result.members.contains(where: { $0.username == result.owner }),
+              result.members.allSatisfy({ SocialFields.username($0.username) && SocialFields.text($0.name, limit: 30) })
+        else { throw OnlineError.badResponse }
+        return result
+    }
+
+    private func validClub(_ id: String, _ name: String, _ owner: String) -> Bool {
+        ClubInviteLink.validKey(id, bytes: 16) && SocialFields.text(name, limit: 60) && SocialFields.username(owner)
+    }
+
+    func changeClub(_ change: ClubChange) async throws -> ClubChangeResult {
+        let result: ClubChangeResult = try await send("/v1/clubs", body: JSONEncoder().encode(change))
+        guard result.ok, result.id.map({ ClubInviteLink.validKey($0, bytes: 16) }) ?? true
+        else { throw OnlineError.badResponse }
+        return result
+    }
+
+    func joinClub(_ text: String) async throws -> ClubChangeResult {
+        try await changeClub(ClubChange(action: .join, token: ClubInviteLink.token(from: text, server: server)))
+    }
+
+    func makeClubLink(_ id: String, singleUse: Bool) async throws -> URL {
+        let result = try await changeClub(ClubChange(action: singleUse ? .email : .share, id: id))
+        guard let token = result.token else { throw OnlineError.badResponse }
+        return try ClubInviteLink.url(server: server, token: token)
     }
 
     private func username(_ input: String) throws -> String {

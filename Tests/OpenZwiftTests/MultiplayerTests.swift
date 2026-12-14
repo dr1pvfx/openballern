@@ -120,7 +120,7 @@ final class MultiplayerTests: XCTestCase {
         XCTAssertEqual(peer.gap(from: 2, length: 8000), -3)
         XCTAssertThrowsError(try OnlineEvent.decode(Data(raw.replacingOccurrences(of: "8.4", with: "999999").utf8)))
         XCTAssertThrowsError(try OnlineEvent.decode(Data(#"{"type":"control","watts":999}"#.utf8)))
-        guard case .cheer(let name) = try OnlineEvent.decode(Data(#"{"type":"cheer","name":"Flyer"}"#.utf8))
+        guard case .cheer(let name, nil) = try OnlineEvent.decode(Data(#"{"type":"cheer","name":"Flyer"}"#.utf8))
         else { return XCTFail() }
         XCTAssertEqual(name, "Flyer")
     }

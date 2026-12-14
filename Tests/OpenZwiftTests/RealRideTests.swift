@@ -117,15 +117,30 @@ final class RealRideTests: XCTestCase {
     }
 
     @MainActor
+    func testOfflineGPXRideKeepsTrafficWhenChangingCamera() throws {
+        let game = Game(previewOnly: true)
+        game.chooseWorld(.real(try track()))
+        game.setTraffic(true)
+        game.start()
+        game.advancePreview(seconds: TrafficFlow.demoDelay + 1)
+        let car = try XCTUnwrap(game.ride.traffic.pass)
+        let distance = game.ride.routeDistance
+        XCTAssertEqual(game.camera, 0)
+        game.nextCamera()
+        XCTAssertEqual(game.camera, 1)
+        XCTAssertEqual(game.ride.traffic.pass?.id, car.id)
+        XCTAssertEqual(game.ride.routeDistance, distance)
+        XCTAssertFalse(game.liveEarth)
+    }
+
+    @MainActor
     func testPerSessionPrivacyAndRouteSelection() throws {
         let t = try track()
         let game = Game(previewOnly:true)
         XCTAssertFalse(game.liveEarth)
         game.chooseWorld(.real(t))
         XCTAssertEqual(game.world.track,t)
-        game.online.shareLocation = true
         game.chooseWorld(.real(try t.reversed()))
-        XCTAssertFalse(game.online.shareLocation)
         game.liveEarth = true
         game.saveRider(Rider(name:"Friend"))
         XCTAssertFalse(game.liveEarth)

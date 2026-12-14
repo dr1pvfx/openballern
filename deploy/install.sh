@@ -56,7 +56,7 @@ if [[ -e /etc/openballern/mail.identity.cred || -e /etc/openballern/mail.age || 
     install -m 644 mail.conf "$release/"
 fi
 install -d -m 755 "$release/Website/assets"
-install -m 644 Website/{index.html,companion.html,style.css,ride.js} "$release/Website/"
+install -m 644 Website/{index.html,connections.html,companion.html,style.css,ride.js} "$release/Website/"
 install -m 644 Website/assets/* "$release/Website/assets/"
 if [[ -f Website/openballern-macOS-arm64.zip ]]; then
     install -m 644 Website/openballern-macOS-arm64.zip "$release/Website/"

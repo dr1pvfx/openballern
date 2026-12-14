@@ -73,6 +73,11 @@ struct DesktopHUD: View {
                     .desktopCard(prefs.opacity)
             }
             status
+            if let lost = ride.windbreakWatts {
+                Label(String(format: "Windbreak · %.0f W lost", lost), systemImage: "parachute")
+                    .font(.system(size: 12, weight: .semibold)).foregroundStyle(Paint.gold)
+                    .padding(9).desktopCard(prefs.opacity)
+            }
             if items.contains(.coach), game.active {
                 DesktopCue(coach: game.coach, opacity: prefs.opacity)
             }

@@ -34,7 +34,7 @@ header{position:relative;z-index:2;background:var(--paper);border-bottom:1px sol
 .top a,.brand,.btn,footer div a{text-decoration:none}
 .brand{font-size:clamp(24px,2.1vw,34px);line-height:1;font-weight:1000;font-style:italic;letter-spacing:-.075em;gap:.22em}
 .brand img{width:1.31em}
-nav{gap:clamp(20px,3vw,54px)}
+nav{gap:clamp(16px,2.2vw,40px)}
 .menu{display:none}
 nav a:hover,.account-links>a:first-child:not(.btn):hover,.line-link:hover,footer a:hover,.watch:hover{color:var(--red)}
 .actions{gap:clamp(18px,2vw,32px)}

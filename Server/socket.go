@@ -65,7 +65,8 @@ func (a *app) ride(w http.ResponseWriter, r *http.Request, s session) {
 	// A hijacked connection lives independently of the HTTP request.
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	p := &peer{session: s, key: key, schedule: schedule, friends: friends, demo: q.Get("demo") == "1", band: q.Get("band") == "1", cancel: cancel, frames: make(chan []byte, 1), notices: make(chan []byte, 4)}
+	p := &peer{session: s, key: key, schedule: schedule, friends: friends, demo: q.Get("demo") == "1", band: q.Get("band") == "1", cancel: cancel,
+		frames: make(chan []byte, 1), mapFrames: make(chan []byte, 1), notices: make(chan []byte, 4)}
 	submit := func(kind string, m message, ack chan bool) bool {
 		select {
 		case a.hub.events <- event{kind: kind, p: p, when: time.Now(), msg: m, ack: ack}:
@@ -116,7 +117,7 @@ func (a *app) ride(w http.ResponseWriter, r *http.Request, s session) {
 		}
 		var m message
 		if typ != websocket.MessageText || !budget.take(time.Now(), 24, 12) || json.Unmarshal(raw, &m) != nil || !m.valid() ||
-			(m.Latitude != nil && !p.key.privateTrack()) || (m.RoamBearing != nil && !p.allowsRoamJoin()) {
+			(m.Latitude != nil && (!trackWorld.MatchString(world) || (code == "" && !m.LiveMap))) || (m.RoamBearing != nil && !p.allowsRoamJoin()) {
 			c.Close(websocket.StatusPolicyViolation, "Invalid ride message or rate")
 			return
 		}
@@ -165,6 +166,7 @@ func writePump(ctx context.Context, c *websocket.Conn, p *peer, shutdown <-chan 
 		case <-shutdown:
 			return
 		case data = <-p.frames:
+		case data = <-p.mapFrames:
 		case data = <-p.notices:
 		case <-ping.C:
 		}

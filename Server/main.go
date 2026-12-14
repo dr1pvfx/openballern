@@ -112,6 +112,9 @@ func main() {
 		log.Print("SMTP not configured. Recovery is disabled and only direct loopback development registrations are accepted.")
 	}
 	app := newApp(db)
+	if err := app.links.configure(os.Getenv); err != nil {
+		log.Fatal(err)
+	}
 	app.sendCode = sendCode
 	app.trustProxy, app.maxRiders, app.maxPerIP = *trustProxy, *riders, *perIP
 	if *site != "" {

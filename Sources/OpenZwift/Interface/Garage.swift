@@ -41,6 +41,15 @@ struct Garage: View {
     private var editedBody: RiderBody { measurements.previewBody ?? rider.body }
     private var pages: [String] { section.groups }
 
+    private var dragPreview: String? {
+        var preview = rider
+        guard measurements.apply(to: &preview) else { return nil }
+        preview.kit = draft
+        let model = SpeedModel(rider: preview, source: game.source)
+        let source = preview.speedSettings?.cda == nil ? "Estimated" : "Manual"
+        return String(format: "%@ CdA %.3f m² · %@", source, model.cda, model.position.rawValue)
+    }
+
     init(game: Game, showBikes: Bool = false, initial: DesignSection? = nil, page: String? = nil) {
         self.game = game
         self.audio = game.bikeAudio
@@ -159,13 +168,13 @@ struct Garage: View {
                             .frame(width:size.width,height:size.height).allowsHitTesting(false)
                     }
                     Color.clear.contentShape(Rectangle()).help("Drag to rotate")
-                        .accessibilityLabel("Rotatable 3D preview of \(draft.model.name) and kit")
+                        .accessibilityLabel("Rotatable 3D preview of \(draft.bikeName) and kit")
                         .gesture(DragGesture().updating($drag) { value, offset, _ in
                             offset = value.translation.width / 80
                         }.onEnded { value in rotation += value.translation.width / 80 })
                     VStack {
                         HStack {
-                            Label(section == .bike ? draft.model.name : "\(section.title) studio",systemImage:"cube")
+                            Label(section == .bike ? draft.bikeName : "\(section.title) studio",systemImage:"cube")
                                 .lineLimit(1).minimumScaleFactor(0.75).studioLabel()
                             Spacer()
                             if section == .bike {
@@ -178,6 +187,11 @@ struct Garage: View {
                                     Label("Flip",systemImage:"arrow.triangle.2.circlepath").studioLabel()
                                 }.buttonStyle(.plain)
                             }
+                        }
+                        if section == .rider && group == "Body", let dragPreview {
+                            Label(dragPreview, systemImage: "wind").studioLabel()
+                                .help("Next ride’s drag area. Clear the CdA field in Speed model for automatic estimates.")
+                                .frame(maxWidth: .infinity, alignment: .leading)
                         }
                         Spacer()
                         HStack {
@@ -233,9 +247,13 @@ struct Garage: View {
                 }
             }
             if group == "Frames" {
-                BikeSelector(draft:$editor.draft)
+                BikeSelector(draft:$editor.draft, level:level, distance:game.progress.distance)
+            } else if group == "Extras" {
+                ScrollView {
+                    BikeCatalogueControls(kit:$editor.draft, level:level)
+                }.scrollBounceBehavior(.basedOnSize)
             } else {
-                let fields = group == "Originals" ? DesignCatalog.base[section.rawValue].filter { $0.key != "clubBike" }
+                let fields = group == "Originals" ? DesignCatalog.base[section.rawValue].filter { $0.group != "Frames" }
                     : section.fields.filter { $0.group == group }
                 ScrollView {
                     VStack(alignment:.leading,spacing:0) {
@@ -252,8 +270,11 @@ struct Garage: View {
                                 : "Crankset, derailleur and cassette selections override the groupset. Reset each part to follow the groupset."
                             Text(text).font(.system(size:12)).foregroundStyle(Paint.dim).padding(.vertical,8)
                         }
+                        if group == "Cosmetics" {
+                            Text("Appearance only").font(.system(size:12)).foregroundStyle(Paint.dim).padding(.vertical,8)
+                        }
                         if group == "Hubs" {
-                            HubAudition(kit:$editor.draft,audio:audio).padding(.bottom,5)
+                            HubAudition(kit:$editor.draft,audio:audio,level:level).padding(.bottom,5)
                         }
                         ForEach(fields.filter { $0.key != "hubs" }) { field in
                             DesignRow(field:field,kit:$editor.draft,level:level)
@@ -279,7 +300,7 @@ struct Garage: View {
                 VStack(alignment:.leading,spacing:10) {
                     Text("Design with Codex").font(.headline)
                     Text(editor.available ? "Leave this Garage open. Ask Codex to read the design, change parts and preview them. It can also equip the result." : "The local designer connection is unavailable. Reopen the Garage to retry.")
-                    Text("Try “Give me a violet kit with my initials, Zipp wheels and a matching frame. Show me before saving.”")
+                    Text("Try “Give me a violet kit with my initials, Kivaro wheels and a matching frame. Show me before saving.”")
                         .foregroundStyle(Paint.dim)
                 }.padding(18).frame(width:305)
             }
@@ -311,11 +332,14 @@ struct Garage: View {
                 }.disabled(draft == saved && !bodyChanged)
                 Button("Reset \(section.title.lowercased())") {
                     let keys = DesignCatalog.base[section.rawValue]+section.fields
-                    var changes = Dictionary(uniqueKeysWithValues:keys.map { ($0.key,"") })
-                    if section == .bike { changes["clubBike"] = draft.model.rawValue }
+                    let changes = Dictionary(uniqueKeysWithValues:keys.map { ($0.key,"") })
+                    if section == .bike {
+                        editor.draft.restoreStockBike()
+                        return
+                    }
                     if let reset = try? DesignCatalog.applying(changes,to:draft) { editor.draft = reset }
                 }
-                Button("Factory defaults") { editor.draft = .standard }
+                Button("Factory defaults") { editor.draft = .starter }
             }.fixedSize()
             Button(bodyChanged ? "Save rider" : "Save kit") {
                 if bodyChanged {

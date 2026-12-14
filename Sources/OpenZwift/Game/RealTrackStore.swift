@@ -6,7 +6,9 @@ extension RealTrack {
         FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("OpenZwift/Tracks", isDirectory: true))
 
-    static func load(id: String) -> RealTrack? { store.load(id: id) }
+    static func load(id: String) -> RealTrack? {
+        store.load(id: id) ?? premade(id: id)
+    }
     static func saved() -> [RealTrack] { store.saved() }
     func save() throws { try Self.store.save(self) }
     func delete() throws { try Self.delete(id: id) }
@@ -23,10 +25,6 @@ final class RealTrackStore: @unchecked Sendable {
     init(directory: URL) {
         self.directory = directory
         cache.totalCostLimit = 32 * 1_024 * 1_024
-    }
-
-    private func valid(_ id: String) -> Bool {
-        id.utf8.count == 32 && id.utf8.allSatisfy { (48...57).contains($0) || (97...102).contains($0) }
     }
 
     private func url(_ id: String) -> URL {
@@ -79,21 +77,39 @@ final class RealTrackStore: @unchecked Sendable {
         }
     }
 
-    func save(_ track: RealTrack) throws {
-        guard !track.isRoaming, valid(track.id), valid(track.reverseID) else { throw RealTrackError.storage }
-        let fm = FileManager.default
-        try fm.createDirectory(at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
-        let target = url(track.id)
+    static func encodeArchive(_ track: RealTrack) throws -> Data {
+        guard !track.isRoaming, RealTrack.validID(track.id), RealTrack.validID(track.reverseID) else {
+            throw RealTrackError.storage
+        }
         let encoder = PropertyListEncoder()
         encoder.outputFormat = .binary
         var data = try encoder.encode(Archive(track))
         data.append(contentsOf: SHA256.hash(data: data))
+        return data
+    }
+
+    static func decodeArchive(_ bytes: Data, id: String) throws -> RealTrack {
+        guard (33...4_000_000).contains(bytes.count), RealTrack.validID(id) else { throw RealTrackError.storage }
+        let payload = bytes.dropLast(32)
+        guard SHA256.hash(data: payload).elementsEqual(bytes.suffix(32)),
+              let item = try? PropertyListDecoder().decode(Archive.self, from: payload),
+              item.id == id, RealTrack.validID(item.reverseID) else {
+            throw RealTrackError.storage
+        }
+        return try item.decode()
+    }
+
+    func save(_ track: RealTrack) throws {
+        let data = try Self.encodeArchive(track)
+        let fm = FileManager.default
+        try fm.createDirectory(at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        let target = url(track.id)
         try data.write(to: target, options: .atomic)
         try fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: target.path)
     }
 
     func load(id: String) -> RealTrack? {
-        guard valid(id) else { return nil }
+        guard RealTrack.validID(id) else { return nil }
         let file = url(id)
         guard let attrs = try? FileManager.default.attributesOfItem(atPath: file.path),
               attrs[.type] as? FileAttributeType == .typeRegular,
@@ -103,10 +119,7 @@ final class RealTrackStore: @unchecked Sendable {
         let key = "\(id)-\(size)-\(date.timeIntervalSinceReferenceDate.bitPattern)" as NSString
         if let existing = cache.object(forKey: key) { return existing }
         guard let bytes = try? Data(contentsOf: file), bytes.count == size else { return nil }
-        let payload = bytes.dropLast(32)
-        guard SHA256.hash(data: payload).elementsEqual(bytes.suffix(32)),
-              let item = try? PropertyListDecoder().decode(Archive.self, from: payload),
-              item.id == id, valid(item.reverseID), let track = try? item.decode() else { return nil }
+        guard let track = try? Self.decodeArchive(bytes, id: id) else { return nil }
         cache.setObject(track, forKey: key, cost: track.samples.count * MemoryLayout<SIMD3<Double>>.stride)
         return track
     }
@@ -118,7 +131,7 @@ final class RealTrackStore: @unchecked Sendable {
     }
 
     func delete(id: String) throws {
-        guard valid(id) else { throw RealTrackError.storage }
+        guard RealTrack.validID(id) else { throw RealTrackError.storage }
         let file = url(id)
         let attrs = try FileManager.default.attributesOfItem(atPath: file.path)
         guard attrs[.type] as? FileAttributeType == .typeRegular else { throw RealTrackError.storage }

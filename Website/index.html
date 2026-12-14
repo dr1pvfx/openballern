@@ -25,6 +25,7 @@
       <a class="brand" href="/"><img src="/assets/mark.svg" alt="" width="42" height="40">openballern</a>
       <nav id="sections" aria-label="Main">
         <a href="#gameplay">Gameplay</a><a href="#garage">Garage</a><a href="#training">Training</a><a href="#setup">Setup</a>
+        <a href="/connections">Connections</a>
       </nav>
       <div class="actions account-links">
         <a href="/login">Sign in</a>
@@ -43,7 +44,7 @@
           <a class="btn hot" href="/download"><svg aria-hidden="true"><use href="#save"/></svg>Download for Mac</a>
           <button class="watch" data-clip="traffic"><svg aria-hidden="true"><use href="#play"/></svg>Watch gameplay</button>
         </div>
-        <div class="requirements">Apple silicon · macOS 14+ · <a href="#setup">Alpha 0.1.4</a></div>
+        <div class="requirements">Apple silicon · macOS 14+ · <a href="#setup">Alpha 0.1.5</a></div>
       </div>
       <figure class="scenery" id="worlds" aria-label="World previews">
         <img id="scene" src="/assets/azure.png" fetchpriority="high" alt="A sunny coastal road passes a lighthouse" width="1280" height="720">
@@ -93,19 +94,19 @@
       <div class="showcase">
         <figure>
           <button class="shot" data-zoom aria-label="Enlarge garage screenshot">
-            <img src="/assets/drive.webp" alt="Drivetrain, cassette and crank in the Garage" loading="lazy" width="1440" height="920">
+            <img src="/assets/garage-fit.webp" alt="Side view of a cyclist in a purple and teal kit on a matching road bike in the Garage" loading="lazy" width="1440" height="914">
             <svg aria-hidden="true"><use href="#expand"/></svg>
           </button>
         </figure>
         <div class="choices">
-          <details open name="parts" data-image="drive.webp"><summary>Cranksets &amp; groupsets</summary><p>Choose from 13 groupsets, then swap the crankset, cassette or derailleur. Zoom in and spin the drivetrain to watch the chain run.</p></details>
-          <details name="parts" data-image="wheels.webp"><summary>Custom wheels</summary><p>Mix front and rear rims, change tyre sidewalls, set spoke colours and print your own wordmark on the wheels.</p></details>
+          <details open name="parts" data-image="garage-fit.webp"><summary>Rider fit</summary><p>Set height, weight and build. Check your reach and knee position through a full pedal stroke.</p></details>
+          <details name="parts" data-image="garage-kit.webp"><summary>Jersey patterns</summary><p>Choose your base fabric, add a graphic and match the sleeves, cuffs and collar to your club colours.</p></details>
+          <details name="parts" data-image="garage-jersey-details.webp"><summary>Jersey details &amp; logos</summary><p>Customize your pockets, zipper and hem, and add a team logo to the sleeve.</p></details>
+          <details name="parts" data-image="garage-portrait.webp"><summary>Face, hair &amp; helmet</summary><p>Pick a haircut, match your helmet to the bike and try different glasses.</p></details>
+          <details name="parts" data-image="bikes.webp"><summary>Frames &amp; paint</summary><p>Start with one of 14 fictional club builds. Paint the frame and fork separately, add graphics and fit your bars.</p></details>
+          <details name="parts" data-image="drive.webp"><summary>Cranksets &amp; groupsets</summary><p>Choose from 13 groupsets and add your own crank and derailleur wordmarks. Zoom in and spin the drivetrain to watch the chain run.</p></details>
+          <details name="parts" data-image="wheels.webp"><summary>Custom wheels</summary><p>Mix front and rear rims, change tyre sidewalls and type your own wordmarks for each rim and the tyres.</p></details>
           <details name="parts" data-image="freehubs.webp"><summary>Hubs &amp; sound</summary><p>Compare six freehub sounds while coasting. Put a new colour on your hubs, spokes and valves.</p></details>
-          <details name="parts" data-image="bikes.webp"><summary>Frames &amp; paint</summary><p>Start with one of 14 club bikes. Paint the frame and fork separately, add graphics and fit your bars.</p></details>
-          <details name="parts" data-image="garage.webp"><summary>Jersey patterns</summary><p>Choose your base fabric, add a graphic and match the sleeves, cuffs and collar to your club colours.</p></details>
-          <details name="parts" data-image="jersey-print.webp"><summary>Jersey, logos &amp; race number</summary><p>Print a name and number on your back. Import a team logo, choose its ink colour and place it on your kit.</p></details>
-          <details name="parts" data-image="character.webp"><summary>Face, hair &amp; helmet</summary><p>Pick a haircut, match your helmet to the bike and try different glasses.</p></details>
-          <details name="parts" data-image="body.webp"><summary>Rider fit</summary><p>Set height, weight and build. Check your reach and knee position through a full pedal stroke.</p></details>
         </div>
       </div>
     </section>
@@ -115,7 +116,7 @@
           <div class="eyebrow"><i></i> Traffic mode</div>
           <h2 class="display">Cut off?<br><em>Anzeigen!</em></h2>
           <p>You’ve got 12 seconds to report a bad pass. Press <kbd>A</kbd> or click <strong>Anzeigen</strong> to send a report to the fictional OZ Polizei and earn <strong>5 XP</strong>.</p>
-          <p>Press <kbd>T</kbd> on a fixed course in Game view to turn traffic on. Try it in the demo or keep the bonus on a saved Bluetooth ride.</p>
+          <p>Press <kbd>T</kbd> on a fixed course in Game view to turn traffic on. Report a pass to earn a bonus on your saved ride.</p>
           <button class="line-link" data-reward>See the ride rewards <svg aria-hidden="true"><use href="#out"/></svg></button>
         </div>
         <video playsinline controls preload="none" poster="/assets/traffic-poster.webp" src="/assets/traffic.mp4" aria-label="The horn sounds, a car cuts in and the rider earns 5 XP by reporting it"></video>
@@ -157,11 +158,11 @@
     <section id="setup" class="setup light">
       <div class="wrap split">
         <div class="getting-started">
-          <div class="eyebrow"><i class="stripes"></i> Alpha 0.1.4</div>
-          <h2 class="display">Try the demo.</h2>
-          <p>Open the app to watch a simulated ride. The demo starts offline and leaves your trainer alone.</p>
+          <div class="eyebrow"><i class="stripes"></i> Alpha 0.1.5</div>
+          <h2 class="display">Start your first ride.</h2>
+          <p>Pair your Bluetooth smart trainer in Devices, choose a route or workout, and start from Ride setup.</p>
           <a class="btn hot" href="/download"><svg aria-hidden="true"><use href="#save"/></svg>Download for Mac</a>
-          <p class="install">Unzip on an Apple silicon Mac with macOS 14 or later. The alpha is signed with a Developer ID and hasn’t been notarized. macOS may block the app.</p>
+          <p class="install">Unzip on an Apple silicon Mac with macOS 14 or later. The app is signed with Developer ID and notarized by Apple. Install this version to enable in-app updates.</p>
         </div>
         <div class="notes">
           <aside>
@@ -183,8 +184,8 @@
             <p>You can ride offline. Setup, GPX tracks and rides you explicitly save to the web companion are stored on your account. Multiplayer requires a shared game server and sends ride progress. Live scenery and weather services receive route locations. Leave both options off for a local ride.</p>
           </details>
           <details>
-            <summary>Can I use Garmin or Strava?</summary>
-            <p>Import the exported FIT file manually into Garmin Connect or Strava. Direct Strava uploads require your own Strava API setup. Real Life exports include the simulated route by default. Choose virtual cycling without a map to omit it.</p>
+            <summary>Can I send rides to Strava, Garmin or Intervals.icu?</summary>
+            <p>Visit <a href="/connections">Connections</a> to link Strava, Intervals.icu or Ride with GPS where available, then upload a ride. You can also import a FIT file directly into Garmin Connect and other training apps. Real Life exports include the simulated route by default. Choose virtual cycling without a map to omit it.</p>
           </details>
           <details id="compare"><summary>How does it compare to Zwift?</summary>
         <table aria-label="openballern and Zwift comparison">

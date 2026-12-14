@@ -15,9 +15,9 @@
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>0.1.4</string>
+	<string>0.1.5</string>
 	<key>CFBundleVersion</key>
-	<string>6</string>
+	<string>8</string>
 	<key>LSMinimumSystemVersion</key>
 	<string>14.0</string>
 	<key>NSAppTransportSecurity</key>
@@ -42,7 +42,27 @@
 	</array>
 	<key>NSHighResolutionCapable</key>
 	<true/>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Hold the talk key or Zwift Click button to speak to nearby riders in your online ride.</string>
+	<key>NSCameraUsageDescription</key>
+	<string>With camera sharing enabled, nearby riders can see you above your rider while you hold push to talk.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Join a multiplayer ride on a local game server you select.</string>
+	<key>SUFeedURL</key>
+	<string>https://raw.githubusercontent.com/dr1pvfx/openballern/main/Updates/appcast.xml</string>
+	<key>SUPublicEDKey</key>
+	<string>JWWIZm5LhX4bP+/uXJm2uDPXvxjDjEwW2tzzBZBMxJI=</string>
+	<key>SUEnableAutomaticChecks</key>
+	<false/>
+	<key>SUAllowsAutomaticUpdates</key>
+	<false/>
+	<key>SUAllowsPackageUpdates</key>
+	<false/>
+	<key>SUVerifyUpdateBeforeExtraction</key>
+	<true/>
+	<key>SURequireSignedFeed</key>
+	<true/>
+	<key>SURequireFeedBundleIdentifier</key>
+	<true/>
 </dict>
 </plist>

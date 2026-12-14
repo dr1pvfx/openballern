@@ -6,7 +6,11 @@ final class DesignCatalogTests: XCTestCase {
     func testEveryFieldRoundTripsTogetherAndFitsSharingBudget() throws {
         let fields = DesignCatalog.fields
         XCTAssertEqual(Set(fields.map(\.key)).count,fields.count)
-        XCTAssertLessThanOrEqual(fields.count,128)
+        let tool = try XCTUnwrap(DesignerBridge.tools.first { $0["name"] as? String == "designer_patch" })
+        let schema = try XCTUnwrap(tool["inputSchema"] as? DesignerBridge.Object)
+        let properties = try XCTUnwrap(schema["properties"] as? DesignerBridge.Object)
+        let changes = try XCTUnwrap(properties["changes"] as? DesignerBridge.Object)
+        XCTAssertEqual(changes["maxProperties"] as? Int, fields.count)
         var patch = [String:String]()
         for f in fields {
             switch f.kind {
@@ -47,7 +51,22 @@ final class DesignCatalogTests: XCTestCase {
         XCTAssertFalse(kit.stockBike)
         kit = try DesignCatalog.applying(["frameColor":""],to:kit)
         XCTAssertEqual(kit.paintRGB,ClubBike.brff.paint)
-        XCTAssertEqual(kit.designerGroupset?.name,"SRAM RED AXS")
+        XCTAssertEqual(kit.designerGroupset?.name,"Larm Blue")
+    }
+
+    func testLegacyPartsKeepTheirBuildAndCustomText() throws {
+        var older = RiderKit.standard
+        older.design = ["groupset":"SRAM RED AXS", "crankset":"Shimano Dura-Ace Di2",
+                        "frontWheel":"Zipp 404", "hubs":"Hope Pro 5", "rimName":"Zipp 404"]
+        let decoded = try JSONDecoder().decode(RiderKit.self,from:JSONEncoder().encode(older))
+        XCTAssertEqual(decoded.designerGroupset?.name,"Larm Blue")
+        XCTAssertEqual(decoded.drivePart("crankset")?.name,"Baniyes Pura-Base")
+        XCTAssertEqual(decoded.designerRim(rear:false)?.name,"Kivaro D58")
+        XCTAssertEqual(decoded.hubVoice,.hope)
+        XCTAssertEqual(DesignCatalog.values(decoded)["hubs"],"Echoforge 108")
+        XCTAssertEqual(DesignCatalog.values(decoded)["rimName"],"Zipp 404")
+        let shared = try XCTUnwrap(SharedDesign.encode(decoded))
+        XCTAssertEqual(SharedDesign.decode(shared,bike:decoded.model.id)?.designValue("groupset"),"Larm Blue")
     }
 
     func testMaskAndOriginalLogoImport() throws {

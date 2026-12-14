@@ -114,7 +114,7 @@ struct BodyEditor: View {
                 .foregroundStyle(draft.message == nil ? Paint.dim : Paint.gold)
                 .lineSpacing(2).fixedSize(horizontal: false, vertical: true)
             if !compact {
-                Label("Body fat only changes your avatar. Age, sex and body fat stay on this Mac.",
+                Label("Age, sex and body fat stay local. Your proportions affect estimated air drag.",
                       systemImage: "lock.fill")
                     .font(.system(size: 12)).foregroundStyle(Paint.dim).fixedSize(horizontal: false, vertical: true)
                 if draft.source == .estimate {
@@ -150,11 +150,11 @@ struct BodyEditor: View {
     private var hint: String {
         switch draft.source {
         case .proportions:
-            return "Height and weight shape the rider and bike fit. They can’t tell muscle from fat."
+            return "Height and weight set your bike fit and help estimate air drag."
         case .estimate:
-            return "Rough adult estimate for the avatar. Individual results can differ by several percentage points, especially for muscular riders."
+            return "A rough adult estimate for rider shape and air drag. Individual results can vary, especially for muscular riders."
         case .entered:
-            return "Use your own measurement or adjust the avatar’s appearance at the same weight."
+            return "Your measurement changes rider shape and estimated air drag at the same weight."
         }
     }
 }

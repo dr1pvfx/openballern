@@ -11,7 +11,7 @@ import (
 )
 
 const releaseFile = "openballern-macOS-arm64.zip"
-const releaseURL = "https://github.com/dr1pvfx/openballern/releases/download/v0.1.4-alpha.5/" + releaseFile
+const releaseURL = "https://github.com/dr1pvfx/openballern/releases/download/v0.1.5-alpha.6/" + releaseFile
 const siteCSP = "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; media-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
 
 // Keep the site distinct from the JSON API. No generic directory server,
@@ -19,6 +19,7 @@ const siteCSP = "default-src 'none'; script-src 'self'; style-src 'self'; font-s
 func (a *app) website() {
 	a.HandleFunc("GET /download", a.download)
 	a.HandleFunc("GET /{$}", a.staticPage)
+	a.HandleFunc("GET /connections", a.staticPage)
 	a.HandleFunc("GET /assets/{file...}", a.staticPage)
 	a.HandleFunc("GET /assets/catalog.json", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -72,11 +73,14 @@ func (a *app) staticPage(w http.ResponseWriter, r *http.Request) {
 	if name == "" {
 		name = "index.html"
 	}
+	if name == "connections" {
+		name = "connections.html"
+	}
 	a.servePage(w, r, name)
 }
 
 func (a *app) servePage(w http.ResponseWriter, r *http.Request, name string) {
-	html := name == "index.html" || name == "companion.html"
+	html := name == "index.html" || name == "companion.html" || name == "connections.html"
 	if !html {
 		switch strings.ToLower(path.Ext(name)) {
 		case ".js", ".css", ".svg", ".png", ".ico", ".jpg", ".jpeg", ".webp", ".avif", ".woff2", ".woff", ".ttf", ".mp4", ".webm":

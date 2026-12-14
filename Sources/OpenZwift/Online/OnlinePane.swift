@@ -27,11 +27,11 @@ struct OnlinePane: View {
         VStack(alignment: .leading, spacing: 13) {
             OnlineRoute(world: world)
             if world.track?.isRoaming == true {
-                summary("map.fill", "Ride on the same map", "Share a room code and opt in to show your virtual position to friends.")
+                summary("map.fill", "Ride on the same map", "Online rides share your virtual position with riders in your room.")
                 summary("location.north.fill", "Steer independently", "Open the map with V. Group pacing and drafting require a shared route.")
             } else if world.track != nil {
                 summary("person.3.fill", "Ride together", "Choose the same GPX route and room to see nearby riders. Your route ID and progress go online.")
-                summary("map.fill", "Friends on other routes", "Use a private room code and opt in each ride to share your virtual position.")
+                summary("map.fill", "Riders on other routes", "The live map shows Real Life riders across routes in your room.")
             } else {
                 summary("person.3.fill", "Share a room code", "Ride in public or use the same world and room code as your friends.")
                 summary("tshirt.fill", "Race for green", "The fastest rider through the 200 m sprint wears green in your room.")
@@ -80,7 +80,7 @@ struct OnlinePane: View {
                     .buttonStyle(Press(small: true))
             }
             HStack {
-                Toggle("Ride online", isOn: $online.participate).disabled(online.riding)
+                Toggle("Ride online", isOn: $online.participate)
                 Spacer()
                 if !identity.guest {
                     Button { companion = true } label: { Label("Companion", systemImage:"arrow.triangle.2.circlepath") }
@@ -112,15 +112,14 @@ struct OnlinePane: View {
                 if !online.validRoom {
                     Text("Use up to 16 letters and numbers with no spaces.").foregroundStyle(Paint.orange)
                 } else if online.riding {
-                    Text("Leave to go offline now. Choose a new room before your next ride.")
+                    Text("Turn off Ride online to stop sharing your position.")
                 } else if !online.participate {
                     Text("Your next ride will be offline.")
                 } else if !game.preview {
                     Text("You’ll join this room at the start of your next ride.")
-                } else if world.track?.isRoaming == true {
-                    Text("Opt in to map sharing during setup. Anyone with the room code can join.")
                 } else if world.track != nil {
-                    Text("Nearby riders share the same route. Anyone with your room code can join.")
+                    Text(online.room.isEmpty ? "Your virtual position is visible on the public live map."
+                         : "Your virtual position is visible to riders in this room.")
                 } else {
                     Text("Stay together adjusts virtual speed for your group and turns off during sprints.")
                 }
@@ -136,9 +135,11 @@ struct OnlinePane: View {
 struct OnlineSignIn: View {
     @ObservedObject var online: Multiplayer
     let membersOnly: Bool
+    let participateOnJoin: Bool
     @State private var mode: OnlineAccess
 
-    init(online: Multiplayer, membersOnly: Bool = false) {
+    init(online: Multiplayer, membersOnly: Bool = false, participateOnJoin: Bool = true) {
+        self.participateOnJoin = participateOnJoin
         self.online = online
         self.membersOnly = membersOnly
         _mode = State(initialValue: .login)
@@ -213,7 +214,9 @@ struct OnlineSignIn: View {
                 Text(online.codeResent ? "Check your inbox for a new code." : "Verified on the website? Go back to sign in.")
                     .font(.system(size: 12, weight: .medium)).foregroundStyle(Paint.dim)
             } else {
-                Text("Share your rider name, power, cadence, progress and bike. Multiplayer excludes heart rate and FTP.")
+                Text(participateOnJoin
+                     ? "Share your rider name, power, cadence, progress and bike. Multiplayer excludes heart rate and FTP."
+                     : "Signing in here keeps multiplayer off. You choose which rides to share.")
                     .font(.system(size: 12, weight: .medium)).foregroundStyle(Paint.dim)
                     .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
             }
@@ -229,11 +232,11 @@ struct OnlineSignIn: View {
     }
 
     private var title: String {
-        if online.verificationEmail != nil { return "Verify and join" }
+        if online.verificationEmail != nil { return participateOnJoin ? "Verify and join" : "Verify" }
         switch mode {
         case .guest: return "Join as guest"
-        case .login: return "Sign in and join"
-        case .register: return "Create account and join"
+        case .login: return participateOnJoin ? "Sign in and join" : "Sign in"
+        case .register: return participateOnJoin ? "Create account and join" : "Create account"
         }
     }
 
@@ -247,7 +250,7 @@ struct OnlineSignIn: View {
             return
         }
         Task {
-            await online.join(mode, email: email, username: username, password: secret)
+            await online.join(mode, email: email, username: username, password: secret, participateOnJoin: participateOnJoin)
             // Only keep the secure field populated while awaiting a code
             // in this view. Closing the pane always clears the password.
             if online.verificationEmail == nil { password = "" }
@@ -259,26 +262,28 @@ private struct OnlineRankings: View {
     @ObservedObject var online: Multiplayer
     let world: RideWorld
     private enum Board: String, CaseIterable {
-        case sprint = "Sprint", distance = "Distance", profile = "My stats"
+        case sprint = "Sprint", distance = "Distance", profile = "My stats", voice = "Voice", blocked = "Blocked"
     }
     @State private var board = Board.sprint
     private var selected: Board { board == .sprint && world.track != nil ? .distance : board }
-    private var choices: [Board] { world.track == nil ? Board.allCases : [.distance, .profile] }
+    private var choices: [Board] { world.track == nil ? Board.allCases : [.distance, .profile, .voice, .blocked] }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 13) {
             HStack(spacing: 6) {
                 ForEach(choices, id: \.self) { choice in
                     Button { board = choice } label: {
-                        Text(choice.rawValue).font(.system(size: 13, weight: .bold))
+                        Text(choice.rawValue).font(.system(size: 13, weight: .bold)).lineLimit(1).minimumScaleFactor(0.85)
                             .frame(maxWidth: .infinity).frame(height: 34).tile(selected == choice)
                     }.buttonStyle(.plain)
                 }
-                IconButton(icon: "arrow.clockwise", label: "Refresh rankings", size: 34) {
-                    Task { await online.refresh(world: world) }
-                }.disabled(online.refreshing)
             }
-            if let message = online.error {
+            if selected == .blocked {
+                BlockedRiders(online: online)
+            } else if selected == .voice {
+                VoiceSettings(voice: online.voice, roaming: world.track?.isRoaming == true,
+                              unavailable: online.state != nil && online.state?.voiceAvailable != true)
+            } else if let message = online.error {
                 empty("wifi.exclamationmark", message)
             } else if online.refreshing {
                 ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -288,9 +293,17 @@ private struct OnlineRankings: View {
             } else {
                 standings
             }
-            Text("Only signed-in trainer rides count. Guest and demo rides are unranked.")
-                .font(.system(size: 12, weight: .medium)).foregroundStyle(Paint.dim)
-                .fixedSize(horizontal: false, vertical: true)
+            if selected != .voice && selected != .blocked {
+                HStack {
+                    Text("Only signed-in trainer rides count. Guest and demo rides are unranked.")
+                        .font(.system(size: 12, weight: .medium)).foregroundStyle(Paint.dim)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 0)
+                    IconButton(icon: "arrow.clockwise", label: "Refresh rankings", size: 30) {
+                        Task { await online.refresh(world: world) }
+                    }.disabled(online.refreshing)
+                }
+            }
         }.padding(16).frame(maxWidth: .infinity, maxHeight: .infinity).tile()
             .task(id: world) { await online.refresh(world: world) }
     }

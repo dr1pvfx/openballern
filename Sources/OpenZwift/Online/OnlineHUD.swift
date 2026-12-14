@@ -3,13 +3,14 @@ import SwiftUI
 struct OnlineHUD: View {
     @ObservedObject var game: Game
     @ObservedObject var online: Multiplayer
+    @State private var showCourseMap = false
     private var ride: Ride { game.ride }
 
     var body: some View {
         if online.riding {
             VStack(alignment: .leading, spacing: 7) {
                 HStack(spacing: 7) {
-                    Image(systemName: online.banded && !ride.mode.isTest && ride.roam == nil ? "link" : "person.2.fill").foregroundStyle(Paint.mint)
+                    riderMenu
                     Text(online.inScheduledRide ? "GROUP RIDE" : online.roomLabel.uppercased()).captionStyle(.white).lineLimit(1)
                     Spacer(minLength: 0)
                     if ride.roam != nil {
@@ -20,6 +21,12 @@ struct OnlineHUD: View {
                     }
                 }
                 if let state = online.state {
+                    if ride.world.track == nil && state.liveMap == true {
+                        courseMap
+                    }
+                    if ride.roam == nil {
+                        VoiceStatus(voice: online.voice, available: state.voiceAvailable == true)
+                    }
                     if let cheer = online.cheerMessage {
                         Label(cheer, systemImage: "hands.clap.fill")
                             .font(.system(size: 13, weight: .bold)).foregroundStyle(Paint.orange).lineLimit(1)
@@ -33,10 +40,8 @@ struct OnlineHUD: View {
                                       systemImage: "flag.checkered")
                             }
                             Spacer(minLength: 0)
-                            if online.shareLocation {
-                                Label(state.mapAvailable == true ? "\(online.locations.count) on map" : "Map unavailable",
-                                      systemImage: "map.fill").foregroundStyle(state.mapAvailable == true ? Paint.mint : Paint.orange)
-                            }
+                            Label(state.hasMap ? "\(online.locations.count) on map" : "Map unavailable",
+                                  systemImage: "map.fill").foregroundStyle(state.hasMap ? Paint.mint : Paint.orange)
                         }.font(.system(size: 12, weight: .semibold)).foregroundStyle(Paint.dim)
                     } else {
                         sprint(state)
@@ -50,7 +55,61 @@ struct OnlineHUD: View {
                         .font(.system(size: 13, weight: .semibold)).foregroundStyle(Paint.dim)
                 }
             }.padding(13).frame(width: 262).glass(15)
+            .alert(item: $online.blockCandidate) { target in
+                Alert(title: Text("Block \(target.name)?"),
+                      message: Text("This hides the rider and stops voice and video in both directions. You can unblock them under L → Blocked."),
+                      primaryButton: .destructive(Text("Block")) {
+                          if online.block(target) {
+                              game.scene?.pack.removeAll { $0.id == target.id }
+                          }
+                      },
+                      secondaryButton: .cancel())
+            }
         }
+    }
+
+    /// Includes riders outside the three closest rows and map-only participants.
+    private var riderMenu: some View {
+        Menu {
+            ForEach(online.riders) { peer in
+                Button("Block \(peer.name)…  \(String(format: "%+.0f m", gap(peer)))") {
+                    online.requestBlock(peer.id)
+                }
+            }
+            ForEach(online.locations.filter { marker in
+                !online.riders.contains { $0.id == marker.id }
+            }) { marker in
+                Button("Block \(marker.name)…  Map") { online.requestBlock(marker.id) }
+            }
+            ForEach(online.courseLocations.filter { marker in
+                !online.riders.contains { $0.id == marker.id }
+            }) { marker in
+                Button("Block \(marker.name)…  Map") { online.requestBlock(marker.id) }
+            }
+        } label: {
+            Image(systemName: online.banded && !ride.mode.isTest && ride.roam == nil ? "link" : "person.2.fill")
+                .foregroundStyle(Paint.mint).frame(width: 24, height: 22)
+        }
+        .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+        .disabled(online.riders.isEmpty && online.locations.isEmpty && online.courseLocations.isEmpty)
+        .help("Block a rider in this room").accessibilityLabel("Block a rider")
+    }
+
+    private var courseMap: some View {
+        Button { showCourseMap.toggle() } label: {
+            VStack(alignment: .leading, spacing: 5) {
+                HStack {
+                    Label("Live map", systemImage: "map.fill")
+                    Spacer()
+                    Text("\(online.courseLocations.count + 1) riders")
+                }.font(.system(size: 12, weight: .semibold)).foregroundStyle(Paint.mint)
+                CourseMap(world: ride.world, distance: ride.lapDistance, riders: online.courseLocations)
+                    .frame(height: 76)
+            }.contentShape(Rectangle())
+        }.buttonStyle(.plain)
+            .popover(isPresented: $showCourseMap) {
+                ExpandedCourseMap(game: game, online: online)
+            }
     }
 
     private func sprint(_ state: OnlineState) -> some View {
@@ -87,20 +146,95 @@ struct OnlineHUD: View {
 
     private func row(_ rider: OnlineRider) -> some View {
         HStack(spacing: 5) {
-            Image(systemName: "tshirt.fill").font(.system(size: 11))
-                .foregroundStyle(rider.green ? Paint.mint : RiderKit.color(rider.color))
-            Text(rider.name).font(.system(size: 12, weight: .semibold)).lineLimit(1)
-            if rider.demo {
-                Image(systemName: "play.circle").font(.system(size: 11)).foregroundStyle(Paint.dim).help("Demo rider")
-            }
-            Spacer(minLength: 0)
-            Text("\(rider.watts) W").digits(11).foregroundStyle(Paint.dim)
-            Text(String(format: "%+.0f m", gap(rider))).digits(11)
+            Button { online.requestBlock(rider.id) } label: {
+                HStack(spacing: 5) {
+                    Image(systemName: "tshirt.fill").font(.system(size: 11))
+                        .foregroundStyle(rider.green ? Paint.mint : RiderKit.color(rider.color))
+                    Text(rider.name).font(.system(size: 12, weight: .semibold)).lineLimit(1)
+                    if rider.demo {
+                        Image(systemName: "play.circle").font(.system(size: 11)).foregroundStyle(Paint.dim).help("Demo rider")
+                    }
+                    Spacer(minLength: 0)
+                    Text("\(rider.watts) W").digits(11).foregroundStyle(Paint.dim)
+                    Text(String(format: "%+.0f m", gap(rider))).digits(11)
+                }.frame(height: 24).contentShape(Rectangle())
+            }.buttonStyle(.plain).help("Block \(rider.name)").accessibilityLabel("Block \(rider.name)")
             Button { online.cheer(rider) } label: {
                 Image(systemName: "hands.clap.fill").font(.system(size: 13))
                     .foregroundStyle(Paint.orange).frame(width: 26, height: 24)
                     .background(Paint.orange.opacity(0.13), in: RoundedRectangle(cornerRadius: 7))
             }.buttonStyle(.plain).help("Cheer \(rider.name)").accessibilityLabel("Cheer \(rider.name)")
         }
+    }
+}
+
+private struct ExpandedCourseMap: View {
+    @ObservedObject var game: Game
+    @ObservedObject var online: Multiplayer
+    @State private var selected: String?
+
+    var body: some View {
+        HStack(spacing: 12) {
+            CourseMap(world: game.ride.world, distance: game.ride.lapDistance,
+                      riders: online.courseLocations, selected: selected)
+                .frame(width: 460, height: 245)
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 5) {
+                    Text("You").foregroundStyle(Paint.orange).padding(5)
+                    ForEach(online.courseLocations) { marker in
+                        Button { selected = marker.id } label: {
+                            Text(marker.name).lineLimit(1)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(5).tile(selected == marker.id)
+                        }.buttonStyle(.plain)
+                    }
+                }
+            }.frame(width: 150, height: 245)
+        }.padding(12)
+    }
+}
+
+private struct CourseMap: View {
+    let world: RideWorld
+    let distance: Double
+    let riders: [CourseLocation]
+    var selected: String?
+
+    private static let paths = Dictionary(uniqueKeysWithValues: RideWorld.allCases.map { world in
+        let points = (0...180).map { world.sample(Float(world.length * Double($0) / 180)).p }
+        return (world, points)
+    })
+
+    var body: some View {
+        Canvas { context, size in
+            guard let points = Self.paths[world],
+                  let minX = points.map(\.x).min(), let maxX = points.map(\.x).max(),
+                  let minZ = points.map(\.z).min(), let maxZ = points.map(\.z).max() else { return }
+            let scale = min(max(1, size.width - 22) / max(1, CGFloat(maxX - minX)),
+                            max(1, size.height - 22) / max(1, CGFloat(maxZ - minZ)))
+            func project(_ point: SIMD3<Float>) -> CGPoint {
+                CGPoint(x: size.width / 2 + CGFloat(point.x - (minX + maxX) / 2) * scale,
+                        y: size.height / 2 + CGFloat(point.z - (minZ + maxZ) / 2) * scale)
+            }
+            var path = Path()
+            path.addLines(points.map(project))
+            context.stroke(path, with: .color(RiderKit.color(world.accent).opacity(0.65)),
+                           style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
+            func dot(_ at: Double, color: Color, radius: CGFloat) {
+                let p = project(world.sample(Float(at)).p)
+                let pin = Path(ellipseIn: CGRect(x: p.x - radius, y: p.y - radius,
+                                                 width: radius * 2, height: radius * 2))
+                context.fill(pin, with: .color(color))
+                context.stroke(pin, with: .color(.white), lineWidth: 0.8)
+            }
+            for rider in riders where rider.id != selected {
+                dot(rider.distance, color: Paint.mint, radius: 3)
+            }
+            dot(distance, color: Paint.orange, radius: 4)
+            if let rider = riders.first(where: { $0.id == selected }) {
+                dot(rider.distance, color: Paint.mint, radius: 6)
+            }
+        }.background(Paint.ink).clipShape(RoundedRectangle(cornerRadius: 7))
+            .accessibilityLabel("Live course map")
     }
 }

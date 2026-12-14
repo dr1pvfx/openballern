@@ -47,23 +47,42 @@ struct SpeedModel {
     let meter: SpeedSettings.PowerMeter
     let surface: RoadSurface
     let tyre: String
+    let windbreak: Windbreak
+    private let noveltyDrag: Double
 
     init(rider: Rider, source: RideInput) {
         let kit = rider.kit ?? .standard
         let equipment = BikePhysics(kit:kit)
         let settings = rider.speedSettings ?? SpeedSettings()
-        position = settings.position == .automatic ? (kit.designerFlatBar ? .upright : .hoods) : settings.position
+        let profile = kit.catalogueBike?.spec.profile
+        let automatic: SpeedSettings.Position = if kit.designValue("bars") == "TT extensions" {
+            .aero
+        } else {
+            kit.designerFlatBar ? .upright : .hoods
+        }
+        position = settings.position == .automatic ? automatic : settings.position
         surface = settings.surface
         tyre = kit.designerTyre?.name ?? "Stock \(Int((kit.model.tyre * 1000).rounded())) mm"
         bikeKg = settings.bikeKg ?? equipment.mass
         mass = rider.weight + bikeKg
         rotatingMass = equipment.rotatingMass
-        // Du Bois area proportions as a bounded size proxy. A measured CdA
-        // already includes the bicycle, clothing, position and rider size.
-        let height = Double(rider.bodyProfile?.height ?? 178)
-        let scale = pow(rider.weight / 75, 0.425) * pow(height / 178, 0.725)
-        cda = settings.cda ?? (0.04 + (position.reference - 0.04) * min(1.85, max(0.55, scale)))
-        crr = settings.crr ?? equipment.rolling(on:surface)
+        // A measured CdA already includes the bicycle, position and rider.
+        // Only the rider portion of an automatic estimate scales with shape.
+        let bicycleArea = 0.04
+        let estimated = equipment.dragArea + (position.reference - bicycleArea) * position.riderAreaScale(rider)
+        let rolling = equipment.rolling(on:surface)
+        if profile?.isNovelty == true {
+            cda = max(settings.cda ?? estimated, estimated)
+            crr = max(settings.crr ?? rolling, rolling)
+            // Exaggerated bodywork is a challenge modifier, even on a
+            // tailwind descent where signed drag can otherwise add speed.
+            noveltyDrag = max(0, cda - 0.25)
+        } else {
+            cda = settings.cda ?? estimated
+            crr = settings.crr ?? rolling
+            noveltyDrag = 0
+        }
+        windbreak = kit.windbreak
         // The demo generates pedal power. A KICKR measures downstream of
         // the chain, so its reported watts must not lose chain power again.
         meter = source == .demo ? .crank : settings.meter
@@ -71,8 +90,8 @@ struct SpeedModel {
     }
 
     func load(grade: Double, air: RoadAir = .standard, drafting: Bool = false) -> RoadLoad {
-        RoadLoad(mass:mass, rotatingMass:rotatingMass, grade:grade, cda:cda,
-                 crr:crr, air:air, drafting:drafting)
+        RoadLoad(mass:mass, rotatingMass:rotatingMass, grade:grade, cda:cda-noveltyDrag,
+                 crr:crr, air:air, drafting:drafting, windbreakCda:windbreak.dragArea, noveltyCda:noveltyDrag)
     }
 
     /// The positive equilibrium on a uniform road. Used for the settings
@@ -90,17 +109,7 @@ struct SpeedModel {
     }
 }
 
-struct RoadAir {
-    let density, head, cross, wetCrr: Double
-    static let standard = RoadAir(density:1.225)
-
-    init(density: Double, head: Double = 0, cross: Double = 0, wetCrr: Double = 0) {
-        self.density = density
-        self.head = head
-        self.cross = cross
-        self.wetCrr = wetCrr
-    }
-
+extension RoadAir {
     init(elevation: Double, weather: RideWeather?, heading: Double) {
         if let weather {
             // Local surface pressure already reflects elevation. Forecast
@@ -113,84 +122,5 @@ struct RoadAir {
             let altitude = min(9000,max(-500,elevation))
             self.init(density:1.225 * pow(1 - 0.0065*altitude / 288.15, 4.25588))
         }
-    }
-}
-
-/// SI units throughout. Positive forces oppose travel. Based on the road
-/// cycling power balance of Martin et al. (1998), with signed vector drag.
-struct RoadLoad {
-    let gravity, rolling, traction, inertialMass: Double
-    let air: RoadAir
-    private let dragFactor, alongWind, otherWindSquared: Double
-
-    init(mass: Double, rotatingMass: Double, grade: Double, cda: Double, crr: Double,
-         air: RoadAir, drafting: Bool = false) {
-        self.air = air
-        let slope = grade / 100
-        let cosine = 1 / hypot(1, slope)
-        let normal = mass * 9.80665 * cosine
-        gravity = normal * slope
-        rolling = normal * (crr + air.wetCrr)
-        inertialMass = mass + rotatingMass
-        // Limit the wheel force only at launch and very low speed, where
-        // P/v is singular. Scale with available normal load and conditions.
-        traction = normal * (air.wetCrr > 0 ? 0.35 : 0.5)
-        dragFactor = 0.5 * air.density * cda * (drafting ? 0.78 : 1)
-        alongWind = air.head * cosine
-        let vertical = alongWind * slope
-        otherWindSquared = air.cross*air.cross + vertical*vertical
-    }
-
-    func drag(at speed: Double) -> Double {
-        let axial = speed + alongWind
-        return dragFactor * axial * sqrt(axial*axial + otherWindSquared)
-    }
-
-    func bearings(at speed: Double) -> Double { 0.091 + 0.0087*speed }
-    func total(at speed: Double) -> Double { gravity + rolling + drag(at:speed) + bearings(at:speed) }
-
-    struct Step {
-        let speed, meters: Double
-        var brakeWatts = 0.0
-    }
-
-    /// Implicit midpoint work balance. With u = (v0 + v1) / 2, the kinetic
-    /// energy change is M*(v1-v0)*u. Solve the power term analytically, then
-    /// iterate only the smooth velocity-dependent drag and bearing forces.
-    func step(speed v: Double, wheelWatts power: Double, seconds dt: Double) -> Step {
-        guard dt > 0 else { return Step(speed:v, meters:0) }
-        // A gust cannot start an idle rider. Gravity can still start a descent.
-        if v == 0, power <= 0, gravity + rolling + bearings(at:0) >= 0 {
-            return Step(speed:0, meters:0)
-        }
-        let k = dt / (2 * inertialMass)
-        func advance(_ at: Double, _ scale: Double) -> Double {
-            let b = v - scale * total(at:at)
-            if power <= 0 { return b }
-            let root = sqrt(b*b + 4*scale*power)
-            let powered = b < 0 ? (2*scale*power) / (root-b) : (b+root)*0.5
-            return min(powered, b + scale*traction)
-        }
-        var u = v
-        for _ in 0..<5 {
-            let next = advance(u,k)
-            if abs(next-u) < 1e-10 { u = next; break }
-            u = max(0,next)
-        }
-        // At a crawl on a steep climb the P/v response time can fall
-        // below half a step. Backward Euler then approaches equilibrium
-        // monotonically instead of oscillating across it on every tick.
-        if power > 0 && u*u < k*power && u*traction > power {
-            var end = u
-            for _ in 0..<3 { end = max(0,advance(end,2*k)) }
-            return Step(speed:end, meters:0.5*(v+end)*dt)
-        }
-        if 2*u <= v {
-            // Resolve a stop partway through this interval.
-            let net = total(at:v*0.5) - (power > 0 ? traction : 0)
-            let stop = net > 0 ? min(dt,inertialMass * v / net) : dt
-            return Step(speed:0, meters:0.5 * v * stop)
-        }
-        return Step(speed:2*u-v, meters:u*dt)
     }
 }

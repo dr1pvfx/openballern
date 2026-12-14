@@ -82,15 +82,37 @@ enum DesignCatalog {
         return f
     }()
 
+    private static let reward: DesignField = {
+        var field = DesignField.choice("catalogueBike", "Catalogue bike", "Frames", CatalogueBike.allCases.map(\.rawValue))
+        field.levels = Dictionary(uniqueKeysWithValues: CatalogueBike.allCases.map { ($0.rawValue, $0.level) })
+        field.read = { $0.catalogueBike?.rawValue ?? "" }
+        field.write = { kit, value in
+            if let bike = CatalogueBike(rawValue: value) { kit.select(bike) }
+            else if kit.catalogueBike != nil { kit.select(kit.model) }
+        }
+        return field
+    }()
+
+    private static let bonus: DesignField = {
+        var field = DesignField.choice("bonusBike", "RSVE bonus bike", "Frames", ClubBike.allCases.map(\.rawValue))
+        field.read = { $0.bonusBike?.rawValue ?? "" }
+        field.write = { kit, value in
+            if let bike = ClubBike(rawValue: value) { kit.select(bike, bonus: true) }
+            else if kit.bonusBike != nil { kit.select(kit.model) }
+        }
+        return field
+    }()
+
     static let base: [[DesignField]] = [
         [.base("jersey", "Jersey", \.jersey), .base("pattern", "Pattern", \.pattern)],
         [.base("skin", "Skin tone", \.skin), .base("build", "Build", \.build),
          .base("helmet", "Helmet", \.helmet), .base("shell", "Shell", \.shell),
          .base("shorts", "Shorts", \.shorts), .base("socks", "Socks", \.socks)],
-        [club, .base("frame", "Frame paint", \.frame), .base("bike", "Livery", \.bike),
+        [club, reward, bonus, .base("frame", "Frame paint", \.frame), .base("bike", "Livery", \.bike),
          .base("wheels", "Wheelset", \.wheels)]
     ]
-    static let custom = [jerseyFields, riderFields, bikeFields]
+    static let buildFields = bikeFields + BikeCatalogue.extraFields
+    static let custom = [jerseyFields, riderFields, buildFields]
     static let fields = sections.indices.flatMap { base[$0] + custom[$0] }
     private static let byKey = Dictionary(uniqueKeysWithValues: fields.map { ($0.key, $0) })
     private static let overrides = [
@@ -99,7 +121,7 @@ enum DesignCatalog {
         "frame": ["frameColor"], "wheels": ["frontWheel", "rearWheel"]
     ]
 
-    static func describe(section: String?, level: Int) -> [[String:Any]] {
+    static func describe(section: String?, level: Int, kit: RiderKit? = nil) -> [[String:Any]] {
         var result = [[String:Any]]()
         for i in sections.indices where section == nil || section == sections[i] {
             for field in base[i] + custom[i] {
@@ -109,7 +131,14 @@ enum DesignCatalog {
                 if field.kind == .text { info["maxLength"] = textLimit }
                 if field.kind == .color { info["format"] = "#RRGGBB" }
                 if field.kind == .logo { info["custom"] = "mask: + base64 of 32 × 32 bits, top row first, MSB first" }
-                if !field.levels.isEmpty { info["lockedUntilLevel"] = field.levels.filter { $0.value > level } }
+                if !field.levels.isEmpty {
+                    info["lockedUntilLevel"] = field.levels.filter { entry in
+                        if i == 2, field.key != "catalogueBike", let kit {
+                            return kit.partLevel(field, value: entry.key) > level
+                        }
+                        return entry.value > level
+                    }
+                }
                 result.append(info)
             }
         }
@@ -118,7 +147,10 @@ enum DesignCatalog {
 
     static func values(_ kit: RiderKit) -> [String:String] {
         var result = kit.design ?? [:]
+        for (key, value) in result { result[key] = canonicalOption(value, for:key) }
         for field in base.joined() { result[field.key] = field.read?(kit) }
+        if kit.catalogueBike == nil { result["catalogueBike"] = nil }
+        if kit.bonusBike == nil { result["bonusBike"] = nil }
         return result
     }
 
@@ -126,31 +158,56 @@ enum DesignCatalog {
     /// first. A specific part in the same patch always wins over a general wheelset.
     static func applying(_ changes: [String:String], to original: RiderKit) throws -> RiderKit {
         var kit = original
-        if let model = changes["clubBike"] {
-            club.write?(&kit, try club.validated(model))
+        let catalogue = try changes["catalogueBike"].map(reward.validated)
+        let bonusBike = try changes["bonusBike"].map(bonus.validated)
+        let frame = try changes["clubBike"].map(club.validated)
+        if let catalogue, !catalogue.isEmpty {
+            reward.write?(&kit, catalogue)
+        } else if let bonusBike, !bonusBike.isEmpty {
+            bonus.write?(&kit, bonusBike)
+        } else if let frame {
+            club.write?(&kit, frame)
+        } else if let catalogue, kit.catalogueBike != nil {
+            reward.write?(&kit, catalogue)
+        } else if let bonusBike {
+            bonus.write?(&kit, bonusBike)
         }
-        for f in base.joined() where f.key != "clubBike" {
+        for f in base.joined() where f.group != "Frames" {
             guard let raw = changes[f.key] else { continue }
             f.write?(&kit, try f.validated(raw))
             for key in overrides[f.key] ?? [] { kit.design?[key] = nil }
         }
         var values = kit.design ?? [:]
+        for (key, value) in values where byKey[key]?.kind == .logo {
+            values[key] = KitDecal.normalizedLogo(value)
+        }
         for (key, raw) in changes {
             guard let f = byKey[key] else { throw DesignError.invalid(key) }
             guard f.write == nil else { continue }
-            let value = try f.validated(raw)
+            let value = try f.validated(canonicalOption(raw, for:key))
             values[key] = value.isEmpty ? nil : value
         }
         kit.design = values.isEmpty ? nil : values
         return kit
     }
+
+    fileprivate static func canonicalOption(_ value: String, for key: String) -> String {
+        byKey[key]?.kind == .logo ? KitDecal.normalizedLogo(value) : bikeOption(value, for:key)
+    }
 }
 
 extension RiderKit {
     var jerseyRGB: UInt32 { designRGB("jerseyColor") ?? jersey.rgb }
-    func designValue(_ key: String) -> String? { design?[key] }
+    func designOverrideValue(_ key: String) -> String? {
+        design?[key].map { DesignCatalog.canonicalOption($0, for: key) }
+    }
+    func designValue(_ key: String) -> String? {
+        if let value = designOverrideValue(key) { return value }
+        if customWheels != nil && (key == "frontWheel" || key == "rearWheel") { return nil }
+        return catalogueBike?.stockParts[key]
+    }
     func designRGB(_ key: String) -> UInt32? {
-        guard let value = design?[key], value.utf8.count == 7, value.first == "#" else { return nil }
+        guard let value = designValue(key), value.utf8.count == 7, value.first == "#" else { return nil }
         return UInt32(value.dropFirst(), radix:16)
     }
 }
@@ -161,17 +218,18 @@ extension DesignCatalog {
         "Apex": ["jerseyColor":"#172436","graphicColor":"#FF5B28","accentColor":"#FFEFA8","jerseyPattern":"Prism",
                  "sleeveColor":"#FF5B28","cuffColor":"#152030","cuffStyle":"Twin","jerseyLogo":"Peak",
                  "helmetColor":"#FF5B28","frameColor":"#151A26","frameAccent":"#FF5B28","framePattern":"Dash",
-                 "groupset":"SRAM RED AXS","frontWheel":"Zipp 404","rearWheel":"Zipp 858","bars":"Aero",
+                 "groupset":"Larm Blue","frontWheel":"Kivaro D58","rearWheel":"Kivaro Wave 85","bars":"Aero",
                  "frameLogo":"Peak","logoColor":"#FF5B28","rimDecalColor":"#FFF4E6","hubColor":"#FF5B28"],
         "Aurora": ["jerseyColor":"#4833A9","graphicColor":"#1FE1CC","accentColor":"#B4FE42","jerseyPattern":"Pulse",
-                   "sleeveColor":"#312366","cuffColor":"#1FE1CC","cuffStyle":"Tricolor","jerseyLogo":"Bolt",
+                   "sleeveColor":"#312366","cuffColor":"#1FE1CC","cuffStyle":"Tricolor","jerseyLogo":KitDecal.openballern,
                    "helmetColor":"#1FE1CC","frameColor":"#5837AF","frameAccent":"#22E2C6","framePattern":"Fade",
-                   "groupset":"Shimano Dura-Ace Di2","frontWheel":"ENVE SES 4.5","rearWheel":"ENVE SES 6.7",
-                   "bars":"Gravel flare","frameLogo":"Bolt","logoColor":"#B4FE42","hubColor":"#1FE1CC","rimDecalColor":"#76FFDE"],
+                   "groupset":"Baniyes Pura-Base","frontWheel":"Velune Arc 50/56","rearWheel":"Velune Arc 60/67",
+                   "bars":"Gravel flare","frameLogo":KitDecal.openballern,"logoColor":"#B4FE42",
+                   "hubColor":"#1FE1CC","rimDecalColor":"#76FFDE"],
         "Sunset": ["jerseyColor":"#862644","graphicColor":"#FF7449","accentColor":"#FFCF67","jerseyPattern":"Sunrise",
                    "sleeveColor":"#862644","cuffColor":"#FFCF67","cuffStyle":"Plain","jerseyLogo":"Sun",
                    "helmetColor":"#FFCF67","frameColor":"#FFCF67","frameAccent":"#D83455","framePattern":"Split",
-                   "groupset":"Campagnolo Super Record","frontWheel":"Campagnolo Bora Ultra","rearWheel":"Campagnolo Bora Ultra",
+                   "groupset":"Montelume Canto E","frontWheel":"Montelume Gale 55","rearWheel":"Montelume Gale 55",
                    "bars":"Compact","frameLogo":"Sun","logoColor":"#862644","hubColor":"#B73349","rimDecalColor":"#FFE8C5"]
     ]
 }

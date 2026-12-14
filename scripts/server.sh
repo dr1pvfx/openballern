@@ -1,8 +1,11 @@
 #!/bin/bash
 # Loopback-only per-login development service on macOS.
 set -euo pipefail
-umask 077
 cd "$(dirname "$0")/.."
+if [[ "${1:-}" == start && -z ${OPENBALLERN_HEAVY_TICKET:-} ]]; then
+    exec ./scripts/heavy -- ./scripts/server.sh "$@"
+fi
+umask 077
 label="local.openballern.multiplayer"
 root="$HOME/Library/Application Support/openballern/Server"
 log="$root/server.log"

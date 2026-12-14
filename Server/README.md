@@ -45,9 +45,19 @@ The proxy must replace [X-Forwarded-For](https://developer.mozilla.org/en-US/doc
 
 ### Website and download
 
-The optional `-site` points to a real directory containing only public files. Copy the contents of `Website/` there. The server exposes the index, `style.css`, `ride.js`, favicons and supported media, font, script and style files under `/assets/`. The `/signup`, `/login`, `/verify`, `/reset` and `/companion` pages share `companion.html`. The built-in garage catalog is available at `/assets/catalog.json`. It rejects directory listings, dotfiles and symbolic links. Serve scripts and styles from the same origin. The embedded `/status` page and `/health` work without a website.
+The optional `-site` points to a real directory containing only public files. Copy the contents of `Website/` there. The server exposes the index, `/connections` (from `connections.html`), `style.css`, `ride.js`, favicons and supported media, font, script and style files under `/assets/`. The `/signup`, `/login`, `/verify`, `/reset` and `/companion` pages share `companion.html`. The built-in garage catalog is available at `/assets/catalog.json`. It rejects directory listings, dotfiles and symbolic links. Serve scripts and styles from the same origin. The embedded `/status` page and `/health` work without a website.
 
-For local downloads place `openballern-macOS-arm64.zip` at the site root. Publish a finished archive by atomic rename to that exact filename. `GET` and `HEAD` on `/download` support HTTP byte ranges. With no local archive they redirect to the matching asset on GitHub release `v0.1.4-alpha.5`. Update the fallback tag in `site.go` before shipping a new release. The service opens its site root once, so restart after replacing the directory itself.
+For local downloads place `openballern-macOS-arm64.zip` at the site root. Publish a finished archive by atomic rename to that exact filename. `GET` and `HEAD` on `/download` support HTTP byte ranges. With no local archive they redirect to the matching asset on GitHub release `v0.1.5-alpha.6`. Update the fallback tag in `site.go` before shipping a new release. The service opens its site root once, so restart after replacing the directory itself.
+
+### Optional LiveKit voice and video
+
+Run LiveKit alongside the game server using the [deployment instructions](../deploy/README.md). Set `LIVEKIT_URL` to the public WSS origin, such as `wss://voice.example.org`, and set the matching `LIVEKIT_API_KEY` and `LIVEKIT_API_SECRET` on the Go service. Use a dedicated secret of at least 32 bytes. Keep the secret outside the site and client. For local development only, loopback accepts `ws://127.0.0.1:7880` and a development key pair. Unset all three to disable the feature. Partial or invalid settings disable voice and produce a startup warning. The ride service continues to run.
+
+The [ride protocol](../Multiplayer.md#proximity-voice-and-video) issues [LiveKit join tickets](https://docs.livekit.io/frontends/reference/tokens-grants/) over an authorized ride socket, including guest sockets. A random media room belongs to one active world and room code and is discarded when the last ride socket leaves. The Go service sends consenting clients the current media identities of riders within 50 metres. The clients use this list for publication permissions and selective subscriptions. LiveKit handles the media traffic. The ride database stores no tickets, media or voice settings.
+
+Proximity follows rider-reported distance. A modified client can misreport its position and nearby riders can record what they receive. Other LiveKit participants in the same room can see opaque participant and track metadata. Use scheduled rooms to limit ride membership. Monitor media capacity independently of the game's socket limits.
+
+See [local media and blocking tests](../Multiplayer.md#local-voice-and-block-tests).
 
 ### Account email
 
@@ -64,6 +74,57 @@ For self-hosting, configure the public HTTPS origin and your own mail service be
 
 Without SMTP, public registrations, adding an email address behind a proxy and password recovery return HTTP 503. Existing sign-ins and guests still work. For local testing, only direct loopback requests to a loopback host without `-trust-proxy` or forwarding headers can register or add an email immediately. Use a disposable test database for this mode. Keep development accounts separate from production.
 
+## Hardware support tickets
+
+The [native MCP workflow](../HardwareSupport.md) submits versioned JSON to `POST /v1/hardware-support` after the rider confirms the upload in the app. The endpoint accepts a valid native member or guest session and applies per-session and per-address intake limits. It stores the complete package privately in the server SQLite database and returns `{"ticketID":"<uuid>"}`. An identical retry with the same ID returns the same receipt. A different package reusing the ID returns HTTP 409.
+
+Run these queries as an operator with access to the private SQLite file. The first lists recent tickets, and the second exports one complete package by receipt ID. Use the actual database path and ticket ID.
+
+```sh
+sqlite3 -readonly -header -column /var/lib/openballern/global.sqlite \
+  "SELECT id, datetime(received_at,'unixepoch') AS utc, json_extract(package,'$.model') AS model FROM hardware_support_tickets ORDER BY received_at DESC LIMIT 50;"
+sqlite3 -readonly /var/lib/openballern/global.sqlite \
+  "SELECT package FROM hardware_support_tickets WHERE id = 'E179B183-C898-4801-902F-A1C08D94B0CB';"
+```
+
+Ticket storage contains the receipt ID, submission time and report. Keep packages and any exports private. Review sample data and free-text notes before using excerpts in a public issue or commit. Apply the server's retention and backup procedures to these reports.
+
+## Connected apps
+
+Serve `Website/` with `-site` and open `/connections` on the same origin. Sign in with an openballern account. Each authorization opens a provider tab. Approve access, then return to the first tab. Use **Refresh** if necessary. Connect and disconnect are independent for each provider. Signing out ends the browser session and leaves the connections available to the same account on the Mac. Guests cannot manage links or upload.
+
+In the Mac development build, choose **Share → Connected apps** from History or the ride summary. Use the same server and account as on the website. **Manage connections** opens its website without passing any credentials in the link. After linking, choose **Refresh** on the Mac and select **Upload** beside one destination. Use **Check status** for a pending job. **Share → Strava on this Mac** still supports the personal Strava setup. These options work independently, so check the provider before sending the same ride another way.
+
+Providers are disabled by default. Manual import links and the group calendar work without provider credentials. For hosted uploads, set these environment variables on the server only.
+
+- `OPENBALLERN_ORIGIN` is the canonical HTTPS origin without a path. Plain HTTP is accepted only for localhost, 127.0.0.1 and ::1 development. Keep the port if nonstandard. The proxy must preserve the host.
+- `OPENBALLERN_CONNECTION_KEY` is 32 random bytes in standard base64. Generate it once with `openssl rand -base64 32`. Back it up separately from SQLite. Keep it stable across restarts. Losing it requires disconnecting the unreadable links, revoking app access with the providers and reconnecting.
+- For each enabled service set both `<PREFIX>_CLIENT_ID` and `<PREFIX>_CLIENT_SECRET` from its own registered OAuth application. Register the exact origin plus callback path below. For Strava set the authorization callback domain to the website host. Missing pairs or invalid shared configuration with an enabled service stop startup.
+
+| Service | Prefix | Callback path | Authorization |
+| --- | --- | --- | --- |
+| [Strava](https://developers.strava.com/docs/authentication/) | `OPENBALLERN_STRAVA` | `/v1/connections/strava/callback` | `activity:write`. Check the application's athlete capacity before inviting others. |
+| [Intervals.icu](https://forum.intervals.icu/t/intervals-icu-oauth-support/2759) | `OPENBALLERN_INTERVALS` | `/v1/connections/intervals/callback` | [Apply for approval](https://intervals.icu/oauth/apply) first. Use a confidential client with `ACTIVITY:WRITE` and S256 PKCE. |
+| [Ride with GPS](https://ridewithgps.com/api/v1/doc/authentication) | `OPENBALLERN_RIDEWITHGPS` | `/v1/connections/ridewithgps/callback` | Standard read and modify permission. The service uses trip upload and task status. |
+
+Keep secrets out of client builds, website files, shell history, logs and source control. Configure a dedicated application for each service and environment. A browser starts the flow with an authenticated POST. The server requires the matching browser cookie, provider, single-use state and a live session within ten minutes. It stores the external account ID and encrypts access and refresh tokens with AES-256-GCM bound to that account, provider and rider. One external account can belong to one openballern account per server. Disconnect removes credentials and receipts locally even if upstream revocation fails. In that case also remove access in the provider's settings.
+
+### Upload protocol
+
+Native clients use the registered rider's bearer token. The website sends the existing session cookie with `X-Companion: web` and `X-Rider-ID`. `GET /v1/connections` returns a `providers` array with `id`, `name`, `available`, `connected` and `account`. An unlinked destination has an empty account ID. On the website, POST an empty JSON object to `/v1/connections/{provider}/connect` for an authorization URL or `/v1/connections/{provider}/disconnect` to remove access.
+
+Only send a ride after explicit selection. POST multipart fields `file` (one FIT up to 8 MiB), `name` (1–200 characters) and `account` (the selected provider's linked ID) to `/v1/connections/{provider}/uploads`. The server passes through the entire file in memory. It can contain heart rate and location, including simulated starts and finishes. The Mac connected-app export omits the map. Strava uploads request Only Me and trainer classification. Check the destination's privacy settings before sharing. Neither linking nor finishing a ride uploads automatically.
+
+The result includes `status` of `complete`, `duplicate` or `processing`, with optional `activityURL` and `uploadID`. For processing, check `GET /v1/connections/{provider}/uploads/{uploadID}` after at least two seconds. A terminal processing failure returns HTTP 422. Check the provider before retrying an ambiguous failure. A repeated file returns the existing receipt while it is retained. The server keeps a file digest, job ID, status and activity link for seven days, without storing the FIT file or title. Four operations may run concurrently, one per account and destination. Each account can start ten uploads in a burst, replenishing one per minute.
+
+### Group calendar
+
+Signed-in riders can subscribe to the titles and UTC start times of rides they host or have accepted. `GET /v1/calendar` reports whether a private link is active. POST `{"action":"rotate"}` there to create or replace it. The response includes the path to `/calendar.ics` with a random read-only key, shown once. Subscribe to the full URL in a calendar client. Anyone holding that URL can see the feed. Keep query strings out of logs. Only the digest is stored. POST `{"action":"revoke"}` to stop future access. Replacing or revoking a link cannot erase events already copied by subscribers. The feed excludes room codes, routes, guest lists, pending invitations and declined rides. Entries expire twelve hours after their start.
+
+### Local verification
+
+From `Server/`, run `../scripts/heavy -- go test ./...` for provider fixtures. With Playwright on the Node module path and Chrome installed, run `../scripts/heavy -- go test -tags browsertest -count=1 -run TestConnectionWebsite` to exercise the page against a disposable loopback server and SQLite database. This intercepts Strava authorization, token exchange, upload, processing and revocation. No real provider account is used.
+
 ## Accounts and privacy
 
 - New accounts use an email address and a password of at least 12 characters and at most 128 UTF-8 bytes. Choose a case-insensitive username of 3–24 ASCII letters, numbers or underscores. Usernames can be discovered through registration and friend requests. A blank display name generates a random nickname. Display names accept up to 30 printable Unicode characters after trimming, excluding the @ sign. Email addresses are lowercased and private.
@@ -73,7 +134,7 @@ Without SMTP, public registrations, adding an email address behind a proxy and p
 - Native sign-in returns a 32-byte random bearer credential encoded as unpadded URL-safe base64. The browser uses a same-origin HttpOnly, SameSite=Lax cookie with a Secure flag outside direct loopback development. The [authentication protocol](../Multiplayer.md) covers both. Only its SHA-256 digest goes into SQLite. Sessions expire in 30 days, up to eight per account. Logout and session eviction also disconnect a socket using that credential.
 - Guest identities and session digests live only in memory. Guest access expires after 12 hours or a server restart. Guest and demo results have no persistent credit. IP and account rate counters are temporary in memory.
 - A rider shares their opaque ID, nickname, distance, speed, power, cadence, bike, jersey color, demo flag and sprint status with nearby riders. With **Share design online** enabled, nearby riders also see the equipped kit, including its text and badge masks. The service relays design changes in memory and keeps account totals and per-world sprint bests. The separate [companion API](companion.md) stores private profile and garage settings, workouts, plans, GPX routes and ride archives when riders save or sync them. Archives can contain precise coordinates and heart rate. Protect the database and backups accordingly. Registered results in private rooms still contribute to global standings. Everyone signed in, including guests, can read the displayed names and values on the top-25 leaderboards. Use a display name suitable for public view.
-- Online GPX rides use a route fingerprint and distance. Riders with the same GPX can infer your virtual position. The optional [friends map](../Multiplayer.md#gpx-routes-and-the-optional-friends-map) lets riders in a nonempty room share virtual coordinates across routes. It requires both participants to opt in on this ride. Anyone who knows or guesses an ordinary room code can enter and opt in, including a guest. Use a random 16-character room code shared privately or choose an invitation-only scheduled ride. The server discards a map position on withdrawal, pause, disconnect or three seconds of inactivity. It hides paused and stale GPX riders from nearby views. Keep socket content and query strings out of proxy logs.
+- Online rides share simulated positions in the public or private room. The Real Life map includes GPX courses and free roam across routes within the room. Built-in course maps include every rider on the same virtual course and in the same room. Paused riders stay on the map while their connection sends updates. The server discards map positions on disconnect or after three seconds without an update. Keep socket content and query strings out of proxy logs. [Live map protocol](../Multiplayer.md#live-ride-maps)
 
 ## Friends and scheduled rides
 
@@ -86,7 +147,7 @@ These endpoints require a signed-in account using a native bearer token or a web
 | `POST /v1/schedule` | Use `create` with title, world, startsAt (Unix seconds), band, invitees and an optional GPX routeName. For `rsvp` send id and rsvp set to `going` or `declined`. Only the host can send `cancel` with the id. |
 | `POST /v1/join` | Send either a friend username or a scheduled ride id. The response includes world, routeName, room, band, distance in metres and the active rider's demo flag. Query again at ride start for a fresh offset. |
 
-Set `friends=1` on the ride WebSocket to let confirmed friends join that ride by username. The default is off. A visible rider shares the route ID, distance, demo status and group pacing in the friends list. Joining discloses the room code. Scheduled sessions are visible only to friends with access to that event. A free-roam join needs a coded room, current map sharing and explicit friend access. Only the authorized join response contains the starting coordinates and bearing. See the [wire protocol](../Multiplayer.md#friends-and-scheduled-rides). Paused riders and riders without a fresh tick for three seconds are hidden. Removing a friend prevents further lookups. A previously shared ordinary room code still works, so change it for future rides if needed.
+Set `friends=1` on the ride WebSocket to let confirmed friends join that ride by username. The default is off. A visible rider shares the route ID and demo status in the friends list. Joining discloses the room code, current distance and group pacing setting. Paused riders and riders without a fresh tick for three seconds are hidden. Removing a friend prevents further lookups. A previously shared ordinary room code still works, so change it for future rides if needed.
 
 On an ordinary ride a signed-in rider can change visibility at any time by including the boolean `friends` in a tick. Omitting it keeps the current setting. Send the latest choice on reconnect. Guest and scheduled ride sockets ignore this field.
 
@@ -94,7 +155,7 @@ Scheduled rides open 15 minutes before the start and close 12 hours after it. Jo
 
 Scheduled room codes match `^OZE[A-Z2-7]{13}$`. Every socket connection needs the correct world and an authorized host or attendee marked going. Joining by friend username also requires an invitation when the friend is in a scheduled room. Declining disconnects that attendee. Removing a friend revokes invitations directly between that pair, including access to their active scheduled rides. Cancelling disconnects everyone.
 
-Scheduled GPX rides store the route fingerprint (`gpx-` followed by 32 lowercase hexadecimal digits) and optional display name. Each participant needs the matching track locally. The server receives no GPX file or coordinates when scheduling. The optional live map requires separate per-ride consent. On first startup the server adds three tables and indexes for friendships, schedules and invitations to the existing SQLite database. Cancellation deletes the schedule and invitations, and a minute-by-minute cleanup removes expired entries.
+Scheduled GPX rides store the route fingerprint (`gpx-` followed by 32 lowercase hexadecimal digits) and optional display name. Each participant needs the matching track locally. The server receives no GPX file or coordinates when scheduling. Live positions are visible to eligible riders in the scheduled room. On first startup the server adds three tables and indexes for friendships, schedules and invitations to the existing SQLite database. Cancellation deletes the schedule and invitations, and a minute-by-minute cleanup removes expired entries.
 
 ## Live riding and scoring
 
@@ -128,7 +189,8 @@ For PostgreSQL and file recovery see the [snapshot guide](../deploy/POSTGRES-REC
 | HTTP | 128 concurrent short requests, at most 24 archive downloads. The health endpoint stays separate |
 | Designs | 4 equipment changes per connection, refill 1 every 2 seconds. Withdrawing a design is always allowed |
 | Input | 2 KiB account JSON, 8 KiB socket messages including optional design data, burst of 24 socket messages then 12 per second |
-| Backpressure | One snapshot and four cheers queued per rider, four-second write deadline |
+| Backpressure | One snapshot and four notices (cheers or media tickets) queued per rider, four-second write deadline |
+| Media tickets | Burst of 2 per ride socket, refill 1 every 5 seconds. Excess requests are ignored |
 | Heartbeat | Ping every 15 seconds, remove after 32 seconds without a tick |
 | Cheers | At most one per sender every two seconds, same world and room within 400 metres |
 

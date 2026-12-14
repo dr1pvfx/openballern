@@ -8,6 +8,7 @@ Type=simple
 User=openballern_app
 Group=openballern_app
 Environment=GOMEMLIMIT=500MiB
+EnvironmentFile=-/etc/openballern/connections.env
 StateDirectory=openballern-files
 StateDirectoryMode=0700
 WorkingDirectory=/var/lib/openballern-files

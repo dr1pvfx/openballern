@@ -17,14 +17,9 @@ struct RideOverlay: View {
                     else if let result = game.result { FinishView(game: game, result: result) }
                     else { SetupPanel(game: game, devices: game.devices) }
                 } else {
-                    if game.showsRealMap {
-                        RealRideMap(game: game)
-                            .frame(width: proxy.size.width, height: proxy.size.height)
-                        if game.realMap?.ready != true {
-                            Label("Loading Apple Maps…", systemImage: "globe.europe.africa")
-                                .font(.system(size: 14, weight: .semibold)).padding(12).glass(14)
-                                .offset(y: proxy.size.height * 0.26)
-                        }
+                    if let field = game.visiblePrecipitation {
+                        RidePrecipitation(field:field)
+                            .frame(width:proxy.size.width,height:proxy.size.height)
                     }
                     HUD(game: game)
                         .frame(width: proxy.size.width / s, height: proxy.size.height / s)
@@ -62,6 +57,9 @@ struct RideOverlay: View {
                 }
             }.frame(width: proxy.size.width, height: proxy.size.height)
         }.foregroundStyle(.white).preferredColorScheme(.dark).tint(Paint.orange)
+        #if OPENBALLERN_ULTRA
+        .task { await UltraDisplay.present(game) }
+        #endif
         .sheet(item: $game.exportRide) { StravaPane(ride: $0, login: game.strava) }
     }
 }
@@ -71,20 +69,9 @@ private struct HUD: View {
     var ride: Ride { game.ride }
     var body: some View {
         ZStack {
-            if game.graphicsMode == .game, let weather = ride.weather, weather.precipitation > 0, game.active {
-                WeatherParticles(weather:weather,heading:ride.heading,time:ride.elapsed)
-            }
             if !game.minimal {
-                if game.online.riding && game.graphicsMode == .game {
-                    GeometryReader { geo in
-                        ForEach(game.scene?.tags(in:geo.size,workout:ride.current != nil) ?? []) { tag in
-                            HStack(spacing:5) {
-                                Circle().fill(RiderKit.color(tag.color)).frame(width:8,height:8)
-                                Text(tag.name).font(.system(size:12,weight:.bold)).lineLimit(1).frame(maxWidth:99)
-                            }.padding(.horizontal,8).frame(height:23).background(Paint.ink.opacity(0.82),in:Capsule())
-                             .position(tag.point)
-                        }
-                    }.allowsHitTesting(false)
+                if game.online.riding {
+                    RiderTags(game: game, voice: game.online.voice)
                 }
                 VStack {
                     HStack(alignment: .top) {
@@ -139,10 +126,11 @@ private struct HUD: View {
                         Spacer()
                         RiderHUD(game: game).frame(width: 280, alignment: .trailing)
                     }
-                }.padding(24).padding(.bottom, game.showsRealMap ? 14 : 0)
+                }.padding(24)
             } else {
                 VStack {
                     Spacer()
+                    VoiceStatus(voice: game.online.voice, available: true, compact: true)
                     Button { game.minimal = false } label: {
                         Label("Show HUD", systemImage: "eye").padding(11).glass(12)
                     }.buttonStyle(.plain)
@@ -154,7 +142,7 @@ private struct HUD: View {
                     Spacer()
                 }.padding(.horizontal, 24)
             }
-            if game.active, !game.preview, !game.spinningUp, game.trafficEnabled, game.graphicsMode == .game,
+            if game.active, !game.preview, !game.spinningUp, game.trafficEnabled,
                let pass = ride.traffic.pass, pass.canReport || pass.showReceipt {
                 TrafficPrompt(game:game,pass:pass)
                     .padding(.trailing,24)

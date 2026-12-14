@@ -46,6 +46,8 @@ enum ClickModel {
 struct ClickButtons {
     let model: ClickModel
     private var held = (plus: false, minus: false)
+    var shifterHeld: Bool { held.plus || held.minus }
+    private(set) var talk = false
     fileprivate(set) var steering = 0
 
     init(model: ClickModel = .unknown) {
@@ -66,6 +68,8 @@ struct ClickButtons {
                   (fields[1] ?? 0) <= 1, (fields[2] ?? 0) <= 1 else { return nil }
             plus = (fields[1] ?? 0) == 0
             minus = (fields[2] ?? 0) == 0
+            // Never infer microphone consent from a missing button field.
+            talk = fields[1] == 0 && fields[2] == 0
             steering = 0
         } else {
             guard model != .v1, let mask = fields[1] else { return nil }
@@ -75,6 +79,9 @@ struct ClickButtons {
             // A peripheral already connected to macOS may lack advertisement
             // data, so its side can remain unknown even after a valid frame.
             minus = mask & 0x0100 == 0 || (model != .left && mask & 0x0020 == 0)
+            // Right pod A, including its mirror on the paired left pod.
+            // Reject short/all-zero bitmaps that imply every key is down.
+            talk = mask & 0x0010 == 0 && mask & 0xf000 != 0
             // The v2 left pod's arrows are separate from both shifters.
             let left = mask & 0x01 == 0, right = mask & 0x04 == 0
             steering = left == right ? 0 : (left ? -1 : 1)
@@ -129,6 +136,84 @@ struct ClickButtons {
     }
 }
 
+/// Resolves held keys and the two-button v1 chord independently of BLE.
+@MainActor
+final class ClickInput {
+    var model: ClickModel { buttons.model }
+    private var buttons: ClickButtons
+    private let onShift: (Int) -> Void
+    private let onSteer: (Int) -> Void
+    private let talkEnabled: () -> Bool
+    private let onTalk: (Bool) -> Void
+    private var talking = false
+    private var pending: (delta: Int, task: Task<Void, Never>)?
+
+    init(model: ClickModel, onShift: @escaping (Int) -> Void, onSteer: @escaping (Int) -> Void,
+         talkEnabled: @escaping () -> Bool, onTalk: @escaping (Bool) -> Void) {
+        buttons = ClickButtons(model: model)
+        self.onShift = onShift
+        self.onSteer = onSteer
+        self.talkEnabled = talkEnabled
+        self.onTalk = onTalk
+    }
+
+    func receive(_ data: Data) -> Bool {
+        let previous = buttons
+        guard let delta = buttons.receive(data) else {
+            // A malformed keypad frame could be a lost release. Battery
+            // notifications and other unrelated traffic are harmless.
+            if data.first == 0x37 || data.first == 0x23 { release() }
+            return false
+        }
+        if buttons.steering != previous.steering { onSteer(buttons.steering) }
+        let v1 = data.first == 0x37
+        if previous.talk != buttons.talk {
+            // A second v1 press long after the first shift could simply
+            // mean a lost release. Require a fresh, simultaneous chord.
+            let chord = !previous.shifterHeld || pending != nil
+            if buttons.talk && (!v1 || chord) && talkEnabled() {
+                talking = true
+                onTalk(true)
+            } else if talking {
+                talking = false
+                onTalk(false)
+            }
+        }
+
+        if v1 && buttons.talk { finishShift(cancel: true) }
+        if delta != 0 || !buttons.shifterHeld { finishShift() }
+        guard delta != 0 else { return true }
+        if v1 && talkEnabled() {
+            // Allow either key to land first. A quick tap shifts immediately
+            // on release and the v2 and chat-off paths have no added delay.
+            pending = (delta, Task { [weak self] in
+                try? await Task.sleep(for: .milliseconds(100))
+                guard !Task.isCancelled else { return }
+                self?.finishShift()
+            })
+        } else {
+            onShift(delta)
+        }
+        return true
+    }
+
+    private func finishShift(cancel: Bool = false) {
+        guard let pending else { return }
+        self.pending = nil
+        pending.task.cancel()
+        if !cancel { onShift(pending.delta) }
+    }
+
+    func release() {
+        finishShift(cancel: true)
+        if buttons.steering != 0 { onSteer(0) }
+        buttons.steering = 0
+        // Keep the raw held state so repeating a stale packet cannot re-arm.
+        if talking { onTalk(false) }
+        talking = false
+    }
+}
+
 /// One controller connection, owned by the CoreBluetooth delegate. This never
 /// uses the trainer's relay, performs a device reset or sends cloud credentials.
 @MainActor
@@ -156,23 +241,17 @@ final class ClickSession {
     }
 
     private let peripheral: CBPeripheral
-    private let onShift: (Int) -> Void
-    private let onSteer: (Int) -> Void
+    private let input: ClickInput
     private let onStatus: (String) -> Void
-    private var buttons: ClickButtons
     private var writer: CBCharacteristic?
     private var subscriptions = [CBCharacteristic]()
     private var started = false
     private var receiving = false
     private var stopped = false
 
-    init(peripheral: CBPeripheral, model: ClickModel = .unknown,
-         onShift: @escaping (Int) -> Void, onSteer: @escaping (Int) -> Void,
-         onStatus: @escaping (String) -> Void) {
+    init(peripheral: CBPeripheral, input: ClickInput, onStatus: @escaping (String) -> Void) {
         self.peripheral = peripheral
-        self.buttons = ClickButtons(model: model)
-        self.onShift = onShift
-        self.onSteer = onSteer
+        self.input = input
         self.onStatus = onStatus
     }
 
@@ -202,6 +281,7 @@ final class ClickSession {
 
     func didUpdateNotificationState(_ characteristic: CBCharacteristic) {
         guard subscriptions.contains(characteristic) else { return }
+        if !characteristic.isNotifying { input.release() }
         beginIfReady()
     }
 
@@ -212,17 +292,19 @@ final class ClickSession {
             ? .withoutResponse : .withResponse
         if type == .withoutResponse && !peripheral.canSendWriteWithoutResponse { return }
         started = true
-        peripheral.writeValue(buttons.model.handshake, for: writer, type: type)
+        peripheral.writeValue(input.model.handshake, for: writer, type: type)
         onStatus("Press a Click button to test")
     }
 
     func readyToWrite() { beginIfReady() }
 
+    func interrupted() { input.release() }
+
     func didUpdateValue(_ characteristic: CBCharacteristic) {
         guard !stopped, started, subscriptions.contains(characteristic),
               let data = characteristic.value else { return }
         if data.starts(with: [0xff, 0x05]) {
-            releaseArrows()
+            input.release()
             receiving = false
             onStatus("Click paused. Wake it or use the right pod.")
             return
@@ -231,25 +313,18 @@ final class ClickSession {
             onStatus("If silent, activate in Zwift or use the right pod")
             return
         }
-        let previous = buttons.steering
-        guard let delta = buttons.receive(data) else { return }
-        if buttons.steering != previous { onSteer(buttons.steering) }
+        guard input.receive(data) else { return }
         if !receiving {
             receiving = true
-            let singlePod = buttons.model == .right || (buttons.model == .unknown && data.first == 0x23)
+            let model = input.model
+            let singlePod = model == .right || (model == .unknown && data.first == 0x23)
             onStatus(singlePod ? "Click ready · + / B" : "Click ready · + / −")
         }
-        if delta != 0 { onShift(delta) }
-    }
-
-    private func releaseArrows() {
-        if buttons.steering != 0 { onSteer(0) }
-        buttons.steering = 0
     }
 
     func stop() {
         stopped = true
-        releaseArrows()
+        input.release()
         writer = nil
         subscriptions.removeAll()
     }

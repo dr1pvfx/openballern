@@ -4,37 +4,42 @@ import MetalKit
 @main @MainActor
 enum OpenballernApp {
     static func main() throws {
-        if CommandLine.arguments.dropFirst().first == "--mcp" {
+        let command = CommandLine.arguments.dropFirst().first ?? ""
+        switch command {
+        case "--mcp":
             TrainerBridge().serve()
             return
+        case "--desktop-previews", "--world-previews", "--design-previews", "--snapshots",
+             "--traffic-previews", "--real-previews", "--roam-previews", "--training-previews":
+            #if DEBUG
+            guard CommandLine.arguments.count == 3 else {
+                FileHandle.standardError.write(Data("Usage: openballern \(command) OUTPUT_DIR\n".utf8))
+                exit(2)
+            }
+            NSApplication.shared.setActivationPolicy(.prohibited)
+            let directory = URL(fileURLWithPath: CommandLine.arguments[2])
+            switch command {
+            case "--desktop-previews": try DesktopPreview.render(to: directory)
+            case "--world-previews": try WorldPreview.render(to: directory)
+            case "--design-previews": try DesignPreview.render(to: directory)
+            default: try snapshots(at: directory)
+            }
+            return
+            #else
+            FileHandle.standardError.write(Data("Preview rendering requires a development build.\n".utf8))
+            exit(2)
+            #endif
+        default:
+            break
         }
         let application = NSApplication.shared
-        if CommandLine.arguments.count == 3 && CommandLine.arguments[1] == "--desktop-previews" {
-            application.setActivationPolicy(.prohibited)
-            try DesktopPreview.render(to: URL(fileURLWithPath: CommandLine.arguments[2]))
-            return
-        }
-        if CommandLine.arguments.count == 3 && CommandLine.arguments[1] == "--world-previews" {
-            application.setActivationPolicy(.prohibited)
-            try WorldPreview.render(to: URL(fileURLWithPath: CommandLine.arguments[2]))
-            return
-        }
-        if CommandLine.arguments.count == 3 && CommandLine.arguments[1] == "--design-previews" {
-            application.setActivationPolicy(.prohibited)
-            try DesignPreview.render(to:URL(fileURLWithPath:CommandLine.arguments[2]))
-            return
-        }
-        if CommandLine.arguments.count == 3 && ["--snapshots","--traffic-previews","--real-previews","--roam-previews","--training-previews"].contains(CommandLine.arguments[1]) {
-            application.setActivationPolicy(.prohibited)
-            try snapshots(at: URL(fileURLWithPath: CommandLine.arguments[2]))
-            return
-        }
         let delegate = RideApp()
         application.setActivationPolicy(.regular)
         application.delegate = delegate
         withExtendedLifetime(delegate) { application.run() }
     }
 
+    #if DEBUG
     // Render synthetic data only. Doesn't open a window, access the library or start a scan.
     private static func snapshots(at directory: URL) throws {
         var size = CGSize(width: 1440, height: 850)
@@ -318,6 +323,7 @@ enum OpenballernApp {
         game.changeRide()
         try capture("small-setup")
     }
+    #endif
 }
 
 /// The local key monitor filters out other windows, menus and shortcuts
@@ -353,6 +359,7 @@ private final class RideApp: NSObject, NSApplicationDelegate {
     private var window: NSWindow!
     private var keyMonitor: Any?
     private var desktop: DesktopController!
+    private var updates: AppUpdates?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         let visible = NSScreen.main?.visibleFrame.size ?? .init(width: 1440, height: 900)
@@ -381,6 +388,11 @@ private final class RideApp: NSObject, NSApplicationDelegate {
         window.contentView = root
         window.center()
         desktop = DesktopController(game: game, window: window)
+        updates = AppUpdates { [weak game] in
+            guard let game else { return false }
+            return (game.preview || game.result != nil) && !game.devices.releasing
+        }
+        game.updateInProgress = { [weak self] in self?.updates?.isInProgress == true }
         setupMenu()
         game.roamControls.focused = false
         game.roamControls.enableGamepad()
@@ -428,13 +440,16 @@ private final class RideApp: NSObject, NSApplicationDelegate {
 
     @objc private func inputFocusChanged(_ note: Notification) {
         game.roamControls.focused = window.isKeyWindow && NSApp.isActive &&
-            note.name != NSMenu.didBeginTrackingNotification
+            note.name != NSMenu.didBeginTrackingNotification && note.name != NSWindow.didResignKeyNotification &&
+            note.name != NSApplication.didResignActiveNotification
+        if !game.roamControls.focused { game.online.voice.release() }
     }
 
     private func key(_ event: NSEvent) -> Bool {
         // Always release by physical key code, even when modifiers, sheets
         // or the active panel changed since the corresponding press.
         if event.type == .keyUp {
+            game.online.voice.input(.keyboard(event.keyCode), down: false)
             return game.roamControls.keyUp(code: event.keyCode) && game.canSteer && event.window === window
         }
         guard !game.desktopActive, game.exportRide == nil, window.attachedSheet == nil else { return false }
@@ -462,13 +477,17 @@ private final class RideApp: NSObject, NSApplicationDelegate {
             return true
         }
         switch event.charactersIgnoringModifiers?.lowercased() {
+        case "k":
+            guard game.canTalk else { return false }
+            if !event.isARepeat { game.online.voice.input(.keyboard(event.keyCode), down: true) }
+        #if DEBUG
         case "w": game.adjustDemo(10)
         case "s": game.adjustDemo(-10)
+        #endif
         case " ": if !event.isARepeat { game.pause() }
         case "t":
             if !event.isARepeat {
                 if game.ride.roam != nil { game.flash("Traffic requires a fixed route"); return true }
-                if game.graphicsMode == .real { game.flash("Traffic is available in Game graphics"); return true }
                 game.setTraffic(!game.trafficEnabled)
                 game.flash(game.trafficEnabled ? (game.preview ? "Traffic on · Start a ride to play" : "Traffic on") : "Traffic off")
             }
@@ -513,6 +532,7 @@ private final class RideApp: NSObject, NSApplicationDelegate {
         }
         let app = menu(AppIdentity.name)
         app.addItem(withTitle: "About \(AppIdentity.name)", action: #selector(NSApp.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
+        updates?.addMenuItem(to: app)
         app.addItem(.separator())
         app.addItem(withTitle: "Hide \(AppIdentity.name)", action: #selector(NSApp.hide(_:)), keyEquivalent: "h")
         app.addItem(withTitle: "Quit \(AppIdentity.name)", action: #selector(NSApp.terminate(_:)), keyEquivalent: "q")

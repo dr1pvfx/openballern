@@ -34,12 +34,15 @@ type peer struct {
 	roaming                     bool
 	cancel                      context.CancelFunc
 	frames                      chan []byte
+	mapFrames                   chan []byte
 	notices                     chan []byte
 	joined, lastCheer, nextSave time.Time
 	public                      []byte
 	design                      string
 	visible                     [maxNearby]visibleDesign
 	hasDesigns                  bool
+	voiceID                     string
+	voiceBudget                 bucket
 }
 
 func (p *peer) moving() bool {
@@ -55,8 +58,9 @@ func (p *peer) class() int {
 }
 
 type room struct {
-	peers map[string]*peer
-	order []*peer
+	peers     map[string]*peer
+	order     []*peer
+	voiceRoom string
 }
 
 type event struct {
@@ -83,6 +87,7 @@ type job struct {
 }
 
 type hub struct {
+	voice      *voiceConfig
 	events     chan event
 	done       chan struct{}
 	online     atomic.Int64
@@ -96,7 +101,11 @@ type hub struct {
 }
 
 func newHub(db *store) *hub {
-	return &hub{events: make(chan event, 16384), done: make(chan struct{}), db: db,
+	voice, err := voiceFromEnv()
+	if err != nil {
+		log.Printf("Voice disabled. %v", err)
+	}
+	return &hub{voice: voice, events: make(chan event, 16384), done: make(chan struct{}), db: db,
 		writes: make(chan job, 8192), rooms: make(map[roomKey]*room),
 		scheduled: make(map[string]*room), users: make(map[string]*peer), resume: make(map[string]resume)}
 }
@@ -201,6 +210,9 @@ func (h *hub) apply(e event) {
 			}
 		}
 		r.peers[p.ID] = p
+		if h.voice != nil {
+			p.voiceID = randomID(16)
+		}
 		h.users[p.ID] = p
 		p.joined = e.when
 		p.nextSave = e.when.Add(30 * time.Second)
@@ -243,6 +255,9 @@ func (h *hub) apply(e event) {
 			}
 			h.save(p, nil)
 		}
+		if e.msg.VoiceToken && h.voice != nil {
+			h.voice.offer(h.rooms[p.key], p, e.when)
+		}
 	case "cheer":
 		target := h.rooms[p.key].peers[e.msg.ID]
 		if target != nil && target != p && !target.at.IsZero() && !p.at.IsZero() && e.when.Sub(p.lastCheer) >= 2*time.Second {
@@ -254,7 +269,7 @@ func (h *hub) apply(e event) {
 				return
 			}
 			p.lastCheer = e.when
-			b, _ := json.Marshal(map[string]string{"type": "cheer", "name": p.Name})
+			b, _ := json.Marshal(map[string]string{"type": "cheer", "id": p.ID, "name": p.Name})
 			select {
 			case target.notices <- b:
 			default:
@@ -306,7 +321,7 @@ func (h *hub) run(ctx context.Context) {
 					delete(h.resume, id)
 				}
 			}
-			markers := h.locationFrames(now)
+			markers := h.publishLocations(now)
 			for key, r := range h.rooms {
 				for _, p := range r.peers {
 					last := p.at
@@ -375,13 +390,14 @@ func (r *room) publish(now time.Time, lap float64, markers ...mapMarker) {
 	var prefix [2][]byte
 	for tier, leader := range leaders {
 		v := struct {
-			Type   string  `json:"type"`
-			Count  int     `json:"count"`
-			Leader string  `json:"leader"`
-			Best   float64 `json:"best"`
+			Type     string  `json:"type"`
+			Count    int     `json:"count"`
+			Leader   string  `json:"leader"`
+			LeaderID string  `json:"leaderID,omitempty"`
+			Best     float64 `json:"best"`
 		}{Type: "state", Count: len(r.peers)}
 		if leader != nil {
-			v.Leader = leader.Name
+			v.Leader, v.LeaderID = leader.Name, leader.ID
 			v.Best = leader.best
 		}
 		raw, _ := json.Marshal(v)
@@ -405,17 +421,21 @@ func (r *room) publish(now time.Time, lap float64, markers ...mapMarker) {
 		b = strconv.AppendFloat(b, pace, 'f', 2, 64)
 		b = append(b, `,"last":`...)
 		b = strconv.AppendFloat(b, p.last, 'f', -1, 64)
+		b = append(b, `,"liveMap":true`...)
 		if p.key.privateTrack() {
 			b = append(b, `,"mapAvailable":true`...)
 			if p.allowsRoamJoin() {
 				b = append(b, `,"roamJoin":true`...)
 			}
-			if p.sharing(now) {
+			if !p.previous.LiveMap && p.sharing(now) {
 				b = appendLocations(b, markers, p.ID)
 			}
 		}
+		if p.voiceID != "" {
+			b = append(b, `,"voiceAvailable":true`...)
+		}
 		b = append(b, `,"riders":[`...)
-		b = neighbors(b, r.order, i, lap)
+		b = neighbors(b, r.order, i, lap, now)
 		b = append(b, ']', '}')
 		select {
 		case p.frames <- b:
@@ -424,7 +444,7 @@ func (r *room) publish(now time.Time, lap float64, markers ...mapMarker) {
 	}
 }
 
-func neighbors(b []byte, order []*peer, i int, lap float64) []byte {
+func neighbors(b []byte, order []*peer, i int, lap float64, now time.Time) []byte {
 	n := len(order)
 	me := order[i]
 	var visible [maxNearby]visibleDesign
@@ -434,6 +454,7 @@ func neighbors(b []byte, order []*peer, i int, lap float64) []byte {
 		return b
 	}
 	written := 0
+	voice := me.inVoice(now)
 	left, right := (i+n-1)%n, (i+1)%n
 	for k := 0; k < min(maxNearby, n-1); k++ {
 		back := order[i].position - order[left].position
@@ -471,6 +492,12 @@ func neighbors(b []byte, order []*peer, i int, lap float64) []byte {
 		}
 		written++
 		b = append(b, p.public...)
+		if voice && min(back, ahead) <= voiceRange && p.inVoice(now) {
+			// voiceID is server-generated, URL-safe base64.
+			b = append(b[:len(b)-1], `,"voiceID":"`...)
+			b = append(b, p.voiceID...)
+			b = append(b, '"', '}')
+		}
 		if p.design == "" && !me.hasDesigns {
 			continue
 		}

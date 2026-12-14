@@ -33,7 +33,11 @@ CREATE TABLE IF NOT EXISTS invitations (
  PRIMARY KEY(ride,guest)
 );
 CREATE INDEX IF NOT EXISTS guest_calendar ON invitations(guest,ride);
-`
+CREATE TABLE IF NOT EXISTS calendar_feeds (
+ account TEXT PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE,
+ digest BLOB NOT NULL UNIQUE
+);
+` + mapSchema
 
 type problem struct {
 	status int

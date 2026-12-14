@@ -8,6 +8,7 @@ DynamicUser=yes
 StateDirectory=openballern
 StateDirectoryMode=0700
 WorkingDirectory=/var/lib/openballern
+EnvironmentFile=-/etc/openballern/connections.env
 ExecStart=/opt/openballern/current/openballernd -listen 127.0.0.1:8787 -trust-proxy -db /var/lib/openballern/global.sqlite -site /opt/openballern/current/Website
 Restart=on-failure
 RestartSec=4

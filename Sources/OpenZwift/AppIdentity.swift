@@ -1,6 +1,15 @@
+import Foundation
+
 /// Display and export identity. Keep the existing bundle ID, Keychain service,
 /// saved ride folders and MCP cache/IPC names stable across the app rename.
 enum AppIdentity {
     static let name = "openballern"
-    static let version = "0.1.4"
+    static let version: String = {
+        let bundle = Bundle.main
+        guard bundle.bundleIdentifier == "local.openzwift.ride",
+              let version = bundle.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String else {
+            return "0.1.5"
+        }
+        return version
+    }()
 }

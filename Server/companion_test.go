@@ -40,6 +40,31 @@ func (f *fixture) libraryRequest(t *testing.T, method, path string, who ticket, 
 	return body, r.Header
 }
 
+func TestCompanionGarageRenamedParts(t *testing.T) {
+	f := local(t)
+	a := f.member(t, "Rider")
+	legacy := []byte(`{"groupset":"SRAM RED AXS","rearWheel":"Zipp 858","rimName":"Zipp 858"}`)
+	_, err := f.app.db.Exec("INSERT INTO companion(account, kind, id, version, record, file_bytes) VALUES ($1, 'garage', '', 'old', $2, 0)", a.ID, legacy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stored := f.library(t, a)
+	var garage map[string]string
+	if err := json.Unmarshal(stored.Garage, &garage); err != nil {
+		t.Fatal(err)
+	}
+	if garage["groupset"] != "Larm Blue" || garage["rearWheel"] != "Kivaro Wave 85" || garage["rimName"] != "Zipp 858" {
+		t.Fatalf("Unexpected migrated garage: %v", garage)
+	}
+	garage["groupset"] = "Shimano Dura-Ace Di2"
+	garage["frontRimName"] = "Night Shift"
+	garage["crankName"] = "Fast Club"
+	f.api(t, companionPath+"/garage?version="+stored.Versions["garage"], garage, a.Token, 200, &garage)
+	if garage["groupset"] != "Baniyes Pura-Base" || garage["frontRimName"] != "Night Shift" || garage["crankName"] != "Fast Club" {
+		t.Fatalf("Unexpected saved garage: %v", garage)
+	}
+}
+
 func TestCompanionProfileAndGarage(t *testing.T) {
 	f := local(t)
 	a, b := f.member(t, "Rider1"), f.member(t, "Rider2")
@@ -78,7 +103,7 @@ func TestCompanionProfileAndGarage(t *testing.T) {
 	for k, value := range catalog.Presets["Apex"] {
 		kit[k] = value
 	}
-	kit["frameLogo"] = catalog.Logos["Bolt"]
+	kit["frameLogo"] = catalog.Logos["Peak"]
 	f.api(t, companionPath+"/garage", kit, a.Token, 200, nil)
 	p.FTP = 220
 	update := companionPath + "/profile?version=" + v.Versions["profile"]
@@ -96,6 +121,42 @@ func TestCompanionProfileAndGarage(t *testing.T) {
 	}
 	if other := f.library(t, b); len(other.Versions) != 0 || string(other.Profile) != "null" || string(other.Garage) != "null" {
 		t.Fatal("cross-account leak")
+	}
+}
+
+func TestCompanionGarageReplacesRetiredDecals(t *testing.T) {
+	const oldMask = "mask:AAAfAAAAPwAAAH4AAAB+AAAA/AAAAfwAAAP4AAAD+AAAB/AAAA/wAAAP8AAAH+AAAD/gAAA//8AAf/+AAP//AAD//wAB//4AA//8AAAH/AAAB/gAAA/wAAAP8AAAD+AAAB/AAAAfwAAAP4AAAD8AAAB+AAAAfgAAAPwAAAD4AAA="
+	f := local(t)
+	a := f.member(t, "Rider")
+	kit := map[string]string{
+		"sleeveLogo": "Bolt", "jerseyLogo": oldMask, "frameLogo": "Peak", "jerseyName": "Bolt",
+	}
+	check := func(v libraryView) {
+		t.Helper()
+		var got map[string]string
+		if err := json.Unmarshal(v.Garage, &got); err != nil {
+			t.Fatal(err)
+		}
+		if got["sleeveLogo"] != "OpenBallern" || got["jerseyLogo"] != "OpenBallern" ||
+			got["frameLogo"] != "Peak" || got["jerseyName"] != "Bolt" {
+			t.Fatal("garage logo upgrade did not preserve the rest of the kit")
+		}
+	}
+	f.api(t, companionPath+"/garage", kit, a.Token, 200, nil)
+	before := f.library(t, a)
+	check(before)
+
+	old, err := json.Marshal(kit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.app.db.Exec("UPDATE companion SET record=$1 WHERE account=$2 AND kind='garage'", string(old), a.ID); err != nil {
+		t.Fatal(err)
+	}
+	after := f.library(t, a)
+	check(after)
+	if before.Versions["garage"] != after.Versions["garage"] {
+		t.Fatal("reading a legacy garage changed its revision")
 	}
 }
 

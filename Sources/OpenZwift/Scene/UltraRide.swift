@@ -1,0 +1,166 @@
+#if DEBUG || OPENBALLERN_ULTRA
+import Foundation
+import Darwin
+
+/// A self-contained, droppable picture of one fixed-course ride. Coordinates are
+/// in metres relative to the course origin. No geographic fixes or profile IDs.
+struct UltraRoad {
+    static let count = 129
+    private var world: RideWorld?
+    private var start = -Double.infinity
+    private var geometry = [Float]()
+
+    mutating func packet(_ ride: Ride, moving: Bool) -> Data? {
+        guard ride.roam == nil, (0...10_000_000).contains(ride.routeDistance),
+              ride.speed.isFinite, ride.grade.isFinite else { return nil }
+        let course = ride.world
+        let block = floor(ride.routeDistance / 32) * 32 - 16
+        // Re-importing a GPX can change its elevation without changing its ID.
+        if start != block || course != world || course.track !== world?.track {
+            geometry.removeAll(keepingCapacity: true)
+            geometry.reserveCapacity(Self.count * 3)
+            for i in 0..<Self.count {
+                let p = course.sample(Float(block + 2 * Double(i))).p
+                guard p.x.isFinite, p.y.isFinite, p.z.isFinite else {
+                    world = nil
+                    return nil
+                }
+                // East/up/south in Swift -> north/east/up in Unreal.
+                geometry.append(-p.z)
+                geometry.append(p.x)
+                geometry.append(p.y)
+            }
+            start = block
+            world = course
+        }
+
+        // OBU1 uses little-endian binary32 words on both supported architectures.
+        // Keep the entire datagram below Darwin's default 2 KiB local limit.
+        var data = Data("OBU1".utf8)
+        let header = [Float(start), Float(ride.routeDistance), moving ? Float(ride.speed) : 0,
+                      Float(ride.grade), Float(ride.watts), Float(ride.rpm ?? 0)]
+        guard header.allSatisfy(\.isFinite) else { return nil }
+        header.withUnsafeBytes { data.append(contentsOf: $0) }
+        geometry.withUnsafeBytes { data.append(contentsOf: $0) }
+        return data
+    }
+}
+
+/// One private, nonblocking datagram socket pair per launch. No network listener,
+/// filesystem polling, command channel, or dependency on the editor's MCP server.
+final class UltraChannel {
+    let input: FileHandle
+    private let output: FileHandle
+
+    init() throws {
+        var sockets = [Int32](repeating: -1, count: 2)
+        guard socketpair(AF_UNIX, SOCK_DGRAM, 0, &sockets) == 0 else {
+            throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+        }
+        input = FileHandle(fileDescriptor: sockets[0], closeOnDealloc: true)
+        output = FileHandle(fileDescriptor: sockets[1], closeOnDealloc: true)
+    }
+
+    @discardableResult
+    func publish(_ packet: Data) -> Bool {
+        packet.withUnsafeBytes {
+            send(output.fileDescriptor, $0.baseAddress, $0.count, MSG_DONTWAIT | MSG_NOSIGNAL) == $0.count
+        }
+    }
+
+    // The only reply is a one-byte acknowledgement that a camera frame ran.
+    func acknowledged() -> Bool {
+        var byte: UInt8 = 0
+        return recv(output.fileDescriptor, &byte, 1, MSG_DONTWAIT) == 1 && byte == 1
+    }
+}
+
+#if OPENBALLERN_ULTRA
+import AppKit
+
+#if DEBUG
+func ultraEditor() -> Process? {
+    let env = ProcessInfo.processInfo.environment
+    guard let editor = env["OPENBALLERN_ULTRA_EDITOR"],
+          let project = env["OPENBALLERN_ULTRA_PROJECT"] else { return nil }
+    let renderer = Process()
+    renderer.executableURL = URL(fileURLWithPath: editor)
+    renderer.arguments = [project, "-game", "-windowed", "-ResX=1280", "-ResY=720",
+                          "-NoSplash", "-NoSound", "-NoLiveCoding", "-UltraStream"]
+    if let cache = env["OPENBALLERN_ULTRA_CACHE"], !cache.isEmpty {
+        renderer.arguments?.append("-ZenDataPath=\(cache)")
+    }
+    return renderer
+}
+#endif
+
+@MainActor
+enum UltraDisplay {
+    static func present(_ game: Game) async {
+        guard !game.previewOnly, !CommandLine.arguments.contains("--normal") else { return }
+        #if DEBUG
+        // Only a developer build may select an external editor and project.
+        guard let renderer = ultraEditor() else { return }
+        #else
+        let renderer = Process()
+        renderer.executableURL = Bundle.main.bundleURL
+            .appendingPathComponent("Contents/Helpers/BallernUltra.app/Contents/MacOS/BallernUltra")
+        renderer.arguments = ["-UltraStream"]
+        #endif
+
+        if !CommandLine.arguments.contains("--ultra") {
+            let choice = NSAlert()
+            choice.messageText = "Choose ride graphics"
+            choice.informativeText = "ULTRA opens a second window for the Unreal road view. Keep this window open for ride controls. Free roam uses Normal."
+            choice.addButton(withTitle: "ULTRA")
+            choice.addButton(withTitle: "Normal")
+            guard choice.runModal() == .alertFirstButtonReturn else { return }
+        }
+        do {
+            let channel = try UltraChannel()
+            renderer.standardInput = channel.input
+            try renderer.run()
+            try? channel.input.close()
+            let observer = NotificationCenter.default.addObserver(
+                forName: NSApplication.willTerminateNotification, object: nil, queue: .main
+            ) { _ in
+                if renderer.isRunning { renderer.terminate() }
+            }
+            let scene = game.scene
+            let originallyHidden = scene?.isHidden ?? false
+            defer {
+                scene?.isHidden = originallyHidden
+                NotificationCenter.default.removeObserver(observer)
+                if renderer.isRunning { renderer.terminate() }
+            }
+            var road = UltraRoad()
+            var lastFrame = -Double.infinity
+            while renderer.isRunning && !Task.isCancelled {
+                let riding = game.active && !game.preview
+                if let packet = road.packet(game.ride, moving: riding) {
+                    channel.publish(packet)
+                    let now = ProcessInfo.processInfo.systemUptime
+                    if channel.acknowledged() { lastFrame = now }
+                    // Keep the host HUD and controls. Restore Metal during a stall.
+                    let hide = originallyHidden || (riding && now - lastFrame < 1)
+                    if scene?.isHidden != hide { scene?.isHidden = hide }
+                } else {
+                    // Free roam needs the separate street/collision contract.
+                    channel.publish(Data("STOP".utf8))
+                    game.problem = "ULTRA currently supports fixed routes. Continuing in Normal."
+                    return
+                }
+                try await Task.sleep(nanoseconds: 33_333_333)
+            }
+            if !Task.isCancelled && renderer.terminationStatus != 0 {
+                game.problem = "ULTRA stopped. Your ride is still open in Normal."
+            }
+        } catch is CancellationError {
+            return
+        } catch {
+            game.problem = "Could not open ULTRA. Continuing in Normal."
+        }
+    }
+}
+#endif
+#endif

@@ -86,7 +86,7 @@ export function garage() {
     `<form id="garage-form" class="columns">
       <section class="stack bike-preview">
         <canvas id="paint" width="960" height="560" aria-label="Frame and paint preview"></canvas>
-        <div><h2 id="bike-name"></h2><p>Frame paint preview · See the complete build in the Mac app.</p></div>
+        <div><h2 id="bike-name"></h2><p>Club frame paint preview · See catalogue and bonus bikes in the Mac app.</p></div>
         <label>Club frame<select id="frame">${catalog.bikes.map((b) => option(b.id, b.name, kit.clubBike)).join("")}</select></label>
         <div class="tools"><strong>Looks</strong>${Object.keys(catalog.presets)
           .map((name) => `<button type="button" class="chip" data-look="${esc(name)}">${esc(name)}</button>`)
@@ -96,7 +96,7 @@ export function garage() {
       </section>
       <section class="panel stack">
         <div class="tools">${["bike", "jersey", "rider"].map((tab) => `<button class="chip" type="button" data-section="${tab}">${tab}</button>`).join("")}</div>
-        <div id="fields"></div><small>Originals marked with a level can only be equipped after you unlock them in the game.</small>
+        <div id="fields"></div><small>The game checks your level before equipping a catalogue bike or locked gear.</small>
         <button class="btn">Save garage</button>
       </section>
     </form>`;
@@ -110,9 +110,8 @@ export function garage() {
     for (const button of all("[data-section]"))
       button.setAttribute("aria-pressed", button.dataset.section === active);
     const fields = catalog.fields.filter((f) => f.section === active && f.key !== "clubBike");
-    const groups = [...new Set(fields.map((f) => f.group))].sort(
-      (a, b) => Number(a === "Originals") - Number(b === "Originals")
-    );
+    const order = (name) => name === "Frame" ? -1 : Number(name === "Originals");
+    const groups = [...new Set(fields.map((f) => f.group))].sort((a, b) => order(a) - order(b));
     $("#fields").innerHTML = groups
       .map(
         (group, i) => `<details ${i === 0 ? "open" : ""}><summary>${esc(group)}</summary>
@@ -126,6 +125,11 @@ export function garage() {
       "#fields [name]",
       (input) => {
         kit[input.name] = input.value;
+        if (input.value && ["catalogueBike", "bonusBike"].includes(input.name)) {
+          const other = input.name === "catalogueBike" ? "bonusBike" : "catalogueBike";
+          delete kit[other];
+          $("#kit-" + other).value = "";
+        }
         if (input.type === "color") input.nextElementSibling.textContent = input.value.toUpperCase();
         if (input.closest(".logo-editor")) drawMask($("canvas", input.closest(".logo-editor")), input.value);
         if (["frameColor", "frontWheel", "rearWheel", "groupset"].includes(input.name)) preview();

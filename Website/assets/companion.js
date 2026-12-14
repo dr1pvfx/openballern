@@ -228,7 +228,7 @@ async function start() {
     Object.entries(tabs)
       .map(([id, [label]]) => `<a href="#${id}">${label}</a>`)
       .join("") +
-    `<button id="refresh">↻ Refresh library</button>`;
+    `<a href="/connections">Connections</a><button id="refresh">↻ Refresh library</button>`;
   bind("#refresh", async () => {
     if (!discardChanges()) return;
     await load();

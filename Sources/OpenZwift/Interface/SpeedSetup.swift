@@ -60,7 +60,7 @@ struct SpeedSetup: View {
             HStack(spacing:12) {
                 Image(systemName:"speedometer").font(.title2).foregroundStyle(Paint.mint)
                 Text("Speed model").font(.system(size:22,weight:.heavy,design:.rounded))
-                Text((game.library.rider.kit ?? .standard).model.name + "  ·  " + base.tyre)
+                Text((game.library.rider.kit ?? .standard).bikeName + "  ·  " + base.tyre)
                     .font(.system(size:13,weight:.medium)).lineLimit(1).foregroundStyle(Paint.dim)
                 Spacer()
                 Button("Defaults") { draft = SpeedDraft() }.buttonStyle(Press(small:true))
@@ -86,7 +86,7 @@ struct SpeedSetup: View {
                         entry("Drag · CdA m²",String(format:"%.3f",base.cda),$draft.area)
                         entry("Rolling · Crr",String(format:"%.4f",base.crr),$draft.rolling)
                     }
-                    Text(draft.message ?? "Empty fields follow your equipment, position and rider size. Enter measured values to override these estimates for all routes and bikes on this profile.")
+                    Text(draft.message ?? "Leave CdA blank to use your riding position and body proportions. Measured values override estimates for all bikes on this profile.")
                         .font(.system(size:12)).lineSpacing(2).fixedSize(horizontal:false,vertical:true)
                         .foregroundStyle(draft.message == nil ? Paint.dim : Paint.gold)
                 }.padding(15).frame(width:444,alignment:.topLeading).frame(maxHeight:.infinity).tile()
@@ -123,6 +123,8 @@ struct SpeedSetup: View {
         var rider = game.library.rider
         rider.speedSettings = draft.settings
         let model = SpeedModel(rider:rider,source:.bluetooth)
+        let hubLabel = "KICKR watts are measured after the chain." +
+            (game.allowsDemoRides ? " Demo uses pedal power." : "")
         let rows: [(String,Double,Color)] = [("−5%",-5,.cyan),("Flat",0,Paint.mint),("+5%",5,Paint.orange),("+10%",10,Paint.pink)]
         let speeds = rows.map { model.steadySpeed(watts:watts,grade:$0.1)*3.6 }
         return VStack(alignment:.leading,spacing:10) {
@@ -144,9 +146,10 @@ struct SpeedSetup: View {
                 }
             }
             Divider()
-            Text(String(format:"%.2f kg total  ·  %@",model.mass,model.position.rawValue))
+            Text(String(format:"%.2f kg  ·  %@  ·  CdA %.3f m²",model.mass,model.position.rawValue,model.cda))
+                .lineLimit(1).minimumScaleFactor(0.85)
                 .font(.system(size:14,weight:.bold))
-            Text(model.meter == .hub ? "KICKR watts are measured after the chain. Demo uses pedal power." :
+            Text(model.meter == .hub ? hubLabel :
                     String(format:"Pedal power includes %.1f%% drivetrain loss.",100*(1-model.efficiency)))
                 .font(.system(size:12)).foregroundStyle(Paint.dim).fixedSize(horizontal:false,vertical:true)
             Text("Dry road · sea level · calm air").captionStyle()
@@ -163,6 +166,7 @@ struct SpeedBreakdown: View {
         let road = ride.roadLoad(at:ride.routeDistance,drafting:ride.assistance == .draft)
         let speed = ride.speed
         let wheel = Double(ride.watts) * model.efficiency
+        let windbreak = road.windbreakWatts(at: speed)
         let balance = min(wheel,speed*road.traction) - road.total(at:speed)*speed - ride.brakeWatts
         VStack(alignment:.leading,spacing:10) {
             HStack {
@@ -174,8 +178,12 @@ struct SpeedBreakdown: View {
                 .font(.system(size:13,weight:.medium)).foregroundStyle(Paint.dim)
             Divider()
             row("Power at wheel",min(wheel,speed*road.traction))
-            row("Air drag", -road.drag(at:speed)*speed)
-            row("Tyres & bearings", -(road.rolling + road.bearings(at:speed))*speed)
+            row("Air drag", windbreak - road.drag(at:speed)*speed)
+            if model.windbreak.diameter > 0 { row("Windbreak", -windbreak) }
+            row("Tyres & bearings", -(road.rolling - road.wetRolling + road.bearings(at:speed))*speed)
+            if road.wetRolling > 0 {
+                row(ride.weather?.snow == true ? "Snow" : "Wet road", -road.wetRolling*speed)
+            }
             row(String(format:"Slope  %+.1f%%",ride.grade), -road.gravity*speed)
             if ride.brakeWatts > 0.5 { row("Corner braking", -ride.brakeWatts) }
             Divider()

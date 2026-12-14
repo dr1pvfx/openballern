@@ -7,14 +7,14 @@ import CoreFoundation
 /// Drafts, PNGs and replies remain in memory. There is no polling timer.
 struct DesignerBridge {
     typealias Object = [String: Any]
-    private let directory: URL
-    private var endpoint: URL { directory.appendingPathComponent("active") }
-    private static let maxRequest = 32 * 1024
+    fileprivate let port: LocalToolPort
     fileprivate static let sections = ["jersey", "rider", "bike"]
 
     init(directory: URL = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
         .appendingPathComponent("OpenZwift/Designer")) {
-        self.directory = directory
+        port = LocalToolPort(directory: directory, channelPrefix: "org.openzwift.garage",
+                             inactive: "Open the Garage in openballern and try again.",
+                             timeout: "Garage did not answer. Check designer_read before retrying.")
     }
 
     static var tools: [Object] {
@@ -22,7 +22,7 @@ struct DesignerBridge {
         let revision: Object = ["type": "integer", "minimum": 0, "description": "Latest revision of this draft"]
         let section: Object = ["type": "string", "enum": sections]
         let changes: Object = [
-            "type": "object", "minProperties": 1, "maxProperties": 128,
+            "type": "object", "minProperties": 1, "maxProperties": DesignCatalog.fields.count,
             "additionalProperties": ["type": "string", "maxLength": 512] as Object,
             "description": "Field keys and strings from designer_catalog, across any sections. Empty strings reset individual fields."
         ]
@@ -53,102 +53,7 @@ struct DesignerBridge {
         ]
     }
 
-    fileprivate static func failure(_ text: String) -> Object {
-        ["isError": true, "content": [["type": "text", "text": text]]]
-    }
-
-    fileprivate static func success(_ value: Object, image: Data? = nil) -> Object {
-        guard let data = try? JSONSerialization.data(withJSONObject: value, options: [.sortedKeys]) else {
-            return failure("Unable to describe this design.")
-        }
-        var content = [["type": "text", "text": String(decoding: data, as: UTF8.self)]]
-        if let image {
-            content.append(["type": "image", "mimeType": "image/png", "data": image.base64EncodedString()])
-        }
-        return ["isError": false, "content": content, "structuredContent": value]
-    }
-
-    private func channel(_ nonce: UUID) -> CFString {
-        "org.openzwift.garage.\(nonce.uuidString)" as CFString
-    }
-
-    fileprivate var current: UUID? {
-        guard let bytes = try? Data(contentsOf: endpoint), bytes.count == 36 else { return nil }
-        return UUID(uuidString: String(decoding: bytes, as: UTF8.self))
-    }
-
-    fileprivate func publish(_ nonce: UUID) throws {
-        let fm = FileManager.default
-        try fm.createDirectory(at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
-        let attrs = try fm.attributesOfItem(atPath: directory.path)
-        guard attrs[.type] as? FileAttributeType == .typeDirectory,
-              attrs[.ownerAccountID] as? UInt32 == getuid(), attrs[.posixPermissions] as? Int == 0o700
-        else { throw CocoaError(.fileWriteNoPermission) }
-        try Data(nonce.uuidString.utf8).write(to: endpoint, options: .atomic)
-    }
-
-    fileprivate func withdraw(_ nonce: UUID) {
-        if current == nonce { try? FileManager.default.removeItem(at: endpoint) }
-    }
-
-    func call(_ name: String, arguments: Object) -> Object {
-        guard let nonce = current, let remote = CFMessagePortCreateRemote(nil, channel(nonce)) else {
-            return Self.failure("Open the Garage in openballern and try again.")
-        }
-        let request: Object = ["name": name, "arguments": arguments, "deadline": ProcessInfo.processInfo.systemUptime + 4]
-        guard let raw = try? JSONSerialization.data(withJSONObject: request), raw.count <= Self.maxRequest else {
-            return Self.failure("Use a smaller design patch.")
-        }
-        var response: Unmanaged<CFData>?
-        let status = CFMessagePortSendRequest(remote, 1, raw as CFData, 1, 8, CFRunLoopMode.defaultMode.rawValue, &response)
-        let bytes = response?.takeRetainedValue() as Data?
-        guard status == kCFMessagePortSuccess, let bytes,
-              let value = try? JSONSerialization.jsonObject(with: bytes) as? Object else {
-            return Self.failure("Garage did not answer. Check designer_read before retrying.")
-        }
-        return value
-    }
-
-    /// The port retains the listener context, never the SwiftUI session or
-    /// its save closure. A callback queued before teardown cannot edit a new draft.
-    private final class Relay {
-        weak var owner: DesignerSession?
-        let nonce: UUID
-        init(_ owner: DesignerSession, _ nonce: UUID) {
-            self.owner = owner
-            self.nonce = nonce
-        }
-    }
-
-    @MainActor fileprivate func listen(_ owner: DesignerSession, nonce: UUID) -> CFMessagePort? {
-        let relay = Relay(owner, nonce)
-        var context = CFMessagePortContext(version: 0, info: Unmanaged.passUnretained(relay).toOpaque(),
-            retain: { pointer in
-                guard let pointer else { return nil }
-                _ = Unmanaged<Relay>.fromOpaque(pointer).retain()
-                return pointer
-            }, release: { pointer in
-                if let pointer { Unmanaged<Relay>.fromOpaque(pointer).release() }
-            }, copyDescription: nil)
-        let port = withExtendedLifetime(relay) {
-            CFMessagePortCreateLocal(nil, channel(nonce), { _, command, data, pointer in
-                guard command == 1, let data, CFDataGetLength(data) <= DesignerBridge.maxRequest, let pointer
-                else { return nil }
-                let relay = Unmanaged<Relay>.fromOpaque(pointer).takeUnretainedValue()
-                return MainActor.assumeIsolated {
-                    guard let owner = relay.owner, owner.nonce == relay.nonce,
-                          let request = try? JSONSerialization.jsonObject(with: data as Data) as? Object,
-                          let name = request["name"] as? String, let args = request["arguments"] as? Object,
-                          let deadline = request["deadline"] as? Double, deadline >= ProcessInfo.processInfo.systemUptime,
-                          let reply = try? JSONSerialization.data(withJSONObject: owner.run(name, args))
-                    else { return nil }
-                    return Unmanaged.passRetained(reply as CFData)
-                }
-            }, &context, nil)
-        }
-        if let port { CFMessagePortSetDispatchQueue(port, .main) }
-        return port
-    }
+    func call(_ name: String, arguments: Object) -> Object { port.call(name, arguments: arguments) }
 }
 
 @MainActor
@@ -161,7 +66,7 @@ final class DesignerSession: ObservableObject {
     private let level: Int
     private let bridge: DesignerBridge
     private var port: CFMessagePort?
-    fileprivate private(set) var nonce = UUID()
+    private var nonce = UUID()
     private var sessionID = UUID()
     private var revision = 0
     private var save: ((RiderKit) -> Bool)?
@@ -181,9 +86,13 @@ final class DesignerSession: ObservableObject {
         sessionID = UUID()
         revision = 0
         nonce = UUID()
-        guard let port = bridge.listen(self, nonce: nonce) else { return }
+        let currentNonce = nonce
+        guard let port = bridge.port.listen(nonce: currentNonce, handle: { [weak self] name, args in
+            guard let self, self.nonce == currentNonce else { return LocalToolPort.failure("Garage closed.") }
+            return self.run(name, args)
+        }) else { return }
         do {
-            try bridge.publish(nonce)
+            try bridge.port.publish(nonce)
             self.port = port
             available = true
         } catch {
@@ -194,7 +103,7 @@ final class DesignerSession: ObservableObject {
     func stop() {
         if let port {
             CFMessagePortInvalidate(port)
-            bridge.withdraw(nonce)
+            bridge.port.withdraw(nonce)
             self.port = nil
         }
         available = false
@@ -205,7 +114,7 @@ final class DesignerSession: ObservableObject {
     deinit {
         if let port {
             CFMessagePortInvalidate(port)
-            bridge.withdraw(nonce)
+            bridge.port.withdraw(nonce)
         }
     }
 
@@ -230,9 +139,9 @@ final class DesignerSession: ObservableObject {
                 "equipped": draft == equipped, "values": values]
     }
 
-    fileprivate func run(_ name: String, _ args: DesignerBridge.Object) -> DesignerBridge.Object {
-        let fail = DesignerBridge.failure
-        guard available, bridge.current == nonce else { return fail("Open the Garage in openballern and try again.") }
+    func run(_ name: String, _ args: DesignerBridge.Object) -> DesignerBridge.Object {
+        let fail = LocalToolPort.failure
+        guard available, bridge.port.current == nonce else { return fail("Open the Garage in openballern and try again.") }
         guard let tool = DesignerBridge.tools.first(where: { $0["name"] as? String == name }),
               let schema = tool["inputSchema"] as? Object,
               let properties = schema["properties"] as? Object,
@@ -242,10 +151,10 @@ final class DesignerSession: ObservableObject {
             guard args["section"] == nil || DesignerBridge.sections.contains(section ?? "") else {
                 return fail("Choose jersey, rider or bike.")
             }
-            return DesignerBridge.success(["fields": DesignCatalog.describe(section: section, level: level),
+            return LocalToolPort.success(["fields": DesignCatalog.describe(section: section, level: level, kit: draft),
                                            "presets": DesignCatalog.presets.keys.sorted(), "level": level])
         }
-        if name == "designer_read" { return DesignerBridge.success(snapshot) }
+        if name == "designer_read" { return LocalToolPort.success(snapshot) }
         guard args["session_id"] as? String == sessionID.uuidString,
               let version = args["revision"] as? NSNumber, CFGetTypeID(version) != CFBooleanGetTypeID(),
               version.compare(NSNumber(value: revision)) == .orderedSame else {
@@ -261,7 +170,7 @@ final class DesignerSession: ObservableObject {
                 changes = presetValues
             }
             if let raw = args["changes"] {
-                guard let edits = raw as? [String: String], (1...128).contains(edits.count),
+                guard let edits = raw as? [String: String], (1...DesignCatalog.fields.count).contains(edits.count),
                       edits.allSatisfy({ $0.key.utf8.count <= 64 && $0.value.utf8.count <= 512 }) else {
                     return fail("Supply a nonempty object mapping field keys to string values.")
                 }
@@ -284,7 +193,7 @@ final class DesignerSession: ObservableObject {
                   image.starts(with: [137, 80, 78, 71, 13, 10, 26, 10]) else {
                 return fail("PNG preview unavailable. Check the Garage and try again.")
             }
-            return DesignerBridge.success(state, image: image)
+            return LocalToolPort.success(state, image: image)
         case "designer_reset":
             draft = equipped
         case "designer_equip":
@@ -293,6 +202,6 @@ final class DesignerSession: ObservableObject {
         default:
             return fail("Unknown design tool.")
         }
-        return DesignerBridge.success(snapshot)
+        return LocalToolPort.success(snapshot)
     }
 }

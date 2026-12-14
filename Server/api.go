@@ -33,6 +33,7 @@ type app struct {
 	requests            chan struct{}
 	origin              http.CrossOriginProtection
 	site                *os.Root
+	links               *connections
 	downloads           chan struct{}
 	db                  *store
 	hub                 *hub
@@ -52,6 +53,7 @@ func newApp(db *store) *app {
 	ctx, cancel := context.WithCancel(context.Background())
 	a := &app{
 		ServeMux: http.NewServeMux(), db: db, hub: newHub(db), cancel: cancel, done: make(chan struct{}),
+		links:       newConnections(),
 		mailWorkers: make(chan struct{}, 4),
 		workers:     make(chan struct{}, 4), guests: make(map[[32]byte]session), rates: make(map[string]bucket),
 		maxRiders: defaultRiders, maxPerIP: defaultPerIP, sockets: make(map[string]int),
@@ -60,6 +62,9 @@ func newApp(db *store) *app {
 	rand.Read(a.codeKey[:])
 	a.statusPage()
 	a.website()
+	a.connectionRoutes()
+	a.calendar()
+	a.clubRoutes()
 	a.companion()
 	a.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) {
 		if a.hub.storeError.Load() {
@@ -84,6 +89,8 @@ func newApp(db *store) *app {
 	a.HandleFunc("POST /v1/forgot", a.requestCode)
 	a.HandleFunc("POST /v1/reset", a.reset)
 	a.HandleFunc("POST /v1/guest", a.guest)
+	a.HandleFunc("POST /v1/hardware-support", a.auth(a.hardwareSupport))
+	a.HandleFunc("POST /v1/shifting-calibrations", a.submitShiftingCalibration)
 	a.HandleFunc("GET /v1/me", a.auth(a.profile))
 	a.HandleFunc("GET /v1/session", a.authenticate(a.profile, true))
 	a.HandleFunc("GET /v1/leaders", a.auth(a.leaders))
@@ -124,7 +131,11 @@ func (a *app) maintenance(ctx context.Context) {
 			a.mu.Unlock()
 			a.db.Exec("DELETE FROM auth_challenges WHERE expires<=$1", now.Unix())
 			a.db.Exec("DELETE FROM sessions WHERE expires<=$1", now.Unix())
+			a.db.Exec("DELETE FROM link_attempts WHERE expires<=$1", now.Unix())
+			a.db.Exec("DELETE FROM upload_receipts WHERE expires<=$1", now.Unix())
 			a.db.Exec("DELETE FROM planned WHERE starts_at<=$1", now.Unix()-rideWindow)
+			a.db.Exec("DELETE FROM club_invitations WHERE expires<=$1", now.Unix())
+			a.db.Exec("DELETE FROM club_links WHERE expires<=$1", now.Unix())
 		}
 	}
 }

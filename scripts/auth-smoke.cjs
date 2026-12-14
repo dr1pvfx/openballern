@@ -105,6 +105,13 @@ async function checkAccount(browser, width, height, mobile) {
   const email = username + "@example.invalid";
   const password = randomBytes(18).toString("hex");
 
+  const invite = process.env.TEST_COMPANION_INVITE;
+  if (invite) {
+    await page.goto(origin + "/club-invite#" + invite);
+    await button("Sign in and join").waitFor();
+    assert(await page.locator('#signin a[href="/signup"][target="_blank"]').isVisible());
+  }
+
   await page.goto(origin+"/login#forgot");
   await checkForm(page, "Forgot password?", "Send reset link");
   assert(await input("email").isVisible());
@@ -169,6 +176,18 @@ async function checkAccount(browser, width, height, mobile) {
   await input("email").fill(email);
   await input("password").fill(password);
   await button("Sign in").click();
+  await heading("Garage").waitFor();
+  await page.locator('#tabs a[href="/connections"]').click();
+  await page.locator("#member").waitFor();
+  assert.equal(await page.locator("#identity").textContent(), "@" + username);
+  assert.equal(await page.locator("#auth").isVisible(), false);
+  if (invite) {
+    await page.goto(origin + "/club-invite#" + invite);
+    await button("Join as @" + username).click();
+    await page.getByText("You joined Morning Ride", {exact: false}).waitFor();
+    assert.equal(new URL(page.url()).hash, "");
+  }
+  await page.goto(origin+"/companion#garage");
   await heading("Garage").waitFor();
   await button("Sign out").click();
   await heading("Sign in").waitFor();

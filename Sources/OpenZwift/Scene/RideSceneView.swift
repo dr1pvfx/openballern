@@ -67,31 +67,16 @@ final class RideSceneView: MTKView, MTKViewDelegate {
             needsDisplay = true
         }
     }
-    struct Tag: Identifiable {
-        let id, name: String
-        let color: UInt32
-        let point: CGPoint
+
+    func riderOverlay(in size: CGSize, workout: Bool, videoIDs: Set<String>) -> RiderOverlay {
+        guard !frameState.isRoaming, !pack.isEmpty, size.width >= 620, size.height >= 400 else {
+            return RiderOverlay()
+        }
+        let projection = frameState.transforms(Float(size.width / size.height)).0.projection
+        return RiderOverlay(pack: pack, world: world, meters: frameState.meters, projection: projection,
+                            size: size, workout: workout, showNames: cameraMode != 4, videoIDs: videoIDs)
     }
 
-    /// Reuse the active camera projection, including the lap seam. Cull labels
-    /// that would collide with the dashboard, the local rider or another name.
-    func tags(in size: CGSize, workout: Bool) -> [Tag] {
-        guard !frameState.isRoaming, !pack.isEmpty, cameraMode != 4, size.width >= 620, size.height >= 400 else { return [] }
-        let projection = frameState.transforms(Float(size.width / size.height)).0.projection
-        var tags = [Tag]()
-        for rider in pack.sorted(by: { $0.gap < $1.gap }) where (0.5...38).contains(rider.gap) {
-            let r = world.sample(frameState.meters + rider.gap)
-            let p = projection * SIMD4<Float>(r.point(rider.lane,1.81),1)
-            guard p.w > 0.1 else { continue }
-            let point = CGPoint(x:CGFloat(1+p.x/p.w)*size.width/2, y:CGFloat(1-p.y/p.w)*size.height/2-12)
-            guard (310...size.width-310).contains(point.x),
-                  ((workout ? CGFloat(246) : 126)...size.height*0.68).contains(point.y),
-                  !tags.contains(where: { abs($0.point.x-point.x)<130 && abs($0.point.y-point.y)<27 }) else { continue }
-            tags.append(Tag(id:rider.id,name:rider.name,color:rider.color,point:point))
-            if tags.count == 4 { break }
-        }
-        return tags
-    }
     var ghost: LapGhostPose? {
         didSet {
             guard oldValue != ghost else { return }
@@ -116,6 +101,7 @@ final class RideSceneView: MTKView, MTKViewDelegate {
         guard kit != equipped || body != frameState.body || bikeOnly != frameState.bikeOnly else { return }
         equipped = kit
         frameState.model = kit.model
+        frameState.cosmetics = BikeCosmetics(kit: kit)
         frameState.body = body
         frameState.bikeOnly = bikeOnly
         renderer?.setKit(kit, bikeOnly: bikeOnly, body: body)
@@ -161,6 +147,15 @@ final class RideSceneView: MTKView, MTKViewDelegate {
                 frameState.mode = cameraMode
                 needsDisplay = true
             }
+        }
+    }
+
+    var aerialPreview: Bool {
+        get { frameState.aerialPreview }
+        set {
+            guard newValue != frameState.aerialPreview else { return }
+            frameState.aerialPreview = newValue
+            needsDisplay = true
         }
     }
 
@@ -269,6 +264,7 @@ private struct RideCamera {
     var traffic: TrafficPass?
     var green = false
     var model: ClubBike = .terraRace
+    var cosmetics = BikeCosmetics()
     var body = RiderBody.standard
     var studioPhase: Float = 1.84
     var coastAngle: Float = 0
@@ -281,11 +277,13 @@ private struct RideCamera {
     var slope: Float = Float(RideRoute.grade(at: 0) / 100)
     var time: Float = 0
     var mode: Int = 0
+    var aerialPreview = false
     var ghost: LapGhostPose?
     var focus = StudioFocus.full
     var azimuth: Float = 1.16
     var isRoaming: Bool { world.track?.isRoaming == true }
     var meters: Float { Float(world.track == nil ? distance.truncatingRemainder(dividingBy: world.length) : distance) }
+    private var underglow: SIMD4<Float> { cosmetics.glow?.uniform(at: model.fit.crank.z) ?? .zero }
 
     func ghostJoints() -> [simd_float4x4]? {
         guard mode != 3, !isRoaming, let ghost, ghost.phase.isFinite, ghost.cadence.isFinite,
@@ -310,12 +308,12 @@ private struct RideCamera {
         let bike = spin(-azimuth,up) * pose(south*0.045)
         let roll = PedalPreview.roll(phase:studioPhase, model:model) + coastAngle
         let skeleton = Cyclist.skeleton(bike, phase:studioPhase, roll:roll, activity:bikeOnly ? 0 : 0.67, model:model, body:body, time:time)
-        let shot = focus.shot(bikeOnly:bikeOnly, fit:model.fit, skeleton:skeleton, angle:azimuth)
-        let eye = shot.target + V3(0,sin(shot.pitch),cos(shot.pitch))*4.3
+        let shot = focus.shot(bikeOnly:bikeOnly, fit:model.fit, skeleton:skeleton, angle:azimuth, cosmetics:cosmetics)
+        let eye = shot.target + V3(0,sin(shot.pitch),cos(shot.pitch))*StudioFocus.eyeDistance
         let look = normalize(shot.target-eye)
         let above = cross(east,look)
         let view = pose(eye, x:east, y:above, z:-look).inverse
-        let tangent = max(shot.halfHeight,shot.halfWidth/aspect)/4.3
+        let tangent = max(shot.halfHeight,shot.halfWidth/aspect)/StudioFocus.eyeDistance
         let projection = simd_float4x4(.init(1/(tangent*aspect),0,0,0), .init(0,1/tangent,0,0),
                                         .init(0,0,0,-1), .init(0,0,0.03,0))
         let sun = normalize(V3(-0.48,1,0.68))
@@ -328,7 +326,7 @@ private struct RideCamera {
                                eye: .init(eye,0), sun: .init(sun,0),
                                across: .init(east*(tangent*aspect),0), above: .init(above*tangent,RiderMotion.blink(at: time)),
                                forward: .init(look,0),
-                               atmosphere: .init(0,0,model.fit.rear.z,model.fit.front.z))
+                               atmosphere: .init(0,0,model.fit.rear.z,model.fit.front.z), underglow: underglow)
         let joints = Array(repeating: matrix_identity_float4x4, count: 4)
             + skeleton
         return (frame,joints)
@@ -353,7 +351,18 @@ private struct RideCamera {
         let side: Float = wide ? -2.35 : (cockpit ? 0 : -0.72)
         // Stay just inside the road edge, away from guardrails and trees.
         var eye: V3, look: V3
-        if profile {
+        if aerialPreview {
+            // Look along the route from above the roofs. Keep the horizon
+            // level on steep climbs and leave the live ride camera untouched.
+            let heading = normalize(cross(up, r.right))
+            let scan = scenery?.trackID == world.track?.id && scenery?.context.photogrammetry.isEmpty == false
+            if scan {
+                eye = rider + up * 132 - heading * 82 + r.right * 25
+            } else {
+                eye = rider + up * 54 - heading * 30 - r.right * 12
+            }
+            look = normalize(rider + heading * (scan ? 24 : 12) - eye)
+        } else if profile {
             let offset = r.right * Float(2.15) - fwd * Float(0.28)
             eye = rider + offset + terrainUp * Float(1.03)
             let target = rider + terrainUp * Float(0.94) + fwd * Float(0.12)
@@ -394,7 +403,8 @@ private struct RideCamera {
         let lightX = normalize(cross(up,sun))
         let lightY = cross(sun,lightX)
         let lightView = pose(target, x:lightX, y:lightY, z:sun).inverse
-        let lightProjection = simd_float4x4(.init(1/35,0,0,0), .init(0,1/35,0,0),
+        let shadowScale: Float = 1 / (aerialPreview ? 54 : 35)
+        let lightProjection = simd_float4x4(.init(shadowScale,0,0,0), .init(0,shadowScale,0,0),
                                             .init(0,0,1/142,0), .init(0,0,0.5,1))
         let bikeLight = simd_float4x4(.init(0.47,0,0,0), .init(0,0.47,0,0),
                                         .init(0,0,0.13,0), .init(0,0,0.5,1))
@@ -403,7 +413,7 @@ private struct RideCamera {
                                bikeLight: bikeLight * bikeView, bike: bike.inverse,
                                eye: .init(eye,1), sun: .init(sun,time),
                                across: .init(right*(tangent*aspect),0), above: .init(above*tangent,RiderMotion.blink(at: time)),
-                               forward: .init(look,0))
+                               forward: .init(look,0), underglow: underglow)
         // The GPX horizon is 55 m below the route. An anchor has no minimum
         // elevation. Keep the floor under the wheels until the first map
         // arrives, then below even a steep valley or a below-sea-level ride.
@@ -426,6 +436,7 @@ private struct SceneFrame {
     var zenith = SIMD4<Float>(0.03,0.60,0.97,0)
     var jersey = SIMD4<UInt32>.zero
     var atmosphere = SIMD4<Float>.zero
+    var underglow = SIMD4<Float>.zero
 
     mutating func lighting(_ world: RideWorld, weather: RideWeather?) {
         // Horizon alpha controls night ambience, zenith alpha controls sunset.
@@ -441,7 +452,7 @@ private struct SceneFrame {
                 horizon = .init(0.24,0.30,0.46,night)
                 zenith = .init(0.025,0.06,0.14,0)
             }
-            atmosphere = .init(clouds,night,Float(min(1,weather.precipitation)),1)
+            atmosphere = .init(clouds,night,Float(weather.precipitationIntensity),1)
         case .azure: break
         case .dunes: horizon = .init(1,0.84,0.59,0); zenith = .init(0.16,0.64,0.86,0.18)
         case .fjord: horizon = .init(0.76,0.98,1,0); zenith = .init(0.10,0.37,0.64,0)
@@ -474,10 +485,66 @@ private struct Batch {
     }
 }
 
+private struct SurveyBatch {
+    let surface: PhotogrammetrySurface
+    let vertices, indices: MTLBuffer
+    let texture: MTLTexture
+
+    init?(_ gpu: MTLDevice, _ surface: PhotogrammetrySurface) {
+        let w = surface.width, h = surface.height
+        let image = MTLTextureDescriptor.texture2DDescriptor(pixelFormat:.rgba8Unorm_srgb,
+                                                             width:w,height:h,mipmapped:true)
+        image.storageMode = gpu.hasUnifiedMemory ? .shared : .managed
+        image.usage = .shaderRead
+        guard let texture = gpu.makeTexture(descriptor:image),
+              let vertices = gpu.makeBuffer(bytes:surface.vertices, length:surface.vertices.count *
+                                             MemoryLayout<PhotogrammetryVertex>.stride, options:.storageModeShared),
+              let indices = gpu.makeBuffer(bytes:surface.indices, length:surface.indices.count *
+                                            MemoryLayout<UInt32>.stride, options:.storageModeShared) else { return nil }
+        surface.rgba.withUnsafeBytes { bytes in
+            texture.replace(region:MTLRegionMake2D(0,0,w,h),mipmapLevel:0,withBytes:bytes.baseAddress!,bytesPerRow:w*4)
+        }
+        self.surface = surface
+        self.texture = texture
+        self.vertices = vertices
+        self.indices = indices
+    }
+
+    /// Never mix a partially uploaded scan with the procedural world. Reuse
+    /// resident tiles across revisions and generate mips only for new atlases.
+    static func page(_ surfaces: [PhotogrammetrySurface], reusing resident: [Self],
+                     gpu: MTLDevice, command: MTLCommandBuffer) -> [Self] {
+        guard PhotogrammetrySurface.fits(surfaces) else { return [] }
+        var result = [Self](), fresh = [MTLTexture]()
+        for surface in surfaces {
+            if let batch = resident.first(where:{ $0.surface === surface }) {
+                result.append(batch)
+                continue
+            }
+            guard let batch = Self(gpu,surface) else { return [] }
+            result.append(batch)
+            if batch.texture.mipmapLevelCount > 1 { fresh.append(batch.texture) }
+        }
+        if !fresh.isEmpty {
+            guard let blit = command.makeBlitCommandEncoder() else { return [] }
+            for texture in fresh { blit.generateMipmaps(for:texture) }
+            blit.endEncoding()
+        }
+        return result
+    }
+
+    func draw(_ encoder: MTLRenderCommandEncoder) {
+        encoder.setVertexBuffer(vertices,offset:0,index:0)
+        encoder.setFragmentTexture(texture,index:2)
+        encoder.drawIndexedPrimitives(type:.triangle,indexCount:surface.indices.count,indexType:.uint32,
+                                      indexBuffer:indices,indexBufferOffset:0)
+    }
+}
+
 private final class RideRenderer {
     private let gpu: MTLDevice
     private let queue: MTLCommandQueue
-    private let opaque, sky, shadows: MTLRenderPipelineState
+    private let opaque, sky, shadows, survey: MTLRenderPipelineState
     private let ghostMask, ghostSurface: MTLRenderPipelineState
     private let depth, equalDepth: MTLDepthStencilState
     private let atlas, bikeAtlas: MTLTexture
@@ -490,7 +557,9 @@ private final class RideRenderer {
     private let samples: Int
     private var terrain: [Int: Batch] = [:]
     private var activeBlock: Int?
+    private var surveyedRoad = false
     private var contextBatch: Batch?
+    private var surfaces = [SurveyBatch]()
     private var revision: Int?
 
     init(gpu: MTLDevice, samples: Int) throws {
@@ -547,6 +616,7 @@ private final class RideRenderer {
         }
         sky = try pipeline("sky", "sky")
         opaque = try pipeline("scene", "scene")
+        survey = try pipeline("survey", "survey")
         shadows = try pipeline("shadow",depthOnly:true)
         ghostMask = try pipeline("scene")
         ghostSurface = try pipeline("scene", "ghost", blend:true)
@@ -561,26 +631,40 @@ private final class RideRenderer {
 
     func draw(_ state: RideCamera, _ pass: MTLRenderPassDescriptor, _ size: CGSize) -> MTLCommandBuffer? {
         guard size.width > 0, size.height > 0, let cmd = queue.makeCommandBuffer() else { return nil }
-        if state.mode != 3 && (world != state.world || world.track !== state.world.track) {
+        let drawWorld = state.mode != 3
+        if drawWorld && (world != state.world || world.track !== state.world.track) {
             world = state.world
             activeBlock = nil
             terrain.removeAll()
             revision = nil
             contextBatch = nil
+            surfaces.removeAll()
             if let next = Batch(gpu,Coast.horizon(world:world)) { backdrop = next }
         }
         let snapshot = state.scenery?.trackID == world.track?.id ? state.scenery : nil
-        if state.mode != 3 && revision != snapshot?.revision {
-            if (revision == nil) != (snapshot == nil) {
+        if drawWorld && revision != snapshot?.revision {
+            // Road treatment follows the source of the scenery, even if a
+            // photo upload failed. Retain the blocks across like pages.
+            let surveyed = snapshot?.context.photogrammetry.isEmpty == false
+            if (revision == nil) != (snapshot == nil) || surveyed != surveyedRoad {
                 activeBlock = nil
                 terrain.removeAll()
+                surveyedRoad = surveyed
             }
-            contextBatch = snapshot.flatMap { $0.context.vertices.isEmpty ? nil : Batch(gpu,$0.context,start:$0.shadowStart) }
+            surfaces = SurveyBatch.page(snapshot?.context.photogrammetry ?? [],reusing:surfaces,gpu:gpu,command:cmd)
+            if surfaces.isEmpty, let snapshot, !snapshot.context.vertices.isEmpty {
+                contextBatch = Batch(gpu,snapshot.context,start:snapshot.shadowStart)
+            } else {
+                contextBatch = nil
+            }
             revision = snapshot?.revision
         }
         let block = Int(floor(state.meters / Float(Coast.block)))
         let range = (block-1)...(block+5)
-        if state.mode != 3 && !state.isRoaming && activeBlock != block {
+        // Aerial scans should show the photographed streets. The ordinary
+        // GPX lane stays cached and returns immediately at riding height.
+        let showRoad = !state.aerialPreview || surfaces.isEmpty
+        if drawWorld && showRoad && !state.isRoaming && activeBlock != block {
             activeBlock = block
             terrain = terrain.filter { range.contains($0.key) }
             for i in range where terrain[i] == nil {
@@ -596,7 +680,7 @@ private final class RideRenderer {
 
         var (frame,joints) = state.transforms(Float(size.width / size.height))
         if state.mode == 3 && state.focus != .full { frame.horizon.w = 1 }
-        if state.mode != 3 {
+        if drawWorld {
             frame.lighting(world,weather:state.weather)
             if state.green { frame.jersey.x = RiderPack.jersey | 0x01000000 }
         }
@@ -607,7 +691,7 @@ private final class RideRenderer {
             }
         }
         var carBones = [simd_float4x4]()
-        if state.mode != 3, !state.isRoaming, let pass = state.traffic {
+        if drawWorld, !state.isRoaming, let pass = state.traffic {
             if carMesh?.car != pass.car {
                 carMesh = Batch(gpu,pass.car.mesh()).map { (pass.car,$0) }
             }
@@ -624,21 +708,25 @@ private final class RideRenderer {
         shadowPass.depthAttachment.loadAction = .clear
         shadowPass.depthAttachment.clearDepth = 0
         shadowPass.depthAttachment.storeAction = .store
-        guard let map = cmd.makeRenderCommandEncoder(descriptor:shadowPass) else { return nil }
-        map.setRenderPipelineState(shadows)
-        map.setDepthStencilState(depth)
-        bind(map)
-        if state.mode != 3 { contextBatch?.draw(map,shadow:true) }
-        for i in (block-1)...(block+1) { terrain[i]?.draw(map,shadow:true) }
-        if !carBones.isEmpty, let pass = state.traffic, pass.gap < 60 {
-            // Articulated meshes normally use the rider's close-up light.
-            // Project the whole car into the wider roadside shadow map.
-            var carFrame = frame
-            carFrame.bikeLight = frame.light
-            map.setVertexBytes(&carFrame,length:MemoryLayout<SceneFrame>.stride,index:1)
-            drawCar(map)
+        if drawWorld {
+            guard let map = cmd.makeRenderCommandEncoder(descriptor:shadowPass) else { return nil }
+            map.setRenderPipelineState(shadows)
+            map.setDepthStencilState(depth)
+            bind(map)
+            contextBatch?.draw(map,shadow:true)
+            if showRoad {
+                for i in (block-1)...(block+1) { terrain[i]?.draw(map,shadow:true) }
+            }
+            if !carBones.isEmpty, let pass = state.traffic, pass.gap < 60 {
+                // Articulated meshes normally use the rider's close-up light.
+                // Project the whole car into the wider roadside shadow map.
+                var carFrame = frame
+                carFrame.bikeLight = frame.light
+                map.setVertexBytes(&carFrame,length:MemoryLayout<SceneFrame>.stride,index:1)
+                drawCar(map)
+            }
+            map.endEncoding()
         }
-        map.endEncoding()
 
         shadowPass.depthAttachment.texture = bikeAtlas
         guard let detail = cmd.makeRenderCommandEncoder(descriptor:shadowPass) else { return nil }
@@ -657,9 +745,19 @@ private final class RideRenderer {
         draw.drawPrimitives(type:.triangle,vertexStart:0,vertexCount:3)
         draw.setRenderPipelineState(opaque)
         draw.setDepthStencilState(depth)
-        if state.mode != 2 { cyclist.draw(draw) }
-        if state.mode != 3 {
-            for i in range { terrain[i]?.draw(draw) }
+        if state.mode != 2 || state.aerialPreview { cyclist.draw(draw) }
+        if drawWorld {
+            if showRoad {
+                for i in range { terrain[i]?.draw(draw) }
+            }
+            if !surfaces.isEmpty {
+                // Both faces of the scan share the road and rider's reversed
+                // depth buffer. No baked-lighting triangle enters a shadow pass.
+                draw.setRenderPipelineState(survey)
+                draw.setCullMode(.none)
+                for batch in surfaces { batch.draw(draw) }
+                draw.setRenderPipelineState(opaque)
+            }
             contextBatch?.draw(draw)
             backdrop.draw(draw)
             if !carBones.isEmpty {
@@ -695,7 +793,7 @@ private final class RideRenderer {
             }
             if !state.pack.isEmpty { bind(draw) }
         }
-        if let ghost = state.ghostJoints() {
+        if drawWorld, let ghost = state.ghostJoints() {
             ghost.withUnsafeBytes { bytes in
                 draw.setVertexBytes(bytes.baseAddress!,length:bytes.count,index:2)
             }

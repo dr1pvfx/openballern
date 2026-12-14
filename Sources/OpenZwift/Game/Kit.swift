@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// The garage and level rewards read from one catalogue. A cosmetic never
-/// changes drivetrain, resistance or rider physics.
+/// The garage and level rewards read from one catalogue. Physical choices
+/// such as build and equipment can affect speed. Paint and decals do not.
 protocol KitOption: RawRepresentable, CaseIterable, Hashable, Codable where RawValue == String {
     var level: Int { get }
 }
@@ -99,8 +99,9 @@ struct RiderKit: Codable, Equatable {
         case light, deep, tri, disc
         var level: Int {
             switch self {
-            case .tri: return 10
-            case .disc: return 16
+            case .deep: return 12
+            case .tri: return 54
+            case .disc: return 76
             default: return 1
             }
         }
@@ -147,6 +148,9 @@ struct RiderKit: Codable, Equatable {
     // preserve that paint and those wheels when decoding an existing kit.
     var design: [String:String]? = nil
     var clubBike: ClubBike? = nil
+    // Older kits decode as custom builds and retain their saved components.
+    var catalogueBike: CatalogueBike? = nil
+    var rsveBonus: Bool? = nil
     var factoryPaint: Bool? = nil
     var factoryWheels: Bool? = nil
     static var standard: Self {
@@ -154,21 +158,52 @@ struct RiderKit: Codable, Equatable {
         kit.select(.terraRace)
         return kit
     }
-    var model: ClubBike { clubBike ?? .terraRace }
-    var paintRGB: UInt32 { designRGB("frameColor") ?? (factoryPaint == true ? model.paint : frame.rgb) }
-    var customWheels: Wheels? { factoryWheels == true ? nil : wheels }
 
-    mutating func select(_ model: ClubBike) {
+    static var starter: Self {
+        var kit = Self()
+        kit.select(.ballern67)
+        return kit
+    }
+    var model: ClubBike { catalogueBike?.spec.base ?? clubBike ?? .terraRace }
+    var bonusBike: ClubBike? { rsveBonus == true ? clubBike : nil }
+    var bikeName: String {
+        if let catalogueBike { return catalogueBike.name }
+        if let bonusBike { return bonusBike.name }
+        let name = design?["frameName"]?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return name.isEmpty ? "Custom bike" : name
+    }
+    var paintRGB: UInt32 {
+        designRGB("frameColor") ?? (factoryPaint == true ? catalogueBike?.spec.paint ?? model.paint : frame.rgb)
+    }
+    var customWheels: Wheels? { factoryWheels == true ? nil : wheels }
+    var stockBike: Bool {
+        factoryPaint == true && bike == .road && customWheels == nil &&
+            !DesignCatalog.buildFields.contains { design?[$0.key] != nil }
+    }
+
+    mutating func select(_ reward: CatalogueBike) {
+        select(reward.spec.base)
+        catalogueBike = reward
+    }
+
+    mutating func select(_ model: ClubBike, bonus: Bool = false) {
         if design != nil {
-            for field in DesignCatalog.bikeFields { design?[field.key] = nil }
+            for field in DesignCatalog.buildFields { design?[field.key] = nil }
             if design?.isEmpty == true { design = nil }
         }
         clubBike = model
+        catalogueBike = nil
+        rsveBonus = bonus ? true : nil
         frame = .mint
         bike = .road
         wheels = .light
         factoryPaint = true
         factoryWheels = true
+    }
+
+    mutating func restoreStockBike() {
+        if let catalogueBike { select(catalogueBike) }
+        else { select(model, bonus: bonusBike != nil) }
     }
 
     var jerseyColor: Color { Self.color(jerseyRGB) }
@@ -177,9 +212,32 @@ struct RiderKit: Codable, Equatable {
         Color(red: Double(rgb >> 16) / 255, green: Double((rgb >> 8) & 255) / 255, blue: Double(rgb & 255) / 255)
     }
 
+    func partLevel(_ field: DesignField, value: String) -> Int {
+        guard let catalogueBike else { return 1 }
+        if value == catalogueBike.stockParts[field.key] { return 1 }
+        return field.levels[value] ?? 1
+    }
+
     var requiredLevel: Int {
-        max(jersey.level, pattern.level, helmet.level, shell.level, frame.level,
-            bike.level, wheels.level, shorts.level, socks.level)
+        let outfit = max(jersey.level, pattern.level, helmet.level, shell.level, shorts.level, socks.level)
+        guard let catalogueBike else { return outfit }
+        let parts = DesignCatalog.buildFields.reduce(1) { required, field in
+            guard !field.levels.isEmpty, let value = designOverrideValue(field.key) else { return required }
+            return max(required, partLevel(field, value: value))
+        }
+        return max(outfit, catalogueBike.level, frame.level, bike.level, customWheels?.level ?? 1, parts)
+    }
+
+    func wears(_ extra: BikeCatalogue.Extra) -> Bool {
+        switch extra {
+        case .aeroSocks: design?["aeroSocks"] == "Equipped"
+        case .aeroBra: design?["aeroBra"] == "Equipped"
+        case .windbreak: windbreak.diameter > 0
+        }
+    }
+
+    var windbreak: Windbreak {
+        Windbreak(design?["windbreakDiameter"].flatMap(Int.init))
     }
     func isUnlocked(at level: Int) -> Bool { requiredLevel <= level }
 
@@ -187,7 +245,7 @@ struct RiderKit: Codable, Equatable {
         func items<T: KitOption>(_ type: T.Type, _ label: String) -> [String] {
             type.allCases.filter { $0.level == level }.map { "\($0.rawValue.capitalized) \(label)" }
         }
-        return items(Finish.self,"color") + items(Pattern.self,"jersey") + items(Shell.self,"helmet")
+        return BikeCatalogue.unlocks(at: level) + items(Finish.self,"color") + items(Pattern.self,"jersey") + items(Shell.self,"helmet")
              + Frame.allCases.filter { $0.level == level }.map { $0.name + " livery" } + items(Wheels.self,"wheels")
     }
 }

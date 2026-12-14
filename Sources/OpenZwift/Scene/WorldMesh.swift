@@ -40,6 +40,7 @@ struct LandscapeRandom {
 /// Joint 0 is fixed in world space, 1–3 are for the background, and 4+ ride.
 struct WorldMesh {
     var vertices = [WorldVertex]()
+    var photogrammetry = [PhotogrammetrySurface]()
     var joint: Int8 = 0
 
     mutating func face(_ a: V3, _ b: V3, _ c: V3, _ tint: UInt32, _ hint: V3 = up) {

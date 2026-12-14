@@ -1,10 +1,11 @@
 # Private rider library
 
-The web companion and Mac game use the same signed-in account on the same server. Start the server with `-site` pointing at `Website/` to serve the landing page and the companion. For a local test from the repository root, use a temporary database.
+The web companion and compatible Mac builds use the same signed-in account on the same server. Start the server with `-site` pointing at `Website/` to serve the landing page and the companion. For a local test from the repository root, use a temporary database.
 
 ```sh
 state=$(mktemp -d)
-(cd Server && go run . -site ../Website -db "$state/dev.sqlite")
+scripts/heavy -- go -C Server build -o "$state/openballernd" .
+"$state/openballernd" -site Website -db "$state/dev.sqlite"
 ```
 
 Open [the local signup page](http://127.0.0.1:8787/signup). See [account setup](README.md#accounts-and-privacy) for mail configuration.
@@ -41,26 +42,19 @@ Training plans stay private. To schedule a solo or group ride in the shared game
 
 GPX import selects the longest continuous track, falling back to route points. It discards timestamps, metadata, device data, extensions and unrelated sections. The route ID uses the same normalized source coordinates, optional elevations and directional SHA-256 prefix as the Mac. The website reports raw surface distance and positive elevation deltas. The Mac smooths the road and builds a 3D profile, so its final distance and climbing totals may vary.
 
-- GPX imports accept up to 8 MiB, 250,000 points and 20 m–500 km. Ride attachments share an 8 MiB limit per ride. The server accepts four simultaneous transfers in production and two for standalone inline SQLite and caps file request JSON at 12 MiB.
+- GPX imports accept up to 8 MiB, 250,000 points and 20 m–500 km. Ride attachments share an 8 MiB limit per ride. The server accepts two simultaneous uploads or downloads of these files and caps file request JSON at 12 MiB.
 - Other companion POST bodies allow 64 KiB. Each account can store 100 workouts, 100 plans, 100 routes and 1,000 rides, with an overall 2 MiB limit on index records and 128 MiB on files.
 - Duplicate route and ride IDs return 409. Remove the existing copy before replacing a file.
 
 ## Verification
 
-Run the Go checks from `Server/` with `go test ./...`. From the repository root, the optional landing-page smoke test exercises the galleries, mobile menu, video playback and page width in headless Chrome. It expects a running local server and Playwright installed for Node. To keep test dependencies outside the project, use a temporary directory.
+Run the following checks from the repository root. The optional browser suite requires Node, Playwright and Google Chrome. It opens a fresh loopback listener and temporary database for each suite. Verification emails are simulated. The account and library tests perform real local writes without contacting a mail provider.
 
 ```sh
+scripts/heavy -- go -C Server test ./...
 deps=$(mktemp -d)
 npm install --prefix "$deps" playwright
-NODE_PATH="$deps/node_modules" node scripts/website-smoke.cjs http://127.0.0.1:8787
-# Run these only against a disposable, direct loopback server without SMTP.
-# Each creates two local accounts and exercises private library writes.
-NODE_PATH="$deps/node_modules" node scripts/auth-smoke.cjs http://127.0.0.1:8787
-NODE_PATH="$deps/node_modules" node scripts/companion-smoke.cjs http://127.0.0.1:8787
+NODE_PATH="$deps/node_modules" scripts/heavy -- go -C Server test -tags browsertest -run '^TestCompanionBrowser$' -count=1 -v
 ```
 
-When changing the native design catalog, regenerate the embedded JSON on macOS and rebuild the Go server.
-
-```sh
-OPENBALLERN_CATALOG_PATH="$PWD/Server/catalog.json" swift test --filter CompanionTests.testCatalogExport
-```
+The landing-page checks exercise mobile navigation, the Connections links, world previews, video playback and both galleries. The rider tests cover signup, recovery forms, profile estimates, custom bike builds, workouts, GPX import and ride exports.

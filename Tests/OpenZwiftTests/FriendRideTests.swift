@@ -146,7 +146,7 @@ final class FriendRideTests: XCTestCase {
         host.shareLocation = true
         host.start(ride: ride)
         try await pump(ride) { self.host.state != nil }
-        XCTAssertFalse(host.shareLocation)
+        XCTAssertFalse(host.allowFriendsToJoin) // A public map opt-in never advertises a joinable roam.
         _ = try await presence(ride, live: false)
         host.finish()
 

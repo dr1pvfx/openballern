@@ -72,13 +72,16 @@ struct Library: Codable {
         keepBestLap(item, points: points)
     }
 
-    func save() throws {
-        try FileManager.default.createDirectory(at: Self.folder, withIntermediateDirectories: true)
-        try JSONEncoder().encode(self).write(to: Self.location, options: .atomic)
+    func save() throws { try save(in: Self.folder) }
+
+    private func save(in directory: URL) throws {
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        try JSONEncoder().encode(self).write(to: directory.appendingPathComponent("library.json"), options: .atomic)
     }
 
-    mutating func record(_ summary: RideSummary, points: [RidePoint], track: RealTrack? = nil, roam: RoamTrace? = nil) throws {
-        try FileManager.default.createDirectory(at: Self.folder, withIntermediateDirectories: true)
+    mutating func record(_ summary: RideSummary, points: [RidePoint], track: RealTrack? = nil, roam: RoamTrace? = nil,
+                         in directory: URL = Library.folder) throws {
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         var csv = "time_s,power_W,cadence_rpm,heart_rate_bpm,distance_m,speed_kph,grade_percent,gear,target_W\n"
         for point in points {
             func optional(_ n: Int?) -> String { n.map(String.init) ?? "" }
@@ -86,16 +89,39 @@ struct Library: Codable {
             csv += String(format: "%.2f,%.2f,%.2f,", point.distance, point.speed * 3.6, point.grade)
             csv += "\(optional(point.gear)),\(optional(point.erg))\n"
         }
-        try csv.write(to: Self.csvURL(summary), atomically: true, encoding: .utf8)
-        let previousGhosts = ghosts
-        appendRide(summary, points: points)
-        do { try save() }
-        catch {
-            history.removeFirst()
-            ghosts = previousGhosts
-            throw error
+        let files = ActivityFiles(directory: directory, loadTrack: RealTrack.load(id:))
+        // Keep the map-free FIT exactly as recorded, even if mapped export fails.
+        // Publish history only after its files have been written.
+        try files.write(summary, points: points, track: nil, kind: .virtual)
+        if summary.exportKind == .realLife {
+            try files.write(summary, points: points, track: track, kind: .realLife, roam: roam)
         }
-        try ActivityFiles.local.write(summary, points:points, track:track, kind:summary.exportKind, roam:roam)
+        let csvURL = directory.appendingPathComponent(summary.id.uuidString + ".csv")
+        try csv.write(to: csvURL, atomically: true, encoding: .utf8)
+        var next = self
+        if let index = next.history.firstIndex(where: { $0.id == summary.id }) {
+            next.history[index] = summary
+            next.keepBestLap(summary, points: points)
+        } else {
+            next.appendRide(summary, points: points)
+        }
+        try next.save(in: directory)
+        self = next
+    }
+
+    func archivedFiles(_ summary: RideSummary, in directory: URL) -> [URL]? {
+        guard history.contains(where: { $0.id == summary.id && $0.duration == summary.duration }) else { return nil }
+        let files = ActivityFiles(directory: directory, loadTrack: { _ in nil })
+        let csv = directory.appendingPathComponent(summary.id.uuidString + ".csv")
+        guard let attrs = try? csv.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey]),
+              attrs.isRegularFile == true, (attrs.fileSize ?? 0) > 0 else { return nil }
+        let kinds: [RideExportKind] = summary.exportKind == .virtual ? [.virtual] : [.virtual, .realLife]
+        let fits = kinds.map { files.url(for: summary, kind: $0) }
+        guard fits.allSatisfy({
+            guard let bytes = try? Data(contentsOf: $0) else { return false }
+            return ActivityFIT.complete(bytes)
+        }) else { return nil }
+        return [directory.appendingPathComponent("library.json"), csv] + fits
     }
 }
 

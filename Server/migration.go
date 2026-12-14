@@ -15,7 +15,9 @@ import (
 // These are the complete tables of the original inline SQLite backend.
 // Explicit column lists keep authentication bytes and opaque IDs intact.
 // Source rowid order determines new identity sequence order for tied times.
-var importTables = []struct{ name, columns string }{
+type importTable struct{ name, columns string }
+
+var coreTables = []importTable{
 	{"accounts", "id,username,name,salt,password_hash,meters,ascent,seconds,rides,wins"},
 	{"account_emails", "account,email"},
 	{"sessions", "digest,account,expires"},
@@ -25,6 +27,21 @@ var importTables = []struct{ name, columns string }{
 	{"invitations", "ride,guest,rsvp"},
 	{"auth_challenges", "digest,email,action,created,expires,code_hash,attempts,owner,username,name,salt,password_hash,session"},
 	{"companion", "account,kind,id,version,record,file_bytes,gpx,fit,csv"},
+}
+
+// Older snapshots can predate any of these features.
+var featureTables = []importTable{
+	{"calendar_feeds", "account,digest"},
+	{"connections", "account,provider,athlete,credentials"},
+	{"link_attempts", "account,provider,session,proof,expires"},
+	{"upload_receipts", "account,provider,fingerprint,upload,result,expires"},
+	{"clubs", "id,name,owner"},
+	{"club_members", "club,account"},
+	{"club_invitations", "club,account,expires"},
+	{"club_links", "digest,club,single_use,expires,redeemed_by"},
+	{"map_tiles", "id,style,x,y,digest,tile,uploader"},
+	{"shifting_calibrations", "id,received_at,trainer,cog,chainring_teeth,cog_teeth,payload"},
+	{"hardware_support_tickets", "id,received_at,package"},
 }
 
 // Import only from a stopped service or a consistent SQLite online backup.
@@ -75,6 +92,7 @@ func importSQLite(ctx context.Context, dst *store, path string) (int64, error) {
 	if _, err = out.ExecContext(ctx, "SELECT pg_advisory_xact_lock(735104366939)"); err != nil {
 		return 0, err
 	}
+	importTables := append(coreTables, featureTables...)
 	var tables []string
 	for _, t := range importTables {
 		tables = append(tables, t.name)
@@ -92,7 +110,25 @@ func importSQLite(ctx context.Context, dst *store, path string) (int64, error) {
 		}
 	}
 	var count int64
-	for _, t := range importTables {
+	for i, t := range importTables {
+		if i >= len(coreTables) {
+			var present bool
+			if err := in.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name=$1)", t.name).Scan(&present); err != nil {
+				return 0, err
+			}
+			if !present {
+				continue
+			}
+		}
+		if t.name == "map_tiles" {
+			var next int64
+			if err := in.QueryRowContext(ctx, "SELECT coalesce(max(seq),0) FROM sqlite_sequence WHERE name='map_tiles'").Scan(&next); err != nil {
+				return 0, err
+			}
+			if next >= 1<<32 {
+				return 0, errors.New("map review IDs exceed the reserved SQLite range")
+			}
+		}
 		n, err := copyTable(ctx, in, out, t.name, t.columns)
 		if err != nil {
 			return 0, fmt.Errorf("copy %s: %w", t.name, err)

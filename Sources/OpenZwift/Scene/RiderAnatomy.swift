@@ -3,7 +3,7 @@ import simd
 
 /// Shape controls are independent of bone length. Composition changes the
 /// abdomen, shoulders and limb bellies more than joints, wrists or ankles.
-/// The garage build remains a styling choice on top of the profile.
+/// The garage build and profile shape both the mesh and estimated air drag.
 struct RiderAnatomy {
     let pelvis, seat, waist, abdomen, chest, depth, neck: Float
     let thigh, calf, arm, forearm, joint, definition: Float
@@ -64,40 +64,45 @@ extension RiderMesh {
             Ring(0.61*a,67*q,79*q,10,mark,x:3*side),
             Ring(0.619*a,67*q,78*q,10,shorts,x:3*side),
             Ring(0.65*a,65*q,75*q,10,skin,x:2*side),
-            Ring(0.682*a,65*q,73*q,9), Ring(0.74*a,62*q,69*q,7,x:-3*side),
-            Ring(0.791*a,57*tendon,63*tendon,5,x:-5*side),
-            Ring(0.835*a,52*tendon,57*tendon,4,x:-5*side),
-            Ring(a-51,47*k,51*k,3,tilt:9,x:-2*side),
-            Ring(a-31,46*k,49*k,3,tilt:22),
-            Ring(a-22,46*k,47*k,4,tilt:29), Ring(a,46*k,48*k,4)
+            Ring(0.682*a,65*q,73*q,9), Ring(0.715*a,63*q,70*q,10,x:-2*side),
+            Ring(0.746*a,60*tendon,65*tendon,10,tilt:3,x:-4*side),
+            Ring(0.773*a,56*tendon,60*tendon,9,tilt:9,x:-6*side),
+            // Leave room on the inside of a fully flexed knee. The last
+            // section stops 77 mm short behind the joint, 13 mm in front.
+            Ring(a-73,51*k,54*k,8,tilt:17,x:-4*side),
+            Ring(a-57,48*k,49*k,7,tilt:25,x:-2*side),
+            Ring(a-45,46*k,47*k,7,tilt:32), Ring(a,46*k,47*k,7)
         ],n:18,end:22+i)
 
         m.joint += 1
         let sock = kit.designRGB("socksColor") ?? kit.socks.rgb
         let trim = kit.designRGB("socksColor") == nil ? kit.socks.marking : contrast(sock)
+        let aero = kit.wears(.aeroSocks)
         let top: Float
-        switch kit.designValue("sockHeight") {
+        switch aero ? "Tall" : kit.designValue("sockHeight") {
         case "Ankle": top = b-63
         case "Mid": top = b-149
         case "Tall": top = b*0.32
         default: top = b*0.53
         }
-        let calf = 14*shape.definition
+        let calf = 21*shape.definition
         let shin = [
-            Ring(0,46*k,48*k,4), Ring(22,46*k,46*k,3,tilt:-29),
-            Ring(35,44*k,46*k,0,tilt:-21), Ring(58,43*k,47*k,-4,tilt:-9),
-            Ring(0.185*b,46*c,52*c,-9,x:2*side,front:calf*0.65),
-            Ring(0.25*b,51*c,58*c,-14,x:2*side,front:calf),
-            Ring(0.328*b,53*c,61*c,-18,x:-side,front:calf),
-            Ring(0.405*b,50*c,57*c,-17,x:-4*side,front:calf*0.75),
-            Ring(0.46*b,46*c,53*c,-16,x:-4*side,front:calf*0.46),
+            Ring(0,46*k,47*k,7), Ring(45,46*k,47*k,7,tilt:-32),
+            Ring(57,45*k,46*k,4,tilt:-25), Ring(73,44*k,47*k,0,tilt:-17),
+            Ring(0.232*b,46*c,51*c,-6,tilt:-10,x:2*side,front:calf*0.56),
+            Ring(0.297*b,51*c,57*c,-13,tilt:-4,x:2*side,front:calf,roll:-5*side),
+            Ring(0.356*b,52*c,60*c,-18,x:-side,front:calf,roll:-7*side),
+            Ring(0.409*b,50*c,57*c,-17,x:-5*side,front:calf*0.75,roll:-4*side),
+            Ring(0.46*b,46*c,53*c,-16,x:-5*side,front:calf*0.46),
             Ring(0.54*b,40*c,46*c,-13,x:-2*side),
             Ring(0.62*b,36*c,40*c,-10), Ring(0.72*b,31*k,35*k,-7),
             Ring(0.81*b,28*k,32*k,-6), Ring(b-40,26*k,30*k,-4),
             Ring(b-14,28*k,31*k,-1), Ring(b,31*k,33*k,0),
             Ring(b+19,30,34), Ring(b+38,22,25)
         ]
-        let stripes = [(top,sock), (top+12,trim), (top+19,sock), (top+27,jersey), (top+39,sock)]
+        let stripes = aero
+            ? [(top, trim), (top+4, sock)]
+            : [(top,sock), (top+12,trim), (top+19,sock), (top+27,jersey), (top+39,sock)]
         sweep(&m,skin,fabric(shin, changes:stripes),n:18,start:22+i)
     }
 
@@ -126,22 +131,24 @@ extension RiderMesh {
         case "Tricolor": bands = [(end-36,cuff),(end-24,accent),(end-12,trim),(end,skin)]
         default: bands = [(end-33,cuff),(end-23,sleeves),(end-9,ink),(end,skin)]
         }
-        // The deltoid slopes inward to the collar before wrapping onto the
-        // biceps. Its outside edge also defines the sleeve decal placement.
+        // Bias the sleeve cap toward the neck. The inner edge rises into
+        // the trapezius while the outside falls over the deltoid. The
+        // same oblique rings place the graphics on the moving sleeve.
         let upper = [
-            Ring(-68,9*shoulder,12*shoulder,-9,x:-39*side),
-            Ring(-62,32*shoulder,37*shoulder,-8,x:-28*side),
-            Ring(-51,50*shoulder,52*shoulder,-6,x:-17*side),
-            Ring(-36,60*shoulder,63*shoulder,-4,x:-10*side),
-            Ring(-15,64*shoulder,69*shoulder,-2,x:-4*side),
-            Ring(7,65*shoulder,71*shoulder), Ring(33,63*f,70*f,1,x:2*side),
-            Ring(62,59*f,64*f,0,x:3*side), Ring(92,54*f,60*f,-2,x:2*side),
-            Ring(123,51*f,58*f,-2), Ring(153,50*f,58*f,-1),
+            Ring(-74,10*shoulder,14*shoulder,-6,x:-64*side,roll:2*side),
+            Ring(-65,40*shoulder,42*shoulder,-6,x:-48*side,roll:9*side),
+            Ring(-53,61*shoulder,56*shoulder,-5,x:-31*side,roll:15*side),
+            Ring(-37,70*shoulder,65*shoulder,-4,x:-19*side,roll:14*side),
+            Ring(-16,70*shoulder,71*shoulder,-2,x:-9*side,roll:10*side),
+            Ring(7,66*shoulder,72*shoulder,x:-side,roll:6*side),
+            Ring(33,64*f,70*f,1,x:2*side,roll:4*side),
+            Ring(62,60*f,65*f,0,x:3*side,roll:2*side), Ring(92,54*f,60*f,-2,x:2*side),
+            Ring(123,50*f,57*f,-2), Ring(153,50*f,58*f,-1),
             Ring(181,49*f,57*f,1,x:-side), Ring(207,47*f,54*f,2,x:-2*side),
             Ring(227,44*f,48*f,1,x:-2*side),
             Ring(248,40*(f+k)*0.5,42*(f+k)*0.5,-1),
-            Ring(a-40,37*k,38*k,-3,tilt:-8), Ring(a-24,36*k,37*k,-3,tilt:-14),
-            Ring(a-15,37*k,36*k,-2,tilt:-20), Ring(a,37*k,36*k,-2)
+            Ring(a-46,38*k,38*k,-3,tilt:-6), Ring(a-34,36*k,36*k,-4,tilt:-11),
+            Ring(a-25,37*k,36*k,-5,tilt:-14), Ring(a,37*k,36*k,-5)
         ]
         let upperSleeve = long ? upper : fabric(upper, changes:bands)
         sweep(&m,sleeves,upperSleeve.map { $0.scaled(size.arm) },n:16,end:24+i)
@@ -158,9 +165,9 @@ extension RiderMesh {
         m.joint += 1
         let glove = kit.designValue("gloveStyle") == "Bare" ? skin : kit.designRGB("gloveColor") ?? ink
         let lower = [
-            Ring(0,37*k,36*k,-2), Ring(15,37*k,35*k,-1,tilt:20),
-            Ring(26,37*k,36*k,0,tilt:13), Ring(45,40*g,41*g,3,tilt:4,x:2*side),
-            Ring(70,43*g,45*g,5,x:4*side), Ring(95,42*g,44*g,6,x:4*side),
+            Ring(0,37*k,36*k,-5), Ring(25,37*k,35*k,-4,tilt:14),
+            Ring(36,38*k,36*k,-1,tilt:10), Ring(49,40*g,40*g,2,tilt:5,x:2*side),
+            Ring(70,43*g,44*g,5,x:5*side), Ring(95,42*g,44*g,6,x:4*side),
             Ring(123,38*g,41*g,6,x:3*side), Ring(155,34*g,37*g,6,x:2*side),
             Ring(186,30*g,32*g,4,x:side), Ring(219,27*k,27*k,2),
             Ring(240,26*k,24*k), Ring(b-16,27*k,23*k,0,glove),

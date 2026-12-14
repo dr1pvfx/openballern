@@ -61,9 +61,9 @@ struct CareerPanel: View {
                     HStack {
                         Text("\(progress.xp) XP").digits(15)
                         Spacer()
-                        Text("\(progress.nextXP - progress.levelXP) XP TO LEVEL \(progress.level + 1)").captionStyle()
+                        Text(progress.nextLevelText.uppercased()).captionStyle()
                     }
-                    XPBar(fraction: progress.fraction)
+                    XPBar(fraction: progress.fraction())
                 }.frame(width: 290).padding(.trailing, 10)
                 IconButton(icon: "xmark", label: "Close career", size: 33) { game.close() }
             }.frame(height: 58)
@@ -229,14 +229,16 @@ private struct Overview: View {
                 Image(systemName: "bicycle").foregroundStyle(RiderKit.color(kit.paintRGB))
                 VStack(alignment: .leading, spacing: 4) {
                     Text("\(kit.jersey.rawValue.capitalized) jersey").font(.headline)
-                    Text(kit.model.name).foregroundStyle(Paint.dim).lineLimit(1).minimumScaleFactor(0.75)
+                    Text(kit.bikeName).foregroundStyle(Paint.dim).lineLimit(1).minimumScaleFactor(0.75)
                 }.font(.system(size: 13))
             }.font(.system(size: 32, weight: .medium)).shadow(color: .white.opacity(0.10), radius: 3)
             Divider()
             HStack(spacing: 8) {
-                if let item = RiderKit.unlocks(at: p.level + 1).first {
+                if let next = ((p.level + 1)..<(Progression.maxLevel + 1)).first(where: {
+                    !RiderKit.unlocks(at: $0).isEmpty
+                }), let item = RiderKit.unlocks(at: next).first {
                     Image(systemName: "lock.fill").foregroundStyle(Paint.gold)
-                    Text("Level \(p.level + 1)  ·  \(item)").fontWeight(.bold)
+                    Text("Level \(next)  ·  \(item)").fontWeight(.bold).lineLimit(1)
                 } else {
                     Label("Full collection unlocked", systemImage: "checkmark.seal.fill").foregroundStyle(Paint.mint)
                 }

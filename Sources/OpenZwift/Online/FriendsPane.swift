@@ -5,6 +5,7 @@ import UniformTypeIdentifiers
 /// This view is absent during a ride, on the Friends page and in the HUD.
 struct FriendsBadge: View {
     @ObservedObject var online: Multiplayer
+    @State private var clubInvitations = false
     private var account: String? {
         guard online.participate, let user = online.identity, !user.guest else { return nil }
         return user.id
@@ -12,20 +13,25 @@ struct FriendsBadge: View {
 
     var body: some View {
         ZStack {
-            if let data = online.social, account != nil {
-                if data.friends.contains(where: { $0.status == "incoming" }) ||
-                    data.rides.contains(where: { $0.rsvp == "pending" }) {
+            if account != nil {
+                let data = online.social
+                if clubInvitations || data?.friends.contains(where: { $0.status == "incoming" }) == true ||
+                    data?.rides.contains(where: { $0.rsvp == "pending" }) == true {
                     Circle().fill(Paint.gold).help("Pending requests or invitations")
-                } else if online.socialError == nil && (data.friends.contains(where: \.ridingNow) ||
+                } else if online.socialError == nil, let data, (data.friends.contains(where: \.ridingNow) ||
                             data.rides.contains(where: { $0.canJoin && $0.rsvp != "declined" })) {
                     Circle().fill(Paint.mint).help("A ride is available")
                 }
             }
         }.frame(width: 7, height: 7)
             .task(id: account) {
+                clubInvitations = false
                 guard account != nil else { return }
                 while !Task.isCancelled {
                     await online.refreshSocial()
+                    if let clubs = try? await online.clubRequest({ try await $0.clubs() }), !Task.isCancelled {
+                        clubInvitations = !clubs.invitations.isEmpty
+                    }
                     try? await Task.sleep(for: .seconds(45))
                 }
             }
@@ -42,10 +48,21 @@ struct FriendsPane: View {
     @State private var page = SocialPage.overview
     @State private var tracks = [RealTrack]()
     @State private var now = Date()
+    @State private var showClubs = false
+    @State private var hasClubInvites = false
 
     var body: some View {
-        Group {
-            if online.identity?.guest == false {
+        VStack(spacing: 9) {
+            HStack(spacing: 6) {
+                section("Friends & rides", icon: "person.2", clubs: false)
+                section("Clubs", icon: "flag.2.crossed", clubs: true)
+                Spacer(minLength: 0)
+            }
+            if online.identity?.guest != false {
+                signIn
+            } else if showClubs {
+                ClubsPane(online: online).id(online.identity?.id)
+            } else {
                 VStack(spacing: 8) {
                     if let data = online.social {
                         content(data)
@@ -76,22 +93,41 @@ struct FriendsPane: View {
                 .task {
                     let preview = game.previewOnly
                     let saved = await Task.detached { () -> [RealTrack] in
-                        var list = preview ? [] : RealTrack.saved()
-                        if let sample = try? await RealResources.read(RealResources.url("Hamburg.gpx"), online: false),
-                           !list.contains(sample) { list.append(sample) }
-                        return list
+                        (preview ? [] : RealTrack.saved()) + RealTrack.premade()
                     }.value
                     guard !Task.isCancelled else { return }
                     for t in [game.world.track].compactMap({ $0 }) + saved where !t.isRoaming && !tracks.contains(t) {
                         tracks.append(t)
                     }
                 }
-            } else {
-                signIn
             }
         }.frame(width: 780, height: 365)
             .font(.system(size: 14, weight: .medium))
             .onChange(of: online.identity?.id) { _, _ in page = .overview }
+            .task(id: showClubs ? nil : online.identity?.id) {
+                hasClubInvites = false
+                guard !showClubs, online.identity?.guest == false else { return }
+                while !Task.isCancelled {
+                    if let clubs = try? await online.clubRequest({ try await $0.clubs() }), !Task.isCancelled {
+                        hasClubInvites = !clubs.invitations.isEmpty
+                    }
+                    try? await Task.sleep(for: .seconds(45))
+                }
+            }
+    }
+
+    private func section(_ title: String, icon: String, clubs: Bool) -> some View {
+        Button { showClubs = clubs } label: {
+            Label(title, systemImage: icon)
+                .font(.system(size: 13, weight: .bold)).padding(.horizontal, 12).frame(height: 30)
+                .foregroundStyle(showClubs == clubs ? Color.white : Paint.dim).tile(showClubs == clubs)
+                .overlay(alignment: .topTrailing) {
+                    if clubs && hasClubInvites {
+                        Circle().fill(Paint.gold).frame(width: 6, height: 6).padding(5)
+                    }
+                }
+        }.buttonStyle(.plain)
+            .accessibilityHint(clubs && hasClubInvites ? "Pending club invitations" : "")
     }
 
     @ViewBuilder private func content(_ data: OnlineSocial) -> some View {
@@ -127,9 +163,12 @@ struct FriendsPane: View {
     private var signIn: some View {
         HStack(spacing: 18) {
             VStack(alignment: .leading, spacing: 15) {
-                Image(systemName: "person.2.wave.2.fill").font(.system(size: 37)).foregroundStyle(Paint.mint)
-                Text("Ride with friends").font(.system(size: 25, weight: .heavy, design: .rounded))
-                Text("Add friends by username. Join them on the road or invite them to a private ride in any world or on a GPX route.")
+                Image(systemName: showClubs ? "flag.2.crossed.fill" : "person.2.wave.2.fill")
+                    .font(.system(size: 37)).foregroundStyle(Paint.mint)
+                Text(showClubs ? "Ride as a club" : "Ride with friends")
+                    .font(.system(size: 25, weight: .heavy, design: .rounded))
+                Text(showClubs ? "Create a club, invite riders or sign in to accept a club invitation."
+                     : "Add friends by username. Join them on the road or invite them to a private ride in any world or on a GPX route.")
                     .foregroundStyle(Paint.dim).lineSpacing(3).fixedSize(horizontal: false, vertical: true)
                 Text("Sign in on the same server to find each other. Open Multiplayer → Companion to use your website setup.")
                     .foregroundStyle(Paint.dim).lineSpacing(3).fixedSize(horizontal: false, vertical: true)
@@ -228,7 +267,7 @@ private struct FriendsList: View {
     }
     private var canShare: Bool {
         online.enabled && !online.inScheduledRide &&
-        (game.world.track?.isRoaming != true || (!online.room.isEmpty && online.shareLocation &&
+        (game.world.track?.isRoaming != true || (!online.room.isEmpty &&
             (!online.riding || online.state?.roamJoin == true)))
     }
 
@@ -242,7 +281,7 @@ private struct FriendsList: View {
                 return "This server hasn’t enabled joining in free roam."
             }
             return canShare ? "Friends can join this room at your shared virtual position."
-                : "Free roam needs a private room and Share virtual position in Ride setup."
+                : "Free roam needs a private room with Ride online enabled."
         }
         return online.enabled ? "Shares your route, progress and room code for one ride."
             : "Enable Ride online in Multiplayer to share a ride."

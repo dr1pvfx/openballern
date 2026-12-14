@@ -12,7 +12,7 @@ struct SetupPanel: View {
                 Button { game.openCareer(.garage, showBikes: true) } label: {
                     HStack(spacing: 6) {
                         Image(systemName: "bicycle").foregroundStyle(RiderKit.color(kit.paintRGB))
-                        Text(kit.model.name).lineLimit(1).minimumScaleFactor(0.77).frame(maxWidth: 106, alignment: .leading)
+                        Text(kit.bikeName).lineLimit(1).minimumScaleFactor(0.77).frame(maxWidth: 106, alignment: .leading)
                         Image(systemName: "chevron.down").font(.caption.bold()).foregroundStyle(Paint.dim)
                     }
                     .font(.system(size: 13, weight: .semibold)).padding(.horizontal, 10)
@@ -39,7 +39,10 @@ struct SetupPanel: View {
                     .popover(isPresented: $editingFTP, arrowEdge: .bottom) {
                         FTPEntry(game: game).id(game.library.active).preferredColorScheme(.dark)
                     }
-                IconButton(icon: "xmark", label: "Close  ·  Esc", size: 32) { game.close() }.padding(.leading, 4)
+                if !game.preview || game.allowsDemoRides || game.panel != .setup {
+                    let label = game.preview && !game.allowsDemoRides ? "Back to ride setup  ·  Esc" : "Close  ·  Esc"
+                    IconButton(icon: "xmark", label: label, size: 32) { game.close() }.padding(.leading, 4)
+                }
             }
             HStack(spacing: 6) {
                 ForEach(Panel.allCases.filter { ![.career,.worlds,.online,.realLife,.speed].contains($0) }, id: \.self) { page in
@@ -80,21 +83,19 @@ struct SetupPanel: View {
                 if !game.preview {
                     Button(game.usesControl ? "End & release  ·  Esc" : "Finish ride") { game.finish() }.buttonStyle(Press())
                     Spacer()
-                    if game.panel == .setup && game.graphicsMode == .real { mapInfo }
-                    else if game.panel == .setup && game.ride.roam == nil { TrafficControls(game:game) }
+                    if game.panel == .setup && game.ride.roam == nil { TrafficControls(game:game) }
                     else { Text(game.panel == .coach ? "Applies when you resume." : "Setup changes apply to your next ride.").foregroundStyle(Paint.dim) }
                     Spacer()
                     Button("Back to ride") { game.close() }.buttonStyle(Press(accent: true))
                 } else if game.panel != .setup {
-                    Text("Esc  ·  Back to demo").foregroundStyle(Paint.dim)
+                    if game.allowsDemoRides { Text("Esc  ·  Back to demo").foregroundStyle(Paint.dim) }
                     Spacer()
                     Button("Ride setup") { game.panel = .setup }.buttonStyle(Press())
                 } else {
                     Toggle("Desktop HUD", isOn: $game.startOnDesktop).toggleStyle(.switch)
                         .help("Start directly over your desktop. Use the bike in the menu bar for controls.")
                     Divider().frame(height:22)
-                    if game.graphicsMode == .real && game.ride.roam?.ready != false { mapInfo }
-                    else if game.ride.roam == nil { TrafficControls(game:game) }
+                    if game.ride.roam == nil { TrafficControls(game:game) }
                     Spacer()
                     if game.ride.roam?.ready != false && !game.trafficEnabled {
                         FriendSharing(online: game.online, world: game.world)
@@ -112,12 +113,6 @@ struct SetupPanel: View {
                 }
             }
         }.padding(24).frame(width: 828, height: 610).glass(25)
-    }
-
-    private var mapInfo: some View {
-        Label("Apple Maps  ·  3D coverage varies  ·  C for camera", systemImage: "globe.europe.africa")
-            .font(.system(size: 12, weight: .medium)).foregroundStyle(Paint.mint)
-            .lineLimit(1).minimumScaleFactor(0.85)
     }
 
     var startTitle: String {
@@ -139,16 +134,12 @@ private struct SetupPane: View {
         HStack(alignment: .top, spacing: 22) {
             VStack(alignment: .leading, spacing: 14) {
                 HStack {
-                    if game.world.track != nil {
-                        GraphicsPicker(mode: game.graphicsMode, select: game.setGraphics)
-                    } else {
-                        Text("RIDE MODE").captionStyle()
-                    }
+                    Text("RIDE MODE").captionStyle()
                     Spacer()
                     Button { game.open(.realLife) } label: {
-                        Label(game.world.track == nil ? "Real Life · 3D" : "Real Life",systemImage:"map.fill").font(.system(size:13,weight:.bold))
+                        Label("Real Life",systemImage:"map.fill").font(.system(size:13,weight:.bold))
                             .foregroundStyle(Paint.mint).padding(.horizontal,9).frame(height:30).tile(game.world.track != nil)
-                    }.buttonStyle(.plain).disabled(!game.preview).help("Choose a GPX route or free roam for Real graphics  ·  I")
+                    }.buttonStyle(.plain).disabled(!game.preview).help("Premade maps, GPX routes and free roam  ·  I")
                     Button { game.open(.worlds) } label: {
                         HStack(spacing: 6) {
                             Image(systemName: "globe.americas.fill").foregroundStyle(RiderKit.color(game.world.accent))
@@ -219,7 +210,9 @@ private struct SetupPane: View {
                             .padding(.horizontal,7).frame(height:30).tile()
                     }.buttonStyle(.plain).help("Road surface, power meter, drag and rolling resistance")
                 }
-                input(.demo, "play.circle.fill", "Simulated power and heart rate.")
+                if game.allowsDemoRides {
+                    input(.demo, "play.circle.fill", "Simulated power and heart rate.")
+                }
                 input(.bluetooth, "antenna.radiowaves.left.and.right", devices.trainerName ?? "Pair your trainer and sensors.")
                 if game.mode == .free && game.preview {
                     freeRideControl

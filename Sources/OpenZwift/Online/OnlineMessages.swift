@@ -38,6 +38,16 @@ struct RealLocation: Decodable, Identifiable, Equatable {
     }
 }
 
+struct CourseLocation: Decodable, Identifiable, Equatable {
+    let id, name: String
+    let distance: Double
+}
+
+struct LiveMapSnapshot: Decodable {
+    let locations: [RealLocation]?
+    let course: [CourseLocation]?
+}
+
 struct OnlineRider: Decodable, Identifiable {
     let id, name: String
     let distance, speed: Double
@@ -46,10 +56,11 @@ struct OnlineRider: Decodable, Identifiable {
     let color: UInt32
     let green, demo: Bool
     var design: String?
+    var voiceID: String?
     var sharedKit: RiderKit?
 
     enum CodingKeys: String, CodingKey {
-        case id, name, distance, speed, watts, rpm, bike, color, green, demo, design
+        case id, name, distance, speed, watts, rpm, bike, color, green, demo, design, voiceID
     }
 
     mutating func resolveDesign(previous: RiderKit?) {
@@ -79,15 +90,21 @@ struct OnlineRider: Decodable, Identifiable {
 
 struct OnlineState: Decodable {
     let count: Int
-    let riders: [OnlineRider]?
+    var riders: [OnlineRider]?
     let green: Bool
     let pace: Double
-    let leader: String
-    let best, last: Double
+    var leader: String
+    var leaderID: String?
+    var best: Double
+    let last: Double
     var designs: Bool?
     var mapAvailable: Bool?
+    var liveMap: Bool?
+    var voiceAvailable: Bool?
     var roamJoin: Bool?
     var locations: [RealLocation]?
+
+    var hasMap: Bool { liveMap == true || mapAvailable == true }
 
     var valid: Bool {
         count >= 1 && (0...24).contains(pace) && leader.count <= 30 &&
@@ -106,7 +123,9 @@ struct OnlineTick: Encodable {
     let paused: Bool
     var design: String?
     var latitude, longitude: Double?
+    var liveMap: Bool?
     var friends: Bool?
+    var voice, voiceToken: Bool?
     var roamBearing: Double?
 
     init(ride: Ride, paused: Bool) {
@@ -125,23 +144,50 @@ struct OnlineTick: Encodable {
     }
 }
 
+struct VoiceTicket: Decodable {
+    let url, token, identity: String
+
+    static func validID(_ value: String) -> Bool {
+        value.utf8.count == 22 && value.allSatisfy {
+            $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-" || $0 == "_")
+        }
+    }
+
+    var valid: Bool {
+        guard Self.validID(identity), (1...4096).contains(token.utf8.count),
+              token.utf8.allSatisfy({ (33...126).contains($0) }),
+              let parts = URLComponents(string: url, encodingInvalidCharacters: false),
+              let host = parts.host, !host.isEmpty, parts.user == nil, parts.password == nil,
+              parts.fragment == nil, parts.query == nil, parts.path.isEmpty || parts.path == "/",
+              parts.port.map({ (1...65535).contains($0) }) ?? true else { return false }
+        return parts.scheme == "wss" ||
+            (parts.scheme == "ws" && ["127.0.0.1", "[::1]", "localhost"].contains(host.lowercased()))
+    }
+}
+
 enum OnlineEvent {
-    case state(OnlineState), cheer(String)
+    case state(OnlineState), map(LiveMapSnapshot), cheer(String, id: String?), voice(VoiceTicket?)
     static func decode(_ data: Data) throws -> OnlineEvent {
         struct Header: Decodable {
             let type: String
-            let name: String?
+            let name, id: String?
         }
         let decoder = JSONDecoder()
         let header = try decoder.decode(Header.self, from: data)
         switch header.type {
+        case "voice":
+            // A broken media configuration must never disconnect the ride.
+            let ticket = try? decoder.decode(VoiceTicket.self, from: data)
+            return .voice(ticket?.valid == true ? ticket : nil)
         case "state":
             let state = try decoder.decode(OnlineState.self, from: data)
             guard state.valid else { throw OnlineError.badResponse }
             return .state(state)
+        case "map":
+            return .map(try decoder.decode(LiveMapSnapshot.self, from: data))
         case "cheer":
             guard let name = header.name, (1...30).contains(name.count) else { throw OnlineError.badResponse }
-            return .cheer(name)
+            return .cheer(name, id: header.id)
         default: throw OnlineError.badResponse
         }
     }

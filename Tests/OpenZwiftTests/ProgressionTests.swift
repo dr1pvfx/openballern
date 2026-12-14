@@ -27,7 +27,7 @@ final class ProgressionTests: XCTestCase {
     func testFreshRiderAndLevelBoundary() {
         let start = progress([])
         XCTAssertEqual(start.level, 1)
-        XCTAssertEqual(start.nextXP, 100)
+        XCTAssertEqual(start.nextLevelDistance, 10_000)
         XCTAssertEqual(start.xp, 0)
         XCTAssertEqual(start.streak, 0)
         XCTAssertEqual(start.badges.count, 24)
@@ -43,8 +43,8 @@ final class ProgressionTests: XCTestCase {
         XCTAssertEqual(first.badgeXP, 20)
         XCTAssertEqual(first.challengeXP, 0)
         XCTAssertEqual(first.level, 2)
-        XCTAssertEqual(first.levelXP, 0)
-        XCTAssertEqual(first.nextXP, 125)
+        XCTAssertEqual(first.fraction(), 0)
+        XCTAssertEqual(first.nextLevelDistance, 22_000)
     }
 
     func testOnlyUniqueEligibleRidesForThisRider() {
@@ -167,7 +167,7 @@ final class ProgressionTests: XCTestCase {
         XCTAssertTrue(result.badges.allSatisfy(\.earned))
         XCTAssertEqual(result.badgeXP, result.badges.reduce(0) { $0 + $1.xp })
         XCTAssertEqual(progress(Array(sessions.reversed()) + sessions), result)
-        XCTAssertGreaterThanOrEqual(result.levelXP, 0)
-        XCTAssertLessThan(result.levelXP, result.nextXP)
+        XCTAssertGreaterThanOrEqual(result.fraction(), 0)
+        XCTAssertLessThan(result.fraction(), 1)
     }
 }

@@ -4,6 +4,7 @@ import SwiftUI
 enum StudioFocus: String, CaseIterable {
     case full = "Full", jersey = "Jersey", head = "Face", frame = "Frame", drive = "Drive",
          crank = "Crank", cassette = "Cassette", hub = "Hub", bars = "Bars", front = "Front", rear = "Rear"
+    static let eyeDistance: Float = 4.3
 
     struct Shot {
         let target: V3
@@ -18,16 +19,43 @@ enum StudioFocus: String, CaseIterable {
 
     /// Use the actual articulated joints, so face and chest stay centred as
     /// the rider's lean and the bike's reach change between club frames.
-    func shot(bikeOnly: Bool, fit: BikeFit, skeleton: [simd_float4x4], angle: Float) -> Shot {
+    func shot(bikeOnly: Bool, fit: BikeFit, skeleton: [simd_float4x4], angle: Float,
+              cosmetics: BikeCosmetics = BikeCosmetics()) -> Shot {
         func point(_ p: V3, joint: Int = 0) -> V3 {
             let v = skeleton[joint] * SIMD4<Float>(p,1)
             return V3(v.x,v.y,v.z)
         }
         switch self {
         case .full:
-            if bikeOnly { return Shot(up*0.51,1.02,0.64,0.13) }
-            let center = max(0.76, (point(.zero, joint:11).y + 0.16)*0.5)
-            return Shot(up*center,1.03,center+0.20,0.17)
+            let base: Shot
+            if bikeOnly {
+                base = Shot(up*0.51,1.02,0.64,0.13)
+            } else {
+                let center = max(0.76, (point(.zero, joint:11).y + 0.16)*0.5)
+                base = Shot(up*center,1.03,center+0.20,0.17)
+            }
+            let accessories = cosmetics.previewPoints(fit).map { point($0) }
+            guard !accessories.isEmpty else { return base }
+            let above = V3(0,cos(base.pitch),-sin(base.pitch))
+            let back = cross(east,above)
+            let projectedY = dot(base.target, above)
+            var left = -base.halfWidth, right = base.halfWidth
+            var bottom = projectedY-base.halfHeight, top = projectedY+base.halfHeight
+            for p in accessories {
+                left = min(left, p.x-0.18)
+                right = max(right, p.x+0.18)
+                bottom = min(bottom, dot(p,above)-0.18)
+                top = max(top, dot(p,above)+0.18)
+            }
+            let target = base.target + east*((left+right)*0.5) + above*((bottom+top)*0.5-projectedY)
+            var width = (right-left)*0.5, height = (top-bottom)*0.5
+            for p in accessories {
+                let offset = p-target
+                let scale = Self.eyeDistance/(Self.eyeDistance-dot(offset,back))
+                width = max(width, abs(offset.x)*scale+0.18)
+                height = max(height, abs(dot(offset,above))*scale+0.18)
+            }
+            return Shot(target,width,height,base.pitch)
         case .head: return Shot(point(up*0.025,joint:11),0.25,0.245,0.04)
         case .jersey: return Shot(point(up*0.385+south*0.04,joint:1),0.47,0.50,0.12+0.65*cos(angle))
         case .frame: return Shot(point((fit.crank+fit.head)*0.5+up*0.025),0.68,0.52,0.10)

@@ -159,9 +159,11 @@ struct SocialRideDetail: View {
 
     @ViewBuilder private var inputs: some View {
         if game.preview {
-            Picker("Input", selection: $game.source) {
-                ForEach(RideInput.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-            }.pickerStyle(.segmented).disabled(join.waiting != nil)
+            if game.allowsDemoRides {
+                Picker("Input", selection: $game.source) {
+                    ForEach(RideInput.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                }.pickerStyle(.segmented).disabled(join.waiting != nil)
+            }
             HStack {
                 Text(game.mode.rawValue).fontWeight(.bold)
                 Spacer()

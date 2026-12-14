@@ -8,15 +8,45 @@ struct RideWeather: Equatable, Sendable {
     let temperature, pressure, precipitation, clouds, wind, from: Double
     let code: Int
     let daylight: Bool
+    var interval: Double = 900
 
     var snow: Bool { (71...77).contains(code) || (85...86).contains(code) }
-    var wetRollingResistance: Double { precipitation > 0 ? (snow ? 0.003 : 0.0007) : 0 }
+    /// Open-Meteo reports an accumulation over the sample interval.
+    var millimetersPerHour: Double { precipitation * 3600 / interval }
+
+    /// Keep a trace visible when the weather code precedes the first
+    /// measurable accumulation. Saturate the game response at 12 mm/h.
+    var precipitationIntensity: Double {
+        let trace = 0.08
+        if precipitation > 0 {
+            return max(trace, min(1, sqrt(millimetersPerHour / 12)))
+        }
+        switch code {
+        case 51, 53, 55, 56, 57, 61, 63, 65, 66, 67, 80, 81, 82: return trace
+        default: return snow ? trace : 0
+        }
+    }
+
+    /// Extra Crr for water displacement. This is a simulation tuning
+    /// curve, applied once by RoadLoad on top of the selected tyre. Keep
+    /// rain below the snow threshold used for cornering grip in RoadBends.
+    var wetRollingResistance: Double {
+        let intensity = precipitationIntensity
+        guard intensity > 0 else { return 0 }
+        return snow ? 0.003 : 0.00055 + 0.00155 * intensity
+    }
+
+    // Only the original, small offset for measured precipitation reaches
+    // the trainer. The virtual speed curve never changes the hardware load.
+    fileprivate var trainerWetOffset: Double {
+        precipitation > 0 ? (snow ? 0.003 : 0.0007) : 0
+    }
     var density: Double { min(1.55,max(0.55,pressure * 100 / (287.05 * (temperature + 273.15)))) }
     var symbol: String {
         if code >= 95 { return "cloud.bolt.rain.fill" }
         if snow { return "cloud.snow.fill" }
         if code == 45 || code == 48 { return "cloud.fog.fill" }
-        if precipitation > 0 || code >= 51 { return "cloud.rain.fill" }
+        if precipitationIntensity > 0 { return "cloud.rain.fill" }
         if clouds >= 70 { return "cloud.fill" }
         if clouds >= 25 { return daylight ? "cloud.sun.fill" : "cloud.moon.fill" }
         return daylight ? "sun.max.fill" : "moon.stars.fill"
@@ -41,6 +71,7 @@ struct RideWeather: Equatable, Sendable {
             let time, temperature_2m, surface_pressure, precipitation, cloud_cover: Double
             let wind_speed_10m, wind_direction_10m: Double
             let weather_code, is_day: Int
+            let interval: Double?
         }
         let current: Sample
     }
@@ -48,13 +79,15 @@ struct RideWeather: Equatable, Sendable {
     static func decode(_ data: Data, now: Date = Date()) throws -> Self {
         let d = try JSONDecoder().decode(Response.self,from:data).current
         let date = Date(timeIntervalSince1970:d.time)
-        guard (-900...3600).contains(now.timeIntervalSince(date)),
+        let interval = d.interval ?? 900
+        guard (1...3600).contains(interval), (-900...3600).contains(now.timeIntervalSince(date)),
               (-95...65).contains(d.temperature_2m), (250...1100).contains(d.surface_pressure),
               (0...100).contains(d.cloud_cover), (0...360).contains(d.wind_direction_10m),
               (0...80).contains(d.wind_speed_10m), (0...500).contains(d.precipitation),
               (0...99).contains(d.weather_code), (0...1).contains(d.is_day) else { throw URLError(.cannotParseResponse) }
         return .init(time:date,temperature:d.temperature_2m,pressure:d.surface_pressure,precipitation:d.precipitation,
-                     clouds:d.cloud_cover,wind:d.wind_speed_10m,from:d.wind_direction_10m,code:d.weather_code,daylight:d.is_day == 1)
+                     clouds:d.cloud_cover,wind:d.wind_speed_10m,from:d.wind_direction_10m,code:d.weather_code,daylight:d.is_day == 1,
+                     interval:interval)
     }
 
     static func fetch(_ point: GeoPoint) async throws -> Self {
@@ -136,13 +169,20 @@ extension Ride {
     }
 
     var simulationGrade: Double {
-        guard world.track != nil else { return grade }
-        let slope = min(18,max(-18,roam?.pose.grade ?? world.grade(at:routeDistance)))
-        guard let weather, gear > 1, target == nil, !mode.isTest else { return slope }
-        let still = 0.5 * 1.225 * 0.32 * speed * speed
-        let delta = (trainerAirResistance(at:speed)-still) / ((rider.weight+9)*9.80665)
-        // Only a limited equivalent change enters the existing gear and
-        // load ramp. The route profile and recorded grade stay geographic.
-        return slope + min(2.5,max(-2.5,100*(delta+weather.wetRollingResistance)))
+        let slope = world.track == nil ? grade : min(18,max(-18,roam?.pose.grade ?? world.grade(at:routeDistance)))
+        guard gear > 1, target == nil, !mode.isTest else { return slope }
+        var offset = 0.0
+        if let weather, world.track != nil {
+            let still = 0.5 * 1.225 * 0.32 * speed * speed
+            let delta = (trainerAirResistance(at:speed)-still) / ((rider.weight+9)*9.80665)
+            offset = 100 * (delta + weather.trainerWetOffset)
+        }
+        if speed > 0, let lost = windbreakWatts {
+            // Convert extra wheel force to an equivalent grade for FTMS.
+            offset += 100 * lost / (speed * physics.mass * 9.80665)
+        }
+        // Only a limited equivalent change enters the gear and load ramp.
+        // The route profile and recorded grade stay geographic.
+        return slope + min(2.5, max(-2.5, offset))
     }
 }

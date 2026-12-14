@@ -7,7 +7,7 @@ struct FriendSharing: View {
 
     private var roaming: Bool { world.track?.isRoaming == true }
     private var available: Bool {
-        !roaming || (!online.room.isEmpty && online.shareLocation &&
+        !roaming || (!online.room.isEmpty &&
             (!online.riding || online.state?.roamJoin == true))
     }
 

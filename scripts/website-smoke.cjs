@@ -43,13 +43,18 @@ async function checkLanding(browser, width, height, mobile) {
   await checkImage(page, "#scene", "azure.png");
   assert.equal(await page.locator("#course-name").textContent(), "Azure Coast");
   assert(await page.locator('header a[href="/signup"]').isVisible());
+  const connections = page.locator('#sections a[href="/connections"]');
+  assert.equal(await page.locator('#setup a[href="/connections"]').count(), 1);
   if (mobile) {
     const menu = page.getByRole("button", { name: "Main menu" });
     await menu.tap();
     assert(await page.locator("#sections").isVisible());
+    assert(await connections.isVisible());
     await checkWidth(page, width);
     await page.keyboard.press("Escape");
     assert.equal(await menu.getAttribute("aria-expanded"), "false");
+  } else {
+    assert(await connections.isVisible());
   }
 
   const next = page.getByRole("button", { name: "Next world preview" });
@@ -114,6 +119,7 @@ async function checkLanding(browser, width, height, mobile) {
   try {
     await checkLanding(browser, 320, 720, true);
     await checkLanding(browser, 390, 844, true);
+    await checkLanding(browser, 921, 900, false);
     await checkLanding(browser, 1440, 900, false);
   } finally {
     await browser.close();
