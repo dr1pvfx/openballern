@@ -39,7 +39,10 @@ struct SetupPanel: View {
                     .popover(isPresented: $editingFTP, arrowEdge: .bottom) {
                         FTPEntry(game: game).id(game.library.active).preferredColorScheme(.dark)
                     }
-                IconButton(icon: "xmark", label: "Close  ·  Esc", size: 32) { game.close() }.padding(.leading, 4)
+                if !game.preview || game.allowsDemoRides || game.panel != .setup {
+                    let label = game.preview && !game.allowsDemoRides ? "Back to ride setup  ·  Esc" : "Close  ·  Esc"
+                    IconButton(icon: "xmark", label: label, size: 32) { game.close() }.padding(.leading, 4)
+                }
             }
             HStack(spacing: 6) {
                 ForEach(Panel.allCases.filter { ![.career,.worlds,.online,.realLife,.speed].contains($0) }, id: \.self) { page in
@@ -85,7 +88,7 @@ struct SetupPanel: View {
                     Spacer()
                     Button("Back to ride") { game.close() }.buttonStyle(Press(accent: true))
                 } else if game.panel != .setup {
-                    Text("Esc  ·  Back to demo").foregroundStyle(Paint.dim)
+                    if game.allowsDemoRides { Text("Esc  ·  Back to demo").foregroundStyle(Paint.dim) }
                     Spacer()
                     Button("Ride setup") { game.panel = .setup }.buttonStyle(Press())
                 } else {
@@ -204,7 +207,9 @@ private struct SetupPane: View {
                             .padding(.horizontal,7).frame(height:30).tile()
                     }.buttonStyle(.plain).help("Road surface, power meter, drag and rolling resistance")
                 }
-                input(.demo, "play.circle.fill", "Simulated power and heart rate.")
+                if game.allowsDemoRides {
+                    input(.demo, "play.circle.fill", "Simulated power and heart rate.")
+                }
                 input(.bluetooth, "antenna.radiowaves.left.and.right", devices.trainerName ?? "Pair your trainer and sensors.")
                 if game.mode == .free && game.preview {
                     freeRideControl

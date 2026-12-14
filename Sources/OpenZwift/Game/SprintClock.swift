@@ -2,7 +2,7 @@ import Foundation
 
 /// Crossings are interpolated within the simulation step. Pausing mid-segment
 /// forfeits this lap's attempt, including a pause during a workout.
-struct SprintClock {
+struct SprintClock: Codable {
     private(set) var startedAt: Double?
     private(set) var finishedAt: Double?
     private(set) var last: Double?
