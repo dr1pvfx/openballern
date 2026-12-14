@@ -211,8 +211,10 @@ enum OpenballernApp {
                 try capture(name)
                 game.interactWithTraffic(item.id)
                 ride = game.ride
-                while ride.traffic.parked?.impactAge == nil && ride.elapsed < 100 {
-                    ride.advance(seconds:0.05,sample:sample)
+                // Resolve contact before the small mirror can fly clear of the toe.
+                while let object = ride.traffic.parked, object.impactAge == nil, ride.elapsed < 100 {
+                    let until = (object.gap - object.contact) / max(ride.speed,1)
+                    ride.advance(seconds:min(0.05,max(0.001,until)),sample:sample)
                 }
                 game.showPreviewRide(ride)
                 try capture(name + "-Contact")

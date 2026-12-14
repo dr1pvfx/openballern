@@ -93,6 +93,7 @@ final class DraftingTests: XCTestCase {
             func pose() -> [simd_float4x4] {
                 Cyclist.skeleton(matrix_identity_float4x4,phase:0,roll:0,activity:1,roadside:RoadsideGesture(object))
             }
+            object.gap = object.contact
             let resting = pose()
             object.arm()
             let action = pose()
@@ -103,6 +104,36 @@ final class DraftingTests: XCTestCase {
             object.advance(0.5,speed:10,meters:5)
             XCTAssertEqual(pose()[moved].columns.3,resting[moved].columns.3)
         }
+    }
+
+    func testOnlyTheNearMirrorDetachesAtToeContact() throws {
+        let car = TrafficCar(body:.hatch,paint:0xff7813)
+        let parked = car.mesh(parked:true).vertices
+        let moving = car.mesh().vertices
+        XCTAssertEqual(parked.count,moving.count)
+        let mirror = parked.filter { $0.normal.w == 9 }
+        XCTAssertTrue(mirror.contains { $0.rgb == car.paint })
+        XCTAssertTrue(mirror.contains { $0.rgb == 0x92acbc })
+        XCTAssertTrue(mirror.allSatisfy { distance(V3($0.x,$0.y,$0.z),car.driverMirror) < 0.26 })
+        XCTAssertTrue(zip(parked,moving).allSatisfy { a,b in
+            a.x == b.x && a.y == b.y && a.z == b.z && a.rgb == b.rgb &&
+                (a.normal.w == b.normal.w || (a.normal.w == 9 && b.normal.w == 4))
+        })
+
+        var item = ParkedTraffic(id:1,kind:.car(car),gap:0,speed:10)
+        item.arm()
+        XCTAssertNil(item.impactAge)
+        item.advance(-item.contact/10,speed:10,meters:-item.contact)
+        XCTAssertEqual(try XCTUnwrap(item.impactAge),0,accuracy:1e-6)
+        let rider = Cyclist.skeleton(matrix_identity_float4x4,phase:0,roll:0,activity:0,roadside:RoadsideGesture(item))
+        let toe = rider[7].point(V3(-0.01,0.034,-0.098))
+        let target = car.driverMirror + V3(ParkedTraffic.carLane-Float(Drafting.lane),0.008,-Float(item.gap))
+        XCTAssertLessThan(distance(toe,target),0.11)
+        item.advance(0.2,speed:10,meters:2)
+        let joints = item.joints(world:.azure,meters:100)
+        let position = (joints[4].inverse * joints[9]).point(car.driverMirror)
+        XCTAssertGreaterThan(position.y,car.driverMirror.y+0.4)
+        XCTAssertLessThan(position.z,car.driverMirror.z-2)
     }
 
     @MainActor

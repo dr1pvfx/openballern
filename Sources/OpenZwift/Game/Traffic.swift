@@ -93,7 +93,12 @@ struct ParkedTraffic: Equatable {
     var canAct: Bool { !armed && (-1...reach).contains(gap) }
     private(set) var speed: Double
     var reach: Double { min(35, max(9, speed * 1.8)) }
-    static let contact = 0.25
+    // The mirror is forward of the car centre. Wait until it is level
+    // with the outstretched foot before triggering the kick.
+    var contact: Double {
+        if case .car(let car) = kind { return Double(car.driverMirror.z) + 0.30 }
+        return 0.25
+    }
 
     init(id: Int, kind: Kind, gap: Double, speed: Double) {
         self.id = id
@@ -105,16 +110,16 @@ struct ParkedTraffic: Equatable {
     mutating func arm() {
         guard canAct else { return }
         armed = true
-        if gap <= Self.contact { impactAge = 0; impactSpeed = speed }
+        if gap <= contact { impactAge = 0; impactSpeed = speed }
     }
 
     mutating func advance(_ dt: Double, speed: Double, meters: Double) {
         gap -= meters
         self.speed = speed
         if let age = impactAge { impactAge = age + dt }
-        else if armed && gap <= Self.contact {
+        else if armed && gap <= contact {
             impactSpeed = speed
-            impactAge = dt * min(1, (Self.contact-gap)/max(meters,0.001))
+            impactAge = dt * min(1, (contact-gap)/max(meters,0.001))
         }
     }
 }
