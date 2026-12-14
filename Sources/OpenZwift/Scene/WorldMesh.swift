@@ -42,6 +42,8 @@ struct WorldMesh {
     var vertices = [WorldVertex]()
     var photogrammetry = [PhotogrammetrySurface]()
     var joint: Int8 = 0
+    // Opt into denser analytic sweeps only for the local ULTRA rider.
+    var closeUp = false
 
     mutating func face(_ a: V3, _ b: V3, _ c: V3, _ tint: UInt32, _ hint: V3 = up) {
         var n = cross(b - a, c - a)
@@ -82,6 +84,7 @@ struct WorldMesh {
     /// Ring sweep around a span. Stations are (distance fraction, width, depth).
     mutating func solid(_ a: V3, _ b: V3, _ color: UInt32, _ stations: [V3],
                         n: Int = 8, right: V3 = east) {
+        let n = closeUp ? min(64, n * 3) : n
         let t = normalize(b - a)
         let z = normalize(cross(abs(dot(t, right)) > 0.99 ? south : right, t))
         let x = cross(t, z)
@@ -114,6 +117,7 @@ struct WorldMesh {
     }
 
     mutating func ball(_ center: V3, _ radii: V3, _ color: UInt32, n: Int = 7, rings: Int = 4) {
+        let rings = closeUp ? rings * 2 : rings
         var profile = [V3.zero]
         for i in 1..<rings {
             let t = Float(i) / Float(rings) * .pi

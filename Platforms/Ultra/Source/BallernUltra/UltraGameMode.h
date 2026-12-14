@@ -6,6 +6,7 @@
 #include "UltraGameMode.generated.h"
 
 class ACameraActor;
+class ARideStage;
 
 UCLASS()
 class AUltraHUD : public AHUD
@@ -15,6 +16,7 @@ class AUltraHUD : public AHUD
 public:
     virtual void DrawHUD() override;
     float Kph = 0, Grade = 0, Watts = 0, Cadence = 0;
+    FString Credit;
 };
 
 UCLASS()
@@ -32,6 +34,8 @@ private:
     TObjectPtr<ACameraActor> Camera;
     UPROPERTY()
     TObjectPtr<AActor> LandscapeRoot;
+    UPROPERTY()
+    TObjectPtr<ARideStage> Stage;
     TArray<FVector> Road;
     double Anchor = -1;
     double Distance = 0;
@@ -40,6 +44,10 @@ private:
     bool bSmoke = false;
     bool bStream = false;
     int32 CaptureFrames = 0;
+    uint32 View = 0;
+    bool bPortrait = false;
+    bool bSurvey = false;
+    bool bSurveyReady = false;
 
     void Rebuild();
     void MoveCamera(double Along);

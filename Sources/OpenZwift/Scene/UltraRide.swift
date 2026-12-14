@@ -1,6 +1,7 @@
 #if DEBUG || OPENBALLERN_ULTRA
 import Foundation
 import Darwin
+import simd
 
 /// A self-contained, droppable picture of one fixed-course ride. Coordinates are
 /// in metres relative to the course origin. No geographic fixes or profile IDs.
@@ -10,7 +11,8 @@ struct UltraRoad {
     private var start = -Double.infinity
     private var geometry = [Float]()
 
-    mutating func packet(_ ride: Ride, moving: Bool) -> Data? {
+    mutating func packet(_ ride: Ride, moving: Bool, phase: Double = 0, rpm: Double? = nil,
+                         camera: Int = 0, rig: UInt32 = 0, page: UInt32 = 0) -> Data? {
         guard ride.roam == nil, (0...10_000_000).contains(ride.routeDistance),
               ride.speed.isFinite, ride.grade.isFinite else { return nil }
         let course = ride.world
@@ -34,14 +36,44 @@ struct UltraRoad {
             world = course
         }
 
-        // OBU1 uses little-endian binary32 words on both supported architectures.
+        // OBU2 uses little-endian words on both supported architectures.
         // Keep the entire datagram below Darwin's default 2 KiB local limit.
-        var data = Data("OBU1".utf8)
+        var data = Data("OBU2".utf8)
+        let cadence = moving ? rpm ?? Double(ride.rpm ?? 0) : 0
         let header = [Float(start), Float(ride.routeDistance), moving ? Float(ride.speed) : 0,
-                      Float(ride.grade), Float(ride.watts), Float(ride.rpm ?? 0)]
-        guard header.allSatisfy(\.isFinite) else { return nil }
+                      Float(ride.grade), Float(ride.watts), Float(cadence)]
+        guard header.allSatisfy(\.isFinite), phase.isFinite, ride.elapsed.isFinite else { return nil }
         header.withUnsafeBytes { data.append(contentsOf: $0) }
         geometry.withUnsafeBytes { data.append(contentsOf: $0) }
+        [rig, page, UInt32(clamping: camera)].withUnsafeBytes { data.append(contentsOf: $0) }
+
+        // Use the host's contact solver, including custom body dimensions, freewheel,
+        // chain, cleats and breath. Only the local transforms cross the boundary.
+        let model = (ride.rider.kit ?? .standard).model
+        let r = course.sample(header[1])
+        let bend = dot(course.sample(header[1] + 5).forward, r.right) / 5
+        let lean = min(0.23, max(-0.23, bend * header[2] * header[2] / 9.81))
+        var joints = Cyclist.skeleton(spin(-lean, south), phase: Float(phase),
+            roll: Float(ride.routeDistance / Double(model.fit.wheelRadius)),
+            activity: min(1.6, header[5]/90), model: model,
+            effort: header[4] / Float(max(1, ride.rider.ftp)), body: ride.rider.body,
+            time: Float(ride.elapsed), gaze: -min(0.19, max(-0.19, bend * header[2] * 0.7)))
+        // Frames without an exposed chain have no drive links. Preserve the
+        // fixed packet layout without changing any of the contact joints.
+        if joints.count == 23 { joints += Array(repeating: joints[0], count: 9) }
+        guard joints.count == 32 else { return nil }
+        var packed = [Int16]()
+        packed.reserveCapacity(224)
+        for joint in joints {
+            let p = joint.columns.3 * 10_000
+            let q = simd_normalize(simd_quatf(joint)).vector * 32_767
+            // Reflection changes the sign of a quaternion's axial vector.
+            for n in [-p.z, p.x, p.y, q.z, -q.x, -q.y, q.w] {
+                guard n.isFinite, abs(n) <= 32_767.5 else { return nil }
+                packed.append(Int16(clamping: Int(n.rounded())))
+            }
+        }
+        packed.withUnsafeBytes { data.append(contentsOf: $0) }
         return data
     }
 }
@@ -80,14 +112,12 @@ import AppKit
 
 #if DEBUG
 func ultraEditor() -> Process? {
-    let env = ProcessInfo.processInfo.environment
-    guard let editor = env["OPENBALLERN_ULTRA_EDITOR"],
-          let project = env["OPENBALLERN_ULTRA_PROJECT"] else { return nil }
+    guard let editor = ultraSetting("EDITOR"), let project = ultraSetting("PROJECT") else { return nil }
     let renderer = Process()
     renderer.executableURL = URL(fileURLWithPath: editor)
     renderer.arguments = [project, "-game", "-windowed", "-ResX=1280", "-ResY=720",
                           "-NoSplash", "-NoSound", "-NoLiveCoding", "-UltraStream"]
-    if let cache = env["OPENBALLERN_ULTRA_CACHE"], !cache.isEmpty {
+    if let cache = ultraSetting("CACHE") {
         renderer.arguments?.append("-ZenDataPath=\(cache)")
     }
     return renderer
@@ -118,26 +148,35 @@ enum UltraDisplay {
         }
         do {
             let channel = try UltraChannel()
+            let stream = try UltraStream(renderer)
             renderer.standardInput = channel.input
             try renderer.run()
             try? channel.input.close()
+            // The camera window can fully occlude the host. Keep its sensor,
+            // simulation and pose clocks responsive while Unreal is in front.
+            let activity = ProcessInfo.processInfo.beginActivity(options: .userInitiatedAllowingIdleSystemSleep,
+                                                                 reason: "Drive the ULTRA ride view")
+            let directory = stream.directory
             let observer = NotificationCenter.default.addObserver(
                 forName: NSApplication.willTerminateNotification, object: nil, queue: .main
             ) { _ in
                 if renderer.isRunning { renderer.terminate() }
+                // NSApplication termination can bypass actor deinitialization.
+                try? FileManager.default.removeItem(at: directory)
             }
             let scene = game.scene
             let originallyHidden = scene?.isHidden ?? false
             defer {
                 scene?.isHidden = originallyHidden
                 NotificationCenter.default.removeObserver(observer)
+                ProcessInfo.processInfo.endActivity(activity)
                 if renderer.isRunning { renderer.terminate() }
             }
-            var road = UltraRoad()
             var lastFrame = -Double.infinity
             while renderer.isRunning && !Task.isCancelled {
                 let riding = game.active && !game.preview
-                if let packet = road.packet(game.ride, moving: riding) {
+                if let packet = stream.frame(game, moving: riding) {
+                    stream.reportIssue(to: game)
                     channel.publish(packet)
                     let now = ProcessInfo.processInfo.systemUptime
                     if channel.acknowledged() { lastFrame = now }
