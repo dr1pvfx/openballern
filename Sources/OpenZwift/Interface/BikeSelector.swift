@@ -79,7 +79,8 @@ struct BikeSelector: View {
                 Text(draft.bikeName).font(.system(size: 18, weight: .heavy, design: .rounded))
                 Text(detail).font(.system(size: 12, weight: .medium)).foregroundStyle(Paint.dim)
                 HStack(spacing: 10) {
-                    Text(String(format: "%.1f kg", physics.mass))
+                    Text(String(format: "%.2f kg build", physics.mass))
+                        .help("Estimated loaded bike before manual calibration. System weight includes your rider and any weight override.")
                     if let requiredLevel {
                         if requiredLevel > level {
                             let remaining = max(0, Progression.distanceRequired(for: requiredLevel) - distance)
@@ -92,8 +93,7 @@ struct BikeSelector: View {
                 }.font(.system(size: 11, weight: .semibold))
             }.lineLimit(1).minimumScaleFactor(0.82)
             Spacer(minLength: 0)
-            Button("Restore stock") { draft.restoreStockBike() }
-                .buttonStyle(Press(small: true)).disabled(draft.stockBike)
+            restoreStock
         }.padding(9).tile()
     }
 
@@ -147,16 +147,21 @@ struct BikeSelector: View {
             .id(id)
     }
 
+    private var restoreStock: some View {
+        Button("Restore stock") { draft.restoreStockBike() }
+            .buttonStyle(Press(small: true)).disabled(draft.stockBike)
+            .help("Restore this bike’s original parts and finishes. Your rider measurements and speed settings stay the same.")
+    }
+
     private var customFrame: some View {
         VStack(alignment: .leading, spacing: 13) {
             Text("All parts available from level 1").font(.headline).foregroundStyle(Paint.mint)
-            Text("Choose a frame, then build it in Wheels, Drive, Cockpit and Gear. Your rides still earn catalogue rewards.")
+            Text("Choose a frame, then build it in Wheels, Drivetrain, Cockpit and Luggage & gear. Your rides still earn catalogue rewards.")
                 .font(.system(size: 12)).foregroundStyle(Paint.dim).fixedSize(horizontal: false, vertical: true)
             Picker("Frame shape", selection: Binding(get: { draft.model }, set: { draft.select($0) })) {
                 ForEach(ClubBike.allCases) { model in Text(model.builderName).tag(model) }
-            }
-            Button("Restore stock") { draft.restoreStockBike() }
-                .buttonStyle(Press(small: true)).disabled(draft.stockBike)
+            }.help("The frame sets stock weight, wheels and drivetrain. Switching frames restores stock parts.")
+            restoreStock
         }.padding(13).frame(maxWidth: .infinity, alignment: .leading).tile()
     }
 }

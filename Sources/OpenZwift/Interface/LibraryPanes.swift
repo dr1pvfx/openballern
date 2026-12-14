@@ -46,8 +46,13 @@ struct Profiles: View {
                 }.help("Start with half-hour rides. Adjust in five-minute steps under Career → Missions.")
                 FTPEstimateMenu(text:$ftpText, weight:measurements.kg)
                 Label("Local until you send your profile.", systemImage: "lock.fill").font(.caption).foregroundStyle(Paint.dim)
-                Text("FTP sets power zones. Weight affects climbing speed. Preview your fit in Garage → Rider.")
-                    .font(.system(size: 12)).lineSpacing(2).foregroundStyle(Paint.dim).fixedSize(horizontal: false, vertical: true)
+                if let preview = RideSetupPreview(draft, source: game.source, body: measurements) {
+                    HStack {
+                        Text(String(format: "System %.2f kg", preview.model.mass)).help(preview.weightHelp)
+                        Spacer()
+                        Text(String(format: "CdA %.4f m²", preview.stillAirCdA)).help(preview.dragHelp)
+                    }.digits(13).foregroundStyle(Paint.mint)
+                }
             }.frame(width: 264)
             VStack(alignment: .leading, spacing: 10) {
                 HStack(spacing: 12) {
@@ -72,6 +77,7 @@ struct Profiles: View {
                         Text("Use a name up to 30 characters.").foregroundStyle(Paint.gold)
                     } else if let watts, let kg = measurements.kg {
                         Text(FTPValue.relative(watts, kg: kg)).digits(18).foregroundStyle(Paint.mint)
+                            .help("FTP divided by rider weight. The bike counts toward system weight only.")
                     }
                     Spacer()
                     Button("Save and use") {

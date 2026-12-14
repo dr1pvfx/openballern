@@ -3,6 +3,7 @@ import SwiftUI
 struct BikeCatalogueControls: View {
     @Binding var kit: RiderKit
     let level: Int
+    let model: SpeedModel?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -23,14 +24,13 @@ struct BikeCatalogueControls: View {
                     Text(cm == 0 ? "Off" : "\(cm) cm").tag(cm)
                 }
             }
-            if kit.wears(.windbreak) {
-                let speed = 35.0 / 3.6
-                let road = RoadLoad(mass: 80, rotatingMass: 0, grade: 0, cda: 0, crr: 0,
-                                    air: .standard, windbreakCda: kit.windbreak.dragArea)
-                Text(String(format: "Est. %.0f W lost at 35 km/h in calm air", road.windbreakWatts(at: speed)))
+            .help("A larger canopy adds more drag. It collapses when a tailwind overtakes you.")
+            if let model, model.windbreak.diameter > 0 {
+                let extra = model.load(grade: 0).windbreakWatts(at: 35.0 / 3.6)
+                Text(String(format: "Adds %.0f W of drag at 35 km/h in calm air", extra))
                     .font(.system(size: 13, weight: .semibold)).foregroundStyle(Paint.gold)
             }
-            Text("The canopy adds drag as the wind and your speed change. Equip it in the garage before starting a ride.")
+            Text("The drag area includes the open canopy in calm air. Its pull changes with your speed and the wind.")
                 .font(.system(size: 12)).foregroundStyle(Paint.dim).fixedSize(horizontal: false, vertical: true)
         }.padding(13).tile()
     }
@@ -40,6 +40,7 @@ struct BikeCatalogueControls: View {
             Toggle(isOn: Binding(get: { kit.wears(extra) }, set: { set(key, to: $0 ? "Equipped" : "") })) {
                 Label(extra.name, systemImage: icon).font(.system(size: 13, weight: .semibold))
             }.toggleStyle(.switch).controlSize(.small)
+            .help("Reduces estimated drag area. A manual CdA already includes your kit.")
             Spacer()
             requirement(extra)
         }

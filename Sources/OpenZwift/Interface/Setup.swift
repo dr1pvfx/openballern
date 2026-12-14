@@ -1,5 +1,34 @@
 import SwiftUI
 
+private extension Panel {
+    static let setupTabs: [Panel] = [.setup, .speed, .devices, .riders, .workouts, .coach, .friends, .history]
+
+    var setupHelp: String {
+        switch self {
+        case .setup: "Pick a route, ride mode and power source."
+        case .speed: "Compare position, weight, drag and tyre resistance for your next ride."
+        case .devices: "Pair sensors and set up trainer control."
+        case .riders: "Switch profiles or edit measurements, FTP and weekly goals."
+        case .workouts: "Create and edit interval workouts."
+        case .coach: "Set up coaching during rides."
+        case .friends: "Manage friends and plan rides together."
+        case .history: "Review and export saved rides."
+        default: rawValue
+        }
+    }
+}
+
+private extension Mode {
+    var setupHelp: String {
+        switch self {
+        case .free: "Shift through virtual gears or set a steady power target."
+        case .workout: "Follow timed intervals. ERG adjusts trainer resistance to hold each power target."
+        case .ramp: "Estimate FTP with progressively harder steps."
+        case .twenty: "Estimate FTP from a self-paced 20-minute effort after a warm-up."
+        }
+    }
+}
+
 struct SetupPanel: View {
     @ObservedObject var game: Game
     @ObservedObject var devices: BikeDevices
@@ -45,23 +74,25 @@ struct SetupPanel: View {
                 }
             }
             HStack(spacing: 6) {
-                ForEach(Panel.allCases.filter { ![.welcome,.career,.worlds,.online,.realLife,.speed].contains($0) }, id: \.self) { page in
+                ForEach(Panel.setupTabs, id: \.self) { page in
                     Button {
                         game.panel = page
                     } label: {
                         HStack(spacing: 5) {
                             Image(systemName: page.icon)
-                            Text(page.rawValue)
+                            Text(page == .speed ? "Speed" : page.rawValue)
                         }
                             .font(.system(size: 13, weight: .bold)).lineLimit(1).minimumScaleFactor(0.85)
-                            .frame(maxWidth: .infinity).frame(height: 39)
+                            .frame(minWidth: page == .setup ? 110 : page == .coach ? 100 : nil, maxWidth: .infinity)
+                            .frame(height: 39)
                             .foregroundStyle(game.panel == page ? .white : Paint.dim).tile(game.panel == page)
                             .overlay(alignment: .topTrailing) {
                                 if page == .friends, game.panel != .friends {
                                     FriendsBadge(online: game.online).padding(5)
                                 }
                             }
-                    }.buttonStyle(.plain)
+                    }.buttonStyle(.plain).help(page.setupHelp)
+                        .accessibilityAddTraits(game.panel == page ? .isSelected : [])
                 }
             }
             Group {
@@ -161,7 +192,8 @@ private struct SetupPane: View {
                         } label: {
                             Text(mode.rawValue).font(.system(size: 13, weight: .bold))
                                 .frame(maxWidth: .infinity).frame(height: 43).tile(mode == game.mode)
-                        }.buttonStyle(.plain)
+                        }.buttonStyle(.plain).help(mode.setupHelp)
+                            .accessibilityAddTraits(game.mode == mode ? .isSelected : [])
                     }
                 }
                 if game.mode == .free, let track = game.world.track {
@@ -210,11 +242,7 @@ private struct SetupPane: View {
                     Text("RIDE INPUT").captionStyle()
                     Spacer(minLength:0)
                     BikeSoundButton(audio:game.bikeAudio,compact:true)
-                    Button { game.panel = .speed } label: {
-                        Label("Speed model", systemImage:"speedometer")
-                            .font(.system(size:13,weight:.bold)).foregroundStyle(Paint.mint)
-                            .padding(.horizontal,7).frame(height:30).tile()
-                    }.buttonStyle(.plain).help("Road surface, power meter, drag and rolling resistance")
+                        .help("Adjust freehub, drivetrain, tyre and wind sounds.")
                 }
                 if game.allowsDemoRides {
                     input(.demo, "play.circle.fill", "Simulated power and heart rate.")
@@ -244,6 +272,7 @@ private struct SetupPane: View {
                             Text("Standard").tag(1.0)
                             Text("Strong").tag(1.25)
                         }.frame(width: 230)
+                        .help("Changes how virtual gears feel on the trainer. Speed still follows your measured power.")
                     }
                     Button("Manage devices") { game.open(.devices) }.buttonStyle(Press(small: true))
                 case .demo:
@@ -295,6 +324,9 @@ private struct SetupPane: View {
                 }
             }.padding(.horizontal, 12).frame(height: 62).tile(game.source == source)
         }.buttonStyle(.plain)
+            .help(source == .demo ? "Simulate power at the pedals without recording a ride." :
+                  "Use live power from a paired device. Choose where power is measured under Speed.")
+            .accessibilityAddTraits(game.source == source ? .isSelected : [])
     }
 
     var workoutChooser: some View {
