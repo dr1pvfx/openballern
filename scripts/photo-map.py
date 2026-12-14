@@ -25,6 +25,7 @@ CREDIT = ('Freie und Hansestadt Hamburg, Landesbetrieb Geoinformation und Vermes
 ROOT = '3Dtiles_reduziert-aufgeloest/tileset_reduziert-aufgeloest.json'
 GRID = 1 << 18
 MAX_CELLS = 8192
+MAX_SEARCH_CELLS = 65536
 MIB = 1024 * 1024
 
 
@@ -33,28 +34,40 @@ def project(lon, lat):
             (1 - math.asinh(math.tan(math.radians(lat))) / math.pi) * GRID / 2)
 
 
-def cells_from_gpx(path, radius):
-    """Sample each separate track segment at most half a z18 cell apart."""
-    if not 0 <= radius <= 1000 or path.stat().st_size > 16 * MIB:
-        raise ValueError('Use a radius of 0–1000 metres and a GPX of at most 16 MiB')
+def route_edges(path, partial):
+    """Project independent GPX segments. A single point becomes a zero-length edge."""
+    if path.stat().st_size > 16 * MIB:
+        raise ValueError('Use a GPX of at most 16 MiB')
     doc = ET.parse(path)
-    centres = set()
     for segment in doc.findall('.//{*}trkseg') + doc.findall('.//{*}rte'):
         previous = None
         for pt in segment:
             if pt.tag.split('}')[-1] not in ('trkpt', 'rtept'):
                 continue
             lon, lat = float(pt.attrib['lon']), float(pt.attrib['lat'])
-            if not (9.5 <= lon <= 10.5 and 53.3 <= lat <= 53.8):
-                raise ValueError('Use a course inside Hamburg')
-            x, y = project(lon, lat)
-            a, b = previous or (x, y)
-            steps = max(1, math.ceil(2 * math.hypot(x - a, y - b)))
-            for i in range(1, steps + 1):
-                centres.add((int(a + (x - a) * i / steps), int(b + (y - b) * i / steps)))
-            if len(centres) > MAX_CELLS:
-                raise ValueError('Use a shorter course')
-            previous = x, y
+            if not (-180 <= lon < 180 and -85.051128 <= lat <= 85.051128):
+                raise ValueError('Invalid GPX coordinates for Web Mercator')
+            if not partial and not (9.5 <= lon <= 10.5 and 53.3 <= lat <= 53.8):
+                raise ValueError('Use a course inside Hamburg or specify --allow-partial')
+            current = project(lon, lat)
+            yield previous or current, current
+            previous = current
+
+
+def cells_from_gpx(path, radius, partial=False):
+    """Sample each separate track segment at most half a z18 cell apart."""
+    if not 0 <= radius <= 1000:
+        raise ValueError('Use a radius of 0–1000 metres')
+    limit = MAX_SEARCH_CELLS if partial else MAX_CELLS
+    centres = set()
+    for (a, b), (x, y) in route_edges(path, partial):
+        steps = max(1, math.ceil(2 * math.hypot(x - a, y - b)))
+        if steps > 3 * limit:
+            raise ValueError('Use a shorter course')
+        for i in range(1, steps + 1):
+            centres.add((int(a + (x - a) * i / steps), int(b + (y - b) * i / steps)))
+        if len(centres) > limit:
+            raise ValueError('Use a shorter course')
     if not centres:
         raise ValueError('The GPX needs track or route points')
     # A zoom-18 cell spans just over 90 m here. Pad to whole cells.
@@ -62,10 +75,35 @@ def cells_from_gpx(path, radius):
     cells = set()
     for x, y in centres:
         cells.update((i, j) for i in range(x - extent, x + extent + 1)
-                     for j in range(y - extent, y + extent + 1))
-        if len(cells) > MAX_CELLS:
+                     for j in range(y - extent, y + extent + 1) if 0 <= i < GRID and 0 <= j < GRID)
+        if len(cells) > limit:
             raise ValueError('Use a shorter course or smaller radius')
     return cells, centres
+
+
+def courses(paths, radius, partial):
+    """Union each GPX separately to avoid connecting the end of one to the next."""
+    if sum(path.stat().st_size for path in paths) > 16 * MIB:
+        raise ValueError('Combined GPX input must be at most 16 MiB')
+    cells, centres = set(), set()
+    for path in paths:
+        area, route = cells_from_gpx(path, radius, partial)
+        cells.update(area)
+        centres.update(route)
+        if len(cells) > (MAX_SEARCH_CELLS if partial else MAX_CELLS):
+            raise ValueError('Use fewer courses or a smaller radius')
+    return cells, centres
+
+
+def coverage(cells, centres, entries, partial, radius):
+    """Report source mesh availability before writing any requested pack."""
+    found = set(entries)
+    if not partial and centres - found:
+        raise ValueError('Course leaves the published survey. Use --allow-partial to omit gaps.')
+    if len(found) > MAX_CELLS:
+        raise ValueError('More than 8192 source cells. Use fewer courses or a smaller radius.')
+    return dict(zoom=18, radius=radius, requested=sorted(cells), covered=sorted(found),
+                missing=sorted(cells - found), centres=sorted(centres))
 
 
 def cells_from_tiles(path):
@@ -447,37 +485,62 @@ def write_pack(entries, output, name, keep_fragments=False):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     source = parser.add_mutually_exclusive_group(required=True)
-    source.add_argument('--gpx', type=Path, help='Local Hamburg GPX track or route')
+    source.add_argument('--gpx', nargs='+', type=Path, help='Local GPX tracks or routes')
     source.add_argument('--tiles', type=Path, help='JSON array of [x,y] pairs at zoom 14')
     parser.add_argument('--radius', type=int, default=350, help='GPX buffer in metres (default 350)')
     parser.add_argument('--keep-fragments', action='store_true', help='Retain isolated scan fragments')
     parser.add_argument('--name', default='Hamburg 3D')
     parser.add_argument('--cache', type=Path, default=Path.home() / '.cache/openballern/photo-map')
-    parser.add_argument('--output', type=Path, required=True, help='New photo pack directory')
+    parser.add_argument('--output', type=Path, help='New photo pack directory')
+    parser.add_argument('--allow-partial', action='store_true',
+                        help='Include only surveyed portions of GPX courses that leave Hamburg')
+    parser.add_argument('--coverage', type=Path, help='New local JSON file of zoom-18 cells and gaps')
+    parser.add_argument('--download-only', action='store_true', help='Populate the cache without converting')
     args = parser.parse_args()
-    if args.output.exists() or args.output.is_symlink():
+    if args.allow_partial and not args.gpx:
+        parser.error('--allow-partial applies to GPX input')
+    if args.output and args.download_only:
+        parser.error('Omit --output for a download-only run')
+    if not args.output and not args.download_only:
+        parser.error('--output is required for conversion')
+    if args.coverage and (args.coverage.exists() or args.coverage.is_symlink()):
+        parser.error('Choose a coverage filename that does not exist')
+    if args.output and args.coverage and (args.output.resolve() == args.coverage.resolve()
+                                         or args.output.resolve() in args.coverage.resolve().parents):
+        parser.error('Keep the coverage file outside the new pack')
+    if args.output and (args.output.exists() or args.output.is_symlink()):
         parser.error('Choose an output directory that does not exist')
     if not 1 <= len(args.name.strip().encode()) <= 120:
         parser.error('Choose a name of 1–120 UTF-8 bytes')
     try:
         import requests
-        import numpy  # noqa: F401
-        from PIL import Image  # noqa: F401
+        if not args.download_only:
+            import numpy  # noqa: F401
+            from PIL import Image  # noqa: F401
     except ImportError:
         parser.error('Install the dependencies with python3 -m pip install requests numpy pillow')
     try:
         if args.gpx:
-            cells, centres = cells_from_gpx(args.gpx, args.radius)
+            cells, centres = courses(args.gpx, args.radius, args.allow_partial)
         else:
             cells, centres = cells_from_tiles(args.tiles), set()
         with requests.Session() as session:
             print('Reading the Hamburg 3D Mesh archive index…', flush=True)
             source = Source(session, args.cache)
             entries = select(source, cells)
-            if centres - entries.keys():
-                raise ValueError('Part of this course is outside the published Hamburg mesh')
+            report = coverage(cells, centres, entries, args.allow_partial, args.radius if args.gpx else None)
             print(f'Found {len(entries)} of {len(cells)} requested cells', flush=True)
+            gaps = centres - entries.keys()
+            if gaps:
+                print(f'Partial course coverage. {len(gaps)} of {len(centres)} '
+                      'sampled GPX cells have no survey data.', flush=True)
+            if args.coverage:
+                args.coverage.parent.mkdir(parents=True, exist_ok=True)
+                with args.coverage.open('x', encoding='utf-8') as out:
+                    json.dump(report, out, separators=(',', ':'))
             fetch(source, entries)
+            if args.download_only:
+                return
             print('Converting geometry and textures…', flush=True)
             write_pack(entries, args.output, args.name.strip(), args.keep_fragments)
     except (ValueError, KeyError, IndexError, OSError, requests.RequestException, ET.ParseError,

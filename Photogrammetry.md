@@ -24,7 +24,7 @@ scripts/heavy -- .build/photo-env/bin/python scripts/photo-map.py \
 ```
 
 For another Hamburg course, change the GPX, display name and output directory.
-Use a GPX file of at most 16 MiB with track segments or route points. The default
+Use GPX files totalling at most 16 MiB with track segments or route points. The default
 350 m buffer expands to whole cells, about 91 m wide. A smaller `--radius`
 reduces bandwidth and storage. The range is 0–1000 metres.
 
@@ -50,6 +50,64 @@ Keep its numbered `.mesh` and `.jpg` files together. The builder refuses
 to overwrite an existing folder. It only creates the final folder once all tiles
 have been converted.
 
+## Courses that leave Hamburg
+
+By default, the builder stops if any sampled course cell lacks a municipal scan.
+Use `--allow-partial` to build just the surveyed sections. List several files
+after `--gpx` to download overlapping areas once. Each path and track segment
+is sampled independently.
+
+The five [RSVE courses](Resources/RSVE/Tracks/README.md) cross the survey
+boundary. For the 270 m buffer below, Hamburg publishes mesh fragments for
+6,903 of 17,408 requested zoom-18 cells. These include the courses around
+Süderelbe and the Nikolausfahrt, the Hamburg ends of both northwestern loops
+and part of the 100 km Sunday ride. Mesh availability in a cell does not
+guarantee that every point in it has a surface.
+
+From the repository root, cache the survey ranges first. Allow about 1.5 GiB
+of network traffic and several gigabytes of free disk space for this example.
+The conversion step uses the same cache and writes a new local pack.
+
+```sh
+.build/photo-env/bin/python scripts/photo-map.py --download-only \
+  --gpx Resources/RSVE/Tracks/*.gpx --allow-partial --radius 270
+scripts/heavy -- .build/photo-env/bin/python scripts/photo-map.py \
+  --gpx Resources/RSVE/Tracks/*.gpx --allow-partial --radius 270 \
+  --name "RSVE · Hamburg 3D" --output "$HOME/Downloads/RSVE-Hamburg" \
+  --coverage "$HOME/Downloads/RSVE-Hamburg-coverage.json"
+```
+
+The optional `--coverage` report lists zoom-18 Web Mercator `[x,y]` pairs.
+`requested` is the union of buffered courses, `centres` records cells along
+the sampled tracks, `covered` identifies cells with at least one source mesh,
+and `missing` lists the remaining cells. The report can reveal route locations.
+Keep it outside the map folder. It is written after reading the archive index,
+so it can exist even if the download is interrupted. When resuming, omit
+`--coverage` or choose a new filename.
+
+### Check the surface and sample heights
+
+The optional [height sampler](scripts/rsve-heights.py) checks for small gaps
+inside nominally covered cells by intersecting the finished triangles with
+the GPX line at intervals of at most 5 m in Hamburg. The output gaps file
+contains zoom-18 pairs with at least one uncovered sample. Combine that list
+with `missing` to identify where another scenery source may be needed.
+
+```sh
+scripts/heavy -- .build/photo-env/bin/python scripts/rsve-heights.py \
+  --pack "$HOME/Downloads/RSVE-Hamburg" --gpx Resources/RSVE/Tracks/*.gpx \
+  --coverage "$HOME/Downloads/RSVE-Hamburg-coverage.json" \
+  --gaps "$HOME/Downloads/RSVE-Hamburg-gaps.json"
+```
+
+The sampler creates `~/.cache/openballern/rsve-heights`. Use `--output` to
+choose another new directory. Each `{x}-{y}.npy` is one zoom-17 Web Mercator
+tile covering four zoom-18 cells. Its 128 × 128 north-up Float32 array stores
+the highest surface in metres above sea level at each pixel centre. Rows
+increase southward and columns eastward. Missing samples are NaN. Roofs,
+trees and bridges can hide the ground. Omit `--gpx`, `--coverage` and `--gaps`
+together to generate only the rasters.
+
 ## Network and coverage
 
 The [municipal ZIP](https://www.daten-hamburg.de/opendata/fernerkundung_hoehenmodelle/3d-mesh/3D-Mesh_HH_2022.zip)
@@ -64,9 +122,9 @@ then matching ranges are reused. The cache holds ZIP metadata and selected sourc
 meshes in `~/.cache/openballern/photo-map` unless you pass `--cache PATH`.
 You can remove that cache after conversion. The finished pack works offline.
 
-The builder limits each job to 8,192 zoom-18 cells and checks that every sampled
-GPX cell has published data. Edge cells can have partial coverage. In area mode,
-the builder reports how many requested cells have data and omits unavailable cells.
+Each job can convert up to 8,192 zoom-18 cells. Partial GPX mode can search
+up to 65,536 cells before selecting the available subset. In area mode, the
+builder reports how many requested cells have data and omits unavailable cells.
 Coverage ends at the survey boundary. Split longer courses or reduce the radius
 if a job exceeds the cell or pack limits.
 
