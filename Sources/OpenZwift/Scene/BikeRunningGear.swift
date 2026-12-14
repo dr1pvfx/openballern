@@ -104,10 +104,12 @@ enum BikeRunningGear {
             (w*0.68, seat + depth * 0.04, alloy ? steel : rubber),
             (0, seat, 0)
         ]
-        for i in 0..<72 {
-            let a = radial(Float(i) * tau / 72), b = radial(Float(i + 1) * tau / 72)
-            let da = scallop*pow(sin(Float(i)*tau/12),2)
-            let db = scallop*pow(sin(Float(i+1)*tau/12),2)
+        let segments = m.closeUp ? 360 : 72
+        let cycles = Float(segments / 6)
+        for i in 0..<segments {
+            let a = radial(Float(i) * tau / Float(segments)), b = radial(Float(i + 1) * tau / Float(segments))
+            let da = scallop*pow(sin(Float(i)*tau/cycles),2)
+            let db = scallop*pow(sin(Float(i+1)*tau/cycles),2)
             for side in sides {
                 let axis = east * side
                 for j in 1..<profile.count {

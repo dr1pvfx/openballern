@@ -6,6 +6,7 @@ public class BallernUltra : ModuleRules
     {
         PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
         PublicDependencyModuleNames.AddRange(new[] { "Core", "CoreUObject", "Engine" });
-        PrivateDependencyModuleNames.Add("ProceduralMeshComponent");
+        PrivateDependencyModuleNames.AddRange(new[] { "ProceduralMeshComponent", "InputCore" });
+        if (Target.bBuildEditor) PrivateDependencyModuleNames.Add("AssetRegistry");
     }
 }
