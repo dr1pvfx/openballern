@@ -156,7 +156,7 @@ func (a *app) submitShiftingCalibration(w http.ResponseWriter, r *http.Request) 
 	}
 	d := calibration.Drivetrain
 	res, err := a.db.ExecContext(r.Context(), `INSERT INTO shifting_calibrations
-		(id,received_at,trainer,cog,chainring_teeth,cog_teeth,payload) VALUES(?,?,?,?,?,?,?)
+		(id,received_at,trainer,cog,chainring_teeth,cog_teeth,payload) VALUES($1,$2,$3,$4,$5,$6,$7)
 		ON CONFLICT(id) DO NOTHING`, calibration.ID, time.Now().Unix(), d.Trainer, d.Cog, d.ChainringTeeth, d.CogTeeth, payload)
 	if err != nil {
 		unavailable(w)
@@ -169,7 +169,7 @@ func (a *app) submitShiftingCalibration(w http.ResponseWriter, r *http.Request) 
 	}
 	if count == 0 {
 		var stored []byte
-		if err := a.db.QueryRowContext(r.Context(), "SELECT payload FROM shifting_calibrations WHERE id=?", calibration.ID).Scan(&stored); err != nil {
+		if err := a.db.QueryRowContext(r.Context(), "SELECT payload FROM shifting_calibrations WHERE id=$1", calibration.ID).Scan(&stored); err != nil {
 			unavailable(w)
 			return
 		}

@@ -27,7 +27,7 @@ func (f *fixture) subscription(t *testing.T, who ticket, action string, active b
 			t.Fatal("unexpected subscription path")
 		}
 		var stored []byte
-		err := f.app.db.QueryRow("SELECT digest FROM calendar_feeds WHERE account=?", who.ID).Scan(&stored)
+		err := f.app.db.QueryRow("SELECT digest FROM calendar_feeds WHERE account=$1", who.ID).Scan(&stored)
 		digest := sha256.Sum256([]byte(key))
 		if err != nil || !bytes.Equal(stored, digest[:]) {
 			t.Fatal("missing subscription digest", err)

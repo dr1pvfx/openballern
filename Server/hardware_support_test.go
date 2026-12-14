@@ -35,7 +35,7 @@ func TestHardwareSupportTicket(t *testing.T) {
 
 	var stored string
 	var count int
-	if err := f.app.db.QueryRow("SELECT package FROM hardware_support_tickets WHERE id=?", id).Scan(&stored); err != nil {
+	if err := f.app.db.QueryRow("SELECT package FROM hardware_support_tickets WHERE id=$1", id).Scan(&stored); err != nil {
 		t.Fatal(err)
 	}
 	if err := f.app.db.QueryRow("SELECT count(*) FROM hardware_support_tickets").Scan(&count); err != nil || count != 1 {

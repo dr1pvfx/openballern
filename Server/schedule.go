@@ -52,14 +52,14 @@ type plannedRide struct {
 
 func (out *socialView) readRides(tx *sql.Tx, id string, now int64) error {
 	rows, err := tx.Query(`WITH mine(id,status) AS (
-		SELECT id,'host' FROM planned WHERE host=?
-		UNION ALL SELECT ride,rsvp FROM invitations WHERE guest=?
+		SELECT id,'host' FROM planned WHERE host=$1
+		UNION ALL SELECT ride,rsvp FROM invitations WHERE guest=$2
 	)
 	SELECT p.id,p.title,h.username,p.world,p.route_name,p.starts_at,p.band,mine.status,
 	 COALESCE(g.username,''),COALESCE(g.name,''),COALESCE(i.rsvp,'')
 	FROM mine JOIN planned p ON mine.id=p.id JOIN accounts h ON p.host=h.id
 	LEFT JOIN invitations i ON i.ride=p.id LEFT JOIN accounts g ON i.guest=g.id
-	WHERE p.starts_at>? ORDER BY p.starts_at,p.id,g.username`, id, id, now-rideWindow)
+	WHERE p.starts_at>$3 ORDER BY p.starts_at,p.id,g.username`, id, id, now-rideWindow)
 	if err != nil {
 		return err
 	}
@@ -110,14 +110,14 @@ func (a *app) schedule(w http.ResponseWriter, r *http.Request, s session) {
 		case "create":
 			return req.create(tx, s.ID, now)
 		case "cancel":
-			result, err = tx.Exec("DELETE FROM planned WHERE id=? AND host=?", req.ID, s.ID)
+			result, err = tx.Exec("DELETE FROM planned WHERE id=$1 AND host=$2", req.ID, s.ID)
 			revoke = []eviction{{req.ID, ""}}
 		case "rsvp":
 			if req.RSVP != "going" && req.RSVP != "declined" {
 				return badRequest
 			}
-			result, err = tx.Exec(`UPDATE invitations SET rsvp=? WHERE guest=? AND ride=? AND
-				EXISTS(SELECT 1 FROM planned WHERE id=? AND starts_at>?)`, req.RSVP, s.ID, req.ID, req.ID, now-rideWindow)
+			result, err = tx.Exec(`UPDATE invitations SET rsvp=$1 WHERE guest=$2 AND ride=$3 AND
+				EXISTS(SELECT 1 FROM planned WHERE id=$4 AND starts_at>$5)`, req.RSVP, s.ID, req.ID, req.ID, now-rideWindow)
 			if req.RSVP == "declined" {
 				revoke = []eviction{{req.ID, s.ID}}
 			}
@@ -141,8 +141,8 @@ func (a *app) schedule(w http.ResponseWriter, r *http.Request, s session) {
 func calendarSpace(tx *sql.Tx, account string, now int64) error {
 	var n int
 	err := tx.QueryRow(`SELECT
-	  (SELECT count(*) FROM planned WHERE host=? AND starts_at>?) +
-	  (SELECT count(*) FROM invitations i JOIN planned p ON i.ride=p.id WHERE i.guest=? AND p.starts_at>?)`,
+	  (SELECT count(*) FROM planned WHERE host=$1 AND starts_at>$2) +
+	  (SELECT count(*) FROM invitations i JOIN planned p ON i.ride=p.id WHERE i.guest=$3 AND p.starts_at>$4)`,
 		account, now-rideWindow, account, now-rideWindow).Scan(&n)
 	if err != nil {
 		return err
@@ -175,7 +175,7 @@ func (req scheduling) create(tx *sql.Tx, host string, now int64) error {
 	}
 	id := randomID(16)
 	_, err := tx.Exec(`INSERT INTO planned(id,room,host,starts_at,title,world,route_name,band)
-		VALUES(?,?,?,?,?,?,?,?)`, id, scheduleCode(), host, req.StartsAt, req.Title, req.World, req.RouteName, req.Band)
+		VALUES($1,$2,$3,$4,$5,$6,$7,CASE WHEN $8 THEN 1 ELSE 0 END)`, id, scheduleCode(), host, req.StartsAt, req.Title, req.World, req.RouteName, req.Band)
 	if err != nil {
 		return err
 	}
@@ -195,7 +195,7 @@ func (req scheduling) create(tx *sql.Tx, host string, now int64) error {
 		if err = calendarSpace(tx, guest, now); err != nil {
 			return err
 		}
-		if _, err = tx.Exec("INSERT INTO invitations(ride,guest) VALUES(?,?)", id, guest); err != nil {
+		if _, err = tx.Exec("INSERT INTO invitations(ride,guest) VALUES($1,$2)", id, guest); err != nil {
 			return err
 		}
 	}
@@ -210,14 +210,30 @@ func (a *app) joinScheduled(id, ride, friendID string) (joinTarget, error) {
 	err := a.db.transaction(func(tx *sql.Tx) error {
 		var starts int64
 		err := tx.QueryRow(`SELECT p.world,p.route_name,p.room,p.band,p.starts_at,p.host
-			FROM planned p WHERE p.id=? AND (p.host=? OR EXISTS
-			  (SELECT 1 FROM invitations WHERE ride=p.id AND guest=?))`, ride, id, id).
+			FROM planned p WHERE p.id=$1 AND (p.host=$2 OR EXISTS
+			  (SELECT 1 FROM invitations WHERE ride=p.id AND guest=$3))`, ride, id, id).
 			Scan(&target.World, &target.RouteName, &target.Room, &target.Band, &starts, &host)
 		if errors.Is(err, sql.ErrNoRows) {
 			return unavailableRide
 		}
 		if err != nil {
 			return err
+		}
+		if friendID != "" {
+			// Joining via a friend can accept a pending invitation, but
+			// only an explicit calendar action can reverse a decline.
+			var eligible bool
+			err = tx.QueryRow(`SELECT
+				EXISTS (SELECT 1 FROM friendships WHERE first_id=$1 AND second_id=$2 AND confirmed=1)
+				AND ($3=$4 OR EXISTS (SELECT 1 FROM invitations WHERE ride=$5 AND guest=$6 AND rsvp<>'declined'))
+				AND ($7=$8 OR EXISTS (SELECT 1 FROM invitations WHERE ride=$9 AND guest=$10 AND rsvp='going'))`,
+				min(id, friendID), max(id, friendID), id, host, ride, id, friendID, host, ride, friendID).Scan(&eligible)
+			if err != nil {
+				return err
+			}
+			if !eligible {
+				return unavailableRide
+			}
 		}
 		now := time.Now().Unix()
 		if now < starts-rideEarly {
@@ -227,7 +243,7 @@ func (a *app) joinScheduled(id, ride, friendID string) (joinTarget, error) {
 			return unavailableRide
 		}
 		if host != id {
-			_, err = tx.Exec("UPDATE invitations SET rsvp='going' WHERE ride=? AND guest=?", ride, id)
+			_, err = tx.Exec("UPDATE invitations SET rsvp='going' WHERE ride=$1 AND guest=$2", ride, id)
 		}
 		return err
 	})
@@ -263,8 +279,8 @@ func (a *app) joinScheduled(id, ride, friendID string) (joinTarget, error) {
 func (s *store) authorizeRoom(id string, key roomKey, now int64) (string, time.Time, error) {
 	var ride string
 	var starts int64
-	err := s.QueryRow(`SELECT p.id,p.starts_at FROM planned p WHERE room=? AND world=? AND
-		(p.host=? OR EXISTS (SELECT 1 FROM invitations WHERE ride=p.id AND guest=? AND rsvp='going'))`,
+	err := s.QueryRow(`SELECT p.id,p.starts_at FROM planned p WHERE room=$1 AND world=$2 AND
+		(p.host=$3 OR EXISTS (SELECT 1 FROM invitations WHERE ride=p.id AND guest=$4 AND rsvp='going'))`,
 		key.code, key.world, id, id).Scan(&ride, &starts)
 	if errors.Is(err, sql.ErrNoRows) || (err == nil && (now < starts-rideEarly || now >= starts+rideWindow)) {
 		return "", time.Time{}, unavailableRide

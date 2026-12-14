@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/base64"
 	"encoding/json"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -47,7 +48,7 @@ func TestMapReview(t *testing.T) {
 		bytes.Contains(first.Candidate, []byte("mapper@example.invalid")) {
 		t.Fatal("wrong initial map pair")
 	}
-	next := reviews + "?after=1"
+	next := reviews + "?after=" + strconv.FormatInt(first.ID, 10)
 	f.api(t, next, nil, key, 204, nil) // duplicate did not create an extra review
 	tile["credit"] = "Example B"
 	f.api(t, maps, tile, user.Token, 202, nil)
@@ -143,7 +144,7 @@ func TestMapUnavailable(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.app.db.Exec("INSERT INTO map_tiles(style,x,y,digest,tile) VALUES('game',8646,5300,randomblob(32),?)", tile); err != nil {
+	if _, err := f.app.db.Exec("INSERT INTO map_tiles(style,x,y,digest,tile) VALUES('game',8646,5300,$1,$2)", []byte(randomID(24)), tile); err != nil {
 		t.Fatal(err)
 	}
 	f.api(t, "/v1/maps/auto/8646/5300", nil, "", 200, nil)
@@ -181,9 +182,11 @@ func TestMapQueueQuota(t *testing.T) {
 	f := local(t)
 	var user ticket
 	f.api(t, "/v1/register", credentials{Username: "mapper", Password: "fixture password", Email: "mapper@example.invalid"}, "", 200, &user)
-	if _, err := f.app.db.Exec(`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<128)
-		INSERT INTO map_tiles(style,x,y,digest,tile,uploader) SELECT 'game',i,0,randomblob(32),'{}',? FROM n`, user.ID); err != nil {
-		t.Fatal(err)
+	for i := 1; i <= 128; i++ {
+		if _, err := f.app.db.Exec("INSERT INTO map_tiles(style,x,y,digest,tile,uploader) VALUES('game',$1,0,$2,$3,$4)",
+			i, []byte(randomID(24)), []byte("{}"), user.ID); err != nil {
+			t.Fatal(err)
+		}
 	}
 	f.api(t, "/v1/maps", testMap(), user.Token, 429, nil)
 }

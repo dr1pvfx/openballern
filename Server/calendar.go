@@ -25,7 +25,7 @@ type calendarLink struct {
 
 func (a *app) calendarStatus(w http.ResponseWriter, r *http.Request, s session) {
 	var out calendarLink
-	err := a.db.QueryRow("SELECT EXISTS(SELECT 1 FROM calendar_feeds WHERE account=?)", s.ID).Scan(&out.Active)
+	err := a.db.QueryRow("SELECT EXISTS(SELECT 1 FROM calendar_feeds WHERE account=$1)", s.ID).Scan(&out.Active)
 	socialReply(w, out, err)
 }
 
@@ -44,11 +44,11 @@ func (a *app) changeCalendar(w http.ResponseWriter, r *http.Request, s session) 
 	case "rotate":
 		key := randomID(32)
 		digest := sha256.Sum256([]byte(key))
-		_, err = a.db.Exec(`INSERT INTO calendar_feeds(account,digest) VALUES(?,?)
+		_, err = a.db.Exec(`INSERT INTO calendar_feeds(account,digest) VALUES($1,$2)
 			ON CONFLICT(account) DO UPDATE SET digest=excluded.digest`, s.ID, digest[:])
 		out = calendarLink{true, "/calendar.ics?key=" + key}
 	case "revoke":
-		_, err = a.db.Exec("DELETE FROM calendar_feeds WHERE account=?", s.ID)
+		_, err = a.db.Exec("DELETE FROM calendar_feeds WHERE account=$1", s.ID)
 	default:
 		err = badRequest
 	}
@@ -66,7 +66,7 @@ func (a *app) calendarFeed(w http.ResponseWriter, r *http.Request) {
 	}
 	digest := sha256.Sum256([]byte(keys[0]))
 	var account string
-	err := a.db.QueryRowContext(r.Context(), "SELECT account FROM calendar_feeds WHERE digest=?", digest[:]).Scan(&account)
+	err := a.db.QueryRowContext(r.Context(), "SELECT account FROM calendar_feeds WHERE digest=$1", digest[:]).Scan(&account)
 	if errors.Is(err, sql.ErrNoRows) {
 		fail(w, 404, "Calendar unavailable")
 		return
@@ -82,11 +82,11 @@ func (a *app) calendarFeed(w http.ResponseWriter, r *http.Request) {
 	// scheduler knows a start time, not an expected ride duration.
 	now := time.Now().UTC()
 	rows, err := a.db.QueryContext(r.Context(), `WITH mine(id) AS (
-		SELECT id FROM planned WHERE host=?
-		UNION ALL SELECT ride FROM invitations WHERE guest=? AND rsvp='going'
+		SELECT id FROM planned WHERE host=$1
+		UNION ALL SELECT ride FROM invitations WHERE guest=$2 AND rsvp='going'
 	)
 	SELECT p.id,p.title,p.starts_at FROM mine JOIN planned p ON mine.id=p.id
-	WHERE p.starts_at>? ORDER BY p.starts_at,p.id`, account, account, now.Unix()-rideWindow)
+	WHERE p.starts_at>$3 ORDER BY p.starts_at,p.id`, account, account, now.Unix()-rideWindow)
 	if err != nil {
 		unavailable(w)
 		return

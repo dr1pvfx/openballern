@@ -85,7 +85,7 @@ func (a *app) previewClubLink(w http.ResponseWriter, r *http.Request) {
 	digest := sha256.Sum256([]byte(req.Token))
 	var name string
 	err := a.db.QueryRowContext(r.Context(), `SELECT c.name FROM club_links l JOIN clubs c ON c.id=l.club
-		WHERE digest=? AND expires>? AND redeemed_by IS NULL`, digest[:], time.Now().Unix()).Scan(&name)
+		WHERE digest=$1 AND expires>$2 AND redeemed_by IS NULL`, digest[:], time.Now().Unix()).Scan(&name)
 	if errors.Is(err, sql.ErrNoRows) {
 		err = inviteUnavailable
 	}
@@ -155,7 +155,7 @@ func (req clubChange) apply(tx *sql.Tx, account string, now int64, out *clubChan
 		case "share", "email":
 			out.Token, err = createClubLink(tx, req.ID, req.Action == "email", now)
 		case "revoke":
-			_, err = tx.Exec("DELETE FROM club_links WHERE club=?", req.ID)
+			_, err = tx.Exec("DELETE FROM club_links WHERE club=$1", req.ID)
 		}
 		return err
 	}

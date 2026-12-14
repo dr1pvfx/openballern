@@ -32,3 +32,8 @@ Server/openzwiftd
 **/.wrangler/
 Server/openballernd
 Website/*.zip
+*.age
+*.cred
+*.identity
+*.env
+!.env.example

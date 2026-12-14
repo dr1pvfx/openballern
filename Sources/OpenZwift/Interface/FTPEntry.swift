@@ -23,6 +23,67 @@ enum FTPValue {
     static func relative(_ watts: Int, kg: Double) -> String {
         String(format: "%.2f W/kg", Double(watts) / kg)
     }
+
+    static func estimate(_ watts: Double) -> Int? {
+        guard watts.isFinite, (39.5..<600.5).contains(watts) else { return nil }
+        return Int(watts.rounded())
+    }
+}
+
+struct FTPEstimateMenu: View {
+    @Binding var text: String
+    let weight: Double?
+    @State private var showing = false
+    @State private var average = ""
+
+    private var measured: Int? {
+        guard let watts = Int(average), (1...4000).contains(watts) else { return nil }
+        return FTPValue.estimate(Double(watts * 95) / 100)
+    }
+
+    var body: some View {
+        Button { showing.toggle() } label: { Label("Estimate FTP", systemImage:"gauge.with.dots.needle.67percent") }
+            .buttonStyle(Press(small:true))
+            .help("Use your 20-minute test average or a starting value based on your weight.")
+            .popover(isPresented:$showing) {
+                VStack(alignment:.leading, spacing:12) {
+                    Text("Estimate FTP").font(.title3.bold())
+                    Text("20-MINUTE TEST AVERAGE  /  W").captionStyle()
+                    HStack {
+                        TextField("Average watts", text:$average).fieldStyle()
+                        Button(measured.map { "Use \($0) W" } ?? "Use 95%") {
+                            if let measured { choose(measured) }
+                        }.buttonStyle(Press(small:true)).disabled(measured == nil)
+                    }
+                    Text("The game takes 95% of your 20-minute test power. FTP must fall between 40 and 600 W.")
+                        .font(.caption).foregroundStyle(Paint.dim).fixedSize(horizontal:false, vertical:true)
+                    Divider()
+                    Text("NO TEST YET?").captionStyle()
+                    if let weight {
+                        ForEach([1.5, 2, 2.5, 3], id:\.self) { ratio in
+                            if let watts = FTPValue.estimate(weight * ratio) {
+                                Button {
+                                    choose(watts)
+                                } label: {
+                                    HStack {
+                                        Text("\(weight.formatted()) kg × \(ratio.formatted()) W/kg")
+                                        Spacer()
+                                        Text("Use \(watts) W").foregroundStyle(Paint.mint)
+                                    }
+                                }.buttonStyle(Press(small:true))
+                            }
+                        }
+                        Text("These are editable starting points. Try a ramp test in Ride setup to measure your power.")
+                            .font(.caption).foregroundStyle(Paint.dim).fixedSize(horizontal:false, vertical:true)
+                    } else { Text("Enter a weight to see starting values.") }
+                }.padding(16).frame(width:310).foregroundStyle(.white).background(Paint.panel).preferredColorScheme(.dark)
+            }
+    }
+
+    private func choose(_ watts: Int) {
+        text = String(watts)
+        showing = false
+    }
 }
 
 struct FTPEntry: View {
@@ -87,6 +148,7 @@ struct FTPEntry: View {
                     .buttonStyle(Press(accent: true, small: true))
                     .disabled(watts == nil || watts == rider.ftp || riderID != game.library.active)
             }
+            FTPEstimateMenu(text:$text, weight:rider.weight)
         }
         .padding(18).frame(width: 328)
         .foregroundStyle(.white).background(Paint.panel).preferredColorScheme(.dark)

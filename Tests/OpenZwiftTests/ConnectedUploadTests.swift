@@ -137,7 +137,7 @@ final class ConnectedUploadTests: XCTestCase {
         XCTAssertNil(online.connectedUpload)
         online.reset()
         online.address = "https://fixture.invalid"
-        await online.join(.login, username: "user", password: "example1", participateOnJoin: false)
+        await online.join(.login, email: "user@example.com", password: "example1", participateOnJoin: false)
         XCTAssertFalse(online.enabled)
         online.address = "https://edited.invalid"
         let client = try XCTUnwrap(online.connectedUpload)

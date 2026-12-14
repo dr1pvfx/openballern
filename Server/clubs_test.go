@@ -92,7 +92,7 @@ func TestClubsShareAndEmailLinks(t *testing.T) {
 	}
 	digest := sha256.Sum256([]byte(email))
 	var saved []byte
-	if err := f.app.db.QueryRow("SELECT digest FROM club_links WHERE digest=?", digest[:]).Scan(&saved); err != nil || len(saved) != 32 {
+	if err := f.app.db.QueryRow("SELECT digest FROM club_links WHERE digest=$1", digest[:]).Scan(&saved); err != nil || len(saved) != 32 {
 		t.Fatalf("email key digest missing: %v", err)
 	}
 	f.clubChange(t, first, clubChange{Action: "join", Token: email}, 200)
@@ -105,7 +105,7 @@ func TestClubsShareAndEmailLinks(t *testing.T) {
 	f.clubChange(t, owner, clubChange{Action: "revoke", ID: club}, 200)
 	f.clubChange(t, second, clubChange{Action: "join", Token: share}, 404)
 	expired := f.clubChange(t, owner, clubChange{Action: "email", ID: club}, 200).Token
-	if _, err := f.app.db.Exec("UPDATE club_links SET expires=?", time.Now().Add(-time.Hour).Unix()); err != nil {
+	if _, err := f.app.db.Exec("UPDATE club_links SET expires=$1", time.Now().Add(-time.Hour).Unix()); err != nil {
 		t.Fatal(err)
 	}
 	f.api(t, "/v1/club-invite", map[string]string{"token": expired}, "", 404, nil)

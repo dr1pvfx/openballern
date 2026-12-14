@@ -119,7 +119,7 @@ func (a *app) listConnections(w http.ResponseWriter, _ *http.Request, s session)
 	var out []linkStatus
 	for _, p := range a.links.providers {
 		var athlete string
-		err := a.db.QueryRow("SELECT athlete FROM connections WHERE account=? AND provider=?", s.ID, p.id).Scan(&athlete)
+		err := a.db.QueryRow("SELECT athlete FROM connections WHERE account=$1 AND provider=$2", s.ID, p.id).Scan(&athlete)
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			unavailable(w)
 			return
@@ -206,7 +206,7 @@ func (a *app) connect(w http.ResponseWriter, r *http.Request, s session, p provi
 		return
 	}
 	var exists bool
-	if err := a.db.QueryRow("SELECT EXISTS(SELECT 1 FROM connections WHERE account=? AND provider=?)", s.ID, p.id).Scan(&exists); err != nil {
+	if err := a.db.QueryRow("SELECT EXISTS(SELECT 1 FROM connections WHERE account=$1 AND provider=$2)", s.ID, p.id).Scan(&exists); err != nil {
 		unavailable(w)
 		return
 	}
@@ -218,7 +218,7 @@ func (a *app) connect(w http.ResponseWriter, r *http.Request, s session, p provi
 	cookie := a.links.cookie(p)
 	cookie.Value = randomID(32)
 	proof := sha256.Sum256([]byte(state + cookie.Value))
-	_, err := a.db.Exec(`INSERT INTO link_attempts(account,provider,session,proof,expires) VALUES (?,?,?,?,?)
+	_, err := a.db.Exec(`INSERT INTO link_attempts(account,provider,session,proof,expires) VALUES ($1,$2,$3,$4,$5)
 		ON CONFLICT(account,provider) DO UPDATE SET session=excluded.session,proof=excluded.proof,expires=excluded.expires`,
 		s.ID, p.id, s.digest[:], proof[:], time.Now().Unix()+int64(cookie.MaxAge))
 	if err != nil {
@@ -252,7 +252,7 @@ func (a *app) callback(w http.ResponseWriter, r *http.Request) {
 	}
 	proof := sha256.Sum256([]byte(q.Get("state") + sent.Value))
 	var account string
-	if err := a.db.QueryRow("SELECT account FROM link_attempts WHERE provider=? AND proof=?", p.id, proof[:]).Scan(&account); err != nil {
+	if err := a.db.QueryRow("SELECT account FROM link_attempts WHERE provider=$1 AND proof=$2", p.id, proof[:]).Scan(&account); err != nil {
 		result("invalid")
 		return
 	}
@@ -263,7 +263,7 @@ func (a *app) callback(w http.ResponseWriter, r *http.Request) {
 	}
 	defer release()
 	var digest []byte
-	err = a.db.QueryRow(`DELETE FROM link_attempts WHERE proof=? AND provider=? AND expires>? RETURNING session`,
+	err = a.db.QueryRow(`DELETE FROM link_attempts WHERE proof=$1 AND provider=$2 AND expires>$3 RETURNING session`,
 		proof[:], p.id, time.Now().Unix()).Scan(&digest)
 	if err != nil {
 		result("invalid")
@@ -293,7 +293,7 @@ func (a *app) callback(w http.ResponseWriter, r *http.Request) {
 	// Logout or session eviction during the exchange also cancels the link.
 	sealed := a.links.seal(account, p, token)
 	res, err := a.db.Exec(`INSERT INTO connections(account,provider,athlete,credentials)
-		SELECT account,?,?,? FROM sessions WHERE account=? AND digest=? AND expires>? ON CONFLICT DO NOTHING`,
+		SELECT account,$1,$2,$3 FROM sessions WHERE account=$4 AND digest=$5 AND expires>$6 ON CONFLICT DO NOTHING`,
 		p.id, token.Athlete, sealed, account, digest, time.Now().Unix())
 	if err != nil {
 		result("failed")
@@ -360,7 +360,7 @@ func (a *app) credentials(id string, p provider) (providerToken, error) {
 	var t providerToken
 	var athlete string
 	var sealed []byte
-	err := a.db.QueryRow("SELECT athlete,credentials FROM connections WHERE account=? AND provider=?", id, p.id).Scan(&athlete, &sealed)
+	err := a.db.QueryRow("SELECT athlete,credentials FROM connections WHERE account=$1 AND provider=$2", id, p.id).Scan(&athlete, &sealed)
 	if errors.Is(err, sql.ErrNoRows) {
 		return t, problem{409, "Connect your account on the website first."}
 	}
@@ -381,10 +381,10 @@ func (a *app) disconnect(w http.ResponseWriter, r *http.Request, s session, p pr
 	t, err := a.credentials(s.ID, p)
 	// Local deletion always works, even after key loss or disabling the provider.
 	if err := a.db.transaction(func(tx *sql.Tx) error {
-		if _, err := tx.Exec("DELETE FROM link_attempts WHERE account=? AND provider=?", s.ID, p.id); err != nil {
+		if _, err := tx.Exec("DELETE FROM link_attempts WHERE account=$1 AND provider=$2", s.ID, p.id); err != nil {
 			return err
 		}
-		_, err := tx.Exec("DELETE FROM connections WHERE account=? AND provider=?", s.ID, p.id)
+		_, err := tx.Exec("DELETE FROM connections WHERE account=$1 AND provider=$2", s.ID, p.id)
 		return err
 	}); err != nil {
 		unavailable(w)

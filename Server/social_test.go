@@ -330,7 +330,7 @@ func TestScheduledTimeAndFallback(t *testing.T) {
 		t.Fatal("failed early join changed attendance")
 	}
 	var key roomKey
-	if err := f.app.db.QueryRow("SELECT world,room FROM planned WHERE id=?", id).Scan(&key.world, &key.code); err != nil {
+	if err := f.app.db.QueryRow("SELECT world,room FROM planned WHERE id=$1", id).Scan(&key.world, &key.code); err != nil {
 		t.Fatal(err)
 	}
 	for _, tc := range []struct {
@@ -342,7 +342,7 @@ func TestScheduledTimeAndFallback(t *testing.T) {
 			t.Fatalf("incorrect boundary at %d seconds", tc.offset)
 		}
 	}
-	if _, err := f.app.db.Exec("UPDATE planned SET starts_at=? WHERE id=?", time.Now().Unix()-3600, id); err != nil {
+	if _, err := f.app.db.Exec("UPDATE planned SET starts_at=$1 WHERE id=$2", time.Now().Unix()-3600, id); err != nil {
 		t.Fatal(err)
 	}
 	zero := f.target(t, b, "id", id, 200)

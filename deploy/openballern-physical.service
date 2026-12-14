@@ -1,0 +1,17 @@
+[Unit]
+Description=Encrypted physical backup of the openballern PostgreSQL cluster
+After=postgresql@17-openballern.service
+Requires=postgresql@17-openballern.service
+
+[Service]
+Type=oneshot
+ExecStart=/opt/openballern/pg-tools/base-backup.sh
+TimeoutStartSec=2h
+UMask=0077
+LimitCORE=0
+MemorySwapMax=0
+Nice=15
+IOSchedulingClass=idle
+PrivateTmp=yes
+ProtectHome=yes
+NoNewPrivileges=yes
