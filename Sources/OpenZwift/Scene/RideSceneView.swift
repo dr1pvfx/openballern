@@ -101,6 +101,7 @@ final class RideSceneView: MTKView, MTKViewDelegate {
         guard kit != equipped || body != frameState.body || bikeOnly != frameState.bikeOnly else { return }
         equipped = kit
         frameState.model = kit.model
+        frameState.cosmetics = BikeCosmetics(kit: kit)
         frameState.body = body
         frameState.bikeOnly = bikeOnly
         renderer?.setKit(kit, bikeOnly: bikeOnly, body: body)
@@ -263,6 +264,7 @@ private struct RideCamera {
     var traffic: TrafficPass?
     var green = false
     var model: ClubBike = .terraRace
+    var cosmetics = BikeCosmetics()
     var body = RiderBody.standard
     var studioPhase: Float = 1.84
     var coastAngle: Float = 0
@@ -281,6 +283,7 @@ private struct RideCamera {
     var azimuth: Float = 1.16
     var isRoaming: Bool { world.track?.isRoaming == true }
     var meters: Float { Float(world.track == nil ? distance.truncatingRemainder(dividingBy: world.length) : distance) }
+    private var underglow: SIMD4<Float> { cosmetics.glow?.uniform(at: model.fit.crank.z) ?? .zero }
 
     func ghostJoints() -> [simd_float4x4]? {
         guard mode != 3, !isRoaming, let ghost, ghost.phase.isFinite, ghost.cadence.isFinite,
@@ -305,12 +308,12 @@ private struct RideCamera {
         let bike = spin(-azimuth,up) * pose(south*0.045)
         let roll = PedalPreview.roll(phase:studioPhase, model:model) + coastAngle
         let skeleton = Cyclist.skeleton(bike, phase:studioPhase, roll:roll, activity:bikeOnly ? 0 : 0.67, model:model, body:body, time:time)
-        let shot = focus.shot(bikeOnly:bikeOnly, fit:model.fit, skeleton:skeleton, angle:azimuth)
-        let eye = shot.target + V3(0,sin(shot.pitch),cos(shot.pitch))*4.3
+        let shot = focus.shot(bikeOnly:bikeOnly, fit:model.fit, skeleton:skeleton, angle:azimuth, cosmetics:cosmetics)
+        let eye = shot.target + V3(0,sin(shot.pitch),cos(shot.pitch))*StudioFocus.eyeDistance
         let look = normalize(shot.target-eye)
         let above = cross(east,look)
         let view = pose(eye, x:east, y:above, z:-look).inverse
-        let tangent = max(shot.halfHeight,shot.halfWidth/aspect)/4.3
+        let tangent = max(shot.halfHeight,shot.halfWidth/aspect)/StudioFocus.eyeDistance
         let projection = simd_float4x4(.init(1/(tangent*aspect),0,0,0), .init(0,1/tangent,0,0),
                                         .init(0,0,0,-1), .init(0,0,0.03,0))
         let sun = normalize(V3(-0.48,1,0.68))
@@ -323,7 +326,7 @@ private struct RideCamera {
                                eye: .init(eye,0), sun: .init(sun,0),
                                across: .init(east*(tangent*aspect),0), above: .init(above*tangent,RiderMotion.blink(at: time)),
                                forward: .init(look,0),
-                               atmosphere: .init(0,0,model.fit.rear.z,model.fit.front.z))
+                               atmosphere: .init(0,0,model.fit.rear.z,model.fit.front.z), underglow: underglow)
         let joints = Array(repeating: matrix_identity_float4x4, count: 4)
             + skeleton
         return (frame,joints)
@@ -410,7 +413,7 @@ private struct RideCamera {
                                bikeLight: bikeLight * bikeView, bike: bike.inverse,
                                eye: .init(eye,1), sun: .init(sun,time),
                                across: .init(right*(tangent*aspect),0), above: .init(above*tangent,RiderMotion.blink(at: time)),
-                               forward: .init(look,0))
+                               forward: .init(look,0), underglow: underglow)
         // The GPX horizon is 55 m below the route. An anchor has no minimum
         // elevation. Keep the floor under the wheels until the first map
         // arrives, then below even a steep valley or a below-sea-level ride.
@@ -433,6 +436,7 @@ private struct SceneFrame {
     var zenith = SIMD4<Float>(0.03,0.60,0.97,0)
     var jersey = SIMD4<UInt32>.zero
     var atmosphere = SIMD4<Float>.zero
+    var underglow = SIMD4<Float>.zero
 
     mutating func lighting(_ world: RideWorld, weather: RideWeather?) {
         // Horizon alpha controls night ambience, zenith alpha controls sunset.

@@ -24,7 +24,14 @@ enum RideShaders {
         float4 zenith;
         uint4 jersey;
         float4 atmosphere;
+        float4 underglow;
     };
+    float3 underglowAt(float3 p, constant Frame& f) {
+        if (!any(f.underglow.rgb > 0) || abs(p.y) >= 0.36) return float3(0);
+        float2 offset = float2(4.0*p.x, 2.5*(p.z-f.underglow.w));
+        float intensity = 0.35*exp(-dot(offset,offset))*(1.0-smoothstep(0.06,0.36,abs(p.y)));
+        return f.underglow.rgb * intensity;
+    }
     struct SurveyVertex {
         packed_float3 p;
         packed_float2 uv;
@@ -47,6 +54,7 @@ enum RideShaders {
         // encode once for the game's non-sRGB BGRA8 render target.
         float3 rgb = image.sample(s,in.uv).rgb;
         float3 encoded = select(12.92*rgb, 1.055*pow(rgb,float3(1.0/2.4))-0.055, rgb > 0.0031308);
+        if (any(f.underglow.rgb > 0)) encoded += underglowAt((f.bike*float4(in.offset+f.eye.xyz,1)).xyz,f);
         // Keep nearby photos intact and blend distant scan edges into the
         // same horizon as the GPX ribbon, even on large triangles.
         float fog = smoothstep(150.0,480.0,length(in.offset));
@@ -100,6 +108,7 @@ enum RideShaders {
         float2 bikeArea = local.xz * float2(2.6,1.15);
         float occ = 0.26*exp(-dot(bikeArea,bikeArea)) + 0.52*exp(-dot(tire,tire));
         floor *= (0.66 + lit*(0.34/12.0)) * (1.0-occ);
+        floor += underglowAt(local,f);
         return mix(sky, floor, floorMask);
     }
 
@@ -287,6 +296,7 @@ enum RideShaders {
         float distance = length(view);
         float3 n = normalize(v.normal);
         float3 albedo = float3(v.color);
+        if (v.joint >= 4 && v.material == 144u) return half4(half3(albedo),1);
         float lambert = dot(n,f.sun.xyz);
         if (v.joint == 3) return half4(half3(ocean(v.world,distance,f)),1);
         if (v.joint == 2) {
@@ -358,6 +368,7 @@ enum RideShaders {
             color *= 1.0 - night;
             color += albedo*glow*0.55;
         }
+        if (v.joint == 0 && n.y > 0.48) color += underglowAt(local,f);
         // Street windows share the sky palette. Grazing angles see more
         // reflected light, upper stories clear the opposite roof line and
         // a subset of the panes switch to warm interiors after dark.

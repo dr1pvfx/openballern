@@ -21,17 +21,18 @@ enum BikeRunningGear {
         let saved = m.joint
         defer { m.joint = saved }
         let model = kit.model, fit = model.fit
+        let cosmetics = BikeCosmetics(kit: kit)
         for rear in [true, false] {
             m.joint = rear ? 6 : 7
-            wheel(&m, kit: kit, rear: rear)
+            wheel(&m, kit: kit, rear: rear, noBrakes: cosmetics.noBrakes)
         }
         let teeth = toothCount(model)
         let chainring = Float(teeth) * 0.0127 / tau
         m.joint = 8
-        crankset(&m, kit: kit, radius: chainring, teeth: teeth)
+        crankset(&m, kit: kit, radius: chainring, teeth: teeth, singleSpeedLook: cosmetics.singleSpeed)
         m.joint = 4
         if model != .kubikes && model != .zwiftRide {
-            drivetrain(&m, kit:kit)
+            drivetrain(&m, kit:kit, cosmetics:cosmetics)
         }
         for side in sides {
             m.joint = side > 0 ? 11 : 14
@@ -54,7 +55,7 @@ enum BikeRunningGear {
 
     // One closed profile from the centre of the tread down both sidewalls,
     // across the brake track, then under the hollow rim to the spoke seats.
-    private static func wheel(_ m: inout WorldMesh, kit: RiderKit, rear: Bool) {
+    private static func wheel(_ m: inout WorldMesh, kit: RiderKit, rear: Bool, noBrakes: Bool) {
         let model = kit.model, fit = model.fit
         let indoor = model == .zwiftRide
         let design = kit.designerRim(rear:rear)
@@ -97,7 +98,7 @@ enum BikeRunningGear {
             (0.89*h, r - 0.53*h, shoulder),
             (h, r - 1.06*h, wall),
             (w*0.94, bead, lip),
-            (w, bead - 0.002, track),
+            (w, bead - 0.002, noBrakes ? rim : track),
             (w, bead - depth * 0.15, rim),
             (w, bead - depth * 0.79, inner),
             (w*0.68, seat + depth * 0.04, alloy ? steel : rubber),
@@ -190,7 +191,7 @@ enum BikeRunningGear {
             wheelText(&m,text:name,marks:2,slant:0.14,radius:r-h*1.04,
                       offset:h+0.0007,size:0.60*h,width:0.156,color:color,rotation:0.73)
         }
-        if (!indoor && model != .kubikes) || brakes != nil || kit.designRGB("brakeColor") != nil {
+        if !noBrakes && ((!indoor && model != .kubikes) || brakes != nil || kit.designRGB("brakeColor") != nil) {
             if discBrakes {
                 let size: Float
                 switch brakes {
@@ -476,7 +477,7 @@ enum BikeRunningGear {
 
     private static let chainline: Float = 0.049
 
-    private static func crankset(_ m: inout WorldMesh, kit: RiderKit, radius: Float, teeth: Int) {
+    private static func crankset(_ m: inout WorldMesh, kit: RiderKit, radius: Float, teeth: Int, singleSpeedLook: Bool) {
         let model = kit.model, fit = model.fit
         let silver = model == .retro || model == .stahlmaschine || model == .intec
         let group = kit.drivePart("crankset")
@@ -494,7 +495,7 @@ enum BikeRunningGear {
             let arms = group?.arms ?? (silver || model.singleSpeed ? 5 : 4)
             BikeTransmission.chainring(&m,center:hub,pitch:radius,teeth:teeth,inner:inner,
                                        color:faceColor,arms:arms)
-            if !model.singleSpeed && !(group?.single ?? (model.tyre >= 0.035)) {
+            if !model.singleSpeed && !singleSpeedLook && !(group?.single ?? (model.tyre >= 0.035)) {
                 let small = teeth == 42 ? 28 : 34
                 let pitch = Float(small)*0.0127/tau
                 BikeTransmission.chainring(&m,center:hub-east*0.007,pitch:pitch,teeth:small,
@@ -584,15 +585,17 @@ enum BikeRunningGear {
     // The visible sprocket is independent of the trainer's virtual gears.
     static func ratio(_ model: ClubBike) -> Float { model.singleSpeed ? 3 : 2 }
 
-    private static func drivetrain(_ m: inout WorldMesh, kit: RiderKit) {
+    private static func drivetrain(_ m: inout WorldMesh, kit: RiderKit, cosmetics: BikeCosmetics) {
         let model = kit.model
         let chain = kit.designRGB("chainColor")
         guard let drive = drives[model] else { return }
+        defer { m.joint = 4 }
+        let straightChain = cosmetics.singleSpeed && !model.singleSpeed
         let rear = drive[1].pulley.at
         let sprocket = drive[1].pulley.radius
         m.joint = 35
         m.tube(rear-east*0.027, rear+east*0.018, 0.014, graphite, n: 12, caps: true)
-        if model.singleSpeed {
+        if model.singleSpeed || straightChain {
             ring(&m, at: rear, inner: 0.012, outer: sprocket+0.002, half: 0.002,
                  color: nickel, n: 36, tooth: 0.004)
         } else {
@@ -604,25 +607,28 @@ enum BikeRunningGear {
                 BikeTransmission.front(&m,kit,center:front.at,radius:front.radius)
             }
         }
+        guard !cosmetics.wirelessChain else { return }
         var link = 0
-        for (i, section) in drive.enumerated() {
+        // A cosmetic two-sprocket path stays in frame space. The regular
+        // chain rig still follows the rider's original drivetrain geometry.
+        let visibleDrive = straightChain ? path(model, straightChain: true) : drive
+        for (i, section) in visibleDrive.enumerated() {
             let a = section.pulley
             var p = a.at + radial(section.start)*a.radius
-            m.joint = Int8(27 + 2*i)
+            m.joint = straightChain ? 4 : Int8(27 + 2*i)
             for j in 1...section.arcLinks {
                 let q = a.at + radial(section.start + section.angle*Float(j))*a.radius
                 plate(&m,p,q,index:link,paint:chain)
                 p = q
                 link += 1
             }
-            m.joint += 1
+            if !straightChain { m.joint += 1 }
             for _ in 0..<section.runLinks {
                 plate(&m,p,p+section.step,index:link,paint:chain)
                 p += section.step
                 link += 1
             }
         }
-        m.joint = 4
     }
 
     private struct Section {
@@ -644,12 +650,12 @@ enum BikeRunningGear {
         ClubBike.allCases.filter { $0 != .kubikes && $0 != .zwiftRide }.map { ($0, path($0)) }
     )
 
-    private static func path(_ model: ClubBike) -> [Section] {
+    private static func path(_ model: ClubBike, straightChain: Bool = false) -> [Section] {
         let rear = model.fit.rear + east*chainline
         let front = model.fit.crank + east*chainline
         let radius = Float(toothCount(model)) * 0.0127 / tau
         var pulleys = [Pulley(at: front, radius: radius), Pulley(at: rear, radius: radius/ratio(model))]
-        if !model.singleSpeed {
+        if !model.singleSpeed && !straightChain {
             let guide = rear + V3(0,-0.087,0.023)
             pulleys.append(Pulley(at: guide, radius: -0.024))
             pulleys.append(Pulley(at: guide + V3(0,-0.092,-0.034), radius: 0.024))

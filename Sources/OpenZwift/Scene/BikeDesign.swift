@@ -151,7 +151,15 @@ extension DesignCatalog {
         .choice("bag", "Luggage", "Gear", ["Saddle roll", "Frame bag", "Bar bag", "Panniers", "None"]),
         .color("bagColor", "Bag fabric", "Gear", 0x374555),
         .choice("lights", "Lights", "Gear", ["Front", "Rear", "Front and rear", "None"]),
-        .choice("guards", "Mudguards", "Gear", ["Full", "Clip-on", "None"])
+        .choice("guards", "Mudguards", "Gear", ["Full", "Clip-on", "None"]),
+
+        .choice("underglow", "Underglow", "Cosmetics", BikeCosmetics.Glow.allCases.map(\.rawValue)),
+        .choice("wirelessChain", "Wireless chain", "Cosmetics", ["Equipped"]),
+        .choice("kidTrailer", "Kids’ bike trailer", "Cosmetics", ["Equipped"]),
+        .choice("poolNoodle", "1.5 m pool noodle", "Cosmetics", ["Equipped"]),
+        .choice("mudguardLook", "Mudguards", "Cosmetics", ["Full", "Clip-on", "Hidden"]),
+        .choice("singleSpeedLook", "Single-speed look", "Cosmetics", ["Equipped"]),
+        .choice("noBrakeLook", "Look Mum, No Brakes", "Cosmetics", ["Equipped"])
     ].map(BikeCatalogue.assigningLevels)
 }
 

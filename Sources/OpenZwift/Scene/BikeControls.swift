@@ -79,7 +79,7 @@ extension BikeMesh {
 
     /// Flared brake blades outside, a shorter independent shift paddle
     /// inside, and a raised thumb switch on the Italian-style hood.
-    static func controls(_ m: inout WorldMesh, kit: RiderKit, grip: V3, side x: V3,
+    static func controls(_ m: inout WorldMesh, kit: RiderKit, cosmetics: BikeCosmetics, grip: V3, side x: V3,
                          cover: UInt32, blade: UInt32) {
         let shift = kit.designerGroupset?.shift
         let wireless = shift == .wireless
@@ -97,20 +97,22 @@ extension BikeMesh {
             m.solid(bottom,hood,rib,[V3(t,w,d),V3(t+0.026,w,d)],n:10)
         }
         let pivot = grip-south*0.030+up*0.001
-        m.tube(pivot-x*0.019,pivot+x*0.020,0.010,blade,n:8,caps:true)
-        m.tube(pivot+x*0.020,pivot+x*0.021,0.0048,silver,n:6,caps:true)
-        let mid = grip + V3(0,-0.046,-0.048)
         let toe = grip + V3(0,-0.094,-0.050) + x*0.007
-        let tip = toe - up*0.025 - south*0.012 + x*0.005
-        let shine = mix(blade,cream,0.30)
-        let path: [(V3,Float,Float)] = [(pivot,0.011,0.014),(mid,0.008,0.011),(toe,0.006,0.007),(tip,0.008,0.005)]
-        for (a,b) in zip(path,path.dropFirst()) {
-            m.solid(a.0,b.0,blade,[V3(0,a.1,a.2),V3(1,b.1,b.2)],n:8)
-            let l = a.0+x*a.1, r = b.0+x*b.1
-            m.quad(l,r,r-south*0.003,l-south*0.004,shine,x)
+        if !cosmetics.noBrakes {
+            m.tube(pivot-x*0.019,pivot+x*0.020,0.010,blade,n:8,caps:true)
+            m.tube(pivot+x*0.020,pivot+x*0.021,0.0048,silver,n:6,caps:true)
+            let mid = grip + V3(0,-0.046,-0.048)
+            let tip = toe - up*0.025 - south*0.012 + x*0.005
+            let shine = mix(blade,cream,0.30)
+            let path: [(V3,Float,Float)] = [(pivot,0.011,0.014),(mid,0.008,0.011),(toe,0.006,0.007),(tip,0.008,0.005)]
+            for (a,b) in zip(path,path.dropFirst()) {
+                m.solid(a.0,b.0,blade,[V3(0,a.1,a.2),V3(1,b.1,b.2)],n:8)
+                let l = a.0+x*a.1, r = b.0+x*b.1
+                m.quad(l,r,r-south*0.003,l-south*0.004,shine,x)
+            }
+            m.ball(tip,V3(0.008,0.005,0.006),blade,n:6,rings:3)
         }
-        m.ball(tip,V3(0.008,0.005,0.006),blade,n:6,rings:3)
-        if !retro {
+        if !retro && !cosmetics.singleSpeed {
             let paddle = toe - x*0.012 + south*(wireless ? 0.023 : 0.016)
             m.solid(pivot-x*0.012,paddle,graphite,[V3(0,0.005,0.007),V3(0.57,0.004,0.006),
                                                   V3(0.83,0.006,wireless ? 0.015 : 0.010),V3(1,0,0)],n:6)

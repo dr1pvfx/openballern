@@ -54,6 +54,7 @@ extension BikeMesh {
 
     static func cockpit(_ m: inout WorldMesh, _ kit: RiderKit) {
         let model = kit.model, f = model.fit
+        let cosmetics = BikeCosmetics(kit: kit)
         let g = f.grip
         let bars = kit.designValue("bars")
         let flat = kit.designerFlatBar
@@ -147,7 +148,7 @@ extension BikeMesh {
                 curve(&m,bar,bar+x*0.1,top-x*0.054-south*0.023,top,0.013,steering)
                 wrapped(&m,top,top+x*0.045,end-x*0.045,end,0.018,wrap,trim,style)
                 m.tube(end,end+x*0.008,0.019,kit.paintRGB,n:8,caps:true)
-                if model != .kubikes {
+                if model != .kubikes && !cosmetics.noBrakes {
                     line(&m,[top,top-south*0.054,grip-south*0.061],0.006,levers ?? silver)
                 }
                 continue
@@ -164,7 +165,7 @@ extension BikeMesh {
             if bars == "Bullhorn" || bars == "TT extensions" {
                 let end = grip-south*0.049+up*0.043
                 m.tube(grip,end,0.018,wrap,caps:true)
-                m.tube(end,end-south*0.052-up*0.061,0.006,steering)
+                if !cosmetics.noBrakes { m.tube(end,end-south*0.052-up*0.061,0.006,steering) }
                 continue
             }
             let flare, drop, reach: Float
@@ -185,8 +186,8 @@ extension BikeMesh {
             m.tube(plug,plug+south*0.003,0.005,rubber,n:6,caps:true)
             m.tube(turn-x*0.011,turn+x*0.002,0.0175,graphite,n:10,caps:true)
             let brake = ride ? UInt32(0xff6a13) : (model == .wechsel || model == .retro ? silver : graphite)
-            controls(&m,kit:kit,grip:grip,side:x,cover:hoodPaint,blade:levers ?? brake)
-            if model.steel || model == .huso {
+            controls(&m,kit:kit,cosmetics:cosmetics,grip:grip,side:x,cover:hoodPaint,blade:levers ?? brake)
+            if !cosmetics.noBrakes && (model.steel || model == .huso) {
                 let port = f.head + x*0.023 - up*0.047
                 curve(&m,grip,grip-south*0.089-up*0.146,port-south*0.172-up*0.080,port,0.0026,rubber)
             }
@@ -271,13 +272,14 @@ extension BikeMesh {
 
     static func equipment(_ m: inout WorldMesh, _ kit: RiderKit, contact: V3) {
         let model = kit.model, f = model.fit
+        let cosmetics = BikeCosmetics(kit: kit)
         let front = f.front, rear = f.rear
         let bag = kit.designValue("bag")
         let cloth = kit.designRGB("bagColor")
         let fabric = cloth ?? graphite
         let bottles = kit.designValue("bottles")
         let bottlePaint = kit.designRGB("bottleColor")
-        let guards = kit.designValue("guards")
+        let guards = cosmetics.mudguards ?? kit.designValue("guards")
         if bag == "Frame bag" {
             let a = model == .kubikes ? f.seat-up*0.12 : f.seat
             let b = f.head-up*(model == .kubikes ? 0.108 : 0.024)
@@ -360,8 +362,9 @@ extension BikeMesh {
             }
         }
         let panniers = bag == "Panniers" || (bag == nil && model == .intec)
-        if panniers || (model == .stahlmaschine && bag == nil) {
-            let deck = rear + up*(f.wheelRadius+0.052)+south*0.064
+        let stockRack = model == .stahlmaschine && bag == nil
+        if panniers || stockRack || cosmetics.noodle {
+            let deck = BikeCosmetics.rackDeck(f)
             for sign: Float in [-1,1] {
                 let side = east*sign
                 let x = side*0.073
@@ -382,10 +385,15 @@ extension BikeMesh {
             if panniers {
                 m.solid(deck-east*0.207+up*0.063,deck+east*0.207+up*0.063,fabric,
                         [V3(0,0,0),V3(0.05,0.075,0.087),V3(0.95,0.075,0.087),V3(1,0,0)],n:10)
-            } else {
+            } else if stockRack {
                 let p = contact + south*0.11 - up*0.085
                 m.box(p,V3(0.116,0.084,0.136),graphite)
                 m.box(p+south*0.07,V3(0.093,0.016,0.01),0xe43224)
+            } else {
+                for z: Float in [-0.114, -0.040, 0.036, 0.103, 0.158] {
+                    let rail = deck + south * z
+                    m.tube(rail-east*0.074,rail+east*0.074,0.005,graphite,n:6)
+                }
             }
         }
         if model == .muellrad {
