@@ -11,7 +11,8 @@ if [[ $# != 1 || $1 != /* || -e $1 || -L $1 ]]; then
 fi
 engine="${UE_ROOT:-/Users/Shared/Epic Games/UE_5.9}/Engine"
 project="$PWD/Platforms/Ultra/BallernUltra.uproject"
-for asset in Ride/{Cyclist,Survey,Sprinter} RoadKit/{Asphalt,Grass,Tree,Boulder}; do
+for asset in Ride/{Cyclist,Survey,Sprinter,Course,Relief,Tide} \
+    RoadKit/{Asphalt,Grass,Tree,Boulder,Crag,Cliff,Sand,Snow,Stone,Fir,Petals,Frost}; do
     test -s "Platforms/Ultra/Content/$asset.uasset" || { echo "Missing $asset" >&2; exit 1; }
 done
 cook="-corelimit=$OPENBALLERN_JOBS -NoSound"

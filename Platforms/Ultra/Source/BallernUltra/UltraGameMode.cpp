@@ -44,6 +44,7 @@ struct FRoadFrame
             !FMath::IsFinite(Start) || !FMath::IsFinite(Distance) ||
             !FMath::IsFinite(Speed) || Speed < 0 || Speed > 200 ||
             !FMath::IsFinite(Grade) || !FMath::IsFinite(Watts) || !FMath::IsFinite(Cadence) ||
+            ((View >> 4) & 15) > uint32(ERideWorld::Roam) ||
             Distance < 0 || Distance - Start < 15 || Distance - Start > 49)
         {
             return false;
@@ -165,7 +166,7 @@ void AUltraGameMode::BeginPlay()
         PC->SetViewTarget(Camera);
     }
 
-    auto* Sun = World->SpawnActor<ADirectionalLight>();
+    Sun = World->SpawnActor<ADirectionalLight>();
     auto* Light = CastChecked<UDirectionalLightComponent>(Sun->GetLightComponent());
     Light->SetMobility(EComponentMobility::Movable);
     Light->SetAtmosphereSunLight(true);
@@ -174,11 +175,11 @@ void AUltraGameMode::BeginPlay()
     Light->SetDynamicShadowDistanceMovableLight(16000.f);
     Sun->SetActorRotation(FRotator(-27, 128, 0));
     World->SpawnActor<ASkyAtmosphere>();
-    auto* Fill = World->SpawnActor<ASkyLight>()->GetLightComponent();
+    Fill = World->SpawnActor<ASkyLight>()->GetLightComponent();
     Fill->SetMobility(EComponentMobility::Movable);
     Fill->SetIntensity(2.2f);
     Fill->RecaptureSky();
-    auto* Fog = World->SpawnActor<AExponentialHeightFog>()->GetComponent();
+    Fog = World->SpawnActor<AExponentialHeightFog>()->GetComponent();
     Fog->SetMobility(EComponentMobility::Movable);
     Fog->SetFogHeightFalloff(.001f);
     Fog->SetFogDensity(.085f);
@@ -196,6 +197,49 @@ void AUltraGameMode::BeginPlay()
         FPlatformMisc::RequestExit(false);
 #endif
     }
+}
+
+void AUltraGameMode::LightCourse()
+{
+    struct FLighting
+    {
+        float Height, Azimuth, Strength, Bounce, Mist, Bias;
+        FLinearColor Light, Haze;
+    };
+    const FLighting Day{27,128,6.5f,2.2f,.085f,-.22f,{1,.93f,.83f},{.45f,.62f,.80f}};
+    FLighting Style = Day;
+    switch (Course)
+    {
+    case ERideWorld::Azure:
+        Style = {34, 253, 8, 2.3f,.049f,-.12f, {1,.91f,.76f}, {.50f,.79f,1}}; break;
+    case ERideWorld::Dunes:
+        Style = {14, 213, 7, 1.7f,.042f,-.17f, {1,.72f,.41f}, {1,.62f,.34f}}; break;
+    case ERideWorld::Fjord:
+        Style = {21, 235, 6, 2.9f,.054f,-.13f, {.89f,.95f,1}, {.37f,.64f,.82f}}; break;
+    case ERideWorld::Alpine:
+        Style = {26, 232, 8, 2.6f,.043f,.26f, {1,.95f,.89f}, {.70f,.85f,1}}; break;
+    case ERideWorld::Blossom:
+        Style = {19, 232, 6, 2.8f,.046f,.05f, {1,.81f,.72f}, {1,.64f,.74f}}; break;
+    case ERideWorld::Canyon:
+        Style = {16, 237, 7, 1.8f,.043f,-.20f, {1,.68f,.43f}, {.97f,.49f,.31f}}; break;
+    case ERideWorld::Ember:
+        Style = {4, 192, 4, 1.25f,.055f,-.62f, {1,.41f,.23f}, {.61f,.13f,.24f}}; break;
+    case ERideWorld::Midnight:
+        Style = {-5, 192, 1.5f, 1,.052f,-1.05f, {.32f,.48f,1}, {.046f,.037f,.21f}}; break;
+    default: break;
+    }
+    Sun->SetActorRotation(FRotator(-Style.Height, Style.Azimuth, 0));
+    auto* Light = CastChecked<UDirectionalLightComponent>(Sun->GetLightComponent());
+    Light->SetLightColor(Style.Light);
+    Light->SetIntensity(Style.Strength);
+    Fill->SetIntensity(Style.Bounce);
+    Fill->RecaptureSky();
+    Fog->SetFogDensity(Style.Mist);
+    Fog->SetFogInscatteringColor(Style.Haze);
+    auto& Post = Camera->GetCameraComponent()->PostProcessSettings;
+    Post.AutoExposureBias = Style.Bias;
+    Post.bOverride_BloomIntensity = true;
+    Post.BloomIntensity = Course == ERideWorld::Midnight ? 1.1f : .45f;
 }
 
 void AUltraGameMode::Tick(float DeltaSeconds)
@@ -217,18 +261,23 @@ void AUltraGameMode::Tick(float DeltaSeconds)
         {
             Incoming.Emplace(double(P[0]) * 100, double(P[1]) * 100, double(P[2]) * 100);
         }
-        Stage->Apply(Frame.Rig, Frame.Page, Frame.Joints, Now);
-        if (View != Frame.View) bPortrait = false;
-        View = Frame.View;
+        const auto Next = ERideWorld((Frame.View >> 4) & 15);
+        const bool bNewWorld = Course != Next;
+        Course = Next;
+        if (bNewWorld) LightCourse();
+        Stage->Apply(Frame.Rig, Frame.Page, Frame.Joints, Now, Course);
+        const uint32 Angle = Frame.View & 15;
+        if (View != Angle) bPortrait = false;
+        View = Angle;
         if (bSmoke) bPortrait = CaptureFrames > 94;
 #if WITH_EDITOR
         if (!SequenceDirectory.IsEmpty())
         {
-            View &= 255;
+            if (bNewWorld || Road.IsEmpty() || FMath::Abs(Frame.Distance - Distance) > 5) Warmup = 20;
             bPortrait = View == 5;
         }
 #endif
-        const bool bRebuild = Anchor != Frame.Start || Incoming != Road || bSurvey != Stage->Surveyed()
+        const bool bRebuild = bNewWorld || Anchor != Frame.Start || Incoming != Road || bSurvey != Stage->Surveyed()
             || (Stage->PageReady() && !bSurveyReady);
         bSurveyReady = Stage->PageReady();
         bSurvey = Stage->Surveyed();
@@ -244,13 +293,19 @@ void AUltraGameMode::Tick(float DeltaSeconds)
                 HUD->Grade = Frame.Grade;
                 HUD->Watts = Frame.Watts;
                 HUD->Cadence = Frame.Cadence;
-                HUD->Credit = bSurvey ? Stage->Credit() : FString();
+                HUD->Credit = Course == ERideWorld::Roam && !bSurvey ?
+                    TEXT("Waiting for streets. Check map coverage in openballern.") : Stage->Credit();
             }
         }
         if (bRebuild)
         {
             Road = MoveTemp(Incoming);
-            Rebuild();
+            if (Course != ERideWorld::Roam) Rebuild();
+            else if (LandscapeRoot)
+            {
+                LandscapeRoot->Destroy();
+                LandscapeRoot = nullptr;
+            }
         }
         MoveCamera(Distance - Anchor);
 #if WITH_EDITOR
@@ -259,6 +314,11 @@ void AUltraGameMode::Tick(float DeltaSeconds)
         if (!SequenceDirectory.IsEmpty())
         {
             const uint32 Shot = Frame.View >> 8;
+            if (Warmup > 0 && Stage->Ready() && (!Frame.Page || Stage->PageReady()))
+            {
+                --Warmup;
+                return;
+            }
             if (Shot && Shot != LastShot && Stage->Ready() && (!Frame.Page || Stage->PageReady())
                 && !FScreenshotRequest::IsScreenshotRequested())
             {
@@ -274,8 +334,11 @@ void AUltraGameMode::Tick(float DeltaSeconds)
         // frame. During a ride the rider can appear while tiles stream in.
         static const bool Verify = FParse::Param(FCommandLine::Get(), TEXT("UltraVerify"));
         const uint8 Ready = !Stage->Ready() ? 2 : Verify && !Stage->HasFace() ? 3 :
-            Verify && Frame.Page && !Stage->PageReady() ? 4 : 1;
-        if (Ready == 1 || Verify) send(STDIN_FILENO, &Ready, 1, MSG_DONTWAIT | MSG_NOSIGNAL);
+            ((Verify && Frame.Page) || Course == ERideWorld::Roam) && !Stage->PageReady() ? 4 : 1;
+        // A packaged test can distinguish an old queued acknowledgement
+        // from the first complete frame after a world switch.
+        const uint8 Reply = Verify && Ready == 1 ? 1 + uint8(Course)*16 : Ready;
+        if (Ready == 1 || Verify) send(STDIN_FILENO, &Reply, 1, MSG_DONTWAIT | MSG_NOSIGNAL);
 #endif
         if (bSmoke)
         {
@@ -326,7 +389,7 @@ void AUltraGameMode::MoveCamera(double Along)
     const FVector Forward = (Sample(Along+.55) - Sample(Along-.55)).GetSafeNormal();
     const FVector Right = FVector::CrossProduct(FVector::UpVector, Forward).GetSafeNormal();
     const FVector Up = FVector::CrossProduct(Forward, Right).GetSafeNormal();
-    const FVector Rider = P + 148. * Right;
+    const FVector Rider = Course == ERideWorld::Roam ? P : P + 148. * Right;
     const FQuat Orientation = FRotationMatrix::MakeFromXY(Forward, Right).ToQuat();
     double PoseTime = FPlatformTime::Seconds();
 #if WITH_EDITOR

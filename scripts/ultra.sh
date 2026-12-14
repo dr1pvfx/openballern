@@ -36,7 +36,12 @@ ultra_editor_script() {
         -unattended -nullrhi -NoSound -nosplash -nop4 -NoLiveCoding -NoCrashDialog \
         -corelimit="$OPENBALLERN_JOBS" ${OPENBALLERN_ULTRA_CACHE:+"-ZenDataPath=$OPENBALLERN_ULTRA_CACHE"}
 }
-if [[ ! -s Platforms/Ultra/Content/Ride/Cyclist.uasset || ! -s Platforms/Ultra/Content/Ride/Survey.uasset ]]; then
+if [[ ! -s Platforms/Ultra/Content/Ride/Cyclist.uasset || ! -s Platforms/Ultra/Content/Ride/Survey.uasset ||
+      ! -s Platforms/Ultra/Content/Ride/Course.uasset ||
+      ( -s Platforms/Ultra/Content/RoadKit/Asphalt.uasset && ( ! -s Platforms/Ultra/Content/Ride/Relief.uasset ||
+        ! -s Platforms/Ultra/Content/Ride/Tide.uasset ) ) ||
+      ( -s Platforms/Ultra/Content/RoadKit/Fir.uasset && ( ! -s Platforms/Ultra/Content/RoadKit/Petals.uasset ||
+        ! -s Platforms/Ultra/Content/RoadKit/Frost.uasset ) ) ]]; then
     ultra_editor_script ride_materials.py
 fi
 if [[ $action == assets ]]; then
@@ -44,6 +49,7 @@ if [[ $action == assets ]]; then
     [[ $OPENBALLERN_ULTRA_ASSETS == /* ]] || { echo "Use an absolute asset directory." >&2; exit 2; }
     python3 Platforms/Ultra/Tools/fetch_art.py
     ultra_editor_script import_art.py
+    ultra_editor_script ride_materials.py
     exit 0
 fi
 if [[ $action == metahuman ]]; then

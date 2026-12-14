@@ -3,7 +3,24 @@ import Foundation
 import Darwin
 import simd
 
-/// A self-contained, droppable picture of one fixed-course ride. Coordinates are
+extension RideWorld {
+    // Wire IDs are independent of picker order. Keep in sync with ERideWorld.
+    var ultraID: UInt32 {
+        switch self {
+        case .real(let route): return route.isRoaming ? 9 : 0
+        case .azure: return 1
+        case .dunes: return 2
+        case .fjord: return 3
+        case .alpine: return 4
+        case .blossom: return 5
+        case .canyon: return 6
+        case .ember: return 7
+        case .midnight: return 8
+        }
+    }
+}
+
+/// A self-contained, droppable picture of a ride. Coordinates are
 /// in metres relative to the course origin. No geographic fixes or profile IDs.
 struct UltraRoad {
     static let count = 129
@@ -13,16 +30,21 @@ struct UltraRoad {
 
     mutating func packet(_ ride: Ride, moving: Bool, phase: Double = 0, rpm: Double? = nil,
                          camera: Int = 0, rig: UInt32 = 0, page: UInt32 = 0) -> Data? {
-        guard ride.roam == nil, (0...10_000_000).contains(ride.routeDistance),
+        guard (0...10_000_000).contains(ride.routeDistance),
               ride.speed.isFinite, ride.grade.isFinite else { return nil }
         let course = ride.world
-        let block = floor(ride.routeDistance / 32) * 32 - 16
+        let steering = ride.roam?.pose
+        let pose = steering?.roadPoint
+        let block = pose == nil ? floor(ride.routeDistance / 32) * 32 - 16 : ride.routeDistance - 16
         // Re-importing a GPX can change its elevation without changing its ID.
-        if start != block || course != world || course.track !== world?.track {
+        if pose != nil || start != block || course != world || course.track !== world?.track {
             geometry.removeAll(keepingCapacity: true)
             geometry.reserveCapacity(Self.count * 3)
             for i in 0..<Self.count {
-                let p = course.sample(Float(block + 2 * Double(i))).p
+                // In roam the host has already solved lane, grade and contact.
+                // The tangent drives camera interpolation only. Never pave it.
+                let p = pose.map { $0.p + $0.forward * Float(2 * i - 16) }
+                    ?? course.sample(Float(block + 2 * Double(i))).p
                 guard p.x.isFinite, p.y.isFinite, p.z.isFinite else {
                     world = nil
                     return nil
@@ -45,14 +67,16 @@ struct UltraRoad {
         guard header.allSatisfy(\.isFinite), phase.isFinite, ride.elapsed.isFinite else { return nil }
         header.withUnsafeBytes { data.append(contentsOf: $0) }
         geometry.withUnsafeBytes { data.append(contentsOf: $0) }
-        [rig, page, UInt32(clamping: camera)].withUnsafeBytes { data.append(contentsOf: $0) }
+        let view = (UInt32(clamping: camera) & ~0xf0) | (course.ultraID << 4)
+        [rig, page, view].withUnsafeBytes { data.append(contentsOf: $0) }
 
         // Use the host's contact solver, including custom body dimensions, freewheel,
         // chain, cleats and breath. Only the local transforms cross the boundary.
         let model = (ride.rider.kit ?? .standard).model
-        let r = course.sample(header[1])
-        let bend = dot(course.sample(header[1] + 5).forward, r.right) / 5
-        let lean = min(0.23, max(-0.23, bend * header[2] * header[2] / 9.81))
+        let bend = steering.map { Float($0.curvature) }
+            ?? dot(course.sample(header[1] + 5).forward, course.sample(header[1]).right) / 5
+        let load = bend * header[2] * header[2] / 9.81
+        let lean = steering == nil ? min(0.23, max(-0.23, load)) : min(0.43, max(-0.43, atan(load)))
         var joints = Cyclist.skeleton(spin(-lean, south), phase: Float(phase),
             roll: Float(ride.routeDistance / Double(model.fit.wheelRadius)),
             activity: min(1.6, header[5]/90), model: model,
@@ -148,7 +172,7 @@ enum UltraDisplay {
         if !CommandLine.arguments.contains("--ultra") {
             let choice = NSAlert()
             choice.messageText = "Choose ride graphics"
-            choice.informativeText = "ULTRA opens a second window for the Unreal road view. Keep this window open for ride controls. Free roam uses Normal."
+            choice.informativeText = "ULTRA opens a second window for the Unreal road view. Keep this window open for routes, free roam and ride controls."
             choice.addButton(withTitle: "ULTRA")
             choice.addButton(withTitle: "Normal")
             guard choice.runModal() == .alertFirstButtonReturn else { return }
@@ -208,10 +232,7 @@ enum UltraDisplay {
                     let hide = originallyHidden || (riding && now - lastFrame < 1)
                     if scene?.isHidden != hide { scene?.isHidden = hide }
                 } else {
-                    // Free roam needs the separate street/collision contract.
-                    channel.publish(Data("STOP".utf8))
-                    game.problem = "ULTRA currently supports fixed routes. Continuing in Normal."
-                    return
+                    scene?.isHidden = originallyHidden
                 }
                 try await Task.sleep(nanoseconds: 33_333_333)
             }

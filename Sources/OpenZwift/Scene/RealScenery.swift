@@ -343,7 +343,7 @@ actor RealScenerySource {
         unavailable = unavailable.filter { $0.value > Date() }
         var enhancements = [RealTileID:MapTile]()
         var surveys = [SurveyDetails]()
-        var bundled = 0, downloaded = false, surveyed = false
+        var bundled = 0, downloaded = false, surveyed = false, live = false
         for id in maps {
             guard !Task.isCancelled else { return nil }
             var tile = await library.local(id, style: style ?? .normal)
@@ -406,6 +406,7 @@ actor RealScenerySource {
                 } else {
                     tiles[tile] = try await height(tile)
                 }
+                live = true
                 recent.removeAll { $0 == tile }
                 recent.append(tile)
                 if recent.count > 10 {
@@ -436,7 +437,7 @@ actor RealScenerySource {
                                           coverage:coverage,enhancements:enhancements,mapSource:source,surveys:surveys)
         var credits = Set(enhancements.values.map(\.credit))
         credits.formUnion(surveys.map(\.credit))
-        if downloaded {
+        if downloaded || live {
             credits.insert("OpenFreeMap · © OpenMapTiles · © OpenStreetMap contributors (ODbL) · Mapzen terrain on AWS")
         } else if surveyed && bundled == 0 {
             credits.insert("© OpenStreetMap contributors (ODbL) · https://osm.org/copyright")

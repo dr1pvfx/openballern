@@ -79,8 +79,10 @@ async function checkLanding(browser, width, height, mobile) {
   assert.match(await page.locator('#ultra a.btn').getAttribute("href"),
     /^https:\/\/github\.com\/dr1pvfx\/openballern\/releases\/download\/v[\w.-]+\/openballern-ULTRA-macOS-arm64\.zip$/);
   assert.equal(await page.locator(".intro a.btn").getAttribute("href"), "/download");
+  await page.locator("#ultra-worlds summary").click();
+  await checkWidth(page, width);
   const shots = await page.locator("#ultra [data-full]").all();
-  assert.equal(shots.length, 2);
+  assert.equal(shots.length, 11);
   for (const shot of shots) {
     await shot.click();
     await checkImage(page, "dialog img", await shot.getAttribute("data-full"));

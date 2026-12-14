@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "GameFramework/GameModeBase.h"
 #include "GameFramework/HUD.h"
+#include "RideWorld.h"
 #include "UltraGameMode.generated.h"
 
 class ACameraActor;
@@ -36,6 +37,13 @@ private:
     TObjectPtr<AActor> LandscapeRoot;
     UPROPERTY()
     TObjectPtr<ARideStage> Stage;
+    UPROPERTY()
+    TObjectPtr<class ADirectionalLight> Sun;
+    UPROPERTY()
+    TObjectPtr<class USkyLightComponent> Fill;
+    UPROPERTY()
+    TObjectPtr<class UExponentialHeightFogComponent> Fog;
+    ERideWorld Course = ERideWorld::Route;
     TArray<FVector> Road;
     double Anchor = -1;
     double Distance = 0;
@@ -47,6 +55,7 @@ private:
 #if WITH_EDITOR
     FString SequenceDirectory;
     uint32 LastShot = 0;
+    int32 Warmup = 0;
 #endif
     uint32 View = 0;
     bool bPortrait = false;
@@ -54,5 +63,6 @@ private:
     bool bSurveyReady = false;
 
     void Rebuild();
+    void LightCourse();
     void MoveCamera(double Along);
 };

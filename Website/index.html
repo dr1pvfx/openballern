@@ -91,8 +91,8 @@
         <div class="ultra-lead">
           <div class="ultra-copy">
             <div class="eyebrow"><i></i> Experimental · Alpha 0.1.6</div>
-            <h2 class="display" id="ultra-title">Ride Hamburg<br>in <em>ULTRA.</em></h2>
-            <p>Follow the Außenalster from the saddle, then switch to the drive side to watch the pedal stroke. Unreal Engine 5.9 draws the road and rider while the Mac app runs your workout.</p>
+            <h2 class="display" id="ultra-title">Your roads<br>in <em>ULTRA.</em></h2>
+            <p>Climb Alpine Divide, chase the lights of Midnight Circuit or steer through your own city. Unreal Engine 5.9 draws all eight worlds, GPX routes and live streets while the Mac app runs your workout.</p>
             <a class="btn hot" href="https://github.com/dr1pvfx/openballern/releases/download/v0.1.6-alpha.7/openballern-ULTRA-macOS-arm64.zip"><svg aria-hidden="true"><use href="#save"/></svg>Download ULTRA for Mac</a>
             <p class="ultra-meta">Separate app · Apple silicon · macOS 14+<br>Includes the renderer. Hamburg 3D maps are optional.</p>
           </div>
@@ -121,9 +121,78 @@
             <figcaption class="ultra-label">The course <small>4K still</small></figcaption>
           </figure>
         </div>
+        <details id="ultra-worlds">
+          <summary>Explore all eight worlds and free roam in 4K</summary>
+          <p>These are in-engine captures from the Mac. The last view uses live street data in Hamburg. Compare it with the local aerial survey in the film above.</p>
+          <div class="ultra-strip">
+            <figure>
+              <button data-zoom data-full="ultra-azure.webp" class="shot">
+                <img src="/assets/ultra-azure-preview.webp" width="960" height="540" loading="lazy" alt="Climbing above the sea on Azure Coast">
+                <svg aria-hidden="true"><use href="#expand"/></svg>
+              </button>
+              <figcaption class="ultra-label">Azure Coast <small>4K</small></figcaption>
+            </figure>
+            <figure>
+              <button data-zoom data-full="ultra-dunes.webp" class="shot">
+                <img src="/assets/ultra-dunes-preview.webp" width="960" height="540" loading="lazy" alt="Palm trees along the sand dunes in the late sun">
+                <svg aria-hidden="true"><use href="#expand"/></svg>
+              </button>
+              <figcaption class="ultra-label">Suncrest Dunes <small>4K</small></figcaption>
+            </figure>
+            <figure>
+              <button data-zoom data-full="ultra-fjord.webp" class="shot">
+                <img src="/assets/ultra-fjord-preview.webp" width="960" height="540" loading="lazy" alt="A bend high above the water at Glacier Fjord">
+                <svg aria-hidden="true"><use href="#expand"/></svg>
+              </button>
+              <figcaption class="ultra-label">Glacier Fjord <small>4K</small></figcaption>
+            </figure>
+            <figure>
+              <button data-zoom data-full="ultra-alpine.webp" class="shot">
+                <img src="/assets/ultra-alpine-preview.webp" width="960" height="540" loading="lazy" alt="Snow and fir trees along the Alpine Divide climb">
+                <svg aria-hidden="true"><use href="#expand"/></svg>
+              </button>
+              <figcaption class="ultra-label">Alpine Divide <small>4K</small></figcaption>
+            </figure>
+            <figure>
+              <button data-zoom data-full="ultra-blossom.webp" class="shot">
+                <img src="/assets/ultra-blossom-preview.webp" width="960" height="540" loading="lazy" alt="A vermilion gate and pink canopies in Blossom Valley">
+                <svg aria-hidden="true"><use href="#expand"/></svg>
+              </button>
+              <figcaption class="ultra-label">Blossom Valley <small>4K</small></figcaption>
+            </figure>
+            <figure>
+              <button data-zoom data-full="ultra-canyon.webp" class="shot">
+                <img src="/assets/ultra-canyon-preview.webp" width="960" height="540" loading="lazy" alt="A rider passing sandstone formations in Copper Canyon">
+                <svg aria-hidden="true"><use href="#expand"/></svg>
+              </button>
+              <figcaption class="ultra-label">Copper Canyon <small>4K</small></figcaption>
+            </figure>
+            <figure>
+              <button data-zoom data-full="ultra-ember.webp" class="shot">
+                <img src="/assets/ultra-ember-preview.webp" width="960" height="540" loading="lazy" alt="A lava flow along the open road on Ember Ridge">
+                <svg aria-hidden="true"><use href="#expand"/></svg>
+              </button>
+              <figcaption class="ultra-label">Ember Ridge <small>4K</small></figcaption>
+            </figure>
+            <figure>
+              <button data-zoom data-full="ultra-midnight.webp" class="shot">
+                <img src="/assets/ultra-midnight-preview.webp" width="960" height="540" loading="lazy" alt="Neon guardrails and towers at Midnight Circuit">
+                <svg aria-hidden="true"><use href="#expand"/></svg>
+              </button>
+              <figcaption class="ultra-label">Midnight Circuit <small>4K</small></figcaption>
+            </figure>
+            <figure>
+              <button data-zoom data-full="ultra-live.webp" class="shot">
+                <img src="/assets/ultra-live-preview.webp" width="960" height="540" loading="lazy" alt="A mapped bridge on the Alster in live free roam">
+                <svg aria-hidden="true"><use href="#expand"/></svg>
+              </button>
+              <figcaption class="ultra-label">Hamburg · Free roam <small>4K</small></figcaption>
+            </figure>
+          </div>
+        </details>
         <details>
           <summary>How do I ride in ULTRA?</summary>
-          <p>Open <strong>openballern ULTRA</strong> and choose ULTRA. Keep the Mac controls open next to the ride window. Start a fixed route as usual. Press <kbd>C</kbd> in the controls to change cameras or <kbd>V</kbd> in the Unreal window for a close-up. Free roam uses Normal.</p>
+          <p>Open <strong>openballern ULTRA</strong> and choose ULTRA. Keep the Mac controls open next to the ride window. Choose a world or open Real Life → Free roam, enter coordinates and allow live scenery. You need a nearby mapped street and an internet connection to roam. Press <kbd>C</kbd> in the controls to change cameras or <kbd>V</kbd> in the Unreal window for a close-up.</p>
           <p>For this scenery, <a href="https://github.com/dr1pvfx/openballern/blob/main/Photogrammetry.md">build a Hamburg photo pack</a> first. In Real Life, choose GPX route → Try Hamburg → Realistic. Import the pack under Local 3D maps, then choose Use route. Without a survey you’ll ride a generated road. Aerial scans can have gaps and soft textures at street level.</p>
           <p>Want the lighter download? <a href="/download">Get the standard Mac app</a>. Each edition checks for its own updates.</p>
         </details>
