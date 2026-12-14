@@ -1,9 +1,9 @@
 import CoreGraphics
 
 /// A forward-leaning b with a crank and two speed lines. The app icon and
-/// SwiftUI wordmark both draw this same master in top-left coordinates.
+/// SwiftUI wordmark and kit decal draw this same master in top-left coordinates.
 enum BallernMark {
-    static func draw(in context: CGContext, side: CGFloat) {
+    static func draw(in context: CGContext, side: CGFloat, monochrome: Bool = false) {
         context.saveGState()
         defer { context.restoreGState() }
         context.scaleBy(x: side / 64, y: side / 64)
@@ -20,7 +20,7 @@ enum BallernMark {
         bar(6, 18, 12, 4, slant: 1)
         bar(0, 27, 16, 5, slant: 1.3)
 
-        context.setFillColor(CGColor(red:1, green:0.38, blue:0.12, alpha:1))
+        context.setFillColor(monochrome ? white : CGColor(red:1, green:0.38, blue:0.12, alpha:1))
         context.move(to: .init(x:26.6, y:4))
         context.addLine(to: .init(x:38.6, y:4))
         context.addLine(to: .init(x:32.4, y:28))

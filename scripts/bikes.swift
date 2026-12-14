@@ -86,7 +86,7 @@ enum BikePreviews {
     private static func studioMotion(in dir: URL) throws {
         let view = RideSceneView(frame: NSRect(x: 0, y: 0, width: 960, height: 640))
         let kit = try DesignCatalog.applying((DesignCatalog.presets["Aurora"] ?? [:]).merging([
-            "frameName":"openballern", "topTubeName":"A. KIM", "tape":"Chevron",
+            "frameName":"openballern", "topTubeName":"A. KIM", "tape":"Chevron", "sleeveLogo":KitDecal.openballern,
             "hubs":"Crownline 72", "computer":"Navirun Tour"
         ]) { _, last in last }, to:.standard)
         view.cameraMode = 3
