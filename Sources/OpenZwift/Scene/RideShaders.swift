@@ -307,7 +307,7 @@ enum RideShaders {
             c += ice*key*0.29 + white*smoothstep(0.96,0.99,sheen)*0.46;
             c = mix(c,ice,0.40*pow(1.0-facing,3.0));
             ink = 0.22;
-        } else if ((v.material & 16u) != 0 || v.joint >= 27) {
+        } else if ((v.material & 16u) != 0 || (v.joint >= 27 && v.joint <= 35)) {
             float metal = 0.36 + 0.52*smoothstep(-0.24,0.01,refl.y)
                                - 0.21*smoothstep(0.18,0.27,refl.y) + 0.45*key;
             float stripe = 1.0-smoothstep(0.035,0.12,abs(refl.x-0.45));
@@ -342,7 +342,7 @@ enum RideShaders {
         float distance = length(view);
         float3 n = normalize(v.normal);
         float3 albedo = float3(v.color);
-        if (v.joint == 15 && v.material == 160u) {
+        if (v.joint == 36 && v.material == 160u) {
             float draw = saturate(cos((f.sun.w-0.42)*1.5707963));
             return half4(half3(mix(float3(0.76,0.16,0.04),float3(1,0.67,0.19),draw*draw)),1);
         }

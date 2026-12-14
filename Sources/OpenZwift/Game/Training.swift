@@ -246,6 +246,21 @@ struct Ride {
     private(set) var freeERGWatts: Int
     private(set) var freeERGEnabled = false
     var watts = 0
+
+    private var sprintNeutral: Bool {
+        world.track == nil && (world.sprintStart - 50 ... world.sprintEnd).contains(lapDistance)
+    }
+
+    private var allowsJointBoost: Bool {
+        rider.kit?.cigaretteStyle == .joint && !mode.isTest && !sprintNeutral
+    }
+
+    /// The bonus drives the virtual bike. Keep watts, FTP, trainer commands
+    /// and activity samples on the original sensor or demo signal.
+    var drivingWatts: Int {
+        watts > 0 && allowsJointBoost ? watts + 10 : watts
+    }
+
     var rpm: Int?
     var heart: Int?
     var joules = 0.0
@@ -425,24 +440,29 @@ struct Ride {
     /// tow cannot carry into a competitive sprint. The group speed target
     /// applies only in an explicitly banded ride.
     private mutating func move(seconds dt: inout Double, groupPace: Double, drafting: Bool) -> Double {
+        let power = drivingWatts
+        let boosted = power > watts
+        if boosted { assisted = true }
+        let wheel = Double(power) * physics.efficiency
         if roam != nil {
             let load = roadLoad(at: routeDistance)
-            let path = roam!.step(road: load, speed: speed, power: Double(watts) * physics.efficiency,
+            let path = roam!.step(road: load, speed: speed, power: wheel,
                                   dt: dt, ascent: &ascent)
             speed = path.speed
             brakeWatts = path.brakeWatts
             return path.meters
         }
-        let racing = world.track == nil && (world.sprintStart - 50 ... world.sprintEnd).contains(lapDistance)
+        let racing = sprintNeutral
         let eligible = !mode.isTest && !racing && watts > 0 && (rpm ?? 0) > 0
         let banded = eligible && groupPace.isFinite && groupPace > 0
         let draft = eligible && !banded && drafting
-        // Preserve momentum when leaving a physical draft, including while
-        // coasting. Drop a virtual tow or assistance at a sprint boundary.
-        let carry = assistance == .draft && !draft && !banded && !racing && !mode.isTest
+        // Keep momentum when coasting, while the independent solo solution
+        // stays free of power bonuses and group tows for the sprint gates.
+        let poweredRide = boosted || (soloSpeed != nil && allowsJointBoost)
+        let carry = assistance == .draft && !draft && !banded && !racing && !mode.isTest && !poweredRide
         let solo = carry ? speed : unassistedSpeed
-        let initial = speed
-        let wheel = Double(watts) * physics.efficiency
+        let initial = assistance == .band && !banded && poweredRide ? solo : speed
+        let soloWheel = Double(watts) * physics.efficiency
         let start = routeDistance
         let remaining = world.length - routeOffset - distance
 
@@ -450,22 +470,23 @@ struct Ride {
             bends.update(track:track, at:start, surface:physics.surface, wet:weather?.wetRollingResistance ?? 0)
         }
 
-        func integrate(_ road: RoadLoad, from speed: Double, for duration: Double) -> RoadLoad.Step {
+        func integrate(_ road: RoadLoad, from speed: Double, wheel: Double, for duration: Double) -> RoadLoad.Step {
             let path = road.step(speed:speed,wheelWatts:wheel,seconds:duration)
             return bends.apply(path,from:speed,at:start,seconds:duration,inertia:road.inertialMass)
         }
 
         func solution(_ duration: Double) -> (path: RoadLoad.Step, solo: Double) {
-            let at = start + (banded || draft ? initial : solo) * duration * 0.5
+            let at = start + (banded || draft || poweredRide ? initial : solo) * duration * 0.5
             let road = roadLoad(at:at)
-            let free = integrate(road,from:solo,for:duration)
+            let free = integrate(road,from:solo,wheel:soloWheel,for:duration)
             if banded {
                 let delta = min(30,groupPace) - initial
                 let v = max(0, initial + min(4,max(-4,delta*1.6)) * duration)
                 return (RoadLoad.Step(speed:v,meters:0.5*(initial+v)*duration),free.speed)
             }
-            if draft {
-                let path = integrate(roadLoad(at:at,drafting:true),from:initial,for:duration)
+            if draft || poweredRide {
+                let load = draft ? roadLoad(at:at,drafting:true) : road
+                let path = integrate(load,from:initial,wheel:wheel,for:duration)
                 return (path,free.speed)
             }
             return (free,free.speed)
@@ -488,7 +509,7 @@ struct Ride {
         speed = result.path.speed
         brakeWatts = result.path.brakeWatts
         assistance = banded ? .band : draft ? .draft : .none
-        if assistance != .none {
+        if assistance != .none || poweredRide {
             assisted = true
             soloSpeed = result.solo
         } else {

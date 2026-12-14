@@ -102,6 +102,7 @@ final class RideSceneView: MTKView, MTKViewDelegate {
         equipped = kit
         frameState.model = kit.model
         frameState.cosmetics = BikeCosmetics(kit: kit)
+        frameState.ashTap = bikeOnly ? nil : AshTap(kit)
         frameState.body = body
         frameState.bikeOnly = bikeOnly
         renderer?.setKit(kit, bikeOnly: bikeOnly, body: body)
@@ -300,6 +301,7 @@ private struct RideCamera {
     var green = false
     var model: ClubBike = .terraRace
     var cosmetics = BikeCosmetics()
+    var ashTap: AshTap?
     var body = RiderBody.standard
     var studioPhase: Float = 1.84
     var coastAngle: Float = 0
@@ -336,13 +338,13 @@ private struct RideCamera {
         let crank = Float(ghost.phase.truncatingRemainder(dividingBy: 2 * .pi))
         let roll = Float((ghost.distance / Double(model.fit.wheelRadius)).truncatingRemainder(dividingBy: 2 * .pi))
         return Array(repeating: matrix_identity_float4x4, count: 4)
-            + Cyclist.skeleton(bike, phase: crank, roll: roll, activity: min(1.6,max(0,Float(ghost.cadence)/90)), model: model, body: body)
+            + Cyclist.skeleton(bike, phase: crank, roll: roll, activity: min(1.6,max(0,Float(ghost.cadence)/90)), model: model, body: body, ashTap: ashTap)
     }
 
     private func showroom(_ aspect: Float) -> (SceneFrame, [simd_float4x4]) {
         let bike = spin(-azimuth,up) * pose(south*0.045)
         let roll = PedalPreview.roll(phase:studioPhase, model:model) + coastAngle
-        let skeleton = Cyclist.skeleton(bike, phase:studioPhase, roll:roll, activity:bikeOnly ? 0 : 0.67, model:model, body:body, time:time)
+        let skeleton = Cyclist.skeleton(bike, phase:studioPhase, roll:roll, activity:bikeOnly ? 0 : 0.67, model:model, body:body, time:time, ashTap:ashTap)
         let shot = focus.shot(bikeOnly:bikeOnly, fit:model.fit, skeleton:skeleton, angle:azimuth, cosmetics:cosmetics)
         let eye = shot.target + V3(0,sin(shot.pitch),cos(shot.pitch))*StudioFocus.eyeDistance
         let look = normalize(shot.target-eye)
@@ -457,7 +459,7 @@ private struct RideCamera {
         var joints = [matrix_identity_float4x4, horizon, horizon, horizon]
         joints += Cyclist.skeleton(bike, phase: phase, roll: Float(distance / Double(model.fit.wheelRadius)),
                                    activity: min(1.6,cadence/90), model: model, effort: effort, body: body,
-                                   time: time, gaze: -min(0.19,max(-0.19,bend*speed*0.7)))
+                                   time: time, gaze: -min(0.19,max(-0.19,bend*speed*0.7)), ashTap: ashTap)
         return (frame,joints)
     }
 }
@@ -593,7 +595,6 @@ private final class RideRenderer {
     private var clubMeshes = [ClubBike:Batch]()
     private var designs = [String:(RiderKit,Batch)]()
     private var cyclist: Batch
-    private var hasCigarette = false
     private let samples: Int
     private var terrain: [Int: Batch] = [:]
     private var activeBlock: Int?
@@ -674,10 +675,7 @@ private final class RideRenderer {
         var mesh = WorldMesh()
         if bikeOnly { BikeMesh.append(to: &mesh, kit: kit, body: body) }
         else { mesh = Cyclist.mesh(kit: kit, body: body) }
-        if let model = Batch(gpu,mesh) {
-            cyclist = model
-            hasCigarette = !bikeOnly && kit.hasCigarette
-        }
+        if let model = Batch(gpu,mesh) { cyclist = model }
     }
 
     func draw(_ state: RideCamera, _ pass: MTLRenderPassDescriptor, _ size: CGSize) -> MTLCommandBuffer? {
@@ -799,7 +797,7 @@ private final class RideRenderer {
         var smokeSources = [RiderCigarette.SmokeSource]()
         if state.mode != 2 || state.aerialPreview {
             cyclist.draw(draw)
-            if hasCigarette { smokeSources.append(.init(joints: joints, speed: drawWorld ? state.speed : 0)) }
+            if state.ashTap != nil { smokeSources.append(.init(joints: joints, speed: drawWorld ? state.speed : 0)) }
         }
         if drawWorld {
             if showRoad {
@@ -838,7 +836,7 @@ private final class RideRenderer {
                     stock.select(rider.model)
                     clubMeshes[rider.model] = Batch(gpu,Cyclist.mesh(kit:stock))
                 }
-                let bones = rider.joints(world:world, meters:state.meters)
+                let bones = rider.joints(world:world, meters:state.meters, time:state.time)
                 if custom != nil && rider.kit?.hasCigarette == true {
                     smokeSources.append(.init(joints: bones, speed: rider.speed))
                 }

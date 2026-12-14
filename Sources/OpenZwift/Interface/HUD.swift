@@ -201,19 +201,19 @@ private struct HUD: View {
 
 private struct PowerPanel: View {
     let ride: Ride
-    var zone: Int { Paint.zone(Double(ride.watts) / Double(ride.rider.ftp)) }
+    var zone: Int { Paint.zone(Double(ride.drivingWatts) / Double(ride.rider.ftp)) }
 
     var body: some View {
         VStack(spacing: 11) {
             HStack(spacing: 5) {
                 Image(systemName: "bolt.fill").font(.system(size: 16)).foregroundStyle(Paint.orange)
-                Text("POWER").captionStyle(.white)
+                Text(ride.drivingWatts > ride.watts ? "POWER +10" : "POWER").captionStyle(.white)
                 Spacer()
-                Text(String(format: "%.1f W/kg", Double(ride.watts) / ride.rider.weight))
+                Text(String(format: "%.1f W/kg", Double(ride.drivingWatts) / ride.rider.weight))
                     .font(.system(size: 13, weight: .bold, design: .rounded)).foregroundStyle(Paint.dim)
             }
             HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Text(String(ride.watts)).digits(64).tracking(-2.2).minimumScaleFactor(0.7)
+                Text(String(ride.drivingWatts)).digits(64).tracking(-2.2).minimumScaleFactor(0.7)
                 Text("W").digits(22).foregroundStyle(Paint.dim)
                 Spacer(minLength: 0)
                 Text("Z\(zone + 1)").digits(16)

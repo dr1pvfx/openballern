@@ -630,7 +630,8 @@
       "kind" : "choice",
       "label" : "Cigarette & ashtray",
       "options" : [
-        "Equipped"
+        "Equipped",
+        "Joint (+10 W)"
       ],
       "section" : "rider"
     },

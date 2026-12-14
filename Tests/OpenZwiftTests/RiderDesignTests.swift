@@ -23,7 +23,8 @@ final class RiderDesignTests: XCTestCase {
                 let vertices = try render(context)
                 XCTAssertEqual(vertices.count % 3, 0)
                 XCTAssertTrue(vertices.allSatisfy {
-                    $0.x.isFinite && $0.y.isFinite && $0.z.isFinite && (5...26).contains($0.normal.w)
+                    $0.x.isFinite && $0.y.isFinite && $0.z.isFinite &&
+                        ((5...26).contains($0.normal.w) || (field.key == "cigarette" && (36...37).contains($0.normal.w)))
                 }, field.key + " " + option)
                 XCTAssertFalse(previous.contains { identical($0, vertices) }, field.key + " " + option)
                 previous.append(vertices)

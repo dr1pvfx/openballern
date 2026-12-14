@@ -68,10 +68,8 @@ extension BikeMesh {
         let computer = kit.designValue("computer")
         let width: Float = g.x
         let ride = model == .zwiftRide
-        let bar = V3(0,g.y-(flat ? 0.045 : 0.031),g.z+(flat ? -0.035 : 0.113))
-        if kit.hasCigarette {
-            RiderCigarette.ashtray(&m, bar: bar, indoor: ride, tt: bars == "TT extensions")
-        }
+        let bar = AshTap.bar(kit)
+        if let mount = AshTap(kit) { RiderCigarette.ashtray(&m, mount: mount) }
         let base = V3(0,bar.y-0.007,f.head.z+0.013)
         let stem = kit.designRGB("stemColor") ?? (model == .retro || stemStyle == "Classic quill" ? silver : rubber)
         let steering = kit.designRGB("stemColor") ?? graphite

@@ -165,7 +165,7 @@ struct SpeedBreakdown: View {
         let model = ride.physics
         let road = ride.roadLoad(at:ride.routeDistance,drafting:ride.assistance == .draft)
         let speed = ride.speed
-        let wheel = Double(ride.watts) * model.efficiency
+        let wheel = Double(ride.drivingWatts) * model.efficiency
         let windbreak = road.windbreakWatts(at: speed)
         let balance = min(wheel,speed*road.traction) - road.total(at:speed)*speed - ride.brakeWatts
         VStack(alignment:.leading,spacing:10) {
