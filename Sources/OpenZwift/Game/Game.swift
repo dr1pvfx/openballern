@@ -7,6 +7,7 @@ import Combine
 import UniformTypeIdentifiers
 
 enum Panel: String, CaseIterable {
+    case welcome = "Welcome"
     case setup = "Ride setup", devices = "Devices", workouts = "Builder", riders = "Riders", friends = "Friends", history = "History"
     #if os(iOS)
     case coach = "Coach"
@@ -23,6 +24,7 @@ enum Panel: String, CaseIterable {
         case .online: return "person.2.fill"
         case .worlds: return "globe.americas.fill"
         case .realLife: return "map.fill"
+        case .welcome: return "person.crop.circle"
         case .setup: return "bicycle"
         case .devices: return "antenna.radiowaves.left.and.right"
         case .workouts: return "slider.horizontal.3"
@@ -288,10 +290,9 @@ final class Game: ObservableObject {
         world = course
         ride = Ride(rider: library.rider, source: input, mode: .free, world: course)
         problem = error
+        panel = previewOnly ? .setup : .welcome
         #if os(macOS)
-        panel = allowsDemoRides ? nil : .setup
-        #else
-        panel = .setup
+        if previewOnly && allowsDemoRides { panel = nil }
         #endif
         online.selectProfile(library.active, defaults: previewOnly ? nil : .standard)
         devices.talkEnabled = { [weak self] in self?.canTalk == true }
@@ -361,7 +362,6 @@ final class Game: ObservableObject {
         guard timer == nil else { return }
         if !previewOnly {
             findRecoveredRides(onLaunch: true)
-            if !recoveredRides.isEmpty { open(.history) }
             #if os(macOS)
             sleepObserver = NSWorkspace.shared.notificationCenter.addObserver(
                 forName: NSWorkspace.willSleepNotification, object: nil, queue: .main
@@ -405,7 +405,18 @@ final class Game: ObservableObject {
         checkpointRide(flush: true)
     }
 
+    func finishWelcome() {
+        guard panel == .welcome else { return }
+        panel = recoveredRides.isEmpty ? .setup : .history
+    }
+
     func close() {
+        if panel == .welcome {
+            // Escape and Continue offline also cancel any pending authentication.
+            online.reset()
+            finishWelcome()
+            return
+        }
         devices.stopScan()
         if result != nil {
             panel = nil

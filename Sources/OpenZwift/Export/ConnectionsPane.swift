@@ -36,8 +36,7 @@ struct ConnectionsPane: View {
                 }
             } else {
                 Text("Sign in with the openballern account you use on the website.")
-                TextField("Server address", text: $online.address)
-                    .fieldStyle().disabled(online.connecting).accessibilityLabel("Server address")
+                ServerOptions(online: online)
                 OnlineSignIn(online: online, membersOnly: true, participateOnJoin: false)
                     .frame(height: 350)
             }

@@ -173,12 +173,10 @@ struct FriendsPane: View {
                 Text("Sign in on the same server to find each other. Open Multiplayer → Companion to use your website setup.")
                     .foregroundStyle(Paint.dim).lineSpacing(3).fixedSize(horizontal: false, vertical: true)
                 HStack {
-                    Text("SERVER").captionStyle()
+                    if online.identity == nil { ServerOptions(online: online) }
                     Spacer()
                     Button("Multiplayer") { game.panel = .online }.buttonStyle(Press(small: true))
                 }
-                TextField("https://", text: $online.address).fieldStyle()
-                    .disabled(online.connecting || online.identity != nil || online.verificationEmail != nil)
             }.frame(width: 354)
             if let account = online.identity, account.guest {
                 VStack(spacing: 14) {

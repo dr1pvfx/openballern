@@ -1,5 +1,89 @@
 import SwiftUI
 
+struct WelcomePanel: View {
+    @ObservedObject var game: Game
+    @ObservedObject var online: Multiplayer
+
+    var body: some View {
+        HStack(spacing: 32) {
+            VStack(alignment: .leading, spacing: 10) {
+                Brand()
+                Spacer(minLength: 0)
+                Text("Join the fun")
+                    .font(.system(size: 36, weight: .black, design: .rounded))
+                Text("Sign in or sign up to ride with friends, join clubs and climb the rankings.")
+                    .fixedSize(horizontal: false, vertical: true)
+                Text("Online rides are public by default. You can enter a room code in ride setup.")
+                    .foregroundStyle(Paint.dim).fixedSize(horizontal: false, vertical: true)
+                ServerOptions(online: online)
+                Spacer(minLength: 0)
+                Divider()
+                Text("Ride offline and save locally. You can sign in later from Multiplayer.")
+                    .foregroundStyle(Paint.dim).fixedSize(horizontal: false, vertical: true)
+                Button { game.close() } label: {
+                    Label("Continue offline", systemImage: "bicycle")
+                        .frame(maxWidth: .infinity)
+                }.buttonStyle(Press())
+            }
+            .font(.system(size: 15, weight: .medium))
+            .lineSpacing(2).frame(width: 318).padding(.vertical, 14)
+            OnlineSignIn(online: online, membersOnly: true)
+        }
+        .frame(width: 764, height: 408).padding(32).glass(25)
+        .onChange(of: online.identity?.id) { _, id in
+            if id != nil { game.finishWelcome() }
+        }
+    }
+}
+
+struct ServerOptions: View {
+    @ObservedObject var online: Multiplayer
+    @State private var editing = false
+    @State private var address = ""
+
+    var body: some View {
+        Button {
+            address = online.address
+            editing = true
+        } label: {
+            VStack(alignment: .leading, spacing: 3) {
+                Label("Advanced options", systemImage: "slider.horizontal.3")
+                if online.address != OnlineServer.suggested {
+                    Text(online.address).lineLimit(1).truncationMode(.middle)
+                }
+            }.font(.system(size: 13, weight: .semibold)).foregroundStyle(Paint.mint)
+        }
+        .buttonStyle(.plain)
+        .disabled(online.connecting || online.verificationEmail != nil)
+        .popover(isPresented: $editing) {
+            VStack(alignment: .leading, spacing: 12) {
+                Text("Custom server URL").font(.headline)
+                TextField("https://", text: $address)
+                    #if os(iOS)
+                    .keyboardType(.URL).textInputAutocapitalization(.never)
+                    #endif
+                    .autocorrectionDisabled().fieldStyle().accessibilityLabel("Custom server URL")
+                if OnlineServer(address) == nil {
+                    Text("Enter an HTTPS server URL without a path.").foregroundStyle(Paint.orange)
+                } else {
+                    Text("Only use a server you trust. Your sign-in details will be sent there.")
+                        .foregroundStyle(Paint.dim).fixedSize(horizontal: false, vertical: true)
+                }
+                HStack {
+                    Button("Use default") { address = OnlineServer.suggested }
+                        .buttonStyle(Press(small: true))
+                    Spacer()
+                    Button("Done") {
+                        online.address = address.trimmingCharacters(in: .whitespacesAndNewlines)
+                        editing = false
+                    }.buttonStyle(Press(accent: true, small: true))
+                        .disabled(OnlineServer(address) == nil)
+                }
+            }.padding(18).frame(width: 360).preferredColorScheme(.dark)
+        }
+    }
+}
+
 struct OnlinePane: View {
     @ObservedObject var game: Game
     @ObservedObject var online: Multiplayer
@@ -37,19 +121,7 @@ struct OnlinePane: View {
                 summary("tshirt.fill", "Race for green", "The fastest rider through the 200 m sprint wears green in your room.")
             }
             Spacer(minLength: 0)
-            HStack {
-                Text("SERVER").captionStyle()
-                Spacer()
-                Button("Use default") { online.address = OnlineServer.suggested }
-                    .buttonStyle(.plain).foregroundStyle(Paint.mint)
-                    .disabled(online.connecting || online.verificationEmail != nil || online.address == OnlineServer.suggested)
-            }
-            TextField("https://", text: $online.address)
-                .fieldStyle().disabled(online.connecting || online.verificationEmail != nil)
-                .accessibilityLabel("Multiplayer server")
-            Text("Use the public server or enter a trusted HTTPS address. You stay offline until you join.")
-                .font(.system(size: 12, weight: .medium)).foregroundStyle(Paint.dim)
-                .fixedSize(horizontal: false, vertical: true)
+            ServerOptions(online: online)
         }.frame(width: 354)
     }
 
@@ -228,6 +300,7 @@ struct OnlineSignIn: View {
             }.buttonStyle(Press(accent: true)).disabled(online.connecting)
         }.padding(14).frame(maxWidth: .infinity, maxHeight: .infinity).tile()
             .onSubmit(submit)
+            .onChange(of: online.address) { _, _ in password = "" }
             .onDisappear { password = ""; code = "" }
     }
 

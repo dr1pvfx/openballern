@@ -9,7 +9,9 @@ struct RideOverlay: View {
                 if game.desktopActive { Color.clear }
                 else if game.panel != nil || game.result != nil {
                     Paint.ink.opacity(0.46)
-                    if game.panel == .career && game.careerTab == .garage {
+                    if game.panel == .welcome {
+                        WelcomePanel(game: game, online: game.online)
+                    } else if game.panel == .career && game.careerTab == .garage {
                         Garage(game: game, showBikes: game.showBikes)
                             .id(game.library.active)
                             .frame(width:min(1220,proxy.size.width-32),height:min(774,proxy.size.height-28))
