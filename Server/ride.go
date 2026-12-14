@@ -29,10 +29,18 @@ type message struct {
 	LiveMap    bool     `json:"liveMap,omitempty"`
 	Latitude   *float64 `json:"latitude,omitempty"`
 	Longitude  *float64 `json:"longitude,omitempty"`
+
+	RoamBearing *float64 `json:"roamBearing,omitempty"`
 }
 
 func (m message) valid() bool {
 	if (m.Friends != nil || m.LiveMap) && m.Type != "tick" {
+		return false
+	}
+	// A roam fix is a separate, per-tick opt-in. The connection's friend
+	// flag or a previous map position cannot stand in for the current tick.
+	if m.RoamBearing != nil && (m.Friends == nil || !*m.Friends || m.Latitude == nil ||
+		!(*m.RoamBearing >= 0 && *m.RoamBearing <= 360)) {
 		return false
 	}
 	if m.Latitude != nil || m.Longitude != nil {

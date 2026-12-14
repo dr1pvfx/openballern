@@ -16,11 +16,18 @@ struct OnlineFriend: Decodable, Equatable, Identifiable {
     let live: Bool
     var liveWorld: String?
     var liveDemo: Bool
+    var liveDistance: Double?
+    var liveBand, liveRoam: Bool?
+    var liveEvent: String?
     var id: String { username }
     var valid: Bool {
         SocialFields.username(username) && SocialFields.text(name, limit: 30) &&
         ["incoming", "outgoing", "friend"].contains(status) && (!live || status == "friend") &&
-        (liveWorld == nil || liveWorld == "" || SocialFields.world(liveWorld ?? ""))
+        (!live || SocialFields.world(liveWorld ?? "")) &&
+        (liveWorld == nil || liveWorld == "" || SocialFields.world(liveWorld ?? "")) &&
+        (liveDistance.map { (0...10_000_000).contains($0) } ?? true) &&
+        (liveEvent.map { live && SocialFields.identifier($0) } ?? true) &&
+        (liveRoam != true || (live && liveWorld?.hasPrefix("gpx-") == true && liveEvent == nil))
     }
 }
 
@@ -54,8 +61,8 @@ struct RideGuest: Decodable, Equatable, Identifiable {
     }
 }
 
-/// A server can select an existing local route by its ID. It cannot provide
-/// coordinates, a GPX file, a download URL or a path to load.
+/// Fixed routes must exist locally. The only server-provided map point is
+/// a validated starting position for a confirmed, private free-roam join.
 struct RideJoin: Equatable {
     let world: RideWorld
     let room: String
@@ -63,6 +70,11 @@ struct RideJoin: Equatable {
     let distance: Double
     let demo: Bool
     var generation: UUID?
+    // Two riders in free roam have independent projections and odometers.
+    // Keep the host session ID solely to validate the confirmed destination.
+    var hostWorldID: String?
+    var listForInvitedFriends = false
+    var originWorldID: String { hostWorldID ?? world.rawValue }
 
     static func resolve(_ raw: String, tracks: [RealTrack]?) throws -> RideWorld {
         if let stock = RideWorld.allCases.first(where: { $0.rawValue == raw }) { return stock }
@@ -111,6 +123,7 @@ struct SocialClient {
         let world, room: String
         let band, demo: Bool
         let distance: Double
+        let roamLatitude, roamLongitude, roamBearing: Double?
     }
 
     private func send<T: Decodable>(_ path: String, body: Data? = nil) async throws -> T {
@@ -263,6 +276,18 @@ struct SocialClient {
               reply.room.utf8.allSatisfy({ (65...90).contains($0) || (48...57).contains($0) }),
               scheduled == nil || (!reply.room.isEmpty && scheduled?.rawValue == reply.world)
         else { throw OnlineError.badResponse }
+        if reply.roamLatitude != nil || reply.roamLongitude != nil || reply.roamBearing != nil {
+            guard scheduled == nil, !reply.room.isEmpty, !reply.band, reply.distance == 0,
+                  reply.world.hasPrefix("gpx-"), reply.world.count == 36, SocialFields.world(reply.world),
+                  let latitude = reply.roamLatitude, let longitude = reply.roamLongitude,
+                  let heading = reply.roamBearing else { throw OnlineError.badResponse }
+            let start = RoamStart(name: "With @" + (user ?? "friend"), latitude: latitude,
+                                  longitude: longitude, bearing: heading, atFriend: true)
+            guard start.valid else { throw OnlineError.badResponse }
+            let anchor = try RealTrack(roam: start)
+            return RideJoin(world: .real(anchor), room: reply.room, band: false, distance: 0,
+                            demo: reply.demo, hostWorldID: reply.world)
+        }
         let world = try scheduled ?? RideJoin.resolve(reply.world, tracks: tracks)
         let distance: Double
         if world.track == nil { distance = reply.distance.truncatingRemainder(dividingBy: world.length) }

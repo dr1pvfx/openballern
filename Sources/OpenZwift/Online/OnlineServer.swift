@@ -46,36 +46,70 @@ struct OnlineServer {
             .init(name: "demo", value: ride.source == .demo ? "1" : "0")
         ], socket: true)
     }
+
+    func accountRequest(_ path: String, _ fields: [String:String]) throws -> URLRequest {
+        var request = request("/v1/" + path)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try JSONEncoder().encode(fields)
+        return request
+    }
 }
 
 enum OnlineAccess: String, CaseIterable {
     case guest = "Guest", login = "Sign in", register = "Sign up"
 
-    func request(to server: OnlineServer, username: String, password: String, name: String) throws -> URLRequest {
-        var fields: [String: String] = [:]
-        if self != .guest {
+    func request(to server: OnlineServer, email: String = "", username: String = "",
+                 password: String = "", name: String = "") throws -> URLRequest {
+        guard self != .guest else { return try server.accountRequest("guest", [:]) }
+        let email = email.trimmingCharacters(in: .whitespacesAndNewlines)
+        let parts = email.split(separator: "@", omittingEmptySubsequences: false)
+        guard email.utf8.count <= 254, !email.contains(where: \.isWhitespace),
+              parts.count == 2, !parts[0].isEmpty, parts[1].contains(".") else {
+            throw OnlineError.message("Enter your email address.")
+        }
+        if self == .register, password.unicodeScalars.count < 12 {
+            throw OnlineError.message("Use at least 12 characters in your password.")
+        }
+        guard (8...128).contains(password.utf8.count) else {
+            throw OnlineError.message("Use a password of 8–128 bytes.")
+        }
+        var fields = ["email": email, "password": password]
+        if self == .register {
             let username = username.trimmingCharacters(in: .whitespacesAndNewlines)
             guard (3...24).contains(username.count), username.allSatisfy({
                 $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "_")
             }) else { throw OnlineError.message("Use 3–24 letters, numbers or underscores for your username.") }
-            guard (8...128).contains(password.utf8.count) else {
-                throw OnlineError.message("Use a password of 8–128 bytes.")
+            let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard name.unicodeScalars.count <= 30, !name.contains("@") else {
+                throw OnlineError.message("Choose a display name up to 30 characters without an @ sign.")
             }
-            fields = ["username": username, "password": password]
-            if self == .register {
-                let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
-                guard name.unicodeScalars.count <= 30, !name.contains("@") else {
-                    throw OnlineError.message("Choose a display name up to 30 characters without an @ sign.")
-                }
-                fields["name"] = name
-            }
+            fields["username"] = username
+            fields["name"] = name.isEmpty ? username : name
         }
-        let path = self == .guest ? "/v1/guest" : self == .login ? "/v1/login" : "/v1/register"
-        var request = server.request(path)
-        request.httpMethod = "POST"
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.httpBody = try JSONEncoder().encode(fields)
-        return request
+        return try server.accountRequest(self == .login ? "login" : "register", fields)
+    }
+}
+
+/// A pending registration carries no token and cannot enter a room.
+enum AccessReply: Decodable {
+    case signedIn(OnlineIdentity)
+    case verification(String)
+    case sent
+
+    private enum Keys: CodingKey { case verificationRequired, email, ok }
+
+    init(from decoder: Decoder) throws {
+        let fields = try decoder.container(keyedBy: Keys.self)
+        if try fields.decodeIfPresent(Bool.self, forKey: .verificationRequired) == true {
+            let email = try fields.decode(String.self, forKey: .email)
+            guard (3...254).contains(email.utf8.count), email.contains("@") else { throw OnlineError.badResponse }
+            self = .verification(email)
+        } else if try fields.decodeIfPresent(Bool.self, forKey: .ok) == true {
+            self = .sent
+        } else {
+            self = .signedIn(try OnlineIdentity(from: decoder))
+        }
     }
 }
 
@@ -117,10 +151,12 @@ extension URLSession {
             guard let value = try? JSONDecoder().decode(T.self, from: data) else { throw OnlineError.badResponse }
             return value
         case 401 where request.value(forHTTPHeaderField: "Authorization") != nil: throw OnlineError.expired
-        case 401, 403: throw OnlineError.message("Check your username and password and try again.")
-        case 409: throw OnlineError.message("Username already taken. Try another or sign in.")
+        case 400...403 where request.url?.path == "/v1/verify":
+            throw OnlineError.message("Check your password and code. Request a new code if it expired.")
+        case 401, 403: throw OnlineError.message("Check your email and password and try again.")
+        case 409: throw OnlineError.message("That username or email is already in use. Try another or sign in.")
         case 429: throw OnlineError.message("Too many requests. Wait a minute before trying again.")
-        case 400: throw OnlineError.message("Check the username, password and display name.")
+        case 400: throw OnlineError.message("Check the email, username and password.")
         case 500...599: throw OnlineError.message("Server unavailable. Try again shortly.")
         default: throw OnlineError.badResponse
         }

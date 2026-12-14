@@ -16,7 +16,11 @@ install -d "$stage/Website/assets"
 install -m 644 Website/{index.html,connections.html,companion.html,style.css,ride.js} "$stage/Website/"
 install -m 644 Website/assets/* "$stage/Website/assets/"
 install -m 644 deploy/{Caddyfile,openballern.service,mail.conf,README.md} "$stage/"
-install -m 755 deploy/{install,backup}.sh "$stage/"
+install -m 755 deploy/{install,backup,backup-postgres,archive-wal,base-backup,postgres-init}.sh "$stage/"
+install -m 644 deploy/{postgres.conf,postgres-grants.sql,openballern-postgres.service,openballern-{physical,backup}.{service,timer},POSTGRES-RECOVERY.md,POSTGRES.md} "$stage/"
+install -d "$stage/voice"
+install -m 644 deploy/voice/{Caddyfile,README.md,openballern-voice.service,voice.conf} "$stage/voice/"
+install -m 755 deploy/voice/configure.sh "$stage/voice/"
 if [[ -n ${1:-} ]]; then
     install -m 644 "$1" "$stage/Website/openballern-macOS-arm64.zip"
 fi
@@ -25,5 +29,7 @@ if [[ $(tar --version) == *bsdtar* ]]; then
 else
     owners=(--owner=0 --group=0 --numeric-owner)
 fi
-COPYFILE_DISABLE=1 tar "${owners[@]}" -czf "$out" -C "$stage" openballernd Website Caddyfile openballern.service mail.conf install.sh backup.sh README.md
+COPYFILE_DISABLE=1 tar "${owners[@]}" -czf "$out" -C "$stage" openballernd Website Caddyfile openballern.service mail.conf install.sh backup.sh README.md \
+    openballern-postgres.service postgres.conf postgres-grants.sql postgres-init.sh archive-wal.sh base-backup.sh \
+    backup-postgres.sh openballern-{physical,backup}.{service,timer} POSTGRES-RECOVERY.md POSTGRES.md voice
 echo "$out"

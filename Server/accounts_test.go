@@ -180,7 +180,7 @@ func TestLegacyLinkRechecksCredentials(t *testing.T) {
 	c := challenge{accountRecord: user, action: "link", session: session[:], digest: digest[:]}
 	// Simulate credentials changing while password hashing runs outside SQL.
 	salt, hash := freshPassword("changed password")
-	if _, err := f.app.db.Exec("UPDATE accounts SET salt=?,password_hash=? WHERE id=?", salt, hash, user.ID); err != nil {
+	if _, err := f.app.db.Exec("UPDATE accounts SET salt=$1,password_hash=$2 WHERE id=$3", salt, hash, user.ID); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := f.app.completeRegistration(c); !errors.Is(err, errCredentials) {

@@ -43,7 +43,7 @@ func TestShiftingCalibrationPersistenceAndRetry(t *testing.T) {
 		t.Fatalf("want one stored calibration after retries, got %d: %v", total, err)
 	}
 	var raw []byte
-	if err := f.app.db.QueryRow("SELECT payload FROM shifting_calibrations WHERE trainer=? AND cog_teeth=14",
+	if err := f.app.db.QueryRow("SELECT payload FROM shifting_calibrations WHERE lower(trainer)=lower($1) AND cog_teeth=14",
 		"kickr core").Scan(&raw); err != nil {
 		t.Fatal(err)
 	}

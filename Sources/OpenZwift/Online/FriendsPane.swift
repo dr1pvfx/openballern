@@ -18,8 +18,8 @@ struct FriendsBadge: View {
                 if clubInvitations || data?.friends.contains(where: { $0.status == "incoming" }) == true ||
                     data?.rides.contains(where: { $0.rsvp == "pending" }) == true {
                     Circle().fill(Paint.gold).help("Pending requests or invitations")
-                } else if data?.friends.contains(where: \.live) == true ||
-                            data?.rides.contains(where: { $0.canJoin && $0.rsvp != "declined" }) == true {
+                } else if online.socialError == nil, let data, (data.friends.contains(where: \.ridingNow) ||
+                            data.rides.contains(where: { $0.canJoin && $0.rsvp != "declined" })) {
                     Circle().fill(Paint.mint).help("A ride is available")
                 }
             }
@@ -81,14 +81,13 @@ struct FriendsPane: View {
                     }
                 }
                 .task(id: online.identity?.id) {
-                    page = .overview
                     while online.socialBusy && !Task.isCancelled {
                         try? await Task.sleep(for: .milliseconds(100))
                     }
                     while !Task.isCancelled {
                         now = Date()
                         await online.refreshSocial()
-                        try? await Task.sleep(for: .seconds(10))
+                        try? await Task.sleep(for: .seconds(5))
                     }
                 }
                 .task {
@@ -104,6 +103,7 @@ struct FriendsPane: View {
             }
         }.frame(width: 780, height: 365)
             .font(.system(size: 14, weight: .medium))
+            .onChange(of: online.identity?.id) { _, _ in page = .overview }
             .task(id: showClubs ? nil : online.identity?.id) {
                 hasClubInvites = false
                 guard !showClubs, online.identity?.guest == false else { return }
@@ -134,8 +134,8 @@ struct FriendsPane: View {
         switch page {
         case .overview:
             HStack(spacing: 18) {
-                FriendsList(online: online, data: data, tracks: tracks, page: $page)
-                    .frame(width: 354)
+                FriendsList(game: game, online: online, data: data, tracks: tracks, page: $page)
+                    .frame(width: 374)
                 RideCalendar(rides: data.rides, tracks: tracks, now: now, page: $page)
             }
         case .plan(let username):
@@ -155,7 +155,7 @@ struct FriendsPane: View {
 
     private var unavailable: some View {
         VStack(spacing: 15) {
-            Text("This invitation is no longer available.")
+            Text("This friend or invitation is no longer available.")
             Button("Back to friends") { page = .overview }.buttonStyle(Press())
         }.frame(maxHeight: .infinity)
     }
@@ -170,7 +170,7 @@ struct FriendsPane: View {
                 Text(showClubs ? "Create a club, invite riders or sign in to accept a club invitation."
                      : "Add friends by username. Join them on the road or invite them to a private ride in any world or on a GPX route.")
                     .foregroundStyle(Paint.dim).lineSpacing(3).fixedSize(horizontal: false, vertical: true)
-                Text("Sign in on the same server to find each other. Your local rider stays on this Mac.")
+                Text("Sign in on the same server to find each other. Open Multiplayer → Companion to use your website setup.")
                     .foregroundStyle(Paint.dim).lineSpacing(3).fixedSize(horizontal: false, vertical: true)
                 HStack {
                     Text("SERVER").captionStyle()
@@ -178,7 +178,7 @@ struct FriendsPane: View {
                     Button("Multiplayer") { game.panel = .online }.buttonStyle(Press(small: true))
                 }
                 TextField("https://", text: $online.address).fieldStyle()
-                    .disabled(online.connecting || online.identity != nil)
+                    .disabled(online.connecting || online.identity != nil || online.verificationEmail != nil)
             }.frame(width: 354)
             if let account = online.identity, account.guest {
                 VStack(spacing: 14) {
@@ -252,25 +252,57 @@ struct ImportSocialRoute: View {
 }
 
 private struct FriendsList: View {
+    @ObservedObject var game: Game
     @ObservedObject var online: Multiplayer
     let data: OnlineSocial
     let tracks: [RealTrack]
     @Binding var page: SocialPage
     @State private var handle = ""
     @State private var removing: String?
+    @StateObject private var join = FriendJoin()
 
     private var username: String {
         let text = handle.trimmingCharacters(in: .whitespacesAndNewlines)
         return text.hasPrefix("@") ? String(text.dropFirst()) : text
     }
-    private func priority(_ f: OnlineFriend) -> Int {
-        if f.status == "incoming" { return 0 }
-        if f.live { return 1 }
-        return f.status == "friend" ? 2 : 3
+    private var canShare: Bool {
+        online.enabled && !online.inScheduledRide &&
+        (game.world.track?.isRoaming != true || (!online.room.isEmpty &&
+            (!online.riding || online.state?.roamJoin == true)))
+    }
+
+    private var sharingNote: String {
+        if online.inScheduledRide {
+            return online.allowFriendsToJoin ? "Only invited friends can see you riding and join via Group rides."
+                : "Invite-only ride. Friends can join via their invitations."
+        }
+        if game.world.track?.isRoaming == true {
+            if online.riding && online.state?.roamJoin != true {
+                return "This server hasn’t enabled joining in free roam."
+            }
+            return canShare ? "Friends can join this room at your shared virtual position."
+                : "Free roam needs a private room with Ride online enabled."
+        }
+        return online.enabled ? "Shares your route, progress and room code for one ride."
+            : "Enable Ride online in Multiplayer to share a ride."
+    }
+
+    private var liveHeader: some View {
+        let riding = data.friends.filter(\.ridingNow).count
+        let stale = online.socialError != nil
+        let count = data.friends.filter { $0.status == "friend" }.count
+        return HStack(spacing: 7) {
+            Circle().fill(stale ? Paint.gold : riding == 0 ? Paint.dim : Paint.mint).frame(width: 7, height: 7)
+            Text(stale ? "LIVE STATUS UNAVAILABLE" : "\(riding) RIDING NOW")
+                .captionStyle(stale ? Paint.gold : riding == 0 ? Paint.dim : Paint.mint)
+            Spacer()
+            Text(count == 1 ? "1 friend" : "\(count) friends")
+                .font(.system(size: 12, weight: .semibold)).foregroundStyle(Paint.dim)
+        }
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 9) {
                 Text("Friends").font(.system(size: 22, weight: .heavy, design: .rounded))
                 Text("@" + data.username).foregroundStyle(Paint.mint).lineLimit(1).textSelection(.enabled)
@@ -285,6 +317,7 @@ private struct FriendsList: View {
                 Button(action: request) { Label("Add", systemImage: "person.badge.plus") }
                     .buttonStyle(Press(small: true)).disabled(username.isEmpty || online.socialBusy)
             }
+            liveHeader
             if data.friends.isEmpty {
                 VStack(spacing: 8) {
                     Image(systemName: "person.2.fill").font(.title).foregroundStyle(Paint.mint)
@@ -295,20 +328,22 @@ private struct FriendsList: View {
             } else {
                 ScrollView {
                     LazyVStack(spacing: 4) {
-                        ForEach(data.friends.sorted { priority($0) < priority($1) }) { row($0) }
+                        ForEach(data.friends.sorted(by: OnlineFriend.rosterOrder)) { row($0) }
                     }
                 }
             }
             VStack(alignment: .leading, spacing: 4) {
-                Toggle("Let friends join my ride", isOn: $online.allowFriendsToJoin)
+                Toggle(online.inScheduledRide ? "Show me to invited friends" : "Let friends join this ride", isOn: Binding(
+                    get: { online.allowFriendsToJoin },
+                    set: { online.allowFriendsToJoin = canShare && $0 }))
                     .toggleStyle(.switch).controlSize(.small).font(.system(size: 14, weight: .bold))
-                    .disabled(!online.participate || online.inScheduledRide)
-                Text(online.inScheduledRide ? "Only invited riders can join from Group rides." :
-                     online.participate ? "Shares your route ID, progress and room code for one ride. Scheduled rides stay invite-only." :
-                     "Enable Ride online in Multiplayer to share a ride.")
+                    .disabled(online.inScheduledRide || (!canShare && !online.allowFriendsToJoin))
+                Text(sharingNote)
                     .font(.system(size: 12)).foregroundStyle(Paint.dim).fixedSize(horizontal: false, vertical: true)
             }
         }
+        .joinError($join.message)
+        .onDisappear { join.cancel() }
         .alert("Remove @\(removing ?? "")?", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } })) {
             Button("Remove", role: .destructive) {
                 if let friend = removing { Task { await online.removeFriend(friend) } }
@@ -324,7 +359,7 @@ private struct FriendsList: View {
     }
 
     private func row(_ friend: OnlineFriend) -> some View {
-        let live = friend.live
+        let live = friend.ridingNow && online.socialError == nil
         let incoming = friend.status == "incoming"
         let accent = live ? Paint.mint : incoming ? Paint.gold : Paint.dim
         return HStack(spacing: 9) {
@@ -333,14 +368,28 @@ private struct FriendsList: View {
                 .overlay(alignment: .bottomTrailing) {
                     if live { Circle().fill(Paint.mint).frame(width: 10, height: 10).overlay(Circle().stroke(Paint.panel)) }
                 }
-            VStack(alignment: .leading, spacing: 3) {
-                Text(incoming ? "@" + friend.username : friend.name).fontWeight(.bold).lineLimit(1)
-                if live, let id = friend.liveWorld {
-                    Text(SocialRoute.name(id, tracks: tracks)).foregroundStyle(Paint.mint).lineLimit(1)
-                } else {
+            if live {
+                Button { page = .friend(friend.username) } label: {
+                    VStack(alignment: .leading, spacing: 3) {
+                        HStack(spacing: 5) {
+                            Text(friend.name).fontWeight(.bold).lineLimit(1)
+                            Text("@" + friend.username).foregroundStyle(Paint.dim).font(.caption).lineLimit(1)
+                        }
+                        Text(friend.courseName(tracks: tracks)).fontWeight(.semibold).foregroundStyle(Paint.mint).lineLimit(1)
+                        HStack(spacing: 5) {
+                            if let progress = friend.progressText { Text(progress + " ·").monospacedDigit() }
+                            Text(friend.liveDemo ? "Demo" : "Trainer")
+                            if friend.invitationID != nil { Text("· Group ride") }
+                            else if friend.liveBand == true { Text("· Together") }
+                        }.font(.system(size: 11, weight: .medium)).foregroundStyle(Paint.dim).lineLimit(1)
+                    }.font(.system(size: 13)).frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+                }.buttonStyle(.plain).accessibilityHint("Show ride details")
+            } else {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(incoming ? "@" + friend.username : friend.name).fontWeight(.bold).lineLimit(1)
                     Text(incoming ? "Friend request" : "@" + friend.username).foregroundStyle(accent).lineLimit(1)
-                }
-            }.font(.system(size: 13))
+                }.font(.system(size: 13))
+            }
             Spacer(minLength: 0)
             if incoming {
                 Button("Accept") { Task { await online.acceptFriend(friend.username) } }
@@ -355,7 +404,14 @@ private struct FriendsList: View {
                 }
             } else {
                 if live {
-                    Button("Join") { page = .friend(friend.username) }.buttonStyle(Press(accent: true, small: true))
+                    let quick = friend.quickDemo(in: game)
+                    let pending = join.waiting == .friend(friend.username)
+                    Button(pending ? "Joining…" : quick ? "Join demo" : "Join") {
+                        if quick { join.start(.friend(friend), game: game, tracks: tracks, quick: true) }
+                        else { page = .friend(friend.username) }
+                    }.buttonStyle(Press(accent: true, small: true))
+                        .disabled(join.waiting != nil || (quick && online.socialBusy))
+                        .help(quick ? "Join this demo now without trainer control" : "Review input and session before joining")
                 }
                 Menu {
                     Button("Plan a ride with @\(friend.username)") { page = .plan(friend.username) }
@@ -365,7 +421,7 @@ private struct FriendsList: View {
                 }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
                     .accessibilityLabel("Options for @\(friend.username)")
             }
-        }.padding(.horizontal, 8).frame(height: 52).tile()
+        }.padding(.horizontal, 8).frame(height: live ? 62 : 50).tile()
             .help(friend.name + " · @" + friend.username)
     }
 }

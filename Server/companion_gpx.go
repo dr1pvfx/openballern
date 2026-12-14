@@ -201,7 +201,7 @@ func (s gpxSegment) export(name string, isRoute bool) (savedRoute, string, error
 		digest.Write(words[:])
 	}
 	out.WriteString(end + "</gpx>")
-	if out.Len() > 12<<20 {
+	if out.Len() > maxStoredBytes {
 		return savedRoute{}, "", problem{413, "Simplify this route before importing."}
 	}
 	id := hex.EncodeToString(digest.Sum(nil)[:16])
