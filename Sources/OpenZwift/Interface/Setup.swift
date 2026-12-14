@@ -45,7 +45,7 @@ struct SetupPanel: View {
                 }
             }
             HStack(spacing: 6) {
-                ForEach(Panel.allCases.filter { ![.career,.worlds,.online,.realLife,.speed].contains($0) }, id: \.self) { page in
+                ForEach(Panel.allCases.filter { ![.welcome,.career,.worlds,.online,.realLife,.speed].contains($0) }, id: \.self) { page in
                     Button {
                         game.panel = page
                     } label: {
