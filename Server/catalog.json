@@ -136,6 +136,7 @@
       "kind" : "choice",
       "label" : "Pattern",
       "lockedUntilLevel" : {
+        "1991 Cycling" : 67,
         "checkers" : 12,
         "sash" : 3,
         "signal" : 6,
@@ -147,7 +148,8 @@
         "sash",
         "signal",
         "checkers",
-        "summit"
+        "summit",
+        "1991 Cycling"
       ],
       "section" : "jersey"
     },
@@ -874,6 +876,7 @@
         "colnavaC64" : 35,
         "colnavaJ1RS" : 100,
         "colnavaV5" : 95,
+        "cycling1991" : 67,
         "ironingBoard" : 58,
         "karkadiaBonanza" : 17,
         "kubeAerium" : 66,
@@ -911,6 +914,7 @@
         "ironingBoard",
         "sWerksTarmac",
         "kubeAerium",
+        "cycling1991",
         "vanyonAeroroad",
         "orbezaOrkaAero",
         "bianziaAquila",
