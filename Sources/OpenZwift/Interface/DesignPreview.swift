@@ -16,7 +16,7 @@ import SwiftUI
             let kit = try DesignCatalog.applying(paint.merging([
                 "frameName":"openballern","topTubeName":"A. KIM","decalColor":"#FFFCF1",
                 "hair":"Curls","beard":"Stubble","glasses":"Shield","lensColor":"#1DE8D2",
-                "expression":"Smile","sleeveLogo":"Bolt","tape":"Chevron","cuffStyle":"Twin",
+                "expression":"Smile","sleeveLogo":KitDecal.openballern,"tape":"Chevron","cuffStyle":"Twin",
                 "hubs":"Crownline 72","computer":"Navirun Tour","tapeColor":"#262034"
             ]) { _, last in last },to:.standard)
             game.saveKit(kit)
@@ -34,8 +34,11 @@ import SwiftUI
                 try panel(game,.rider,"Body",directory,"Body")
                 game.saveKit(try DesignCatalog.applying(["glasses":"None"], to: kit))
                 try panel(game,.rider,"Face",directory,"Character")
-                game.saveKit(kit)
+                game.saveKit(try DesignCatalog.applying([
+                    "jerseyName":"KIM","jerseyNumber":"27","printPanel":"Dark","printColor":"#FFFCF1"
+                ], to:kit))
                 try panel(game,.jersey,"Print",directory,"Print",compact:true)
+                game.saveKit(kit)
                 try panel(game,.bike,"Frames",directory,"Frames",compact:true)
                 let road = RideSceneView(frame:.init(x:0,y:0,width:1440,height:850))
                 road.configure(kit:kit,body:profile.body)

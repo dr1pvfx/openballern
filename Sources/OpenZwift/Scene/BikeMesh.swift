@@ -207,7 +207,7 @@ enum BikeMesh {
             (stockPaint && (model == .vanyon || model == .stahlmaschine) ? UInt32(0x596275) : accent)
         let labelSize = min(0.058,depth*1.35)
         let center = downA + delta * (model == .backroadAL ? 0.37 : 0.52)
-        let badge = kit.designValue("frameLogo") ?? (kit.designRGB("logoColor") == nil ? nil : "Bolt")
+        let badge = kit.designValue("frameLogo") ?? (kit.designRGB("logoColor") == nil ? nil : KitDecal.openballern)
         let text = kit.designValue("frameName")
         let style = kit.designValue("decalStyle")
         if badge != nil || text != nil || style != nil || kit.designRGB("decalColor") != nil || pattern != nil {
