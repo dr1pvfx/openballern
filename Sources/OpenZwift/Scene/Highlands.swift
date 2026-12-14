@@ -65,6 +65,7 @@ extension RideWorld {
             let p = site(r,x)-up*1.3
             if index%5 == 3 && sign > 0 { continue }
             let h = rng.between(6.7,18)
+            let first = m.vertices.count
             m.tube(p,p+up*h*0.59,0.23,0x584543)
             for k in 0...2 {
                 let radius = h*(0.22-Float(k)*0.04)
@@ -74,6 +75,7 @@ extension RideWorld {
                 m.solid(lo+up*h*0.071,hi+up*0.25,0xe4f7ff,
                         [V3.zero,V3(0,radius*0.96,radius*0.96),V3(1,0,0)],n:7)
             }
+            if m.closeUp { m.recordTree(from: first, at: p, height: h, radius: h*0.21, fir: true) }
         }
         if index%3 == 1 && !crossing { m.cabin(site(sample(start+48),-14),sample(start+48).right,tint:0x995039) }
         if crossing {

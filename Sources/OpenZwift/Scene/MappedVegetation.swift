@@ -49,6 +49,8 @@ private struct Tree {
         let width = radius ?? rng.between(0.21,0.33)*h*(conifer ? 0.74 : orchard ? 1.24 : 1)
         let near = distanceSquared < 68*68, far = distanceSquared > 142*142
         let base = land.point(p)
+        let first = m.vertices.count
+        defer { m.recordTree(from: first, at: base, height: h, radius: width, fir: conifer) }
         m.tube(base-up*0.19,base+up*(h*0.62),min(0.52,h*0.022),0x785442,n:far ? 4 : 5)
         if conifer {
             // Taper three overlapping tiers to the measured tip. Keep the

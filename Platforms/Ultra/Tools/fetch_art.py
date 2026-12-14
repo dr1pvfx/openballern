@@ -10,6 +10,39 @@ import tempfile
 
 # Original files from https://polyhaven.com/license. No API key or user account.
 FILES = {
+    "coastal_cliff_02/coastal_cliff_02.bin": "6717f1e620f71d2085a06be3ecc46c457d99780e4e3c9518f7d4ce55982b8fa7",
+    "coastal_cliff_02/coastal_cliff_02_2k.gltf": "6a2a3e01af4479a298f82cefe9af4fe44a44c2300b2fb1b3ada1053a28c35fcc",
+    "coastal_cliff_02/textures/coastal_cliff_02_arm_2k.jpg": "0aa3a5dc63df835a60cda51839d89fb83a7f5fbe6588d32569407c43f7c25c62",
+    "coastal_cliff_02/textures/coastal_cliff_02_diff_2k.jpg": "f2d65dfc3480ee2df23f47d768aa2a285cf1cd1a1b8be5173aa333f8ece854b8",
+    "coastal_cliff_02/textures/coastal_cliff_02_nor_gl_2k.jpg": "98f4d74f4f073c2a3b57b736fd30638381cc354a3955284ba4aa094d381086d1",
+    "fir_tree_01/fir_tree_01.bin": "ba2ef15a1061a84c73b0a74643e88c118f801ce1664ca7a25a6a79bcc2c63790",
+    "fir_tree_01/fir_tree_01_2k.gltf": "f9a463483151e7e699a7ff0f8e59dbba4a1a26965c5318e5d4c14fc87b82bf6f",
+    "fir_tree_01/textures/fir_tree_01_bark_arm_2k.jpg": "774c585e2f92082de4bf2955ade4f405dc73bf62899a71b1876788ce21d54784",
+    "fir_tree_01/textures/fir_tree_01_bark_diff_2k.jpg": "c3dbce0207d9b0e6d1ef3d2e3c3ba394722464c898e6d4eb6b76439ada76e0b3",
+    "fir_tree_01/textures/fir_tree_01_bark_nor_gl_2k.jpg": "fc12db22e058f81340a4d4d08c0f2a50bb0a8960c9fc23a760e625bf2d9d1970",
+    "fir_tree_01/textures/fir_tree_01_trunk_a_arm_2k.jpg": "16af3415ff42805b26443da5063d0dae3ea37475a1b65eced181c50ff785cb43",
+    "fir_tree_01/textures/fir_tree_01_trunk_a_diff_2k.jpg": "34dc75688c783a9ecbbd79f072449f270baededb5787f556846c03759fa2f818",
+    "fir_tree_01/textures/fir_tree_01_trunk_a_nor_gl_2k.jpg": "783e714a9916f411ed6686e2558f469e4b3e0de407c9e2ed797f97020b7bf6e9",
+    "fir_tree_01/textures/fir_tree_01_trunk_b_arm_2k.jpg": "d865a74f5fcd3871e99898612fa93ce7bd9ab396cd9208794ca349d30aef8c8e",
+    "fir_tree_01/textures/fir_tree_01_trunk_b_diff_2k.jpg": "ce30477f492b6aeee5c467350024fa375eb5f95e19f4ab60a2dc778c1559b696",
+    "fir_tree_01/textures/fir_tree_01_trunk_b_nor_gl_2k.jpg": "e8c30af34534ae51f24f445b4a77f650f52f3e0771ef92ce834bbc148b2ad979",
+    "fir_tree_01/textures/fir_tree_01_twig_arm_2k.jpg": "16f785953e0c72931c478801064b8e552675e76c62a2880bedc7e8e90593ca14",
+    "fir_tree_01/textures/fir_tree_01_twig_diff_2k.jpg": "5504646d484a08649a9cd14402860063e69fd10072238f5afe72214e6bf478be",
+    "fir_tree_01/textures/fir_tree_01_twig_nor_gl_2k.jpg": "874596561e6fa69ae6fc381e77180298441bd469b3918bb493436ea829ccd815",
+    "namaqualand_cliff_01/namaqualand_cliff_01.bin": "401ecb3bcd3cdb655fa971a3db3a460055911fb35a3b18eaaeae0d860358ddda",
+    "namaqualand_cliff_01/namaqualand_cliff_01_2k.gltf": "4bc082e507e04eda04fbf1bb54a6af6c59896f44d8d4194db164e6ab619e8833",
+    "namaqualand_cliff_01/textures/namaqualand_cliff_01_arm_2k.jpg": "0269b15353fefca82f19e642618b91d9943f371373c5ccc9ddaf219a96a64a31",
+    "namaqualand_cliff_01/textures/namaqualand_cliff_01_diff_2k.jpg": "72501708e40c12e315b24e606555193af0f89bc189d26072bc0021a1ca362ed0",
+    "namaqualand_cliff_01/textures/namaqualand_cliff_01_nor_gl_2k.jpg": "d5d98996e8a1e7e901ccafc98c3c773b3cf628a8686b1bafc13e2b64de5f36c6",
+    "rock_face_03/rock_face_03_arm_2k.jpg": "1921303981d12bccf72dd29d8a8daf823f1d9bb60400b447c64757203c1e2dad",
+    "rock_face_03/rock_face_03_diff_2k.jpg": "644ee79df7ffbf5f6afc330b64dd3f33794bab8820915fe61ffe0c88ecfd7ece",
+    "rock_face_03/rock_face_03_nor_dx_2k.png": "5015a7a17d037d54d97b043a864b58f2df3bb6cd7a4d92b04a72063c56aac0d7",
+    "sand_02/sand_02_arm_2k.jpg": "f964c01e90381210f7f1a0e48a8a63368607c28efe733e161f09ba6e53077052",
+    "sand_02/sand_02_diff_2k.jpg": "8d19fa2a0bdec258e9d6a84afcb7ea866506e6b461d75e65792d0865c0043b88",
+    "sand_02/sand_02_nor_dx_2k.png": "ad6b69f441cf1bf1f1ab5ab0fdc0b4a8870b792ca1060d31a2348123521acdcb",
+    "snow_02/snow_02_arm_2k.jpg": "b17b8e2f1be87aa72e024993b4353a897af041fb76e6a9b31887fb0c09eac2d2",
+    "snow_02/snow_02_diff_2k.jpg": "d185c2853c7e674161789db4eed1c5708d85e4f6e3dcb5698209568adf02aa98",
+    "snow_02/snow_02_nor_dx_2k.png": "a9b0ec89592a3ff112e57c7a9d5c4c3c562d6b7ddb3f85567432add9eca793ce",
     "asphalt_04/asphalt_04_diff_2k.jpg": "e02ac16d23ea97008c2507cf58bfad7c18a3b5933b5bdea14f7f90f33a784976",
     "asphalt_04/asphalt_04_nor_dx_2k.png": "8e168c7cee3243947b55a28c08032cadfaf9e86f6c7d36fb14a3251389f2372e",
     "asphalt_04/asphalt_04_arm_2k.jpg": "c302965bb3c3efc151215a797b9996e941d68f1f167c514f15fb008bdcac2479",
@@ -38,7 +71,7 @@ FILES = {
 def source(path):
     root = "https://dl.polyhaven.org/file/ph-assets"
     ext = path.suffix[1:]
-    if path.parts[0] in ("boulder_01", "tree_small_02"):
+    if path.parts[0] in ("boulder_01", "tree_small_02", "fir_tree_01", "coastal_cliff_02", "namaqualand_cliff_01"):
         folder = {"jpg": "jpg/2k", "gltf": "gltf/2k", "bin": "gltf/8k"}[ext]
         return f"{root}/Models/{folder}/{path.parts[0]}/{path.name}"
     return f"{root}/Textures/{ext}/2k/{path}"
@@ -64,7 +97,7 @@ def fetch(root):
         with tempfile.TemporaryDirectory(dir=dest.parent) as stage:
             download = Path(stage) / "download"
             subprocess.run(["curl", "--fail", "--silent", "--show-error", "--retry", "2",
-                            "--max-time", "300", "--max-filesize", "134217728",
+                            "--max-time", "300", "--max-filesize", "500000000",
                             "--user-agent", "openballern/ULTRA", "--output", str(download),
                             source(Path(relative))], check=True)
             if digest(download) != expected:
@@ -79,7 +112,21 @@ def fetch(root):
     for material in scene["materials"]:
         if material["name"] == "tree_small_02_leaves":
             material["alphaMode"] = "OPAQUE"
-    opaque = tree.with_name("RoadTree.gltf")
+    descriptor(tree.with_name("RoadTree.gltf"), scene)
+    # One complete fir, with geometric needles. Leave the other two
+    # variations and their source buffer on disk for future authoring.
+    fir = root / "fir_tree_01/fir_tree_01_2k.gltf"
+    scene = json.loads(fir.read_text())
+    scene["scenes"] = [{"nodes": [0]}]
+    scene["scene"] = 0
+    scene["nodes"] = [{"mesh": 0, "name": "MountainFir"}]
+    scene["meshes"] = scene["meshes"][:1]
+    for material in scene["materials"]:
+        material["alphaMode"] = "OPAQUE"
+    descriptor(fir.with_name("MountainFir.gltf"), scene)
+
+
+def descriptor(opaque, scene):
     contents = json.dumps(scene, sort_keys=True)
     if opaque.exists():
         if opaque.read_text() != contents:
