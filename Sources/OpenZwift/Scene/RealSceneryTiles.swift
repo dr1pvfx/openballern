@@ -73,6 +73,7 @@ struct RealMapFeature: Sendable {
     let tags: [String:String]
     let paths: [[SIMD2<Double>]]
     let lo, hi: SIMD2<Double>
+    var surveyRoof: SurveyDetails.Roof?
     var category: String { tags["class"] ?? "" }
     var isMappedTree: Bool {
         layer == "poi" && kind == 1 && (category == "tree" || tags["subclass"] == "tree")
