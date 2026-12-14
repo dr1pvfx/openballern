@@ -174,6 +174,11 @@ enum DesignCatalog {
         }
         for f in base.joined() where f.group != "Frames" {
             guard let raw = changes[f.key] else { continue }
+            if f.key == "pattern", raw == RiderKit.Pattern.cycling1991.rawValue {
+                // A complete jersey replaces the previous cut and prints. Explicit
+                // changes in this same patch still win, including saved designs.
+                for field in jerseyFields { kit.design?[field.key] = nil }
+            }
             f.write?(&kit, try f.validated(raw))
             for key in overrides[f.key] ?? [] { kit.design?[key] = nil }
         }
@@ -187,6 +192,9 @@ enum DesignCatalog {
             let value = try f.validated(canonicalOption(raw, for:key))
             values[key] = value.isEmpty ? nil : value
         }
+        if kit.pattern == .cycling1991, values["jerseyPattern"] != nil {
+            kit.pattern = .solid
+        }
         kit.design = values.isEmpty ? nil : values
         return kit
     }
@@ -197,6 +205,15 @@ enum DesignCatalog {
 }
 
 extension RiderKit {
+    static let cycling1991Look = [
+        "catalogueBike": CatalogueBike.cycling1991.rawValue, "pattern": Pattern.cycling1991.rawValue,
+        "helmetColor": "#202126", "helmetTrim": "#39FF14", "shortsColor": "#16171C", "lensColor": "#256339"
+    ]
+    static let cycling1991Jersey = [
+        "jerseyColor": "#202126", "graphicColor": "#39FF14", "accentColor": "#E7EAF0",
+        "collarColor": "#15161A", "hemColor": "#15161A", "zipColor": "#37383D",
+        "sleeveLength": "Race", "cuffStyle": "Plain", "cuffColor": "#202126", "pocketStyle": "None"
+    ]
     var jerseyRGB: UInt32 { designRGB("jerseyColor") ?? jersey.rgb }
     func designOverrideValue(_ key: String) -> String? {
         design?[key].map { DesignCatalog.canonicalOption($0, for: key) }
@@ -204,6 +221,7 @@ extension RiderKit {
     func designValue(_ key: String) -> String? {
         if let value = designOverrideValue(key) { return value }
         if customWheels != nil && (key == "frontWheel" || key == "rearWheel") { return nil }
+        if pattern == .cycling1991, let value = Self.cycling1991Jersey[key] { return value }
         return catalogueBike?.stockParts[key]
     }
     func designRGB(_ key: String) -> UInt32? {

@@ -152,6 +152,17 @@ extension RiderMesh {
         ]
         let upperSleeve = long ? upper : fabric(upper, changes:bands)
         sweep(&m,sleeves,upperSleeve.map { $0.scaled(size.arm) },n:16,end:24+i)
+        if kit.pattern == .cycling1991 {
+            let hem = min(end, 230) - 3
+            Cycling1991.flame(&m, silver: accent, normal: east*side) { x,y in
+                let h = hem * (0.18 + y*0.0082)
+                let index = upper.firstIndex { $0.y >= h } ?? upper.count-1
+                let row = upper[index-1].towards(upper[index], at:h).scaled(size.arm)
+                let angle = x*0.033
+                let normal = V3(side*cos(angle),0,sin(angle))
+                return row.surface(normal.x,normal.z) + normal*0.002
+            }
+        }
         if let value = kit.designValue("sleeveLogo") {
             let color = kit.designRGB("printColor") ?? contrast(sleeves)
             KitDecal.logo(value).draw(&m,color:color,maxWidth:0.079,maxHeight:0.057,normal:east*side) { x,y in

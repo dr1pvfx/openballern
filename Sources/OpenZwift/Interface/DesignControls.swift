@@ -63,7 +63,7 @@ struct DesignRow: View {
     }
 
     private func title(_ text: String) -> String {
-        if text.isEmpty { return kit.catalogueBike?.stockParts[field.key] ?? "Default" }
+        if text.isEmpty { return kit.designValue(field.key) ?? "Default" }
         if field.key == "bike", let item = RiderKit.Frame(rawValue:text) { return item.name }
         return field.read == nil ? text : text.capitalized
     }
@@ -190,6 +190,21 @@ struct LookShelf: View {
     var body: some View {
         VStack(alignment:.leading,spacing:12) {
             Text("Complete looks").font(.title2.bold())
+            let edition = CatalogueBike.cycling1991
+            Button {
+                if let next = try? DesignCatalog.applying(RiderKit.cycling1991Look, to: draft) {
+                    draft = next
+                    dismiss()
+                }
+            } label: {
+                HStack {
+                    PaletteChip(preset: RiderKit.cycling1991Jersey)
+                    Text(edition.name).bold()
+                    Spacer()
+                    if game.progress.level < edition.level { Image(systemName: "lock") }
+                    Text("Level \(edition.level)").foregroundStyle(Paint.dim)
+                }.contentShape(Rectangle()).frame(height:26)
+            }.buttonStyle(.plain)
             ForEach(DesignCatalog.presets.keys.sorted(),id:\.self) { title in
                 let preset = DesignCatalog.presets[title] ?? [:]
                 Button {

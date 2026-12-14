@@ -6,7 +6,7 @@ enum CatalogueBike: String, CaseIterable, Identifiable, Codable {
     case ballern67, ballecernC420, kubeAttain, karkadiaBonanza, vanyonEndurance
     case orbezaTerra, bianziaInfinita, kubeCross, vayonGravelle, colnavaC64
     case sWerksAethos, kubeLitening, vanyonUltima, orbezaOrka, bianziaOltre
-    case ironingBoard, sWerksTarmac, kubeAerium, vanyonAeroroad, orbezaOrkaAero
+    case ironingBoard, sWerksTarmac, kubeAerium, cycling1991, vanyonAeroroad, orbezaOrkaAero
     case bianziaAquila, vanyonSpeedmax, sWerksShivver, colnavaV5, colnavaJ1RS
 
     enum Profile: Equatable {
@@ -93,7 +93,23 @@ enum CatalogueBike: String, CaseIterable, Identifiable, Codable {
     var id: String { rawValue }
     var name: String { spec.name }
     var level: Int { spec.level }
-    private static let stock = Dictionary(uniqueKeysWithValues: allCases.map { ($0, $0.spec.parts) })
+    private static let stock = Dictionary(uniqueKeysWithValues: allCases.map { bike in
+        var parts = bike.spec.parts
+        if bike == .cycling1991 {
+            parts.merge([
+                "frameName": "1991 CYCLING", "decalStyle": "Italic", "decalColor": "#39FF14",
+                "topTubeName": "023", "topTubeColor": "#F4F6FA",
+                "rimGraphics": "Bold", "rimName": "1991", "rimDecalColor": "#D6DAE1",
+                "rimColor": "#191A20", "sidewallColor": "#111216",
+                "spokes": "Carbon 16", "hubs": "Nightglass Silent", "hubColor": "#39FF14",
+                "valveColor": "#39FF14", "chainColor": "#CED2D9", "crankColor": "#191A20",
+                "pedals": "Nimvale Round Clip", "pedalColor": "#39FF14",
+                "saddle": "Cervelle Slim", "tape": "Chevron", "tapeColor": "#191A20",
+                "leverColor": "#CED2D9"
+            ]) { _, finish in finish }
+        }
+        return (bike, parts)
+    })
     var stockParts: [String: String] { Self.stock[self] ?? [:] }
 
     var spec: Spec {
@@ -152,6 +168,10 @@ enum CatalogueBike: String, CaseIterable, Identifiable, Codable {
         case .kubeAerium:
             .init("Kube Aerion TT", "Wide fork stance · deep carbon wheels", 66, .brff, .timeTrial,
                   8.8, 0x44567b, 0x93d2de, drive: .strata, front: "Halvik Tri 55", rear: "Halvik Deep 60/90", tyre: "Pavero Sprint 26")
+        case .cycling1991:
+            .init("1991 Cycling", "Special edition · Halvik tri-spoke · Larm Blue", 67, .brff, .aero,
+                  7.7, 0x202126, 0x39ff14, drive: .blue, front: "Halvik Tri 55", rear: "Halvik Deep 60/90",
+                  tyre: "Serevik Speed 30", pattern: "Solid")
         case .vanyonAeroroad:
             .init("Vanyon Aeroroad CFR", "Broad tubes · integrated sprint cockpit", 70, .brff, .aero,
                   7.4, 0x303641, 0xd7dbe3, drive: .pura, front: "Tervik Aero 62/80", tyre: "Veldran Road 28")

@@ -95,6 +95,8 @@ extension RiderMesh {
                 for y: Float in [383,455] {
                     panel(-0.63,0.63,y,y+44,trim,lift:3.2) { -abs($0)*85 }
                 }
+            case .cycling1991:
+                Cycling1991.jersey(&m, green: trim, point: point)
             case .solid: break
             case .sash:
                 panel(-1.7,1.7,342,424,trim) { $0*79 }
