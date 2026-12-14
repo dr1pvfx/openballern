@@ -60,6 +60,13 @@ final class RideSceneView: MTKView, MTKViewDelegate {
             needsDisplay = true
         }
     }
+    var parked: ParkedTraffic? {
+        didSet {
+            guard parked != oldValue else { return }
+            frameState.parked = parked
+            needsDisplay = true
+        }
+    }
     var pack: [PackPose] = [] {
         didSet {
             guard oldValue != pack else { return }
@@ -298,6 +305,7 @@ private struct RideCamera {
     var world: RideWorld = .azure
     var pack = [PackPose]()
     var traffic: TrafficPass?
+    var parked: ParkedTraffic?
     var green = false
     var model: ClubBike = .terraRace
     var cosmetics = BikeCosmetics()
@@ -374,7 +382,7 @@ private struct RideCamera {
         let steering = isRoaming ? roam : nil
         let r = steering?.roadPoint ?? world.sample(meters)
         let fwd = r.forward
-        let rider = isRoaming ? r.p : r.point(1.48)
+        let rider = isRoaming ? r.p : r.point(Float(Drafting.lane))
         let terrainUp = normalize(cross(r.right, fwd))
         let bend: Float
         if isRoaming { bend = Float(steering?.curvature ?? 0) }
@@ -459,7 +467,8 @@ private struct RideCamera {
         var joints = [matrix_identity_float4x4, horizon, horizon, horizon]
         joints += Cyclist.skeleton(bike, phase: phase, roll: Float(distance / Double(model.fit.wheelRadius)),
                                    activity: min(1.6,cadence/90), model: model, effort: effort, body: body,
-                                   time: time, gaze: -min(0.19,max(-0.19,bend*speed*0.7)), ashTap: ashTap)
+                                   time: time, gaze: -min(0.19,max(-0.19,bend*speed*0.7)), ashTap: ashTap,
+                                   roadside:RoadsideGesture(parked))
         return (frame,joints)
     }
 }
@@ -591,6 +600,7 @@ private final class RideRenderer {
     private let atlas, bikeAtlas: MTLTexture
     private var backdrop: Batch
     private var world: RideWorld = .azure
+    private var parkedMesh: (kind: ParkedTraffic.Kind, batch: Batch)?
     private var carMesh: (car: TrafficCar, batch: Batch)?
     private var clubMeshes = [ClubBike:Batch]()
     private var designs = [String:(RiderKit,Batch)]()
@@ -739,18 +749,35 @@ private final class RideRenderer {
                 encoder.setVertexBytes(bytes.baseAddress!,length:bytes.count,index:2)
             }
         }
-        var carBones = [simd_float4x4]()
-        if drawWorld, !state.isRoaming, let pass = state.traffic {
+        var traffic = [(batch: Batch, bones: [simd_float4x4], gap: Double)]()
+        func visible(_ gap: Double) -> Bool {
+            drawWorld && !state.isRoaming && gap < 100 &&
+                (world.track == nil || state.distance + gap < world.length)
+        }
+        if let pass = state.traffic, visible(pass.gap) {
             if carMesh?.car != pass.car {
                 carMesh = Batch(gpu,pass.car.mesh()).map { (pass.car,$0) }
             }
-            carBones = pass.joints(world:state.world,meters:state.meters,distance:state.distance,speed:state.speed)
-        }
-        func drawCar(_ encoder: MTLRenderCommandEncoder) {
-            carBones.withUnsafeBytes { bytes in
-                encoder.setVertexBytes(bytes.baseAddress!,length:bytes.count,index:2)
+            if let mesh = carMesh {
+                let bones = pass.joints(world:state.world,meters:state.meters,distance:state.distance,speed:state.speed)
+                traffic.append((mesh.batch,bones,pass.gap))
             }
-            carMesh?.batch.draw(encoder)
+        }
+        if let object = state.parked, visible(object.gap) {
+            if parkedMesh?.kind != object.kind {
+                parkedMesh = Batch(gpu,object.kind.mesh()).map { (object.kind,$0) }
+            }
+            if let mesh = parkedMesh {
+                traffic.append((mesh.batch,object.joints(world:world,meters:state.meters),object.gap))
+            }
+        }
+        func drawTraffic(_ encoder: MTLRenderCommandEncoder, shadow: Bool = false) {
+            for object in traffic where !shadow || object.gap < 60 {
+                object.bones.withUnsafeBytes { bytes in
+                    encoder.setVertexBytes(bytes.baseAddress!,length:bytes.count,index:2)
+                }
+                object.batch.draw(encoder)
+            }
         }
         let shadowPass = MTLRenderPassDescriptor()
         shadowPass.depthAttachment.texture = atlas
@@ -766,13 +793,13 @@ private final class RideRenderer {
             if showRoad {
                 for i in (block-1)...(block+1) { terrain[i]?.draw(map,shadow:true) }
             }
-            if !carBones.isEmpty, let pass = state.traffic, pass.gap < 60 {
+            if !traffic.isEmpty {
                 // Articulated meshes normally use the rider's close-up light.
                 // Project the whole car into the wider roadside shadow map.
                 var carFrame = frame
                 carFrame.bikeLight = frame.light
                 map.setVertexBytes(&carFrame,length:MemoryLayout<SceneFrame>.stride,index:1)
-                drawCar(map)
+                drawTraffic(map,shadow:true)
             }
             map.endEncoding()
         }
@@ -813,8 +840,8 @@ private final class RideRenderer {
             }
             contextBatch?.draw(draw)
             backdrop.draw(draw)
-            if !carBones.isEmpty {
-                drawCar(draw)
+            if !traffic.isEmpty {
+                drawTraffic(draw)
                 bind(draw)
             }
             // Bound draw calls independently of the number of online users.

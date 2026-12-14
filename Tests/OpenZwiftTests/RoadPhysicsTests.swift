@@ -118,7 +118,7 @@ final class RoadPhysicsTests: XCTestCase {
         let load = idle.roadLoad(at:0)
         XCTAssertEqual(load.air.head,-12,accuracy:0.0001)
         XCTAssertLessThan(load.drag(at:4),0)
-        let wetDraft = idle.roadLoad(at:0,drafting:true)
+        let wetDraft = idle.roadLoad(at:0,draftReduction:0.22)
         XCTAssertEqual(wetDraft.rolling,load.rolling)
         XCTAssertEqual(wetDraft.gravity,load.gravity)
         XCTAssertEqual(wetDraft.drag(at:20),0.78*load.drag(at:20),accuracy:1e-8)

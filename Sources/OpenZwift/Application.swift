@@ -202,11 +202,32 @@ enum OpenballernApp {
             var ride = Ride(rider: game.library.rider, source: .bluetooth, mode: .free)
             ride.traffic = TrafficFlow(seed: 4)
             let sample = SensorSample(watts: 185, rpm: 85, bpm: 140)
+            for name in ["Scooter","Parked-Car"] {
+                while ride.traffic.parked?.canAct != true && ride.elapsed < 90 {
+                    ride.advance(seconds:0.05,sample:sample)
+                }
+                guard let item = ride.traffic.parked, item.canAct else { throw CocoaError(.fileWriteUnknown) }
+                game.showPreviewRide(ride)
+                try capture(name)
+                game.interactWithTraffic(item.id)
+                ride = game.ride
+                while ride.traffic.parked?.impactAge == nil && ride.elapsed < 100 {
+                    ride.advance(seconds:0.05,sample:sample)
+                }
+                game.showPreviewRide(ride)
+                try capture(name + "-Contact")
+                ride.advance(seconds:0.22,sample:sample)
+                game.showPreviewRide(ride)
+                try capture(name + "-Hit")
+            }
             while ride.traffic.pass == nil && ride.elapsed < 245 {
                 ride.advance(seconds: 0.1, sample: sample)
             }
             guard let pass = ride.traffic.pass else { throw CocoaError(.fileWriteUnknown) }
-            ride.advance(seconds: TrafficPass.reportOpens + 0.1 - pass.age, sample: sample)
+            ride.advance(seconds: 2 - pass.age, sample:sample)
+            game.showPreviewRide(ride)
+            try capture("Close-Pass")
+            ride.advance(seconds: TrafficPass.reportOpens + 0.1 - 2, sample: sample)
             game.showPreviewRide(ride)
             try capture("Traffic")
             game.camera = 2
@@ -491,6 +512,8 @@ private final class RideApp: NSObject, NSApplicationDelegate {
                 game.setTraffic(!game.trafficEnabled)
                 game.flash(game.trafficEnabled ? (game.preview ? "Traffic on · Start a ride to play" : "Traffic on") : "Traffic off")
             }
+        case "x":
+            if !event.isARepeat, let id = game.ride.traffic.parked?.id { game.interactWithTraffic(id) }
         case "a":
             if !event.isARepeat, let id = game.ride.traffic.pass?.id { game.reportCar(id) }
         case "p": game.openCareer()

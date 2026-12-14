@@ -19,6 +19,7 @@ struct TrafficCar: Hashable {
     private var hatch: Bool { body == .hatch }
     private var width: Float { suv ? 0.899 : hatch ? 0.862 : 0.88 }
     private var end: Float { suv ? 2.07 : hatch ? 1.94 : 2.15 }
+    var halfLength: Float { end + 0.07 }
     private var axle: Float { suv ? 1.33 : hatch ? 1.24 : 1.36 }
     private var clearance: Float { suv ? 0.23 : 0.157 }
     private var belt: Float { suv ? 1.095 : hatch ? 0.917 : 0.956 }
@@ -42,13 +43,13 @@ struct TrafficCar: Hashable {
         return [V3(-x,radius,-axle),V3(x,radius,-axle),V3(-x,radius,axle),V3(x,radius,axle)]
     }
 
-    func mesh() -> WorldMesh {
+    func mesh(parked: Bool = false) -> WorldMesh {
         var m = WorldMesh()
         m.vertices.reserveCapacity(20000)
         m.joint = 4
         contact(&m)
-        shell(&m)
-        cabin(&m)
+        shell(&m, parked:parked)
+        cabin(&m, parked:parked)
         fascias(&m)
         for i in 0..<4 {
             m.joint = Int8(5+i)
@@ -78,7 +79,7 @@ struct TrafficCar: Hashable {
 
     /// The lower edge follows a circular wheel cutout. The return panel
     /// behind it is set far enough inboard to clear the spinning tyre.
-    private func shell(_ m: inout WorldMesh) {
+    private func shell(_ m: inout WorldMesh, parked: Bool) {
         let arch = radius+0.048
         var sections: [(Float,Float)] = [(-end,clearance),(-end+0.095,clearance)]
         for sign in signs {
@@ -96,6 +97,10 @@ struct TrafficCar: Hashable {
         // between hood and cabin. Its lower edge stays on the arch.
         let dz = baseStart+axle
         sections.append((baseStart,radius+sqrt(arch*arch-dz*dz)))
+        // Parked hatchbacks have a separate driver door, including the
+        // actual painted skin, glazing, handle and mirror, on joint 9.
+        let doorFront = -axle + arch + 0.088
+        if parked { sections += [(doorFront,clearance),(0.51,clearance)] }
         sections.sort { $0.0 < $1.0 }
         for side in signs {
             let axis = east*side
@@ -116,6 +121,14 @@ struct TrafficCar: Hashable {
                     let colors = [ink,ink,ink,trim,paint,paint,shade,glint,paint]
                     for j in 0..<colors.count {
                         let hint = j == 0 || j == 2 ? -up : (j >= 7 ? up+axis : axis)
+                        if parked && side < 0 && z > doorFront && z <= 0.51 && (3...7).contains(j) {
+                            m.joint = 9
+                            m.quad(previous[j],previous[j+1],row[j+1],row[j],colors[j],hint)
+                            m.joint = 4
+                            let inset = axis * 0.07
+                            m.quad(previous[j]-inset,previous[j+1]-inset,row[j+1]-inset,row[j]-inset,ink,hint)
+                            continue
+                        }
                         m.quad(previous[j],previous[j+1],row[j+1],row[j],colors[j],hint)
                     }
                 }
@@ -139,10 +152,12 @@ struct TrafficCar: Hashable {
                 m.tube(V3(x,clearance+0.086,z),V3(side*(width+0.009),top,z),0.0065,shade,n:4)
             }
             for z in seams.dropFirst() {
+                if parked && side < 0 { m.joint = 9 }
                 let c = V3(side*(width+0.012),beltHeight(z)-0.149,z-0.16)
                 m.box(c,V3(0.024,0.04,0.165),shade)
                 m.box(c+axis*0.016,V3(0.018,0.026,0.141),suv ? metal : glint)
             }
+            m.joint = 4
             if suv {
                 for direction in signs {
                     let hub = V3(side*(width+0.036),radius,axle*direction)
@@ -169,7 +184,7 @@ struct TrafficCar: Hashable {
         }
     }
 
-    private func cabin(_ m: inout WorldMesh) {
+    private func cabin(_ m: inout WorldMesh, parked: Bool) {
         // A trapezoidal greenhouse. Move each lower corner to the roof
         // independently, leaving the pillars in the same surface as the glass.
         let lowFront = V3(glassWidth,beltHeight(baseStart),baseStart)
@@ -189,6 +204,11 @@ struct TrafficCar: Hashable {
             let pillar: Float = hatch ? 0.58 : 0.47
             let last: Float = hatch ? 0.82 : suv ? 0.87 : 0.91
             for (l,r) in [(0.046 as Float,pillar-0.027),(pillar+0.027,last)] {
+                if parked && sign < 0 && l < pillar {
+                    let inset = axis * 0.07
+                    m.quad(window(l,0)-inset,window(r,0)-inset,window(r,1)-inset,window(l,1)-inset,ink,axis)
+                    m.joint = 9
+                }
                 pane(l,r,0,0.074,rubber)
                 pane(l,r,0.074,0.51,0x223447)
                 pane(l,r,0.51,0.895,0x38556e)
@@ -198,6 +218,7 @@ struct TrafficCar: Hashable {
                 let a = window(l+0.046,0.17)+axis*0.006, b = window(l+0.118,0.88)+axis*0.006
                 let stripe = south*0.049
                 m.quad(a,a+stripe,b+stripe,b,0x52748a,axis)
+                m.joint = 4
             }
             pane(0,0.046,0,1,paint)
             pane(pillar-0.027,pillar+0.027,0,1,rubber)
@@ -206,11 +227,13 @@ struct TrafficCar: Hashable {
                 m.tube(window(0.75,0.05),window(0.75,0.97),0.027,rubber)
             }
             m.tube(window(0,0),window(last,0),0.017,suv ? rubber : metal)
+            if parked && sign < 0 { m.joint = 9 }
             let mirror = V3(sign*(width+0.072),belt+0.105,baseStart+0.249)
             m.tube(window(0.072,0.105),mirror,0.034,ink,n:6)
             m.ball(mirror,V3(0.112,0.062,0.072),paint,n:8,rings:5)
             m.ball(mirror+south*0.042,V3(0.094,0.052,0.039),0x92acbc,n:8,rings:4)
 
+            m.joint = 4
             let rear = sign > 0
             let lo = rear ? lowBack : lowFront
             let hi = rear ? highBack : highFront

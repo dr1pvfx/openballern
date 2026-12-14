@@ -151,7 +151,7 @@ Choose **Ride setup → Worlds**. Select a route, then choose Free ride, a worko
 
 ![Multiplayer lobby](Preview/Multiplayer.png)
 
-**Stay together** blends the group's moving speeds and helps close gaps. Riders must keep pedaling. Ungrouped riders get a 22% reduction in virtual aerodynamic drag 2–12 m behind an active rider in the same class. These features adjust virtual speed only. FTP tests use solo physics. Group pace and drafting stop 50 m before the sprint and remain off to its end. Assisted rides are excluded from personal lap ghosts and lap records.
+**Stay together** blends the group's moving speeds and helps close gaps. Riders must keep pedaling. When riding ungrouped, follow a moving rider in your class to draft, even with Traffic off. The effect is strongest directly behind them, weakens in crosswinds and fades out by 18 m. **CdA 3s** in the ride stats shows your effective drag area in square metres over the last three seconds. Click your speed for the power breakdown. These features adjust virtual speed only. FTP tests use solo physics. Group pace and drafting stop 50 m before the sprint and remain off to its end. Assisted rides are excluded from personal lap ghosts and lap records.
 
 **Sprint** between the green gates at 250 m and 450 m each lap. The fastest active rider in each room and class wears green. A pause forfeits the current attempt. An offline personal best also earns green during the ride. Sprint timing runs during workouts without changing ERG targets.
 
@@ -223,6 +223,7 @@ The native game and Go server run independently. A server hosts the [landing pag
 | O | Switch the current ride to the desktop HUD |
 | C / H | Cycle through Chase, Wide, First person and Drive side / hide or restore the HUD |
 | T / A | Toggle Traffic on a fixed course / report the current car with Anzeigen |
+| X | Push a parked e-scooter or kick off a parked car door when prompted on a fixed course |
 | N | Skip a workout interval |
 | W / S | Raise or lower power in a development demo free ride |
 | Control + Command + F | Toggle full screen |
@@ -258,7 +259,11 @@ Turn on **Traffic** in [Ride setup](Preview/Ride-setup.png) or press **T** while
 
 A random hatchback, wagon or SUV honks, overtakes and cuts in every 2–4 minutes of pedaling. Click **Anzeigen** or press **A** within 12 seconds of the cut-in. Each car can earn **5 XP** once. The finish screen includes this bonus in Ride XP on saved Bluetooth rides. Demo XP is for practice only.
 
-Traffic is local, even on group rides. Reports go to the fictional OZ Polizei in the game. Only the count is saved. Cars have no effect on speed, trainer resistance or ERG targets. Pausing, opening the ride menu or switching to Desktop HUD suspends traffic and silences the horn.
+After cutting in, the car aims for 30% above your speed at the merge. Close the gap and it speeds up to stay ahead for up to 500 m. Drop back and the draft fades out. The strongest car or rider draft applies, with the same sprint and test exclusions. Drafting changes virtual speed and leaves your measured power, trainer settings and ERG targets alone.
+
+As you approach a parked e-scooter or car, click **Push scooter** or **Kick door off**, or press **X**. The action plays as you pass. These roadside interactions are just for fun and earn no XP.
+
+Traffic is local, even on group rides. Reports go to the fictional OZ Polizei in the game. Only the count is saved. Pausing, opening the ride menu or switching to Desktop HUD suspends traffic and silences the horn.
 
 [Watch a pass with horn audio](Preview/Traffic.mp4) · [See the ride rewards](Preview/Traffic-Rewards.png)
 
