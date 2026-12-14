@@ -24,7 +24,9 @@ python3 scripts/rsve-ortho.py --fetch
 scripts/heavy -- python3 scripts/rsve-ortho.py --audit
 ```
 
-The default 270 m margin spans three zoom-18 cells on either side of the sampled GPX line. Together the five routes cover 531 unique zoom-15 tiles, including partial tiles along the edges. To compare the plan with a Hamburg photo mesh coverage report, add `--coverage /path/to/coverage.json`. This checks the entire requested footprint, including cells with no available 3D mesh.
+The default 270 m margin spans three zoom-18 cells on either side of the sampled GPX line. The five courses requested 17,408 such cells in December 2026. They fit in 531 complete zoom-15 tiles from Schleswig-Holstein (339), Hamburg (163) and Niedersachsen (29). The selected JPEGs total about 532 MiB. Allow extra space for partial responses near state boundaries.
+
+To compare the plan with a Hamburg photo mesh coverage report, add `--coverage /path/to/coverage.json`. This checks that the zoom-15 tiles match the entire requested footprint, including areas with no available 3D mesh.
 
 Each request sends a rectangular map extent and image parameters. The providers can infer the general area. The GPX files, route names, individual coordinates and ride details stay local. Run `--fetch` again after an interruption. At a state boundary the tool tries another source when the first layer has gaps. A tile with incomplete coverage is reported as an error.
 
