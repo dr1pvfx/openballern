@@ -66,3 +66,21 @@ The operator can request `GET /v1/map-demand` with the same bearer token as map 
 After checking that an improvement is actually available, send `POST /v1/map-demand` with just `{"x":8192,"y":8192,"visits":12}` using the coordinates and visit count from the reviewed snapshot. This advances the completion count only through that snapshot. Newer requests remain pending. A repeated, unknown or future count returns 409. Marking work complete neither approves nor publishes a tile.
 
 The database holds one row per visited tile with lifetime and completed counts. It stores no contributor identity, route, order or observation time. Batches flush independently of ride stats after 30 seconds, at 1,024 distinct tiles or on clean shutdown. These popularity estimates can miss visits during outages, queue saturation or a crash. A reconnect starts a new sample. Keep the operator token out of clients and logs.
+
+## Coverage
+
+Open `/atlas` to see the union of bundled, community and public preview scenery. Each address is one XYZ tile at zoom 14. The page revalidates every minute while visible and on return. `GET /v1/coverage` sends sorted, distinct approved `[x,y]` pairs with an ETag. The service caches the query for one minute. Current clients retain the last successful view on transient errors.
+
+The server package regenerates `assets/atlas.json` from the Mac bundle's RSVE maps and world outline. For a local site, run `python3 -B -m scripts.world_tiles.coverage "$SITE/assets/atlas.json"` in the repository root, pointing SITE at your disposable website directory.
+
+### Publish a preview collection
+
+Use a dedicated **public** catalog and its completed hotspot export. Review every listed course for privacy and redistribution rights. The export contains course labels, distances, tile addresses, generalized public road linework, building and tree counts. Keep user activity, local worker directories, GPX files and source imagery private. Only approved community submissions appear automatically.
+
+```sh
+python3 -B -m scripts.world_tiles.coverage "$OUT/previews.json" \
+    --public-catalog "$PUBLIC/courses.json" --collection "$PUBLIC/World rides"
+OPENBALLERN_PUBLIC_ATLAS_INDEX="$OUT/previews.json" GOARCH=amd64 scripts/package-server.sh
+```
+
+Use the hotspot Python environment for the first command. Missing, damaged or mismatched tiles abort the export before replacement. Inspect the result before including it in a public package. To refresh after a new public build without restarting the website, atomically replace `assets/previews.json` in the live site with the reviewed file (mode 0644). Keep production changes within the approved deployment scope. The installer preserves this index on upgrades without a new one. An explicitly empty catalog withdraws the previews. Generated indexes stay out of version control.

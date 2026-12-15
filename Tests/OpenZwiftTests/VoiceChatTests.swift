@@ -79,13 +79,15 @@ final class VoiceChatTests: XCTestCase {
         let tags = overlay.tags
         let target = try XCTUnwrap(overlay.targets.first)
         XCTAssertEqual(target.id, peer.id)
-        XCTAssertTrue(target.frame.contains(CGPoint(x: 510, y: 330)))
+        // At a five-metre gap the moving peer has merged into the draft lane.
+        XCTAssertEqual(try XCTUnwrap(view.pack.first).lane, Float(Drafting.lane), accuracy: 0.001)
+        XCTAssertTrue(target.frame.contains(CGPoint(x: 590, y: 330)))
         XCTAssertEqual(tags.map(\.id), [peer.id])
         let point = try XCTUnwrap(tags.first?.point)
         // The helmet is at y=312 in this chase scene. The bottom of a 72 pt
         // tile must clear it, even with PackPose's four leading scenery joints.
         XCTAssertLessThan(point.y + 36, 312)
-        XCTAssertEqual(point.x, 510, accuracy: 5)
+        XCTAssertEqual(point.x, 590, accuracy: 5)
         view.pack = []
         let empty = view.riderOverlay(in: size, workout: false, videoIDs: [peer.id])
         XCTAssertTrue(empty.tags.isEmpty && empty.targets.isEmpty)

@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Ride atlas — openballern</title>
+  <meta name="description" content="Explore built low-poly cycling scenery worldwide. See what ships with openballern, what the community has published and what’s in preview.">
+  <link rel="icon" type="image/svg+xml" href="/assets/mark.svg">
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/assets/atlas.css">
+  <script type="module" src="/assets/atlas.js"></script>
+</head>
+<body>
+  <header><div class="wrap top">
+    <a class="brand" href="/"><img src="/assets/mark.svg" alt="" width="42" height="40">openballern</a>
+    <a class="btn small" href="/download">Download for Mac</a>
+  </div></header>
+  <main class="wrap">
+    <div class="intro-row">
+      <h1 class="display">Ride <em>atlas</em></h1>
+      <dl>
+        <div><dt>Unique tiles</dt><dd id="total">–</dd></div>
+        <div><dt>Preview routes</dt><dd id="routes">–</dd></div>
+        <div><dt>Route km</dt><dd id="distance">–</dd></div>
+      </dl>
+    </div>
+    <div class="board">
+      <section class="chart" aria-label="Coverage map">
+        <canvas tabindex="0" aria-label="Drag or use arrow keys to pan. Plus and minus zoom. Home resets the view. Choose a location in the list to zoom directly."></canvas>
+        <div class="toolbar">
+          <button id="world">World</button>
+          <button id="minus" aria-label="Zoom out">−</button>
+          <button id="plus" aria-label="Zoom in">+</button>
+        </div>
+        <div class="report" hidden><strong id="focus"></strong><span id="detail"></span></div>
+        <div class="legend"><span>In game</span><span>Atlas preview</span></div>
+      </section>
+      <section class="index" aria-label="Mapped locations">
+        <div class="search"><input type="search" placeholder="Find a route or country" aria-label="Find a route or country"></div>
+        <div id="places"><p>Loading coverage…</p></div>
+      </section>
+    </div>
+    <div class="status"><span id="status" role="status">Checking coverage…</span><span id="counts"></span></div>
+    <noscript>Enable JavaScript to explore the map.</noscript>
+    <div class="notes">
+      <p><b>In game</b> includes bundled scenery and approved community tiles. Import a GPX route to ride real roads.</p>
+      <p><b>Atlas previews</b> show completed scenery for upcoming routes. These tiles may overlap existing maps. They aren’t included in the download yet.</p>
+      <p>Each square covers one zoom 14 tile. Route distances include shared roads. Private rides and queued work stay off this map. Roads via OpenFreeMap, OpenMapTiles and Protomaps. © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>.</p>
+    </div>
+  </main>
+</body>
+</html>

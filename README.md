@@ -1,8 +1,8 @@
 # openballern
 
-**0.1.6 alpha · Apple silicon · macOS 14+**
+**0.1.7 alpha · Apple silicon · macOS 14+**
 
-[Download the Mac app](https://github.com/dr1pvfx/openballern/releases/download/v0.1.6-alpha.7/openballern-macOS-arm64.zip) · [Website](https://ballern.finn.wtf) · [Build from source](#build-and-verification)
+[Download the Mac app](https://github.com/dr1pvfx/openballern/releases/download/v0.1.7-alpha.8/openballern-macOS-arm64.zip) · [Website](https://ballern.finn.wtf) · [Ride Atlas](https://ballern.finn.wtf/atlas) · [Build from source](#build-and-verification)
 
 [Download experimental ULTRA](https://github.com/dr1pvfx/openballern/releases/download/v0.1.6-alpha.7/openballern-ULTRA-macOS-arm64.zip) · [4K captures](https://ballern.finn.wtf/#ultra) · [Ride Hamburg](Platforms/Ultra/README.md#ride-a-local-hamburg-survey)
 
