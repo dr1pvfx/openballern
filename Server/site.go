@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"fmt"
 	"io/fs"
 	"net/http"
 	"os"
@@ -11,13 +12,15 @@ import (
 )
 
 const releaseFile = "openballern-macOS-arm64.zip"
-const releaseURL = "https://github.com/dr1pvfx/openballern/releases/download/v0.1.7-alpha.8/" + releaseFile
+const releaseURL = "https://github.com/dr1pvfx/openballern/releases/download/v0.2.0-alpha.1/" + releaseFile
 const siteCSP = "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; media-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
 
 // Keep the site distinct from the JSON API. No generic directory server,
 // index discovery or fallback to index.html for missing API requests.
 func (a *app) website() {
 	a.HandleFunc("GET /download", a.download)
+	a.HandleFunc("GET /ride/{$}", a.ridePage)
+	a.HandleFunc("GET /ride/{file}", a.ridePage)
 	a.HandleFunc("GET /{$}", a.staticPage)
 	a.HandleFunc("GET /connections", a.staticPage)
 	a.HandleFunc("GET /atlas", func(w http.ResponseWriter, r *http.Request) {
@@ -38,6 +41,51 @@ func (a *app) website() {
 	for _, file := range []string{"index.html", "style.css", "ride.js", "favicon.svg", "favicon.png", "favicon.ico"} {
 		a.HandleFunc("GET /"+file, a.staticPage)
 	}
+}
+
+// The ride has a separate manifest. Binary files never become valid
+// /assets/ paths and only its document can compile WebAssembly.
+var rideFiles = func() map[string]string {
+	files := map[string]string{
+		"index.html": "text/html; charset=utf-8", "ride.css": "text/css",
+		"ride.js": "text/javascript", "scene.js": "text/javascript",
+		"mark.svg": "image/svg+xml", "physics.wasm": "application/wasm",
+		"scene.gz": "application/gzip",
+	}
+	for i := 0; i < 80; i++ {
+		files[fmt.Sprintf("coast-%02d.gz", i)] = "application/gzip"
+	}
+	return files
+}()
+
+func (a *app) ridePage(w http.ResponseWriter, r *http.Request) {
+	name := r.PathValue("file")
+	if name == "" {
+		name = "index.html"
+	}
+	mime, ok := rideFiles[name]
+	if !ok {
+		http.NotFound(w, r)
+		return
+	}
+	file, info, err := a.publicFile("ride/" + name)
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	defer file.Close()
+	policy := siteCSP
+	if name == "index.html" {
+		policy = strings.Replace(policy, "script-src 'self'", "script-src 'self' 'wasm-unsafe-eval'", 1)
+	}
+	w.Header().Set("Content-Security-Policy", policy)
+	w.Header().Set("Content-Type", mime)
+	w.Header().Set("Cache-Control", "no-cache")
+	if strings.HasSuffix(name, ".gz") {
+		w.Header().Set("Cache-Control", "public, max-age=3600")
+		_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(time.Minute))
+	}
+	http.ServeContent(w, r, name, info.ModTime(), file)
 }
 
 // os.Root enforces containment even if a path changes while opening. Also
