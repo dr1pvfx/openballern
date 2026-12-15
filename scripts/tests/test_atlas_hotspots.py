@@ -31,6 +31,20 @@ class HotspotsTests(unittest.TestCase):
         self.gpx.write_text('<gpx><trk><trkseg><trkpt lat="45" lon="6"><ele>100</ele></trkpt>'
                             '<trkpt lat="45" lon="6.01"><ele>160</ele></trkpt></trkseg></trk></gpx>')
 
+    def test_regional_overlay_references_only_catalog_courses(self):
+        path = self.root / "regions.json"
+        catalog = {"Ride": ["Local", "Hills", ""]}
+        region = dict(name="Coast", courses=["Ride"], land=[[[0, 0], [1, 0], [1, 1]]],
+                      places=[[0, 1, "Village", "left"]])
+        self.assertEqual(hotspots.read_regions(self.root, catalog), [])
+        path.write_text(json.dumps([region]))
+        self.assertEqual(hotspots.read_regions(self.root, catalog), [region])
+        for bad in (dict(courses=[]), dict(courses=["Missing"]), dict(courses=["Ride", "Ride"]),
+                    dict(land=[]), dict(places=[[0, -100, "Town", "right"]]), dict(name="Europe")):
+            path.write_text(json.dumps([dict(region, **bad)]))
+            with self.assertRaises(ValueError):
+                hotspots.read_regions(self.root, catalog)
+
     def test_normal_viewer_retains_bounds(self):
         rows = [(x, 0, sample(x, 0)) for x in range(10)]
         with self.assertRaisesRegex(ValueError, "nine"):

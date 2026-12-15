@@ -245,3 +245,20 @@ scripts/heavy -- python3 -B -m scripts.world_tiles.hotspots \
 ```
 
 Open `Atlas.html` in a WebGL 2 browser. Keep the output folders together. Use **Explore in 3D** to fly and **Ride** to follow a course, or import a GPX in Real Life. The Atlas folder requires a game build with ATG2 support. Use `tiles.json` as a pin set in a heat plan. Check its overlap against running jobs before assigning any additional work.
+
+### Show nearby courses together
+
+When several courses start near one another, add an optional `regions.json` next to `courses.json`. Each region adds a map button and limits the course list and category filter to its rides. The first course in the list is selected on entry. You can also open a region directly with a URL fragment such as `Atlas.html#Peninsula`.
+
+```json
+[
+  {
+    "name": "Peninsula",
+    "courses": ["Pass climb"],
+    "land": [[[5.8, 44.9], [6.2, 44.9], [6.2, 45.3], [5.8, 45.3]]],
+    "places": [[6.0, 45.1, "Village", "left"]]
+  }
+]
+```
+
+Replace the example rectangle with a simplified local coastline or land outline. Each ring contains longitude and latitude pairs. Include attribution in the pack credits. Optional place labels use longitude, latitude, text and label side (`left` or `right`). The view automatically fits the listed courses. All views share the same GPX files, viewers and native tiles.
