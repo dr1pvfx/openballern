@@ -152,6 +152,14 @@ async function checkAccount(browser, width, height, mobile) {
   await input("weight").fill("74.5");
   await page.locator('select[name="preferredWorld"]').selectOption("fjord");
   await input("trafficEnabled").check();
+  await input("showGhost").check();
+  await page.locator("#speed summary").click();
+  await page.locator('[name=position]').selectOption("Drops");
+  await page.locator('[name=surface]').selectOption("hardpack");
+  await page.locator('[name=meter]').selectOption("Pedals / crank");
+  await input("bikeKg").fill("8.5");
+  await input("cda").fill("0.29");
+  await input("crr").fill("0.004");
   await button("Save profile").click();
   await heading("My profile").waitFor();
   await button("Sign out").click();
@@ -168,6 +176,16 @@ async function checkAccount(browser, width, height, mobile) {
   assert.equal(await input("weeklyMinutes").inputValue(), "120");
   assert.equal(await page.locator('select[name="preferredWorld"]').inputValue(), "fjord");
   assert(await input("trafficEnabled").isChecked());
+  assert(await input("showGhost").isChecked());
+  for (const [key, value] of Object.entries({ position:"Drops", surface:"hardpack", meter:"Pedals / crank",
+    bikeKg:"8.5", cda:"0.29", crr:"0.004" })) {
+    assert.equal(await page.locator(`[name=${key}]`).inputValue(), value);
+  }
+  await button("Clear measurements").click();
+  for (const key of ["bikeKg","cda","crr"]) assert.equal(await input(key).inputValue(), "");
+  await button("Save profile").click();
+  await page.locator("#rider [aria-busy]").waitFor({state:"detached"});
+  assert.equal(await input("cda").inputValue(), "");
   await button("Sign out").click();
   await heading("Sign in").waitFor();
   // The garage and workout links on the home page can be opened signed out.

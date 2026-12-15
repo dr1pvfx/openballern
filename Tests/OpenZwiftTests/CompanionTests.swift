@@ -180,12 +180,31 @@ final class CompanionTests: XCTestCase {
         }
     }
 
+    func testOptionalRideSettings() throws {
+        var local = Rider()
+        let speed = SpeedSettings(position:.drops, surface:.loose, meter:.crank, bikeKg:9, cda:0.31, crr:0.008)
+        let remote = Rider(speedSettings:speed, showGhost:true)
+        let data = try JSONEncoder().encode(CompanionProfile(remote))
+        try JSONDecoder().decode(CompanionProfile.self, from:data).apply(to:&local)
+        XCTAssertEqual(local.speedSettings, speed)
+        XCTAssertEqual(local.showGhost, true)
+        var legacy = try XCTUnwrap(JSONSerialization.jsonObject(with:data) as? [String:Any])
+        legacy.removeValue(forKey:"speedSettings")
+        legacy.removeValue(forKey:"showGhost")
+        try JSONDecoder().decode(CompanionProfile.self, from:JSONSerialization.data(withJSONObject:legacy)).apply(to:&local)
+        XCTAssertEqual(local.speedSettings, speed)
+        XCTAssertEqual(local.showGhost, true)
+        try CompanionProfile(Rider()).apply(to:&local)
+        XCTAssertEqual(local.speedSettings, SpeedSettings())
+        XCTAssertEqual(local.showGhost, false)
+    }
+
     func testProfileAndRideUploadOnlyContainChosenData() throws {
         let rider = Rider(bodyProfile:BodyProfile(height:174, source:.estimate, age:37, sex:.male),
                           looks:["secret":.standard], shareDesign:true, preferredWorld:.alpine)
         let profile = try JSONEncoder().encode(CompanionProfile(rider))
         let fields = try XCTUnwrap(JSONSerialization.jsonObject(with:profile) as? [String:Any])
-        XCTAssertEqual(Set(fields.keys), ["name","weight","height","ftp","weeklyMinutes","trafficEnabled","hornMuted","preferredWorld"])
+        XCTAssertEqual(Set(fields.keys), ["name","weight","height","ftp","weeklyMinutes","trafficEnabled","hornMuted","preferredWorld","showGhost","speedSettings"])
         let ride = Ride(rider:rider, source:.bluetooth, mode:.free).summary
         let summary = try JSONEncoder().encode(CompanionRide.export(ride, withFiles:false))
         let sent = try XCTUnwrap(JSONSerialization.jsonObject(with:summary) as? [String:Any])
@@ -216,6 +235,26 @@ final class CompanionTests: XCTestCase {
                 }
             }
         }
+        func hex(_ rgb: UInt32) -> String { String(format:"#%06X", rgb) }
+        func point(_ p: V3) -> [Float] { [p.x, p.y, p.z] }
+        let frames: [[String:Any]] = ClubBike.allCases.map { bike in
+            let fit = bike.fit
+            return ["id":bike.id, "name":bike.name, "detail":bike.detail, "paint":hex(bike.paint),
+                    "wordmark":bike.wordmark, "steel":bike.steel, "flatBar":bike.flatBar,
+                    "singleSpeed":bike.singleSpeed, "tanWall":bike.tanWall, "discBrakes":bike.discBrakes,
+                    "tyre":bike.tyre, "rimDepth":bike.rimDepth, "crankLength":fit.crankLength,
+                    "rear":point(fit.rear), "front":point(fit.front), "crank":point(fit.crank),
+                    "seat":point(fit.seat), "saddle":point(fit.saddle), "grip":point(fit.grip),
+                    "head":point(fit.head), "crown":point(fit.crown)]
+        }
+        let builds: [[String:Any]] = CatalogueBike.allCases.map { bike in
+            ["id":bike.id, "name":bike.name, "detail":bike.spec.detail, "base":bike.spec.base.id,
+             "paint":hex(bike.spec.paint), "parts":bike.stockParts]
+        }
+        let rims: [[String:Any]] = BikeRim.catalog.map { rim in
+            ["name":rim.name, "word":rim.word, "front":rim.front, "rear":rim.rear,
+             "disc":rim.disc, "blades":rim.blades, "tint":hex(rim.tint)]
+        }
         let catalog: [String:Any] = [
             "fields": DesignCatalog.describe(section:nil, level:1),
             "sections": DesignCatalog.sections,
@@ -223,7 +262,14 @@ final class CompanionTests: XCTestCase {
             "logos": Dictionary(uniqueKeysWithValues:KitDecal.symbols.map { ($0,KitDecal.logo($0).packed) }),
             "samples": Dictionary(uniqueKeysWithValues: DesignCatalog.fields.filter { $0.kind == .color }.map { ($0.key,String(format:"#%06X",$0.sample)) }),
             "defaults": DesignCatalog.values(.standard),
-            "bikes": ClubBike.allCases.map { ["id":$0.rawValue, "name":$0.name, "detail":$0.detail, "paint":String(format:"#%06X", $0.paint)] },
+            "bikes": frames, "builds": builds, "rims": rims,
+            "starter": DesignCatalog.values(.starter),
+            "cyclingJersey": RiderKit.cycling1991Jersey,
+            "finishes": Dictionary(uniqueKeysWithValues:RiderKit.Finish.allCases.map { ($0.rawValue,hex($0.rgb)) }),
+            "skin": Dictionary(uniqueKeysWithValues:RiderKit.Skin.allCases.map { ($0.rawValue,hex($0.rgb)) }),
+            "effects": Dictionary(uniqueKeysWithValues: DesignCatalog.fields.compactMap { field in
+                field.rideEffect.map { (field.key, $0) }
+            }),
             "workouts": try JSONSerialization.jsonObject(with: JSONEncoder().encode(presets))
         ]
         let data = try JSONSerialization.data(withJSONObject: catalog, options:[.prettyPrinted,.sortedKeys])
@@ -231,7 +277,10 @@ final class CompanionTests: XCTestCase {
             try data.write(to:URL(fileURLWithPath:path), options:.atomic)
         } else if FileManager.default.fileExists(atPath:current.path) {
             let stored = try JSONSerialization.jsonObject(with:Data(contentsOf:current))
-            XCTAssertTrue((catalog as NSDictionary).isEqual(stored), "Regenerate Server/catalog.json with OPENBALLERN_CATALOG_PATH")
+            // BikeFit uses Float. Compare the JSON representations so both
+            // sets of dimensions go through the same number conversion.
+            let exported = try XCTUnwrap(JSONSerialization.jsonObject(with:data) as? NSDictionary)
+            XCTAssertTrue(exported.isEqual(stored), "Regenerate Server/catalog.json with OPENBALLERN_CATALOG_PATH")
         }
     }
 
@@ -249,7 +298,9 @@ final class CompanionTests: XCTestCase {
         await login.join(.register, email:handle + "@example.com", username:handle, password:UUID().uuidString)
         let client = try XCTUnwrap(login.companion, login.error ?? "No account")
         let initial = try await client.fetch()
-        let rider = Rider(name:"Test Rider", ftp:235, weight:72.4)
+        let rider = Rider(name:"Test Rider", ftp:235, weight:72.4,
+                          speedSettings:SpeedSettings(position:.drops, surface:.hardpack, meter:.crank,
+                                                      bikeKg:8.5, cda:0.29, crr:0.004), showGhost:true)
         try await client.saveProfile(rider, library:initial)
         try await client.saveKit(.standard, library:initial)
         let workout = Workout(name:"Intervals", blocks:[Interval("Warmup",120,55), Interval("Main", 30, 300, absolute:true)])

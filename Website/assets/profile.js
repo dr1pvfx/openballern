@@ -75,6 +75,39 @@ function choices(key) {
     )
     .join("")}</div>`;
 }
+const conditions = [
+  ["position", "Riding position", ["Auto", "Upright", "Hoods", "Drops", "Aero"]],
+  ["surface", "Road surface", ["paved", "hardpack", "loose"]],
+  ["meter", "Bluetooth power", ["Trainer / hub", "Pedals / crank"]]
+];
+const measurements = [
+  ["bikeKg", "Loaded bike · kg", 4, 60],
+  ["cda", "Drag · CdA m²", 0.12, 1.2],
+  ["crr", "Rolling · Crr", 0.001, 0.08]
+];
+
+function speedControls(speed = {}) {
+  return `<details id="speed" ${Object.keys(speed).length ? "open" : ""}><summary>Speed settings</summary>
+    <div class="stack">
+    ${conditions
+      .map(
+        ([key, label, options]) =>
+          `<label>${label}<select name="${key}">${options.map((v) => option(v, v[0].toUpperCase() + v.slice(1), speed[key])).join("")}</select></label>`
+      )
+      .join("")}
+    <small>Auto follows your handlebars. Choose where your sensor measures power.</small>
+    <h3>Calibration</h3>
+    <small>Blank values follow your setup. Measurements override the bike weight, position or tyre and road estimates on every bike.</small>
+    ${measurements
+      .map(
+        ([key, label, min, max]) =>
+          `<label>${label}<input type="number" step="any" inputmode="decimal" name="${key}" min="${min}" max="${max}" placeholder="Auto · ${min}–${max}" value="${esc(speed[key])}"></label>`
+      )
+      .join("")}
+    <button class="chip" type="button" id="clear-speed">Clear measurements</button>
+    </div></details>`;
+}
+
 export function profile() {
   const rider = state.data.profile || { name: state.user.name, preferredWorld: "azure", weeklyMinutes: 90 };
   page.innerHTML =
@@ -104,6 +137,9 @@ export function profile() {
           <label>Starting world<select name="preferredWorld">${worlds.map(([id, name, km, up]) => option(id, `${name} · ${km} km / ${up} m`, rider.preferredWorld)).join("")}</select></label>
           <label class="check"><input type="checkbox" name="trafficEnabled" ${rider.trafficEnabled ? "checked" : ""}>Traffic mode</label>
           <label class="check"><input type="checkbox" name="hornMuted" ${rider.hornMuted ? "checked" : ""}>Mute traffic horns</label>
+          <label class="check"><input type="checkbox" name="showGhost" ${rider.showGhost ? "checked" : ""}>Show lap ghost</label>
+          <small>Replay your best saved solo lap in Free ride on your Mac.</small>
+          ${speedControls(rider.speedSettings)}
           <button class="btn hot">Save profile</button>
         </div>
         <div class="guide"><h3>On your Mac</h3><p>Sign in under Multiplayer, then open Companion and choose <strong>Use website setup</strong>. You decide which rides to send back.</p>
@@ -153,10 +189,35 @@ export function profile() {
     control.focus();
     ratio();
   });
+  // Editing only a name or FTP on a legacy profile must not silently
+  // replace calibration or ghost preferences that are still on the Mac.
+  let hasSpeed = !!rider.speedSettings;
+  let hasGhost = rider.showGhost !== undefined;
+  $("#speed").oninput = () => { hasSpeed = true; };
+  input("showGhost").onchange = () => { hasGhost = true; };
+  bind("#clear-speed", () => {
+    hasSpeed = true;
+    for (const [key] of measurements) input(key).value = "";
+    form.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  form.addEventListener(
+    "invalid",
+    (event) => {
+      if (event.target.closest("#speed")) $("#speed").open = true;
+    },
+    true
+  );
   submit("#rider", async () => {
     const draft = values(form);
     for (const [key] of fields) draft[key] = Number(draft[key]);
-    for (const key of ["trafficEnabled", "hornMuted"]) draft[key] = input(key).checked;
+    for (const key of ["trafficEnabled", "hornMuted", "showGhost"]) draft[key] = input(key).checked;
+    draft.speedSettings = {};
+    for (const [key] of [...conditions, ...measurements]) {
+      if (draft[key]) draft.speedSettings[key] = input(key).type === "number" ? Number(draft[key]) : draft[key];
+      delete draft[key];
+    }
+    if (!hasSpeed) delete draft.speedSettings;
+    if (!hasGhost) delete draft.showGhost;
     await save("profile", draft);
     notice("Profile saved. Your setup is ready for the Mac.");
   });

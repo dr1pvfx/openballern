@@ -170,13 +170,14 @@ function authPage() {
 }
 
 // Keep edits in memory until the rider explicitly saves or discards them.
-let screen;
+let screen, dispose;
 let edited = false;
 function discardChanges() {
   return !edited || confirm("Discard your unsaved changes?");
 }
 function render() {
   const key = current();
+  dispose?.();
   screen = key;
   edited = false;
   document.title = tabs[key][0] + " — openballern";
@@ -185,7 +186,7 @@ function render() {
     else item.removeAttribute("aria-current");
   }
   page.className = "workspace";
-  tabs[key][1]();
+  dispose = tabs[key][1]();
 }
 async function load() {
   const [data, social] = await Promise.all([api("companion"), api("social")]);
@@ -234,20 +235,19 @@ async function start() {
     await load();
     notice("Library refreshed.");
   });
-  page.addEventListener("input", () => {
+  page.addEventListener("input", (event) => {
+    if (event.target.closest("#garage-form")) return;
     edited = true;
   });
   page.addEventListener("click", (event) => {
     if (
       event.target.closest(
-        "[data-wkg],[data-guess],#test-ftp,[data-look],[data-auto],#stock,[data-move],#repeat,#add-block,#more-session,#next-week,.session button"
+        "[data-wkg],[data-guess],#test-ftp,[data-move],#repeat,#add-block,#more-session,#next-week,.session button"
       )
     )
       edited = true;
   });
-  page.addEventListener("pointerdown", (event) => {
-    if (event.target.closest(".logo-editor canvas")) edited = true;
-  });
+  state.garageEdited = (dirty) => { edited = dirty; };
   window.addEventListener("beforeunload", (event) => {
     if (edited) {
       event.preventDefault();

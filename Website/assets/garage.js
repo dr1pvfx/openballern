@@ -1,5 +1,6 @@
 import { $, all, bind, esc, notice, option, page, save, state, submit, title } from "./common.js";
-import { paint } from "./paint.js";
+import { stage, studio } from "./studio.js";
+import { setup } from "./studio-model.js";
 
 // Same bit order as KitDecal. Only a binary mask is sent to the server.
 function drawMask(canvas, value) {
@@ -52,23 +53,35 @@ async function imageMask(file) {
   if (!value) throw new Error("No ink detected. Try a darker logo on white or a transparent background.");
   return value;
 }
-function swatch(key, kit) {
-  if (key === "frameColor")
-    return state.catalog.bikes.find((b) => b.id === kit.clubBike)?.paint || state.catalog.samples.frameColor;
-  return state.catalog.samples[key];
+function level(field, value, subject) {
+  if (field.section === "bike" && (!subject.build || subject.parts[field.key] === value)) return 1;
+  return field.lockedUntilLevel?.[value] || 1;
 }
-function control(field, kit) {
-  const { key, label, kind, options, lockedUntilLevel: levels } = field;
+function control(field, kit, subject) {
+  const { key, label, kind, options } = field;
+  const { catalog, k, parts } = subject;
   const value = kit[key] || "";
   const attr = `name="${key}" id="kit-${key}"`;
   const header = `<label for="kit-${key}">${esc(label)}</label>`;
-  if (kind === "color")
+  if (kind === "color") {
+    const color = k[key] || catalog.samples[key];
     return `<div class="colour">${header}<div class="tools">
-    <input type="color" ${attr} value="${value || swatch(key, kit)}"><output>${value || "Auto"}</output>
-    <button class="auto" type="button" data-auto="${key}">Reset</button></div></div>`;
+      <input type="color" ${attr} value="${color}">
+      <input class="hex" aria-label="${esc(label)} hex" data-hex="${key}" maxlength="7"
+        pattern="#?[a-fA-F0-9]{6}" placeholder="Auto" value="${value.toUpperCase()}">
+      <button class="auto" type="button" data-auto="${key}">Reset</button></div></div>`;
+  }
   if (kind === "text")
-    return `<div>${header}<input ${attr} value="${esc(value)}" maxlength="${field.maxLength}" placeholder="Default"></div>`;
-  const select = `<select ${attr}>${option("", "Default", value)}${options.map((v) => option(v, v + (levels?.[v] ? " · Level " + levels[v] : ""), value)).join("")}
+    return `<div>${header}<input ${attr} value="${esc(value)}" maxlength="${field.maxLength}" placeholder="${esc(parts[key] || "Default")}"></div>`;
+  const names = key === "catalogueBike" ? catalog.builds : key === "bonusBike" ? catalog.bikes : [];
+  const fallback = parts[key] ? "Stock · " + parts[key] : key === "windbreakDiameter" ? "Off" : "Default";
+  const select = `<select ${attr}>${option("", fallback, value)}${options
+    .map((v) => {
+      const required = level(field, v, subject);
+      const name = names.find((b) => b.id === v)?.name || (key === "windbreakDiameter" ? v + " cm" : v);
+      return option(v, name + (required > 1 ? " · Level " + required : ""), value);
+    })
+    .join("")}
     ${kind === "logo" && value.startsWith("mask:") ? option(value, "Custom logo", value) : ""}</select>`;
   if (kind !== "logo") return `<div>${header}${select}</div>`;
   return `<div class="logo-editor" data-logo="${key}"><div>${header}${select}
@@ -77,73 +90,171 @@ function control(field, kit) {
     <canvas width="32" height="32" aria-label="Draw ${esc(label)}"></canvas></div>`;
 }
 
+const overrides = {
+  jersey: ["jerseyColor"],
+  pattern: ["jerseyPattern"],
+  helmet: ["helmetColor"],
+  skin: ["skinColor"],
+  build: ["physique"],
+  socks: ["socksColor"],
+  shorts: ["shortsColor"],
+  frame: ["frameColor"],
+  wheels: ["frontWheel", "rearWheel"]
+};
+
 export function garage() {
   const { catalog } = state;
-  const kit = { ...catalog.defaults, ...state.data.garage };
-  let active = "bike";
+  const saved = { ...catalog.defaults, ...state.data.garage };
+  let kit = { ...saved },
+    active = "bike",
+    subject;
+  const undo = [],
+    redo = [];
   page.innerHTML =
-    title("Garage", "Pick a club frame, then tune the parts, rider and kit. Save your changes together.") +
+    title("Garage", "Rotate your build, try a look and save your kit for the Mac.") +
     `<form id="garage-form" class="columns">
       <section class="stack bike-preview">
-        <canvas id="paint" width="960" height="560" aria-label="Frame and paint preview"></canvas>
-        <div><h2 id="bike-name"></h2><p>Club frame paint preview · See catalogue and bonus bikes in the Mac app.</p></div>
-        <label>Club frame<select id="frame">${catalog.bikes.map((b) => option(b.id, b.name, kit.clubBike)).join("")}</select></label>
+        ${stage}
+        <div><div class="row"><h2 id="bike-name"></h2><span id="level"></span></div>
+          <p id="description"></p><p id="parts"></p></div>
+        <div class="tools edits"><button type="button" id="undo" class="chip">Undo</button>
+          <button type="button" id="redo" class="chip">Redo</button>
+          <button type="button" id="revert" class="chip">Revert</button>
+          <button class="btn hot">Save garage</button></div>
+      </section>
+      <section class="panel stack">
+        <div class="tools sections">${["bike", "jersey", "rider"]
+          .map((tab) => `<button class="chip" type="button" data-section="${tab}">${tab}</button>`)
+          .join("")}</div>
         <div class="tools"><strong>Looks</strong>${Object.keys(catalog.presets)
           .map((name) => `<button type="button" class="chip" data-look="${esc(name)}">${esc(name)}</button>`)
           .join("")}</div>
-        <div id="parts"></div>
-        <div class="tools"><button class="btn hot">Save garage</button><button type="button" class="chip" id="stock">Restore stock bike</button></div>
-      </section>
-      <section class="panel stack">
-        <div class="tools">${["bike", "jersey", "rider"].map((tab) => `<button class="chip" type="button" data-section="${tab}">${tab}</button>`).join("")}</div>
-        <div id="fields"></div><small>The game checks your level before equipping a catalogue bike or locked gear.</small>
+        <label id="custom">Custom frame<select id="frame">${catalog.bikes.map((b) => option(b.id, b.name, kit.clubBike)).join("")}</select></label>
+        <div id="fields"></div>
+        <small>The 3D preview simplifies some details. The Mac app renders the full design and checks your level before equipping it.</small>
+        <div class="tools"><button type="button" class="chip" id="stock"></button>
+          <button type="button" class="chip" id="factory">Factory defaults</button></div>
         <button class="btn">Save garage</button>
       </section>
     </form>`;
+  const view = studio(state.data.profile);
   function preview() {
-    const bike = catalog.bikes.find((b) => b.id === kit.clubBike) || catalog.bikes[0];
-    $("#bike-name").textContent = bike.name;
-    $("#parts").textContent = [kit.groupset, kit.frontWheel, kit.rearWheel].filter(Boolean).join("  /  ");
-    paint($("#paint"), bike, kit.frameColor || undefined).catch(() => notice("Frame preview unavailable.", true));
+    subject = setup(catalog, kit);
+    const { bike, build, k } = subject;
+    $("#bike-name").textContent = build?.name || (kit.bonusBike ? bike.name : kit.frameName || bike.name);
+    $("#description").textContent = build?.detail || bike.detail;
+    $("#parts").textContent = [k.groupset, k.frontWheel, k.rearWheel].filter(Boolean).join(" / ");
+    const required = Math.max(...catalog.fields.map((f) => level(f, kit[f.key], subject)));
+    $("#level").textContent = "Level " + required;
+    $("#undo").disabled = !undo.length;
+    $("#redo").disabled = !redo.length;
+    const dirty = Object.keys({ ...saved, ...kit }).some((key) => (kit[key] || "") !== (saved[key] || ""));
+    $("#revert").disabled = !dirty;
+    state.garageEdited(dirty);
+    view.update(subject);
+  }
+  function checkpoint() {
+    undo.push({ ...kit });
+    if (undo.length > 80) undo.shift();
+    redo.length = 0;
+  }
+  function edit(task) {
+    checkpoint();
+    task();
+    preview();
+    showFields();
+  }
+  function restore(from, to) {
+    to.push(kit);
+    kit = from.pop();
+    preview();
+    showFields();
+  }
+  function resetSection(section) {
+    for (const f of catalog.fields) {
+      if (f.section !== section || f.group === "Frames") continue;
+      if (Object.hasOwn(catalog.defaults, f.key)) kit[f.key] = catalog.defaults[f.key];
+      else delete kit[f.key];
+    }
+  }
+  function changeFrame(key, value) {
+    if (!confirm("Load stock components and paint? Your rider and jersey will stay the same.")) {
+      showFields();
+      return;
+    }
+    edit(() => {
+      resetSection("bike");
+      delete kit.bonusBike;
+      delete kit.catalogueBike;
+      if (value) kit[key] = value;
+      kit.clubBike = setup(catalog, kit).bike.id;
+    });
   }
   function showFields() {
+    const open = all("#fields details[open]").map((e) => e.dataset.group);
     for (const button of all("[data-section]"))
       button.setAttribute("aria-pressed", button.dataset.section === active);
+    $("#custom").hidden = active !== "bike";
+    $("#frame").value = kit.clubBike;
+    $("#stock").textContent = active === "bike" ? "Restore stock bike" : "Reset " + active;
     const fields = catalog.fields.filter((f) => f.section === active && f.key !== "clubBike");
-    const order = (name) => name === "Frame" ? -1 : Number(name === "Originals");
+    const order = (name) => (name === "Frame" ? -1 : Number(name === "Originals"));
     const groups = [...new Set(fields.map((f) => f.group))].sort((a, b) => order(a) - order(b));
     $("#fields").innerHTML = groups
-      .map(
-        (group, i) => `<details ${i === 0 ? "open" : ""}><summary>${esc(group)}</summary>
-      <div class="pair">${fields
-        .filter((f) => f.group === group)
-        .map((f) => control(f, kit))
-        .join("")}</div></details>`
-      )
+      .map((group, i) => {
+        const rows = fields.filter((f) => f.group === group);
+        const notes = [...new Set(rows.map((f) => catalog.effects[f.key]).filter(Boolean))];
+        const expanded = open.some((name) => groups.includes(name)) ? open.includes(group) : i === 0;
+        return `<details data-group="${group}" ${expanded ? "open" : ""}><summary>${esc(group)}</summary>
+        ${group === "Body" ? '<p><a href="#profile">Height, weight and speed settings →</a></p>' : ""}
+        <div class="pair">${rows.map((f) => control(f, kit, subject)).join("")}</div>
+        ${notes.length ? `<p><small>${notes.map(esc).join(" ")}</small></p>` : ""}</details>`;
+      })
       .join("");
+    for (const details of all("#fields details")) {
+      $("summary", details).onclick = () => {
+        if (!details.open) view.select(active, details.dataset.group);
+      };
+    }
     bind(
       "#fields [name]",
       (input) => {
-        kit[input.name] = input.value;
-        if (input.value && ["catalogueBike", "bonusBike"].includes(input.name)) {
-          const other = input.name === "catalogueBike" ? "bonusBike" : "catalogueBike";
-          delete kit[other];
-          $("#kit-" + other).value = "";
+        const { name, value } = input;
+        if (["catalogueBike", "bonusBike"].includes(name)) return changeFrame(name, value);
+        checkpoint();
+        kit[name] = value;
+        if (name === "pattern" && value === "1991 Cycling") {
+          for (const f of catalog.fields) if (f.section === "jersey" && f.group !== "Originals") delete kit[f.key];
         }
-        if (input.type === "color") input.nextElementSibling.textContent = input.value.toUpperCase();
-        if (input.closest(".logo-editor")) drawMask($("canvas", input.closest(".logo-editor")), input.value);
-        if (["frameColor", "frontWheel", "rearWheel", "groupset"].includes(input.name)) preview();
+        if (name === "jerseyPattern" && value && kit.pattern === "1991 Cycling") kit.pattern = "solid";
+        for (const key of overrides[name] || []) delete kit[key];
+        if (input.type === "color") input.nextElementSibling.value = value.toUpperCase();
+        if (input.closest(".logo-editor")) drawMask($("canvas", input.closest(".logo-editor")), value);
+        preview();
+        if (overrides[name] || name === "jerseyPattern") showFields();
+        if (name === "jerseyColor" && !kit.sleeveColor) $("#kit-sleeveColor").value = subject.k.sleeveColor;
       },
       "input"
     );
-    bind("[data-auto]", (button) => {
-      const key = button.dataset.auto;
-      const input = $("#kit-" + key);
-      delete kit[key];
-      input.value = swatch(key, kit);
-      input.nextElementSibling.textContent = "Auto";
-      if (key === "frameColor") preview();
-    });
+    bind(
+      "[data-hex]",
+      (input) => {
+        if (!input.validity.valid) return;
+        const key = input.dataset.hex;
+        checkpoint();
+        if (input.value) kit[key] = "#" + input.value.replace("#", "").toUpperCase();
+        else delete kit[key];
+        preview();
+        $("#kit-" + key).value = subject.k[key] || catalog.samples[key];
+        if (key === "jerseyColor" && !kit.sleeveColor) $("#kit-sleeveColor").value = subject.k.sleeveColor;
+      },
+      "input"
+    );
+    bind("[data-auto]", (button) =>
+      edit(() => {
+        delete kit[button.dataset.auto];
+      })
+    );
     for (const editor of all(".logo-editor")) {
       const key = editor.dataset.logo,
         canvas = $("canvas", editor),
@@ -151,6 +262,7 @@ export function garage() {
       const ctx = canvas.getContext("2d");
       function update(value) {
         kit[key] = value;
+        preview();
         if (select.lastElementChild.value.startsWith("mask:")) select.lastElementChild.remove();
         if (value) select.add(new Option("Custom logo", value));
         select.value = value;
@@ -167,6 +279,7 @@ export function garage() {
         update(packMask(ctx));
       }
       canvas.onpointerdown = (e) => {
+        checkpoint();
         canvas.setPointerCapture(e.pointerId);
         dot(e);
       };
@@ -179,6 +292,7 @@ export function garage() {
           if (!input.files[0]) return;
           const value = await imageMask(input.files[0]);
           if (editor.isConnected) {
+            checkpoint();
             update(value);
             drawMask(canvas, value);
           }
@@ -188,37 +302,36 @@ export function garage() {
       );
     }
   }
-  function stock(id) {
-    for (const { key, section } of catalog.fields) if (section === "bike") delete kit[key];
-    Object.assign(kit, { clubBike: id, frame: "", bike: "road", wheels: "" });
-    showFields();
-    preview();
-  }
-  bind(
-    "#frame",
-    (select) => {
-      if (confirm("Load this frame’s stock components and paint? Your rider and jersey will stay the same."))
-        stock(select.value);
-      else select.value = kit.clubBike;
-    },
-    "change"
+  bind("#frame", (select) => changeFrame("clubBike", select.value), "change");
+  bind("#stock", () => edit(() => resetSection(active)));
+  bind("#factory", () =>
+    edit(() => {
+      kit = { ...catalog.starter };
+    })
   );
-  bind("#stock", () => {
-    if (confirm("Clear this bike’s custom parts and paint?")) stock(kit.clubBike);
-  });
+  bind("#revert", () =>
+    edit(() => {
+      kit = { ...saved };
+    })
+  );
+  bind("#undo", () => restore(undo, redo));
+  bind("#redo", () => restore(redo, undo));
   bind("[data-section]", (button) => {
     active = button.dataset.section;
+    view.select(active);
     showFields();
   });
-  bind("[data-look]", (button) => {
-    Object.assign(kit, catalog.presets[button.dataset.look]);
-    showFields();
-    preview();
-  });
+  bind("[data-look]", (button) =>
+    edit(() => {
+      Object.assign(kit, catalog.presets[button.dataset.look]);
+      if (kit.pattern === "1991 Cycling") kit.pattern = "solid";
+    })
+  );
   submit("#garage-form", async () => {
     await save("garage", kit);
     notice("Garage saved. Equip your web kit on your Mac.");
   });
-  showFields();
   preview();
+  showFields();
+  return view.dispose;
 }
