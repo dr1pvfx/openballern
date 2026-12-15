@@ -2,7 +2,7 @@
 
 **Alpha Stage 2 · 0.2.0 · Apple silicon Mac and WebGL 2 preview**
 
-[Ride in your browser](https://ballern.finn.wtf/ride/) · [Offline previews for Windows and Linux](Platforms/README.md) · [iPad developer build](Platforms/iPad/README.md)
+[Ride in your browser](https://ballern.finn.wtf/ride/) · [Offline previews for Windows and Linux](Platforms/README.md) · [Build and install on your iPad](Platforms/iPad/README.md#install-on-your-own-ipad)
 
 Try the 8 km Azure Coast loop with simulated power in a modern browser. For trainer control, saved rides and multiplayer, use the standard Mac app on macOS 14 or later.
 
@@ -445,6 +445,14 @@ In a source checkout, run `./scripts/install-coach.sh` to register the local too
 The local cache in `~/Library/Caches/OpenZwift/Trainer` is cleared on pause, finish or disable. Read access expires after eight seconds without a fresh frame. No tool lists saved rides, modifies workouts or controls the trainer. The server uses standard input and output and listens on no network port. Run `codex mcp remove openballern` to remove its Codex registration. If you move the checkout, rerun `./scripts/install-coach.sh` after rebuilding.
 
 ## Build and verification
+
+### Install on your iPad
+
+Use a Mac with Xcode and an iPad running iPadOS 17 or later. Follow the [iPad installation guide](Platforms/iPad/README.md#install-on-your-own-ipad) or give a coding agent with access to your checkout this prompt.
+
+> Read `AGENTS.md` and `Platforms/iPad/README.md`. Build the native Debug app from this checkout and install it on my connected iPad using development signing. Guide me through Apple sign-in, pairing and Developer Mode. Use my team and a stable personal bundle ID. Run the device commands, launch the app and help me verify a Demo ride. Tell me which steps actually passed. Keep my rider data and the tracked project settings intact. Do not publish or upload a build.
+
+### Build for Mac
 
 Requires macOS 14 or newer and Xcode with Swift 6.2 or newer. SwiftPM downloads the [LiveKit Swift SDK](https://github.com/livekit/client-sdk-swift) and its WebRTC and FFI frameworks on the first build. The build script embeds the frameworks and creates an ad-hoc signed app for local use. The public alpha ZIP contains a Developer ID–signed, Apple-notarized app. The original bundle identifier, Keychain service and application support directories are retained for upgrades from OpenZwift. Launch the bundle for Bluetooth, microphone and camera permission prompts.
 
