@@ -261,11 +261,11 @@ Use **Ride setup → Sound** or the speaker on the HUD to adjust [bike volume an
 
 Turn on **Traffic** in [Ride setup](Preview/Ride-setup.png) or press **T** while riding. The switch is off by default. Each rider keeps their own setting and can mute the horn with the speaker button. In a development build, enable Traffic and click **Start demo** to try it without a trainer. The first demo car starts its pass around eight seconds into the ride.
 
-A random hatchback, wagon or SUV honks, overtakes and cuts in every 2–4 minutes of pedaling. Click **Anzeigen** or press **A** within 12 seconds of the cut-in. Each car can earn **5 XP** once. The finish screen includes this bonus in Ride XP on saved Bluetooth rides. Demo XP is for practice only.
+Every 2–4 minutes of pedaling, a car honks, overtakes and cuts in. Passing and parked cars each cycle through hatchbacks, wagons, SUVs, sports coupes, taxis and panel vans in a shuffled order. Click **Anzeigen** or press **A** within 12 seconds of the cut-in. Each car can earn **5 XP** once. The finish screen includes this bonus in Ride XP on saved Bluetooth rides. Demo XP is for practice only.
 
 After cutting in, the car aims for 30% above your speed at the merge. Close the gap and it speeds up to stay ahead for up to 500 m. Drop back and the draft fades out. The strongest car or rider draft applies, with the same sprint and test exclusions. Drafting changes virtual speed and leaves your measured power, trainer settings and ERG targets alone.
 
-As you approach a parked e-scooter or car, click **Push scooter** or **Kick mirror off**, or press **X**. The action plays as you pass. These roadside interactions are just for fun and earn no XP.
+Look for city scooters, twin-stem trail scooters, cargo models with a rear crate and seated scooters with larger wheels. As you approach a parked e-scooter or car, click **Push scooter** or **Kick mirror off**, or press **X**. The action plays as you pass. These roadside interactions are just for fun and earn no XP.
 
 Traffic is local, even on group rides. Reports go to the fictional OZ Polizei in the game. Only the count is saved. Pausing, opening the ride menu or switching to Desktop HUD suspends traffic and silences the horn.
 

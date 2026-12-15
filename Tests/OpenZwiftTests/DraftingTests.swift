@@ -88,7 +88,9 @@ final class DraftingTests: XCTestCase {
     }
 
     func testContactMovesOnlyTheIntendedLimbAndReturnsToPedalling() {
-        for kind in [ParkedTraffic.Kind.scooter,.car(TrafficCar(body:.hatch,paint:0xff7813))] {
+        let scooters = TrafficScooter.allCases.map(ParkedTraffic.Kind.scooter)
+        let cars = TrafficCar.Body.allCases.map { ParkedTraffic.Kind.car(TrafficCar(body:$0,paint:0xff7813)) }
+        for kind in scooters + cars {
             var object = ParkedTraffic(id:1,kind:kind,gap:0,speed:10)
             func pose() -> [simd_float4x4] {
                 Cyclist.skeleton(matrix_identity_float4x4,phase:0,roll:0,activity:1,roadside:RoadsideGesture(object))
@@ -107,7 +109,12 @@ final class DraftingTests: XCTestCase {
     }
 
     func testOnlyTheNearMirrorDetachesAtToeContact() throws {
-        let car = TrafficCar(body:.hatch,paint:0xff7813)
+        for body in TrafficCar.Body.allCases {
+            try checkMirror(TrafficCar(body:body,paint:0xff7813))
+        }
+    }
+
+    private func checkMirror(_ car: TrafficCar) throws {
         let parked = car.mesh(parked:true).vertices
         let moving = car.mesh().vertices
         XCTAssertEqual(parked.count,moving.count)

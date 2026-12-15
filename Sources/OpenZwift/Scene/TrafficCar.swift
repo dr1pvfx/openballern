@@ -4,7 +4,7 @@ import simd
 /// Original small European cars in metre space, facing -Z. Like the bikes,
 /// a body and four local wheel meshes share one vertex buffer and draw call.
 struct TrafficCar: Hashable {
-    enum Body: Int, CaseIterable { case hatch, wagon, suv }
+    enum Body: Int, CaseIterable { case hatch, wagon, suv, coupe, taxi, van }
     let body: Body
     let paint: UInt32
     let plate: String
@@ -17,25 +17,49 @@ struct TrafficCar: Hashable {
 
     private var suv: Bool { body == .suv }
     private var hatch: Bool { body == .hatch }
-    private var width: Float { suv ? 0.899 : hatch ? 0.862 : 0.88 }
-    private var end: Float { suv ? 2.07 : hatch ? 1.94 : 2.15 }
+    private var coupe: Bool { body == .coupe }
+    private var van: Bool { body == .van }
+    private var taxi: Bool { body == .taxi }
+
+    // Half-width, half-length and half-wheelbase in metres. The same
+    // dimensions drive both the silhouette and the physical contact points.
+    private var size: (width: Float, end: Float, axle: Float, belt: Float, roof: Float, radius: Float) {
+        switch body {
+        case .hatch: return (0.862,1.94,1.24,0.917,1.408,0.306)
+        case .wagon: return (0.880,2.15,1.36,0.956,1.484,0.319)
+        case .suv:   return (0.899,2.07,1.33,1.095,1.675,0.354)
+        case .coupe: return (0.905,2.04,1.28,0.865,1.266,0.308)
+        case .taxi:  return (0.872,2.19,1.37,0.933,1.462,0.315)
+        case .van:   return (0.908,2.21,1.40,1.055,1.849,0.332)
+        }
+    }
+    private var width: Float { size.width }
+    private var end: Float { size.end }
+    private var axle: Float { size.axle }
+    private var belt: Float { size.belt }
+    private var roof: Float { size.roof }
+    var radius: Float { size.radius }
     var driverMirror: V3 { V3(-width-0.072,belt+0.105,baseStart+0.249) }
     var halfLength: Float { end + 0.07 }
-    private var axle: Float { suv ? 1.33 : hatch ? 1.24 : 1.36 }
-    private var clearance: Float { suv ? 0.23 : 0.157 }
-    private var belt: Float { suv ? 1.095 : hatch ? 0.917 : 0.956 }
-    private var roof: Float { suv ? 1.675 : hatch ? 1.408 : 1.484 }
-    private var roofStart: Float { suv ? -0.5 : -0.39 }
-    private var roofEnd: Float { hatch ? 1.18 : end-0.42 }
-    private var baseStart: Float { suv ? -1.02 : -1.091 }
-    private var baseEnd: Float { end-0.15 }
+    private var clearance: Float { suv ? 0.23 : coupe ? 0.108 : 0.157 }
+    private var roofStart: Float { van ? -0.99 : coupe ? -0.16 : suv ? -0.5 : -0.39 }
+    private var roofEnd: Float {
+        switch body {
+        case .hatch: return 1.18
+        case .coupe: return 0.58
+        case .taxi: return 0.82
+        case .van: return end-0.17
+        case .wagon,.suv: return end-0.42
+        }
+    }
+    private var baseStart: Float { van ? -1.32 : suv ? -1.02 : -1.091 }
+    private var baseEnd: Float { taxi ? 1.39 : coupe ? 1.66 : end-0.15 }
     private var glassWidth: Float { width-0.082 }
-    private var roofWidth: Float { width-(suv ? 0.19 : 0.226) }
+    private var roofWidth: Float { width-(van ? 0.115 : suv ? 0.19 : 0.226) }
     private let ink: UInt32 = 0x121b2c, rubber: UInt32 = 0x202838, metal: UInt32 = 0xc3d2db
     private let signs: [Float] = [-1,1]
     private var shade: UInt32 { (paint & 0xfefefe) >> 1 }
     private var glint: UInt32 { paint - ((paint & 0xfcfcfc) >> 2) + 0x3f3f3f }
-    var radius: Float { suv ? 0.354 : hatch ? 0.306 : 0.319 }
 
     /// The renderer supplies these translations and the rotation about X.
     /// Slots 5 and 6 are front left and right, 7 and 8 rear left and right.
@@ -134,7 +158,7 @@ struct TrafficCar: Hashable {
             let sill = axle-arch-0.038
             m.box(V3(side*(width-0.009),clearance+0.041,0),V3(0.056,0.081,2*sill),suv ? rubber : shade)
             m.box(V3(side*(width+0.022),clearance+0.043,0),V3(0.008,0.022,1.89*sill),suv ? metal : glint)
-            let seams: [Float] = hatch ? [-sill+0.05,0.51] : [-sill+0.042,0.17,sill-0.04]
+            let seams: [Float] = hatch || coupe ? [-sill+0.05,0.51] : [-sill+0.042,0.17,sill-0.04]
             for z in seams {
                 let top = beltHeight(z)-0.055
                 let x = side*(width+0.003)
@@ -188,9 +212,17 @@ struct TrafficCar: Hashable {
             func pane(_ l: Float,_ r: Float,_ b: Float,_ t: Float,_ tint: UInt32) {
                 m.quad(window(l,b),window(r,b),window(r,t),window(l,t),tint,axis)
             }
-            let pillar: Float = hatch ? 0.58 : 0.47
+            let pillar: Float = van ? 0.36 : coupe ? 0.64 : hatch ? 0.58 : 0.47
             let last: Float = hatch ? 0.82 : suv ? 0.87 : 0.91
             for (l,r) in [(0.046 as Float,pillar-0.027),(pillar+0.027,last)] {
+                if van && l > pillar {
+                    pane(l,r,0,0.17,paint)
+                    pane(l,l+0.03,0.17,0.76,paint)
+                    pane(l+0.03,r-0.03,0.17,0.76,glint)
+                    pane(r-0.03,r,0.17,0.76,paint)
+                    pane(l,r,0.76,1,paint)
+                    continue
+                }
                 pane(l,r,0,0.074,rubber)
                 pane(l,r,0.074,0.51,0x223447)
                 pane(l,r,0.51,0.895,0x38556e)
@@ -204,7 +236,7 @@ struct TrafficCar: Hashable {
             pane(0,0.046,0,1,paint)
             pane(pillar-0.027,pillar+0.027,0,1,rubber)
             pane(last,1,0,1,paint)
-            if !hatch {
+            if suv || body == .wagon {
                 m.tube(window(0.75,0.05),window(0.75,0.97),0.027,rubber)
             }
             m.tube(window(0,0),window(last,0),0.017,suv ? rubber : metal)
@@ -238,9 +270,13 @@ struct TrafficCar: Hashable {
                 let b = glass(x+0.36,0.89)+outward*0.004
                 m.quad(a,a+east*0.051,b+east*0.049,b,0x65899e,outward)
             }
-            if rear {
+            if rear && van {
+                let a = glass(0,0)+south*0.008, b = glass(0,1)+south*0.008
+                let dx = east*0.024
+                m.quad(a-dx,a+dx,b+dx,b-dx,paint,south)
+            } else if rear && !taxi && !coupe {
                 m.tube(glass(-0.12,0.10),glass(0.62,0.23),0.015,ink,n:5)
-            } else {
+            } else if !rear {
                 for j: Float in [-0.78,0] {
                     m.tube(glass(j,0.157),glass(j+0.68,0.086),0.014,ink,n:5)
                 }
@@ -256,7 +292,7 @@ struct TrafficCar: Hashable {
             let dx = east*(roofWidth-0.09)
             m.quad(y-east*roofWidth,y+east*roofWidth,top+dx,top-dx,hatch ? ink : paint,outward)
             m.quad(c,d,d*V3(0,1,1),c*V3(0,1,1),hatch ? rubber : paint)
-            if !hatch {
+            if suv || body == .wagon {
                 let p = V3(sign*(roofWidth-0.14),roof,roofStart+0.21)
                 let q = V3(p.x,roof,roofEnd-0.18)
                 let a = p+V3(0,0.066,0.14), b = q+V3(0,0.066,-0.14)
@@ -264,6 +300,59 @@ struct TrafficCar: Hashable {
                 m.tube(a,b,0.024,suv ? metal : rubber)
                 m.tube(b,q,0.032,ink)
             }
+        }
+        switch body {
+        case .coupe:
+            // Raised rear wing over a short deck, with twin end plates.
+            let wing = V3(0,beltHeight(end)+0.19,end-0.14)
+            m.box(wing,V3(1.64,0.044,0.22),ink)
+            for sign in signs {
+                let mount = wing + east*sign*0.49
+                m.tube(mount,mount-up*0.205,0.024,rubber)
+                m.box(wing+east*sign*0.81,V3(0.026,0.119,0.27),paint)
+                let skirt = V3(sign*(width+0.021),clearance+0.05,0)
+                m.box(skirt,V3(0.061,0.082,1.71),ink)
+            }
+            return
+        case .taxi:
+            // Illuminated cab sign and a double row of checks along the doors.
+            m.box(V3(0,roof+0.025,0.22),V3(0.66,0.05,0.27),ink)
+            m.box(V3(0,roof+0.117,0.22),V3(0.57,0.14,0.21),0xffcf45)
+            for sign in signs {
+                for j in 0..<18 {
+                    let center = V3(sign*(width+0.01),0.61,Float(j)*0.092-0.782)
+                    let black = j.isMultiple(of:2)
+                    m.box(center,V3(0.014,0.092,0.092),black ? ink : 0xfff8de)
+                    m.box(center+up*0.092,V3(0.014,0.092,0.092),black ? 0xfff8de : ink)
+                }
+                let face = V3(0,roof+0.117,0.22+sign*0.106)
+                // TAXI in a three-column stencil, readable from both ends.
+                let letters = [[7,2,2,2,2],[2,5,7,5,5],[5,5,2,5,5],[7,2,2,2,7]]
+                for (i,rows) in letters.enumerated() {
+                    for (j,row) in rows.enumerated() {
+                        for col in 0...2 where row & (4 >> col) != 0 {
+                            let p = face + V3(sign*Float(4*i+col-7)*0.028,Float(2-j)*0.022,0)
+                            let x = east*0.014, y = up*0.011
+                            m.quad(p-x-y,p+x-y,p+x+y,p-x+y,ink,south*sign)
+                        }
+                    }
+                }
+            }
+            return
+        case .van:
+            // Split cargo doors, vertical lights, hinges and sliding door tracks.
+            m.box(V3(0,belt+0.02,end),V3(0.018,0.32,0.015),rubber)
+            m.box(V3(0,roof-0.05,roofEnd+0.01),V3(0.46,0.038,0.026),0xff514b)
+            for sign in signs {
+                m.box(V3(sign*0.803,1.29,baseEnd),V3(0.082,0.465,0.125),0xbd2039)
+                m.box(V3(sign*0.803,1.36,baseEnd+0.065),V3(0.046,0.26,0.015),0xff514b)
+                m.box(V3(sign*(width+0.013),0.993,0.96),V3(0.033,0.036,1.87),rubber)
+                for y: Float in [0.55,0.95] {
+                    m.box(V3(sign*0.686,y,end+0.012),V3(0.118,0.06,0.036),ink)
+                }
+            }
+            return
+        case .hatch,.wagon,.suv: break
         }
         let spoiler = V3(0,roof-0.038,roofEnd+0.063)
         m.box(spoiler,V3(roofWidth*2.08,0.057,hatch ? 0.266 : 0.176),hatch ? ink : paint)
@@ -353,9 +442,11 @@ struct TrafficCar: Hashable {
             let y = sign > 0 ? rear-0.235 : grilleY-0.037
             license(&m,V3(0,y,(end+0.051)*sign),sign)
         }
-        let exhaust = V3(-0.49,clearance+0.012,end+0.067)
-        m.tube(exhaust-south*0.145,exhaust,0.045,metal,n:10,caps:true)
-        m.tube(exhaust,exhaust+south*0.004,0.034,ink,n:10,caps:true)
+        for side in signs where coupe || side < 0 {
+            let exhaust = V3(side*0.49,clearance+0.012,end+0.067)
+            m.tube(exhaust-south*0.145,exhaust,0.045,metal,n:10,caps:true)
+            m.tube(exhaust,exhaust+south*0.004,0.034,ink,n:10,caps:true)
+        }
     }
 
     private func license(_ m: inout WorldMesh,_ center: V3,_ sign: Float) {
@@ -397,7 +488,7 @@ struct TrafficCar: Hashable {
         m.tube(axis*0.104,axis*0.105,rim*0.62,0x465366,n:16,caps:true)
         m.tube(axis*0.105,axis*0.114,0.054,metal,n:12,caps:true)
         m.tube(axis*0.114,axis*0.117,0.030,ink,n:10,caps:true)
-        let count = hatch ? 5 : suv ? 6 : 8
+        let count = hatch ? 5 : suv ? 6 : coupe ? 10 : 8
         for j in 0..<count {
             let t = Float(j)*2*Float.pi/Float(count)
             let d = V3(0,cos(t),sin(t))
