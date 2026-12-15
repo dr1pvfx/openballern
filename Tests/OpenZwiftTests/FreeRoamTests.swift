@@ -37,7 +37,7 @@ final class FreeRoamTests: XCTestCase {
         var left = right
         right.steer(1, brake: 0)
         left.steer(-1, brake: 0)
-        right.advance(seconds: 1.4, sample: sample, groupPace: 32, drafting: true)
+        right.advance(seconds: 1.4, sample: sample, groupPace: 32, draftReduction: 0.22)
         left.advance(seconds: 1.4, sample: sample)
         XCTAssertLessThan(left.heading, -0.5)
         XCTAssertGreaterThan(right.heading, 0.5)

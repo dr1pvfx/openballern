@@ -42,8 +42,10 @@ struct BikeSoundControls: View {
             fader("Chain & brakes", $audio.mix.drivetrain)
             fader("Tyres", $audio.mix.tyres)
             fader("Wind", $audio.mix.wind)
+            #if os(macOS)
             Divider()
             Toggle("Play bike sounds in Desktop HUD",isOn:$audio.mix.desktop)
+            #endif
             if audio.unavailable {
                 Text("Audio output unavailable. Check your output device and toggle bike sounds back on.")
                     .foregroundStyle(Paint.orange).font(.caption)

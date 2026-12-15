@@ -8,6 +8,13 @@ extension RealSceneryMesh {
         private static let walls: [UInt32] = [
             0xf3e7d0,0xdfd5c6,0xc17b60,0xe7be96,0xd4dedb,0xb9c9cc,0xf3d9b8,0xf4efe2
         ]
+        private static let materials: [String:[UInt32]] = [
+            "brick":[0xb87858,0xb96c4c,0x99533d,0xcd9871,0xdda779,0xe6d7bd],
+            "plaster":[0xe8dbc4,0xe7d2af,0xe2dfd3,0xf2e5d1,0xd1bb93,0xbb785a],
+            "industrial":[0xb8bfc0,0x98a4a7,0xccc6bc],
+            "concrete":[0xccc2ae,0xe1dfd5,0xc3b7a3],
+            "mixed":[0xc17759,0xead8b8,0xe2dac9,0xa65840,0xbc8668,0xc6ab8b]
+        ]
         private static let named: [String:UInt32] = [
             "white":0xfcfbf4, "black":0x33373f, "gray":0x969da4, "grey":0x969da4,
             "lightgray":0xd3d3d3, "lightgrey":0xd3d3d3, "red":0xb94338, "brown":0x89583c,
@@ -15,7 +22,7 @@ extension RealSceneryMesh {
         ]
         let seed: Int
         let paint, roof, accent: UInt32
-        let curtainWall: Bool
+        let curtainWall, residential: Bool
 
         init(_ shape: RealMapFeature, elevation: Double, map: TrackMap) {
             // Derive variation from geography, never the rider, current page
@@ -26,9 +33,14 @@ extension RealSceneryMesh {
             self.seed = seed
             let value = shape.tags["colour"]?.lowercased() ?? ""
             let rgb = value.count == 7 && value.hasPrefix("#") ? UInt32(value.dropFirst(),radix:16) : nil
-            paint = rgb ?? Self.named[value] ?? Self.walls[seed % Self.walls.count]
+            let material = shape.tags["atlasMaterial"]
+            let palette = Self.materials[material ?? ""] ?? Self.walls
+            paint = material == nil
+                ? rgb ?? Self.named[value] ?? palette[seed % palette.count] : palette[seed % palette.count]
             curtainWall = elevation >= 28 || (elevation >= 12 && seed % 5 == 0)
-            roof = shape.surveyRoof?.color ?? (curtainWall ? 0x52667c : [0x96503f,0x506075,0x586673,0xb66349][seed%4])
+            residential = material != nil && material != "industrial" && elevation < 14 && !curtainWall
+            let sampled = material != nil ? rgb : nil
+            roof = sampled ?? shape.surveyRoof?.color ?? (curtainWall ? 0x52667c : [0x96503f,0x506075,0x586673,0xb66349][seed%4])
             accent = [0x386878,0x396758,0x954130,0x334a6c,0x854333][(seed/7)%5]
         }
     }
@@ -93,7 +105,10 @@ extension RealSceneryMesh {
         pitch?.closeWalls(shape.paths,color:style.paint,into:&mesh)
         let roofStart = mesh.vertices.count
         let eave: Float
-        if let pitch {
+        if let (id,solid) = shape.atlas {
+            solid.draw(solid.roofs,wall:false,id:id,land:land,base:base,tint:style.roof,into:&mesh)
+            eave = Float(base + solid.eave)
+        } else if let pitch {
             pitch.draw(shape.paths,color:style.roof,into:&mesh)
             eave = pitch.eave
         } else if lower <= 0 && (shape.surveyRoof?.shape ?? .unknown) == .unknown {
@@ -101,9 +116,12 @@ extension RealSceneryMesh {
         } else {
             eave = top
         }
-        if top == eave { roof(shape.paths,y:top,tint:style.roof,into:&mesh) }
-        if shape.surveyRoof?.color == nil {
+        if shape.atlas == nil && top == eave { roof(shape.paths,y:top,tint:style.roof,into:&mesh) }
+        if shape.surveyRoof?.color == nil && shape.atlas?.1.tint == nil {
             drape(photos,track:land.track,from:roofStart,onto:&mesh)
+        }
+        if let (id,solid) = shape.atlas {
+            solid.draw(solid.walls,wall:true,id:id,land:land,base:base,tint:style.paint,into:&mesh)
         }
         for ring in shape.paths {
             for i in ring.indices {
@@ -126,7 +144,7 @@ extension RealSceneryMesh {
                 let detailed = distance < 148 && (facesStreet || distance < 24)
                     && cost <= detail && span > 1.65 && eave-low >= 2.65
                 let tint = detailed || span < 1.25 || eave-low < 2.65 ? style.paint : style.paint | 0x04000000
-                mesh.quad(lowL,lowR,q,p,tint,out)
+                if shape.atlas == nil { mesh.quad(lowL,lowR,q,p,tint,out) }
                 if detailed {
                     let start = mesh.vertices.count
                     facade(a:p,b:q,span:span,out:out,floor:low,floors:floors,rows:rows,
@@ -169,6 +187,22 @@ extension RealSceneryMesh {
                 let selection = (i*11 + k*7 + style.seed)
                 let lit: UInt32 = selection%13 < 6 ? 0x02000000 : 0x06000000
                 let door = street && k == rows/2 && span > 5.5
+                // Keep low residential windows and doors at street scale
+                // even when a long blank wall would make a very wide bay.
+                if style.residential {
+                    let center = pitch*(Float(k)+0.5)
+                    let half = min(pitch*0.32,door ? 0.56 : 0.62+Float(selection%4)*0.065)
+                    let left = center-half, right = center+half
+                    let sill = base + (door ? 0 : min(0.9,story*0.29))
+                    let top = base + min(story*0.80,door ? 2.2 : 2.15+Float(style.seed%4)*0.08)
+                    panel(left-0.07,right+0.07,sill-0.08,top+0.08,trim,0.055)
+                    panel(left,right,sill,top,door ? style.accent : 0x476278 | lit,0.083)
+                    if close && !door {
+                        panel(center-0.028,center+0.028,sill,top,trim,0.10)
+                        panel(left-0.10,right+0.10,sill-0.12,sill,trim,0.14)
+                    }
+                    continue
+                }
                 let broad = street || style.curtainWall
                 let margin: Float = broad ? 0.09 : 0.21
                 let left = pitch*(Float(k)+margin), right = pitch*(Float(k+1)-margin)

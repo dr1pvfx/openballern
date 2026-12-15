@@ -210,6 +210,11 @@ struct Ride {
     private(set) var physics: SpeedModel
     enum Assistance { case none, draft, band }
     private(set) var assistance = Assistance.none
+    private(set) var dragReduction = 0.0
+    private(set) var draftingCar = false
+    private var dragAverage = DragAverage()
+    var cda3s: Double { dragAverage.value ?? physics.cda }
+    var draftPercent: Int { Int((dragReduction * 100).rounded()) }
     private var bends = RoadBends()
     private(set) var brakeWatts = 0.0
     private var soloSpeed: Double?
@@ -246,6 +251,21 @@ struct Ride {
     private(set) var freeERGWatts: Int
     private(set) var freeERGEnabled = false
     var watts = 0
+
+    private var sprintNeutral: Bool {
+        world.track == nil && (world.sprintStart - 50 ... world.sprintEnd).contains(lapDistance)
+    }
+
+    private var allowsJointBoost: Bool {
+        rider.kit?.cigaretteStyle == .joint && !mode.isTest && !sprintNeutral
+    }
+
+    /// The bonus drives the virtual bike. Keep watts, FTP, trainer commands
+    /// and activity samples on the original sensor or demo signal.
+    var drivingWatts: Int {
+        watts > 0 && allowsJointBoost ? watts + 10 : watts
+    }
+
     var rpm: Int?
     var heart: Int?
     var joules = 0.0
@@ -409,7 +429,7 @@ struct Ride {
         return roadLoad(at: routeDistance).windbreakWatts(at: speed)
     }
 
-    func roadLoad(at position: Double, drafting: Bool = false) -> RoadLoad {
+    func roadLoad(at position: Double, draftReduction: Double = 0) -> RoadLoad {
         if let pose = roam?.pose {
             let air = RoadAir(elevation: pose.elevation, weather: weather, heading: pose.bearing)
             return physics.load(grade: pose.grade, air: air)
@@ -418,31 +438,42 @@ struct Ride {
         let conditions = world.track == nil ? nil : weather
         let air = RoadAir(elevation:road.elevation, weather:conditions,
                           heading:conditions == nil ? 0 : heading(at:position))
-        return physics.load(grade:road.grade, air:air, drafting:drafting)
+        return physics.load(grade:road.grade, air:air, draftReduction:draftReduction)
     }
 
     /// Keep a second, unaided solution while assistance is active so that a
     /// tow cannot carry into a competitive sprint. The group speed target
     /// applies only in an explicitly banded ride.
-    private mutating func move(seconds dt: inout Double, groupPace: Double, drafting: Bool) -> Double {
+    private mutating func move(seconds dt: inout Double, groupPace: Double, draftReduction: Double, carReduction: Double) -> Double {
+        let power = drivingWatts
+        let boosted = power > watts
+        if boosted { assisted = true }
+        let wheel = Double(power) * physics.efficiency
         if roam != nil {
             let load = roadLoad(at: routeDistance)
-            let path = roam!.step(road: load, speed: speed, power: Double(watts) * physics.efficiency,
+            dragAverage.record(load.effectiveCdA(at:speed),seconds:dt)
+            let path = roam!.step(road: load, speed: speed, power: wheel,
                                   dt: dt, ascent: &ascent)
             speed = path.speed
             brakeWatts = path.brakeWatts
             return path.meters
         }
-        let racing = world.track == nil && (world.sprintStart - 50 ... world.sprintEnd).contains(lapDistance)
+        let racing = sprintNeutral
         let eligible = !mode.isTest && !racing && watts > 0 && (rpm ?? 0) > 0
         let banded = eligible && groupPace.isFinite && groupPace > 0
-        let draft = eligible && !banded && drafting
-        // Preserve momentum when leaving a physical draft, including while
-        // coasting. Drop a virtual tow or assistance at a sprint boundary.
-        let carry = assistance == .draft && !draft && !banded && !racing && !mode.isTest
+        let potential = eligible && !banded ? max(draftReduction,carReduction) : 0
+        dragReduction = potential > 0
+            ? Drafting.sheltered(potential,speed:speed,air:roadLoad(at:routeDistance).air) : 0
+        if dragReduction < 0.005 { dragReduction = 0 }
+        let draft = dragReduction > 0
+        draftingCar = draft && carReduction >= draftReduction
+        // Keep momentum when coasting, while the independent solo solution
+        // stays free of power bonuses and group tows for the sprint gates.
+        let poweredRide = boosted || (soloSpeed != nil && allowsJointBoost)
+        let carry = assistance == .draft && !draft && !banded && !racing && !mode.isTest && !poweredRide
         let solo = carry ? speed : unassistedSpeed
-        let initial = speed
-        let wheel = Double(watts) * physics.efficiency
+        let initial = assistance == .band && !banded && poweredRide ? solo : speed
+        let soloWheel = Double(watts) * physics.efficiency
         let start = routeDistance
         let remaining = world.length - routeOffset - distance
 
@@ -450,25 +481,26 @@ struct Ride {
             bends.update(track:track, at:start, surface:physics.surface, wet:weather?.wetRollingResistance ?? 0)
         }
 
-        func integrate(_ road: RoadLoad, from speed: Double, for duration: Double) -> RoadLoad.Step {
+        func integrate(_ road: RoadLoad, from speed: Double, wheel: Double, for duration: Double) -> RoadLoad.Step {
             let path = road.step(speed:speed,wheelWatts:wheel,seconds:duration)
             return bends.apply(path,from:speed,at:start,seconds:duration,inertia:road.inertialMass)
         }
 
-        func solution(_ duration: Double) -> (path: RoadLoad.Step, solo: Double) {
-            let at = start + (banded || draft ? initial : solo) * duration * 0.5
+        func solution(_ duration: Double) -> (path: RoadLoad.Step, solo: Double, cda: Double) {
+            let at = start + (banded || draft || poweredRide ? initial : solo) * duration * 0.5
             let road = roadLoad(at:at)
-            let free = integrate(road,from:solo,for:duration)
+            let free = integrate(road,from:solo,wheel:soloWheel,for:duration)
             if banded {
                 let delta = min(30,groupPace) - initial
                 let v = max(0, initial + min(4,max(-4,delta*1.6)) * duration)
-                return (RoadLoad.Step(speed:v,meters:0.5*(initial+v)*duration),free.speed)
+                return (RoadLoad.Step(speed:v,meters:0.5*(initial+v)*duration),free.speed,road.effectiveCdA(at:initial))
             }
-            if draft {
-                let path = integrate(roadLoad(at:at,drafting:true),from:initial,for:duration)
-                return (path,free.speed)
+            if draft || poweredRide {
+                let load = draft ? roadLoad(at:at,draftReduction:dragReduction) : road
+                let path = integrate(load,from:initial,wheel:wheel,for:duration)
+                return (path,free.speed,load.effectiveCdA(at:initial))
             }
-            return (free,free.speed)
+            return (free,free.speed,road.effectiveCdA(at:solo))
         }
 
         var result = solution(dt)
@@ -485,10 +517,11 @@ struct Ride {
             result = solution(dt)
             meters = remaining
         }
+        dragAverage.record(result.cda,seconds:dt)
         speed = result.path.speed
         brakeWatts = result.path.brakeWatts
         assistance = banded ? .band : draft ? .draft : .none
-        if assistance != .none {
+        if assistance != .none || poweredRide {
             assisted = true
             soloSpeed = result.solo
         } else {
@@ -497,7 +530,7 @@ struct Ride {
         return meters
     }
 
-    mutating func advance(seconds: Double, sample: SensorSample, groupPace: Double = 0, drafting: Bool = false, trafficVisible: Bool = true) {
+    mutating func advance(seconds: Double, sample: SensorSample, groupPace: Double = 0, draftReduction: Double = 0, trafficVisible: Bool = true) {
         var dt = seconds
         // GPX bends and short elevation changes can span just a few metres.
         let stepLimit = world.track == nil ? 0.1 : 1.0/30.0
@@ -522,7 +555,10 @@ struct Ride {
             let boundary = Double(routeLap + 1) * world.length
             let timingLap = !partialLap
             let toFinish = world.length - routeOffset - distance
-            let movement = move(seconds:&slice, groupPace:groupPace, drafting:drafting)
+            let trafficActive = roam == nil && trafficVisible && rider.trafficEnabled == true
+            let carInView = world.track == nil || (traffic.pass?.gap ?? 0) < toFinish
+            let car = trafficActive && carInView ? traffic.pass?.reduction ?? 0 : 0
+            let movement = move(seconds:&slice, groupPace:groupPace, draftReduction:draftReduction, carReduction:car)
             if source == .bluetooth && inTest {
                 assessment.measure(mode, power: sample.watts, duration: slice)
             }
@@ -539,8 +575,9 @@ struct Ride {
                     lapStart = crossing
                 }
             }
-            if roam == nil && trafficVisible && rider.trafficEnabled == true {
-                traffic.advance(slice, demo:source == .demo, moving:speed > 0.5 && watts > 0)
+            if trafficActive {
+                traffic.advance(slice, demo:source == .demo, moving:speed > 0.5 && watts > 0,
+                                speed:speed, meters:movement, remaining:world.track == nil ? .infinity : toFinish-movement)
             }
             if roam == nil { ascent += max(0, world.elevation(at: routeDistance) - world.elevation(at: old)) }
             joules += Double(watts) * slice

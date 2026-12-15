@@ -232,7 +232,12 @@ struct ClubsPane: View {
             let link = try await online.clubRequest { try await $0.makeClubLink(id, singleUse: true) }
             emailLink = link
             let mail = try draft.url(club: roster.name, invite: link)
-            if NSWorkspace.shared.open(mail) {
+            #if os(macOS)
+            let opened = NSWorkspace.shared.open(mail)
+            #else
+            let opened = await UIApplication.shared.open(mail)
+            #endif
+            if opened {
                 recipient = ""
                 notice = "Email draft opened. Send it from your mail app."
             } else {
@@ -242,6 +247,7 @@ struct ClubsPane: View {
     }
 
     private func copy(_ url: URL, message: String) {
+        #if os(macOS)
         NSPasteboard.general.clearContents()
         if NSPasteboard.general.setString(url.absoluteString, forType: .string) {
             notice = message
@@ -249,6 +255,11 @@ struct ClubsPane: View {
         } else {
             issue = "Couldn’t copy the invitation."
         }
+        #else
+        UIPasteboard.general.string = url.absoluteString
+        notice = message
+        issue = nil
+        #endif
     }
 
     private func refresh(prefer: String? = nil) async {

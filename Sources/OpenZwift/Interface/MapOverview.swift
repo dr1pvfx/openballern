@@ -86,7 +86,7 @@ struct MapOverview: View {
     }
 }
 
-private struct MapInspection: NSViewRepresentable {
+private struct MapInspection: RideViewport {
     let track: RealTrack
     let snapshot: RealScenerySnapshot
     let distance: Double

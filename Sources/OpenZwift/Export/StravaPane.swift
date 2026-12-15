@@ -70,7 +70,7 @@ struct StravaPane: View {
             } else if connected {
                 HStack {
                     Button("Forget this account") {
-                        do { try login.forget(rider: ride.riderID); connected = false; note = "Credentials removed from this Mac." }
+                        do { try login.forget(rider: ride.riderID); connected = false; note = "Credentials removed from this device." }
                         catch { note = error.localizedDescription }
                     }.buttonStyle(Press(small: true))
                     Spacer()
@@ -85,7 +85,7 @@ struct StravaPane: View {
                         Spacer()
                         Link("Strava API settings ↗", destination: URL(string: "https://www.strava.com/settings/api")!)
                     }
-                    Text("Use your personal Strava app credentials with localhost as the callback domain. This Mac stores them in Keychain for this rider. Connecting does not upload a ride.")
+                    Text("Use your personal Strava app credentials with localhost as the callback domain. This device stores them in Keychain for this rider. Connecting does not upload a ride.")
                         .font(.system(size: 13)).foregroundStyle(Paint.dim).fixedSize(horizontal: false, vertical: true)
                     HStack {
                         TextField("Client ID", text: $clientID).fieldStyle().frame(width: 105)
@@ -104,7 +104,7 @@ struct StravaPane: View {
             if !note.isEmpty { Text(note).lineLimit(4).foregroundStyle(Paint.mint) }
             Divider()
             HStack {
-                Button("Show FIT file") { reveal(openSite: false) }.buttonStyle(Press(small: true))
+                Button("Export FIT file") { reveal(openSite: false) }.buttonStyle(Press(small: true))
                 Spacer()
                 Button("Upload manually on strava.com ↗") { reveal(openSite: true) }.buttonStyle(Press(small: true))
             }.disabled(busy)
@@ -121,8 +121,13 @@ struct StravaPane: View {
     private func reveal(openSite: Bool) {
         do {
             let url = try Library.exportFIT(ride,kind:kind)
+            #if os(macOS)
             NSWorkspace.shared.activateFileViewerSelecting([url])
             if openSite { NSWorkspace.shared.open(URL(string: "https://www.strava.com/upload/select")!) }
+            #else
+            if openSite { UIApplication.shared.open(URL(string: "https://www.strava.com/upload/select")!) }
+            else { iPadFiles.share(url) }
+            #endif
         } catch { note = error.localizedDescription }
     }
 

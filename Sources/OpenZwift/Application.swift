@@ -47,8 +47,11 @@ enum OpenballernApp {
         let scene = RideSceneView(frame: NSRect(origin: .zero, size: size))
         game.scene = scene
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        func capture(_ name: String) throws {
+        func capture(_ name: String, model: ParkedTraffic.Kind? = nil) throws {
             game.updateScene(moving: true)
+            if let model {
+                scene.parked = ParkedTraffic(id:1,kind:model,gap:1.55,speed:game.ride.speed)
+            }
             let background = scene.snapshot()
             let hud = RideOverlay(game: game).frame(width: size.width, height: size.height)
             let overlay: NSImage
@@ -202,11 +205,44 @@ enum OpenballernApp {
             var ride = Ride(rider: game.library.rider, source: .bluetooth, mode: .free)
             ride.traffic = TrafficFlow(seed: 4)
             let sample = SensorSample(watts: 185, rpm: 85, bpm: 140)
+            var display = ride
+            display.advance(seconds:8,sample:sample)
+            game.showPreviewRide(display)
+            for body in TrafficCar.Body.allCases {
+                let paint = TrafficFlow.colors[body.rawValue % TrafficFlow.colors.count]
+                try capture("Car-\(body)",model:.car(TrafficCar(body:body,paint:paint)))
+            }
+            for model in TrafficScooter.allCases {
+                try capture("Scooter-\(model)",model:.scooter(model))
+            }
+            for name in ["Scooter","Parked-Car"] {
+                while ride.traffic.parked?.canAct != true && ride.elapsed < 90 {
+                    ride.advance(seconds:0.05,sample:sample)
+                }
+                guard let item = ride.traffic.parked, item.canAct else { throw CocoaError(.fileWriteUnknown) }
+                game.showPreviewRide(ride)
+                try capture(name)
+                game.interactWithTraffic(item.id)
+                ride = game.ride
+                // Resolve contact before the small mirror can fly clear of the toe.
+                while let object = ride.traffic.parked, object.impactAge == nil, ride.elapsed < 100 {
+                    let until = (object.gap - object.contact) / max(ride.speed,1)
+                    ride.advance(seconds:min(0.05,max(0.001,until)),sample:sample)
+                }
+                game.showPreviewRide(ride)
+                try capture(name + "-Contact")
+                ride.advance(seconds:0.22,sample:sample)
+                game.showPreviewRide(ride)
+                try capture(name + "-Hit")
+            }
             while ride.traffic.pass == nil && ride.elapsed < 245 {
                 ride.advance(seconds: 0.1, sample: sample)
             }
             guard let pass = ride.traffic.pass else { throw CocoaError(.fileWriteUnknown) }
-            ride.advance(seconds: TrafficPass.reportOpens + 0.1 - pass.age, sample: sample)
+            ride.advance(seconds: 2 - pass.age, sample:sample)
+            game.showPreviewRide(ride)
+            try capture("Close-Pass")
+            ride.advance(seconds: TrafficPass.reportOpens + 0.1 - 2, sample: sample)
             game.showPreviewRide(ride)
             try capture("Traffic")
             game.camera = 2
@@ -491,6 +527,8 @@ private final class RideApp: NSObject, NSApplicationDelegate {
                 game.setTraffic(!game.trafficEnabled)
                 game.flash(game.trafficEnabled ? (game.preview ? "Traffic on · Start a ride to play" : "Traffic on") : "Traffic off")
             }
+        case "x":
+            if !event.isARepeat, let id = game.ride.traffic.parked?.id { game.interactWithTraffic(id) }
         case "a":
             if !event.isARepeat, let id = game.ride.traffic.pass?.id { game.reportCar(id) }
         case "p": game.openCareer()

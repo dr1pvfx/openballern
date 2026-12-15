@@ -51,12 +51,14 @@ struct RiderKit: Codable, Equatable {
 
     enum Pattern: String, KitOption {
         case ascent, solid, sash, signal, checkers, summit
+        case cycling1991 = "1991 Cycling"
         var level: Int {
             switch self {
             case .sash: return 3
             case .signal: return 6
             case .checkers: return 12
             case .summit: return 18
+            case .cycling1991: return CatalogueBike.cycling1991.level
             default: return 1
             }
         }

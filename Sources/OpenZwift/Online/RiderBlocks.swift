@@ -68,7 +68,7 @@ struct BlockedRiders: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Label("Blocked riders", systemImage: "hand.raised.fill")
-            Text("Hidden from your rides and map. Voice and video are blocked in both directions. Saved for this profile and server on this Mac.")
+            Text("Hidden from your rides and map. Voice and video are blocked in both directions. Saved for this profile and server on this device.")
                 .font(.system(size: 12, weight: .medium)).foregroundStyle(Paint.dim)
                 .fixedSize(horizontal: false, vertical: true)
             if online.blocks.names.isEmpty {

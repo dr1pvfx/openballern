@@ -11,7 +11,7 @@ import (
 )
 
 const releaseFile = "openballern-macOS-arm64.zip"
-const releaseURL = "https://github.com/dr1pvfx/openballern/releases/download/v0.1.6-alpha.7/" + releaseFile
+const releaseURL = "https://github.com/dr1pvfx/openballern/releases/download/v0.1.7-alpha.8/" + releaseFile
 const siteCSP = "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; media-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
 
 // Keep the site distinct from the JSON API. No generic directory server,
@@ -20,6 +20,10 @@ func (a *app) website() {
 	a.HandleFunc("GET /download", a.download)
 	a.HandleFunc("GET /{$}", a.staticPage)
 	a.HandleFunc("GET /connections", a.staticPage)
+	a.HandleFunc("GET /atlas", func(w http.ResponseWriter, r *http.Request) {
+		a.servePage(w, r, "atlas.html")
+	})
+	a.HandleFunc("GET /v1/coverage", a.coverage())
 	a.HandleFunc("GET /assets/{file...}", a.staticPage)
 	a.HandleFunc("GET /assets/catalog.json", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -80,8 +84,9 @@ func (a *app) staticPage(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *app) servePage(w http.ResponseWriter, r *http.Request, name string) {
-	html := name == "index.html" || name == "companion.html" || name == "connections.html"
-	if !html {
+	html := name == "atlas.html" || name == "index.html" || name == "companion.html" || name == "connections.html"
+	coverage := name == "assets/atlas.json" || name == "assets/previews.json"
+	if !html && !coverage {
 		switch strings.ToLower(path.Ext(name)) {
 		case ".js", ".css", ".svg", ".png", ".ico", ".jpg", ".jpeg", ".webp", ".avif", ".woff2", ".woff", ".ttf", ".mp4", ".webm":
 		default:
@@ -97,7 +102,7 @@ func (a *app) servePage(w http.ResponseWriter, r *http.Request, name string) {
 	defer file.Close()
 	w.Header().Set("Content-Security-Policy", siteCSP)
 	w.Header().Set("Cache-Control", "public, max-age=300")
-	if html {
+	if html || coverage {
 		w.Header().Set("Cache-Control", "no-cache")
 	}
 	if strings.HasSuffix(name, ".mp4") {

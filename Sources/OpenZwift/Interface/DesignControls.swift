@@ -1,5 +1,36 @@
 import SwiftUI
 
+extension DesignField {
+    /// Keep cosmetic options separate even when they share a page with equipment.
+    var rideEffect: String? {
+        switch key {
+        case "build", "physique":
+            "Build changes your silhouette and estimated drag. Set your weight separately in Body."
+        case "bars":
+            "Auto position uses Upright for flat bars, Aero for TT extensions and Hoods otherwise. Select a fixed position under Speed."
+        case "wheels", "frontWheel", "rearWheel":
+            "Rim depth and wheel design affect weight, acceleration and estimated drag. Deeper rims usually add weight and reduce drag."
+        case "tyres":
+            "Tyre width and tread affect weight and rolling resistance. Compare Crr on your chosen road surface."
+        case "spokes":
+            "Spoke count changes the mass and rotational inertia of spoked wheels. Solid and bladed wheels use their own construction."
+        case "fork":
+            "Suspension adds weight to the loaded bike. The other fork styles change the appearance."
+        case "bag":
+            "Luggage adds to your loaded bike weight. Panniers carry the heaviest load."
+        case "bottles":
+            "Single and Double include filled bottles. Empty cages add no weight in the model."
+        case "guards":
+            "Full guards add more weight than clip-ons. Use Cosmetics to change only the look."
+        case "computer", "lights":
+            "Fitting this accessory adds to the loaded bike weight. Choose None to remove it."
+        case "cigarette":
+            "The joint adds 10 virtual watts while pedalling outside tests and sprint zones. Recorded power stays unchanged."
+        default: nil
+        }
+    }
+}
+
 struct DesignRow: View {
     let field: DesignField
     @Binding var kit: RiderKit
@@ -36,6 +67,7 @@ struct DesignRow: View {
                 Circle().fill(value.isEmpty ? Paint.line : Paint.mint).frame(width:5,height:5)
                 Text(field.label).font(.system(size:13,weight:.semibold)).lineLimit(1).minimumScaleFactor(0.82)
             }.frame(width:113,alignment:.leading)
+                .help(hint)
             Spacer(minLength:0)
             switch field.kind {
             case .choice: choice
@@ -62,8 +94,14 @@ struct DesignRow: View {
         }.frame(minHeight:57)
     }
 
+    private var hint: String {
+        field.rideEffect ?? (field.group == "Drive"
+            ? "Changes drivetrain appearance. The bike model determines transmission loss and trainer settings control shifting."
+            : "Appearance only. This leaves weight, drag and rolling resistance unchanged.")
+    }
+
     private func title(_ text: String) -> String {
-        if text.isEmpty { return kit.catalogueBike?.stockParts[field.key] ?? "Default" }
+        if text.isEmpty { return kit.designValue(field.key) ?? "Default" }
         if field.key == "bike", let item = RiderKit.Frame(rawValue:text) { return item.name }
         return field.read == nil ? text : text.capitalized
     }
@@ -92,6 +130,7 @@ struct DesignRow: View {
                 Image(systemName:"chevron.up.chevron.down").font(.system(size:11,weight:.bold)).foregroundStyle(Paint.dim)
             }.padding(.horizontal,12).frame(height:37).tile().contentShape(Rectangle())
         }.menuStyle(.borderlessButton).menuIndicator(.hidden).accessibilityLabel(field.label)
+            .help(hint).accessibilityHint(hint)
     }
 
     private var palette: [UInt32] {
@@ -114,8 +153,14 @@ struct DesignRow: View {
             }
             Spacer(minLength:0)
             ColorPicker(field.label,selection:Binding(get:{ RiderKit.color(rgb) },set:{ next in
+                #if os(macOS)
                 guard let c = NSColor(next).usingColorSpace(.sRGB) else { return }
                 let bytes = [c.redComponent,c.greenComponent,c.blueComponent].map { min(255,max(0,Int(($0*255).rounded()))) }
+                #else
+                var red: CGFloat = 0, green: CGFloat = 0, blue: CGFloat = 0
+                guard UIColor(next).getRed(&red, green: &green, blue: &blue, alpha: nil) else { return }
+                let bytes = [red, green, blue].map { min(255, max(0, Int(($0 * 255).rounded()))) }
+                #endif
                 apply(String(format:"#%02X%02X%02X",bytes[0],bytes[1],bytes[2]))
             }), supportsOpacity:false).labelsHidden().frame(width:31)
             Button {
@@ -184,6 +229,21 @@ struct LookShelf: View {
     var body: some View {
         VStack(alignment:.leading,spacing:12) {
             Text("Complete looks").font(.title2.bold())
+            let edition = CatalogueBike.cycling1991
+            Button {
+                if let next = try? DesignCatalog.applying(RiderKit.cycling1991Look, to: draft) {
+                    draft = next
+                    dismiss()
+                }
+            } label: {
+                HStack {
+                    PaletteChip(preset: RiderKit.cycling1991Jersey)
+                    Text(edition.name).bold()
+                    Spacer()
+                    if game.progress.level < edition.level { Image(systemName: "lock") }
+                    Text("Level \(edition.level)").foregroundStyle(Paint.dim)
+                }.contentShape(Rectangle()).frame(height:26)
+            }.buttonStyle(.plain)
             ForEach(DesignCatalog.presets.keys.sorted(),id:\.self) { title in
                 let preset = DesignCatalog.presets[title] ?? [:]
                 Button {

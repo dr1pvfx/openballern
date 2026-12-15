@@ -1,0 +1,248 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
+<title>Openballern · Atlas capacity</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:dark;--ink:#f1f5ea;--fog:#aac1bf;--sea:#0d2229;--line:#29434a;--lime:#caf791;--sun:#ffbf7c}
+body{margin:auto;max-width:1450px;padding:26px clamp(16px,4vw,60px);background:#07171d;color:var(--ink);font:15px/1.48 -apple-system,BlinkMacSystemFont,Arial,sans-serif;font-variant-numeric:tabular-nums}
+header,.row,.tabs,label{display:flex;align-items:center;justify-content:space-between;gap:12px}
+header{margin-bottom:20px;flex-wrap:wrap}
+small,h3{font:600 11px/1.5 ui-monospace,monospace;text-transform:uppercase;letter-spacing:1.55px;color:var(--lime)}
+h1,h2,h3,p{margin:0}h1{font-size:clamp(28px,3vw,42px);letter-spacing:-.04em}
+h2{font-size:19px;letter-spacing:-.02em}h3{margin:18px 0 7px}
+.tabs{background:var(--sea);padding:4px;gap:3px;border-radius:11px}
+input,button,select{font:inherit;color:inherit;background:#142e36;border:1px solid #36525b;border-radius:7px;padding:7px 10px}
+button,select{cursor:pointer}button{background:none;color:var(--fog);font-size:14px;font-weight:600;border:0}
+button:hover{color:white}button[aria-pressed=true]{background:var(--lime);color:#163228}
+main{display:grid;grid-template-columns:minmax(0,1fr) minmax(314px,29%);gap:20px;align-items:start}
+section,aside{border-radius:16px;border:1px solid var(--line);background:var(--sea);padding:20px}
+section+section,details{margin-top:16px}
+.metrics{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin:17px 0}
+.metrics b{display:block;font-size:clamp(22px,2.4vw,35px);letter-spacing:-.045em;line-height:1.25}
+p,.hint,summary{color:var(--fog);font-size:13px}p{margin-top:8px}
+#days,.accent{color:var(--lime)}.warn{color:var(--sun)}
+#map{display:block;width:100%;aspect-ratio:256/152;background:#081c23;border-radius:9px}
+.key{display:inline-block;width:10px;height:10px;border-radius:2px;margin:0 6px 0 10px}
+#legend{margin-top:8px;display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px}
+label{font-size:14px;color:#dcE7e3;margin:7px 0}
+input{color:var(--ink);width:103px;text-align:right;font-size:14px;padding:5px 7px}
+select{max-width:100%;font-size:14px}hr{border:none;border-top:1px solid var(--line);margin:15px 0}
+#flag{padding:10px 12px;border-left:3px solid var(--lime);background:#142f34;margin-top:12px}
+#flag.warn{border-color:var(--sun)}
+.bar{height:8px;flex:1;background:#1a3b43;border-radius:3px;overflow:hidden}
+.bar i{display:block;background:var(--lime);height:100%}
+.band{display:flex;align-items:center;font-size:13px;gap:16px;margin:9px 0}
+.band span{width:85px}.band b{width:62px;text-align:right}
+details{border-top:1px solid var(--line);padding:12px 0}summary{cursor:pointer;font-size:14px}
+a{color:var(--lime)}[hidden]{display:none!important}
+#targetLine{flex-wrap:wrap}#scopeTitle{font-size:16px}
+#target{width:150px}#days{overflow-wrap:anywhere}
+@media(max-width:940px){main{grid-template-columns:1fr}aside{grid-row:2}.metrics{gap:7px}.metrics div{min-width:0}.metrics b{font-size:21px}.hint{font-size:12px}section,aside{padding:14px}.tabs{flex-wrap:wrap}button{font-size:13px;padding:7px}}
+</style>
+<header>
+<div><small>Openballern &nbsp; / &nbsp; Atlas &nbsp; · &nbsp; Offline model</small><h1>How far can we map?</h1></div>
+<nav class="tabs" aria-label="Scenario">
+<button data-mode="paired">Current split</button><button data-mode="pool">Shared queue</button><button data-mode="pilot">Swarm pilot</button>
+</nav>
+</header>
+<main>
+<div>
+<section>
+<div class="row" id="targetLine">
+<h2 id="scopeTitle">Coverage target</h2>
+<select id="scope" aria-label="Coverage target">
+<option value="50000">Regional pilot · 50k</option>
+<option value="1000000">One million tiles</option>
+<option value="roads">Road sample</option>
+<option value="land">Land estimate</option>
+<option value="268435456">Every z14 cell</option>
+<option value="custom">Custom target</option>
+</select>
+<input type="number" value="50000" id="target" min="1" max="268435456" aria-label="Target tiles">
+</div>
+<div class="metrics" aria-live="polite">
+<div><span class="hint">Time from zero</span><b id="days"></b></div>
+<div><span class="hint">Accepted per day</span><b id="rate"></b></div>
+<div><span class="hint">Game files</span><b id="storage"></b></div>
+</div>
+<div id="geography">
+<canvas id="map" width="1024" height="608" aria-label="Global land and road sample density in Web Mercator"></canvas>
+<div class="hint" id="legend"><span><i class="key" style="background:#265259"></i>Land <i class="key" style="background:#96e6ac"></i>Road density</span><span id="hover">Move over the map for block counts</span></div>
+<p>Natural Earth 1:10m reference layers, cropped at the poles for display. Counts use the full Mercator grid. The map shows source coverage, not build progress. Roads are generalized and omit many local routes.</p>
+</div>
+<p id="flag"></p>
+</section>
+<section>
+<div class="row"><h2>Keeping the map current</h2><span class="hint" id="limit"></span></div>
+<div class="metrics">
+<div><span class="hint">Built in year one</span><b id="first"></b></div>
+<div><span class="hint">Updates/day at goal</span><b id="upkeep"></b></div>
+<div><span class="hint">Tiles fitting on disk</span><b id="fits"></b></div>
+</div>
+<div id="milestones"></div>
+<p id="work"></p>
+<hr>
+<label>Target years<input type="number" id="years" min="0.1" max="200" value="5" step="0.1"></label>
+<p id="sizing" aria-live="polite"></p>
+</section>
+<section id="demand" hidden>
+<h2>Where detail matters first</h2>
+<p id="totals"></p>
+<div id="interest"></div>
+<p>Share of all pending tile visits covered by the most popular areas. A long route can contribute to many tiles.</p>
+</section>
+<details><summary>Assumptions, formula and sources</summary>
+<p id="sample"></p>
+<p>The paired estimate assumes the current 2:1 split after route work, with uniform cell costs. It measures contiguous completion. The faster worker can run ahead. Shared queue pools both home rates. Swarm pilot adds a separate public geometry stream, capped by its vision throughput divided by the fraction selected for Qwen. Zero remote slots disables that stream.</p>
+<p>Accepted/day is capped after applying usable yield. Each day adds accepted tiles less the existing inventory multiplied by the annual refresh fraction divided by 365. The timeline assumes constant inputs and available storage. It excludes initial inventory, growth in scope and setup time. The disk estimate covers one installed version. Budget separately for source mirrors, snapshots, worker databases, staging, caches and backups.</p>
+<p>Global samples use <a href="https://www.naturalearthdata.com/downloads/10m-physical-vectors/10m-land/">Natural Earth land</a> and <a href="https://www.naturalearthdata.com/downloads/10m-cultural-vectors/roads/">roads</a>, excluding ferries. No tile coordinates from private histories are embedded. This page makes no requests and never dispatches work.</p>
+</details>
+</div>
+<aside>
+<div class="row"><h2>Daily capacity</h2><button id="reset">Reset</button></div>
+<p id="modeText"></p>
+<div id="home"></div>
+<div id="remote"></div>
+<div id="limits"></div>
+<p>All rates and availability are planning inputs. One slot means one concurrent inference at the stated speed. Count shared GPU capacity once.</p>
+</aside>
+</main>
+<script>
+__CAPACITY__
+const inventory = __INVENTORY__;
+const el = id => document.getElementById(id);
+const fmt = n => Math.round(n).toLocaleString('en-US');
+const amount = n => n >= 1e12 ? (n/1e12).toFixed(2)+' TB' : n >= 1e9 ? (n/1e9).toFixed(2)+' GB' : (n/1e6).toFixed(1)+' MB';
+const fields = {};
+function add(group,title,options) {
+  const box = el(group);
+  const h = document.createElement('h3');
+  h.textContent = title;
+  box.append(h);
+  for (const [id,label,v,min,max] of options) {
+    const row = document.createElement('label');
+    row.textContent=label;
+    const input = document.createElement('input');
+    input.type='number'; input.id=id; input.value=input.defaultValue=v;
+    input.min=min; input.max=max; input.step='any';
+    fields[id]=input;
+    row.append(input); box.append(row);
+  }
+}
+add('home','Home · full builds',[
+  ['pcHours','PC hours / day',12,0,24],['pcTime','PC seconds / tile',27,.01,86400],
+  ['macHours','Mac hours / day',8,0,24],['macTime','Mac seconds / tile',146,.01,86400]]);
+add('remote','Public work only · pilot',[
+  ['slots','Qwen slots',8,0,100000],['hours','Hours / slot / day',8,0,24],
+  ['seconds','Seconds / inference',30,.01,86400],['fraction','Tiles needing Qwen (%)',10,0,100],
+  ['geometry','Geometry tiles / day',25000,0,1e9]]);
+add('limits','Limits & maintenance',[
+  ['yieldPct','Usable yield (%)',85,0,100],['gate','Validation cap / day',20000,0,1e9],
+  ['churn','Refreshed per year (%)',10,0,1000],['bytes','Bytes / game tile',inventory.mean||110000,1,1e8],
+  ['budget','Game files budget (GB)',50,0,1e9]]);
+let mode;
+function band(id,label,pct) {
+  const item=document.createElement('div');
+  item.className='band';
+  item.innerHTML='<span>'+label+'</span><div class="bar"><i style="width:'+pct+'%"></i></div><b>'+pct.toFixed(1)+'%</b>';
+  el(id).append(item);
+}
+const hasMap=!!inventory.land;
+if (!hasMap) {
+  el('geography').hidden=true;
+  for (const option of Array.from(el('scope').options)) if (['land','roads'].includes(option.value)) option.remove();
+}
+function pick() {
+  const name=el('scope').value;
+  if (name!=='custom') el('target').value=inventory[name]?.count || Number(name);
+  render();
+}
+function read(input) {
+  return Math.min(Number(input.max),Math.max(Number(input.min),Number(input.value)||0));
+}
+function render() {
+  const p={mode,years:read(el('years')),target:Math.round(read(el('target')))};
+  for(const [key,input] of Object.entries(fields)) p[key]=read(input);
+  p.slots=mode==='pilot'?Math.floor(p.slots):0;
+  const r=capacity(p);
+  const days=!isFinite(r.days)?'Unreachable':r.days<365?fmt(r.days)+(r.days===1?' day':' days'):(r.days/365).toFixed(1)+' yr';
+  el('days').textContent=days;
+  el('rate').textContent=fmt(r.accepted);
+  el('storage').textContent=amount(r.bytes);
+  el('first').textContent=fmt(r.built(365));
+  el('upkeep').textContent=fmt(r.upkeep);
+  el('fits').textContent=fmt(r.floor);
+  el('limit').textContent='Limit · '+r.bottleneck;
+  const warnings=[];
+  if (!isFinite(r.days)) warnings.push('Capacity cannot sustain this scope. Long-run ceiling: '+fmt(r.ceiling===Infinity?0:r.ceiling)+' tiles.');
+  if (r.floor<p.target) warnings.push('Allow '+amount(r.bytes-p.budget*1e9)+' more for game files alone.');
+  el('flag').className=warnings.length?'warn':'';
+  el('flag').textContent=warnings.join(' ') || 'Within the modeled storage and update budgets. Verify with a representative batch before scaling.';
+  el('work').textContent='Before losses: '+fmt(r.home)+' home tiles and '+fmt(r.remote)+' additional public tiles each day. Time assumes enough disk.';
+  const requirements = ['Deadline requires '+fmt(r.required)+' accepted tiles per day.'];
+  if (r.required > p.gate) requirements.push('Raise validation capacity first.');
+  if (!p.yieldPct) requirements.push('No jobs are accepted at zero yield.');
+  else if (r.extra > 0 && mode==='pilot') {
+    requirements.push('Additional public pipeline needs '+fmt(Math.ceil(r.extra))+' geometry jobs/day.');
+    if (r.extra>p.geometry) requirements.push('Increase geometry supply.');
+    if (p.fraction) requirements.push(isFinite(r.minSlots) ?
+      'At least '+fmt(r.minSlots)+' total vision slots at these settings.' : 'No inference hours available.');
+  } else if (r.extra > 0) requirements.push('Try sharing the queue or adding public capacity.');
+  else if (r.required <= p.gate) requirements.push('Home capacity covers the throughput target.');
+  el('sizing').textContent=requirements.join(' ');
+  el('milestones').replaceChildren();
+  for(const [label,d] of [['30 days',30],['1 year',365],['5 years',1825]]) band('milestones',label,100*r.built(d)/p.target);
+}
+function scenario(value) {
+  mode=value;
+  document.querySelectorAll('[data-mode]').forEach(btn=>btn.setAttribute('aria-pressed',String(btn.dataset.mode===mode)));
+  el('remote').hidden=mode!=='pilot';
+  el('modeText').textContent={
+    paired:'After route priority, the slower assigned share limits continuous coverage.',
+    pool:'What if both home machines could pull from one queue? Assumes the same per-tile speeds.',
+    pilot:'Hypothetical shared queue plus a public build pipeline. Benchmark these inputs before relying on them.'
+  }[mode];
+  render();
+}
+if (inventory.interest?.length) {
+  el('demand').hidden=false;
+  el('totals').textContent=fmt(inventory.visits)+' visits across '+fmt(inventory.areas)+' areas in the supplied snapshot.';
+  inventory.interest.forEach(([n,pct])=>band('interest','Top '+n,pct));
+}
+el('sample').textContent=inventory.files?'Storage sample: '+fmt(inventory.files)+' files, mean '+fmt(inventory.mean)+' bytes, 95th percentile '+fmt(inventory.p95)+' bytes. The sample may not represent the world.':'Storage uses an illustrative tile size. Supply an Atlas directory to calibrate it.';
+el('scope').onchange=pick;
+el('years').oninput=render;
+el('target').oninput=()=>{el('scope').value='custom';render()};
+for(const input of Object.values(fields)) input.oninput=render;
+for(const input of document.querySelectorAll('input')) input.onchange=()=>{input.value=read(input);render()};
+for(const btn of document.querySelectorAll('[data-mode]')) btn.onclick=()=>scenario(btn.dataset.mode);
+el('reset').onclick=()=>{el('years').value=5;Object.values(fields).forEach(i=>i.value=i.defaultValue);scenario(mode)};
+scenario('paired');
+if (hasMap) {
+  const canvas=el('map'),ctx=canvas.getContext('2d');
+  function decode(s) {
+    const b=atob(s);
+    return Array.from({length:65536},(_,i)=>b.charCodeAt(2*i)+256*b.charCodeAt(2*i+1));
+  }
+  const land=decode(inventory.land.bins), roads=decode(inventory.roads.bins);
+  for(let y=0;y<152;y++) for(let x=0;x<256;x++) {
+    const i=(y+42)*256+x;
+    ctx.fillStyle=land[i]?'#265259':'#081c23';
+    ctx.fillRect(x*4,y*4,4,4);
+    if(roads[i]) {
+      const t=Math.min(1,Math.sqrt(roads[i]/600));
+      ctx.fillStyle='rgb('+Math.round(52+162*t)+','+Math.round(144+112*t)+','+Math.round(137+22*t)+')';
+      ctx.fillRect(x*4,y*4,3.55,3.55);
+    }
+  }
+  canvas.onmousemove=e=>{
+    const box=canvas.getBoundingClientRect();
+    const i=(42+Math.floor((e.clientY-box.top)/box.height*152))*256+Math.floor((e.clientX-box.left)/box.width*256);
+    el('hover').textContent=fmt(roads[i])+' road · '+fmt(land[i])+' land / 4,096 cells';
+  };
+}
+</script>
+</html>

@@ -173,12 +173,10 @@ struct FriendsPane: View {
                 Text("Sign in on the same server to find each other. Open Multiplayer → Companion to use your website setup.")
                     .foregroundStyle(Paint.dim).lineSpacing(3).fixedSize(horizontal: false, vertical: true)
                 HStack {
-                    Text("SERVER").captionStyle()
+                    if online.identity == nil { ServerOptions(online: online) }
                     Spacer()
                     Button("Multiplayer") { game.panel = .online }.buttonStyle(Press(small: true))
                 }
-                TextField("https://", text: $online.address).fieldStyle()
-                    .disabled(online.connecting || online.identity != nil || online.verificationEmail != nil)
             }.frame(width: 354)
             if let account = online.identity, account.guest {
                 VStack(spacing: 14) {
@@ -213,7 +211,7 @@ struct SocialRoute {
     }
 }
 
-/// A GPX is resolved on this Mac. Only save the imported file after verifying
+/// A GPX is resolved on this device. Only save the imported file after verifying
 /// its directional fingerprint against the invitation.
 struct ImportSocialRoute: View {
     var expectedID: String?
@@ -224,30 +222,38 @@ struct ImportSocialRoute: View {
 
     var body: some View {
         Button {
+            #if os(macOS)
             let panel = NSOpenPanel()
             panel.allowedContentTypes = [UTType(filenameExtension: "gpx") ?? .xml]
             panel.prompt = "Import GPX"
             guard panel.runModal() == .OK, let url = panel.url else { return }
-            busy = true
-            let expected = expectedID, persist = !preview
-            Task {
-                defer { busy = false }
-                do {
-                    let track = try await Task.detached(priority: .userInitiated) {
-                        let decoded = try await RealResources.read(url, online: false)
-                        let route = try SocialRoute.matching(decoded, id: expected)
-                        if persist { try route.save() }
-                        return route
-                    }.value
-                    onImport(track)
-                } catch { self.error = error.localizedDescription }
-            }
+            importRoute(url)
+            #else
+            iPadFiles.pick([UTType(filenameExtension: "gpx") ?? .xml]) { importRoute($0[0]) }
+            #endif
         } label: {
             Label(busy ? "Loading…" : "Import GPX", systemImage: "square.and.arrow.down")
         }.buttonStyle(Press(small: true)).disabled(busy)
             .alert("Can’t use this route", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
                 Button("OK") { error = nil }
             } message: { Text(error ?? "") }
+    }
+
+    private func importRoute(_ url: URL) {
+        busy = true
+        let expected = expectedID, persist = !preview
+        Task {
+            defer { busy = false }
+            do {
+                let track = try await Task.detached(priority: .userInitiated) {
+                    let decoded = try await RealResources.read(url, online: false)
+                    let route = try SocialRoute.matching(decoded, id: expected)
+                    if persist { try route.save() }
+                    return route
+                }.value
+                onImport(track)
+            } catch { self.error = error.localizedDescription }
+        }
     }
 }
 

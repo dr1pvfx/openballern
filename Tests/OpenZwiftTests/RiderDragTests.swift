@@ -119,7 +119,7 @@ final class RiderDragTests: XCTestCase {
         for air in [head, cross] {
             for bike in models {
                 let solo = bike.load(grade: 0, air: air)
-                let draft = bike.load(grade: 0, air: air, drafting: true)
+                let draft = bike.load(grade: 0, air: air, draftReduction: 0.22)
                 XCTAssertGreaterThan(solo.drag(at: 10), bike.load(grade: 0).drag(at: 10))
                 XCTAssertLessThan(draft.drag(at: 10), solo.drag(at: 10))
                 XCTAssertEqual(draft.rolling, solo.rolling)
@@ -129,7 +129,7 @@ final class RiderDragTests: XCTestCase {
             XCTAssertGreaterThan(models[0].steadySpeed(watts: 210, grade: 0, air: air),
                                  models[1].steadySpeed(watts: 210, grade: 0, air: air))
             for draft in [false, true] {
-                let drag = models.map { $0.load(grade: 0, air: air, drafting: draft).drag(at: 10) }
+                let drag = models.map { $0.load(grade: 0, air: air, draftReduction: draft ? 0.22 : 0).drag(at: 10) }
                 XCTAssertLessThan(drag[0], drag[1])
                 XCTAssertEqual(drag[0] / drag[1], models[0].cda / models[1].cda, accuracy: 1e-10)
             }

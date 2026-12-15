@@ -84,7 +84,8 @@ enum Cyclist {
     static func skeleton(_ world: simd_float4x4, phase: Float, roll: Float,
                          activity: Float, model: ClubBike = .terraRace,
                          effort: Float = 0.5, body: RiderBody = .standard,
-                         time: Float = 0, gaze: Float = 0) -> [simd_float4x4] {
+                         time: Float = 0, gaze: Float = 0, ashTap: AshTap? = nil,
+                         roadside: RoadsideGesture = RoadsideGesture(nil)) -> [simd_float4x4] {
         let fit = model.fit
         let size = Proportions(body)
         let legs = legLengths(fit, body: body)
@@ -103,6 +104,7 @@ enum Cyclist {
         let headCenter = spine.point(V3(0,0.61*size.torso+0.118,0.031))
         let nod = -0.116 - load*0.036 - bob*0.012
         let head = pose(headCenter) * spin(gaze-sway*0.44,up) * spin(nod-breath*0.4,east)
+        let gesture = ashTap?.motion(time: roadside.push > 0 ? 0 : time, head: head, grip: fit.grip)
         let wheel = spin(-roll,east)
         let spider = pose(fit.crank) * spin(-phase,east)
         var joints = Array(repeating: matrix_identity_float4x4, count: 23)
@@ -119,8 +121,11 @@ enum Cyclist {
             let pedal = spider.point(V3(fit.pedalOffset*side,fit.crankLength*side,0))
             // Heel lift follows the upstroke. The cleat remains at the pedal axis.
             let pitch = -0.107-side*(0.115*cos(phase)-0.073*sin(phase))
-            let shoe = pose(pedal) * spin(pitch,east)
+            var shoe = pose(pedal) * spin(pitch,east)
             let hip = hips + east*(side*size.hip)
+            if i == 0 && roadside.kick > 0 {
+                shoe = roadside.shoe(from:shoe,hip:hip,length:legs.thigh+legs.shin)
+            }
             let leg = Hinge(start: hip, end: shoe.point(ankle), a: legs.thigh, b: legs.shin,
                             direction: V3(side*(0.021+0.022*body.mass),0,-1))
             joints[5+i*3] = bike * leg.proximal
@@ -130,15 +135,26 @@ enum Cyclist {
 
             let shoulder = spine.point(V3(size.shoulder*side,shoulderHeight*size.torso,0))
             let grip = fit.grip * V3(side,1,1)
-            let arm = Hinge(start: shoulder, end: grip+wrist(side),
+            var hand = i == 0 ? gesture?.hand ?? pose(grip) : pose(grip)
+            if i == 0 && roadside.push > 0 {
+                hand = roadside.hand(grip:grip,shoulder:shoulder,length:(upperArm+forearm)*size.arm)
+            }
+            let arm = Hinge(start: shoulder, end: hand.point(wrist(side)),
                             a: upperArm*size.arm, b: forearm*size.arm,
                             direction: V3(side*(0.135+0.056*load),-0.5,1))
             joints[12+i*3] = bike * arm.proximal
             joints[13+i*3] = bike * arm.distal
-            joints[14+i*3] = bike * pose(grip)
+            joints[14+i*3] = bike * hand
             joints[20+i] = bike * arm.middle
         }
         joints += BikeRunningGear.driveJoints(model, phase: phase, bike: bike)
+        if let gesture {
+            // Enclosed drivetrains omit their nine links. Keep the two
+            // accessory indices stable across all frames.
+            while joints.count < RiderCigarette.stickJoint - 4 { joints.append(bike) }
+            joints.append(bike * gesture.cigarette)
+            joints.append(bike * gesture.ash)
+        }
         return joints
     }
 
@@ -150,7 +166,7 @@ enum Cyclist {
     }
 }
 
-private extension simd_float4x4 {
+extension simd_float4x4 {
     func point(_ position: V3) -> V3 {
         let p = self * SIMD4<Float>(position,1)
         return V3(p.x,p.y,p.z)

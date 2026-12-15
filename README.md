@@ -1,8 +1,8 @@
 # openballern
 
-**0.1.6 alpha · Apple silicon · macOS 14+**
+**0.1.7 alpha · Apple silicon · macOS 14+**
 
-[Download the Mac app](https://github.com/dr1pvfx/openballern/releases/download/v0.1.6-alpha.7/openballern-macOS-arm64.zip) · [Website](https://ballern.finn.wtf) · [Build from source](#build-and-verification)
+[Download the Mac app](https://github.com/dr1pvfx/openballern/releases/download/v0.1.7-alpha.8/openballern-macOS-arm64.zip) · [Website](https://ballern.finn.wtf) · [Ride Atlas](https://ballern.finn.wtf/atlas) · [Build from source](#build-and-verification)
 
 [Download experimental ULTRA](https://github.com/dr1pvfx/openballern/releases/download/v0.1.6-alpha.7/openballern-ULTRA-macOS-arm64.zip) · [4K captures](https://ballern.finn.wtf/#ultra) · [Ride Hamburg](Platforms/Ultra/README.md#ride-a-local-hamburg-survey)
 
@@ -16,7 +16,7 @@ A native macOS indoor cycling game built with Swift, MetalKit, SwiftUI and CoreB
 
 ## First ride
 
-1. Unzip the download, move **openballern.app** to Applications and open it. Release builds open to **Ride setup**. Scanning starts when you choose **Scan Bluetooth**.
+1. Unzip the download, move **openballern.app** to Applications and open it. At launch, choose **Sign in** or **Sign up** to ride online, or **Continue offline** to go straight to **Ride setup** without an account. You can sign in later from **Multiplayer**. Scanning starts when you choose **Scan Bluetooth**.
 2. Open **Riders** to set height, weight and FTP. The defaults are 178 cm, 75 kg and 220 W. Set your own before choosing an FTP-based workout.
 3. Close any other app controlling the trainer. Open **Devices → Scan Bluetooth**. Allow Bluetooth, wake the equipment and connect each device. Pair the KICKR CORE for power, cadence and resistance, the heart monitor for pulse and Click for shifting. The Cog is mechanical.
 4. Return to **Ride setup** and choose **Free ride**, **ERG workout**, **Ramp test** or **20 min test**. Starting a Bluetooth ride requests control automatically. The app requires an FTMS control point, live power and fresh cadence. It pauses if power drops out.
@@ -32,7 +32,7 @@ You can set up your rider in the browser before installing the game. Use a match
 2. In **Profile**, enter your display name, weight, height, FTP and weekly goal. **Estimate** offers editable ranges, watts per kilo or 95% of a 20-minute test. The preview shows the same power zones as the game. You can also choose a starting world, traffic and horn settings.
 3. In **Garage**, choose a club bike, set the paint and select parts. Switch to **Jersey → Print** to draw or import a team logo. The browser previews the painted frame. The Mac renders all equipped parts and checks any Originals level requirements.
 4. Save intervals in **Workouts**. **Training plans** pairs each session with a date, time and route. The calendar also handles solo rides and friend invitations. For a GPX group ride, each rider needs the matching track. You can export your route from **Routes**.
-5. On the Mac, sign in under **Ride setup → Multiplayer**. Open **Companion → Use website setup** to apply the web profile and kit to the active local rider and add new workouts. Review conflicting workouts individually. **Plans → Set up** loads a session, and **Routes → Use route** adds the track to Real Life for all local profiles.
+5. On the Mac, sign in at launch or under **Ride setup → Multiplayer**. From **Ride setup → Online**, open **Companion → Use website setup** to apply the web profile and kit to the active local rider and add new workouts. Review conflicting workouts individually. **Plans → Set up** loads a session, and **Routes → Use route** adds the track to Real Life for all local profiles.
 6. In **Companion → Rides**, send past ride summaries with or without the original FIT and CSV files. The optional switch for new online trainer rides lasts until sign-out. In the browser, **Ride history** exports summaries as CSV and downloads the original files when available.
 
 **Privacy.** Your display name and username are visible to other riders. The server stores private companion records in your account, including any GPX geometry and ride files you send. Files can contain heart rate and location data. These transfers are separate from sharing a design or live position with other riders. Offline play works without registration. Read the [companion setup and storage guide](Server/companion.md) for local testing and retention details.
@@ -41,17 +41,21 @@ You can set up your rider in the browser before installing the game. Use a match
 
 Click **Speed** in the riding HUD to see a [live power breakdown](Preview/Speed-Breakdown.png). It shows wheel power, air drag, tyre and bearing losses, slope and the watts left for acceleration. A strong tailwind or descent can contribute power. **Stay together** displays group speed with your separate solo speed in the breakdown.
 
-Open **Ride setup → Speed model** to compare steady speeds at four gradients. The slider changes the preview power only. Select the road surface and riding position, then **Save settings**. The next ride uses these settings even if you edit your bike during a ride.
+Open the **Speed** tab beside **Ride setup**. Choose **Position & road** to set your posture, surface and Bluetooth power source. The preview shows total system weight, drag area (CdA) and rolling resistance (Crr). Move the power slider to compare steady speeds at four gradients and see how wheel power splits between air drag and rolling losses on the flat. The slider only affects the preview. Choose **Save settings** to apply your changes to the next ride.
+
+**Calibration** accepts optional measurements. In **Garage → Bike** and **Garage → Rider**, the same numbers update as you change parts or measurements. The info button explains each value. Gold labels identify manual overrides or a bike’s minimum drag or rolling resistance.
+
+**Compare with your equipped setup.** Change parts in the Garage or try a position in Speed. Signed values under each total show changes from the saved setup. Choose a speed and gradient beside **vs equipped** to see how many watts the new setup saves or costs. The default is 35 km/h on the flat. Both setups use the selected surface and power meter in dry, calm conditions at sea level. The info button shows power for each setup. Saving makes the new setup the reference.
 
 ![Road speed settings and steady speeds](Preview/Speed-Model.png)
 
 * **Trainer / hub** is the default for KICKR CORE. It uses reported watts at the driven wheel. Choose **Pedals / crank** if your power feed is upstream of the chain. That option and simulated demo power allow 2.5% drivetrain loss on geared builds and 2% on straight single-speed builds. This setting describes the existing power feed and does not pair a second device. [Wahoo explains the importance of meter location](https://support.wahoofitness.com/hc/en-us/articles/20511148811154-Power-accuracy-KICKR-MOVE-CORE-tsg).
 * **Loaded bike** includes bottles, luggage and fitted wheels. A measured weight overrides the catalogue estimate. Wheels also contribute rotational inertia during acceleration and coasting.
-* **CdA** is the combined rider and bike drag area. Auto uses the fitted bars to pick a posture. Open **Garage → Rider → Body** to preview CdA for your build and riding position. A measured CdA overrides the entire estimate. Clear the CdA field in **Speed model** to return to automatic drag. Paint, logos and jersey colours have no effect.
+* **CdA** is the combined rider and bike drag area. Auto uses the fitted bars to pick a posture. A measured CdA replaces the rider and bike estimate. An open windbreak adds drag separately. The preview assumes solo riding in calm air. Drafting can lower the live **CdA 3s** value. Clear the CdA field in **Speed → Calibration** to return to automatic drag. Paint, logos and jersey colours have no effect.
 * **Crr** is the dry rolling coefficient for the selected tyres and terrain. Paved is the default. Choose hardpack or loose for an unpaved route. GPX files do not reliably describe the surface. A measured coefficient overrides both tyre and surface presets for rolling resistance. Rain and snow still add losses.
 * Clearing a numeric field restores its automatic estimate. These local overrides apply to all bikes and routes on this rider profile until cleared. No calibration fields are added to shared designs or multiplayer updates.
 
-**How rider shape affects drag.** The game estimates the area facing the wind from shoulder span, torso width and depth, hips, arms and legs. It compares your silhouette to the regular build at your height, weight and riding position. The ratio adjusts the rider’s share of the height and weight estimate. The bike contributes a fixed 0.04 m². This is a game estimate. [Cycling research on frontal area](https://pubmed.ncbi.nlm.nih.gov/22856240/) explains why posture matters.
+**How rider shape affects drag.** The game estimates the area facing the wind from shoulder span, torso width and depth, hips, arms and legs. It compares your silhouette to the regular build at your height, weight and riding position. The ratio adjusts the rider’s share of the height and weight estimate. The reference bike contributes 0.04 m². Frame profile, wheel choices and aero accessories can change that contribution. This is a game estimate. [Cycling research on frontal area](https://pubmed.ncbi.nlm.nih.gov/22856240/) explains why posture matters.
 
 Speed follows the [road cycling power balance](https://collections.lib.utah.edu/dl_files/b4/8e/b48ef26086091662c561e673d7bd990d77868437.pdf) with signed relative wind and a midpoint integration of kinetic energy. Grade is rise over horizontal distance. Gravity uses the sine of the road angle, and tyre force uses its cosine. GPX gravity uses height change along the 3D track, which avoids false steep pitches at switchbacks. Calm rides use standard air density adjusted for altitude. Live GPX weather uses local pressure and temperature directly. On GPX routes the game estimates [corner braking](https://www.jsc-journal.com/index.php/JSC/article/view/1185) from curvature ahead and surface grip. Brake work reduces virtual speed without changing power, trainer commands or workout goals.
 
@@ -143,15 +147,15 @@ Choose **Ride setup → Worlds**. Select a route, then choose Free ride, a worko
 
 ### Riding with someone
 
-1. Use the same game server. Multiplayer defaults to `https://ballern.finn.wtf`. Enter a different HTTPS address to ride on a self-hosted server.
-2. Open **Multiplayer** or press **L** during a ride. Choose **Guest** for a random nickname or **Sign up** with your email, password and a public username. Verify the email, then choose **Lobby** to set up multiplayer. See [Rider companion](#rider-companion) for account setup and transfers.
+1. Use the same game server. Multiplayer defaults to `https://ballern.finn.wtf`. For a self-hosted server, open **Advanced options** before signing in, enter its HTTPS address and choose **Done**.
+2. Sign in at launch or choose **Sign up** with your email, password and a public username, then verify your email. Open **Online** in ride setup to choose a room. To ride as a guest, choose **Continue offline → Multiplayer → Guest** for a random nickname. See [Rider companion](#rider-companion) for account setup and transfers.
 3. Pick the same world and leave the room code blank to meet in public. Enter the same code of up to 16 letters or digits for a smaller group. Anyone who knows the code can join. Use a random code or an invite-only scheduled ride for privacy. Each rider who wants group pacing should enable **Stay together**.
 4. Return to **Ride setup** and start a ride. Pair your trainer in **Devices** before starting. Riders running a development build can use a separate demo classification for sprints and group pace.
 5. The nearby list shows position gaps, power and jersey colors. Click the clapping hands to cheer. Choose **Leave** or **Sign out** to disconnect. Switching local profiles clears the online session. To keep your membership but ride offline, turn off **Ride online** before starting.
 
 ![Multiplayer lobby](Preview/Multiplayer.png)
 
-**Stay together** blends the group's moving speeds and helps close gaps. Riders must keep pedaling. Ungrouped riders get a 22% reduction in virtual aerodynamic drag 2–12 m behind an active rider in the same class. These features adjust virtual speed only. FTP tests use solo physics. Group pace and drafting stop 50 m before the sprint and remain off to its end. Assisted rides are excluded from personal lap ghosts and lap records.
+**Stay together** blends the group's moving speeds and helps close gaps. Riders must keep pedaling. When riding ungrouped, follow a moving rider in your class to draft, even with Traffic off. The effect is strongest directly behind them, weakens in crosswinds and fades out by 18 m. **CdA 3s** in the ride stats shows your effective drag area in square metres over the last three seconds. Click your speed for the power breakdown. These features adjust virtual speed only. FTP tests use solo physics. Group pace and drafting stop 50 m before the sprint and remain off to its end. Assisted rides are excluded from personal lap ghosts and lap records.
 
 **Sprint** between the green gates at 250 m and 450 m each lap. The fastest active rider in each room and class wears green. A pause forfeits the current attempt. An offline personal best also earns green during the ride. Sprint timing runs during workouts without changing ERG targets.
 
@@ -223,6 +227,7 @@ The native game and Go server run independently. A server hosts the [landing pag
 | O | Switch the current ride to the desktop HUD |
 | C / H | Cycle through Chase, Wide, First person and Drive side / hide or restore the HUD |
 | T / A | Toggle Traffic on a fixed course / report the current car with Anzeigen |
+| X | Push a parked e-scooter or kick off a parked car’s side mirror when prompted on a fixed course |
 | N | Skip a workout interval |
 | W / S | Raise or lower power in a development demo free ride |
 | Control + Command + F | Toggle full screen |
@@ -231,22 +236,26 @@ The 24 software gears adjust the Bluetooth FTMS simulation load on a fixed cog. 
 
 ## Bike sounds
 
-Press **B → Hubs**, pick a hub and click **Listen**. The wheel spins for six seconds with the pedals still. Drag the speed control from 5 to 60 km/h, switch hubs to compare them at the same speed, then choose **Save kit** to equip one. The silent Onyx is intentional. The Garage works without a trainer or an active ride.
+Press **B → Hubs**, pick a hub and click **Listen**. The wheel spins for six seconds with the pedals still. Drag the speed control from 5 to 60 km/h, switch hubs to compare them at the same speed, then choose **Save kit** to equip one. Nightglass Silent has no ratchet clicks. The Garage works without a trainer or an active ride.
 
-[Compare six hubs at 30 km/h](Preview/Freehubs.m4a) · [Hear a ride with shifts, coasting and a spoken cue](Preview/Bike-Audio.m4a)
+[Compare six hubs at 30 km/h](Preview/Freehubs.m4a) · [Hear an earlier ride mix with shifts and a spoken cue](Preview/Bike-Audio.m4a)
 
 ![Garage hub selector](Preview/Freehubs.png)
 
-The sound engine models individual contacts, resonances and decay locally. These are original interpretations of representative mechanisms. Variants, grease, rims and wear can change how a real hub sounds. The comparison plays each model for 2.5 seconds in this order.
+Each contact plays one of 16 recorded bicycle freewheel clicks per hub. Wheel speed changes the spacing between clicks while the recordings keep their pitch. The five audible presets use different cuts, layers and filtering from three CC0 recordings on Freesound. They represent different mechanisms without claiming to reproduce specific commercial hubs.
 
-| Start | Hub | Modelled sound |
+The comparison plays each model for 2.5 seconds in this order.
+
+| Start | Hub | Sound |
 | --- | --- | --- |
 | 0 s | Stock | 24 light clicks per turn |
-| 2.5 s | [Chris King](https://chrisking.com/collections/hubs-all) | 72-point Boost RingDrive buzz |
-| 5 s | [DT Swiss 240](https://www.dtswiss.com/en/components/hubs-and-rws/hubs-road/240) | Hollow 36-tooth EXP star ratchet |
-| 7.5 s | [Hope Pro 5](https://www.hopetech.com/news/the-all-new-pro-5-hub/) | 108 engagements from alternating pawl groups |
-| 10 s | [Onyx Vesper](https://onyxrp.com/about-onyx-racing-products-hubs/) | Silent sprag clutch |
-| 12.5 s | [Phil Wood](https://philwood.com/products/11-speed-cassette-hub-bodies) | Five pawls on a 40-tooth ring |
+| 2.5 s | Crownline 72 | High, singing 72-point buzz |
+| 5 s | Tervik Star 36 | Hollow 36-tooth star ratchet |
+| 7.5 s | Echoforge 108 | 108 engagements from alternating pawl groups |
+| 10 s | Nightglass Silent | Silent sprag clutch |
+| 12.5 s | Ironbark 40 | Five pawls on a 40-tooth ring |
+
+[Freehub.wav](Resources/Freehub.wav) uses [Freewheeling](https://freesound.org/people/johnmknowles65/sounds/361921/) by johnmknowles65, [Freewheel clicks](https://freesound.org/people/donkpow/sounds/156996/) by donkpow and [Bike freewheel](https://freesound.org/people/Ian_G/sounds/547410/) by Ian_G. Each bank contains 16 consecutive 768-frame mono clips at 48 kHz, in the order above with the silent hub omitted.
 
 In a development build, select **Start demo** to hear the full mix. Build speed, shift, then lower power to zero with **S** to coast. **W** brings the drive back in. The moving launch preview stays quiet. During a ride, coasting follows rear wheel speed relative to the cassette. Pedalling under load stops new ratchet strikes. Chain articulation follows cadence and torque. The mix also responds to shifts, GPX corner braking, tread, surface, wet roads and apparent wind.
 
@@ -256,9 +265,13 @@ Use **Ride setup → Sound** or the speaker on the HUD to adjust [bike volume an
 
 Turn on **Traffic** in [Ride setup](Preview/Ride-setup.png) or press **T** while riding. The switch is off by default. Each rider keeps their own setting and can mute the horn with the speaker button. In a development build, enable Traffic and click **Start demo** to try it without a trainer. The first demo car starts its pass around eight seconds into the ride.
 
-A random hatchback, wagon or SUV honks, overtakes and cuts in every 2–4 minutes of pedaling. Click **Anzeigen** or press **A** within 12 seconds of the cut-in. Each car can earn **5 XP** once. The finish screen includes this bonus in Ride XP on saved Bluetooth rides. Demo XP is for practice only.
+Every 2–4 minutes of pedaling, a car honks, overtakes and cuts in. Passing and parked cars each cycle through hatchbacks, wagons, SUVs, sports coupes, taxis and panel vans in a shuffled order. Click **Anzeigen** or press **A** within 12 seconds of the cut-in. Each car can earn **5 XP** once. The finish screen includes this bonus in Ride XP on saved Bluetooth rides. Demo XP is for practice only.
 
-Traffic is local, even on group rides. Reports go to the fictional OZ Polizei in the game. Only the count is saved. Cars have no effect on speed, trainer resistance or ERG targets. Pausing, opening the ride menu or switching to Desktop HUD suspends traffic and silences the horn.
+After cutting in, the car aims for 30% above your speed at the merge. Close the gap and it speeds up to stay ahead for up to 500 m. Drop back and the draft fades out. The strongest car or rider draft applies, with the same sprint and test exclusions. Drafting changes virtual speed and leaves your measured power, trainer settings and ERG targets alone.
+
+Look for city scooters, twin-stem trail scooters, cargo models with a rear crate and seated scooters with larger wheels. As you approach a parked e-scooter or car, click **Push scooter** or **Kick mirror off**, or press **X**. The action plays as you pass. These roadside interactions are just for fun and earn no XP.
+
+Traffic is local, even on group rides. Reports go to the fictional OZ Polizei in the game. Only the count is saved. Pausing, opening the ride menu or switching to Desktop HUD suspends traffic and silences the horn.
 
 [Watch a pass with horn audio](Preview/Traffic.mp4) · [See the ride rewards](Preview/Traffic-Rewards.png)
 
@@ -308,7 +321,7 @@ Press **G → Rider → Body** to see a [live fitting preview](Preview/Body.png)
 
 ### Designing your kit
 
-Open Garage from **Ride setup**, or press **G** during a ride. Press **B** during a ride to open the bike picker. Drag the model to rotate it. The buttons below the preview focus the camera on the torso, face, frame, drivetrain, individual wheels or cockpit. The preview and ride use the same Metal geometry. In [Bike → Drive](Preview/Drive.png), select **Crank** or **Cassette** for a close-up and press **Spin** to watch the chain, jockey wheels and sprockets. The 13 groupsets have different crank, shift and control details. On a single-speed frame, the cassette view is hidden. **Bars** shows the levers, tape and optional computer. Its screen graphic is decorative.
+Open Garage from **Ride setup**, or press **G** during a ride. Press **B** during a ride to open the bike picker. Drag the model to rotate it. The buttons below the preview focus the camera on the torso, face, frame, drivetrain, individual wheels or cockpit. The preview and ride use the same Metal geometry. In [Bike → Drivetrain](Preview/Drive.png), select **Crank** or **Cassette** for a close-up and press **Spin** to watch the chain, jockey wheels and sprockets. The 13 groupsets have different crank, shift and control details. On a single-speed frame, the cassette view is hidden. **Bars** shows the levers, tape and optional computer. Its screen graphic is decorative.
 
 | Tab | What you can edit |
 | --- | --- |

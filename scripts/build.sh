@@ -58,7 +58,7 @@ if [[ -n $renderer ]]; then
     plutil -replace CFBundleIdentifier -string local.openzwift.ride.ultra.renderer "$helper/Contents/Info.plist"
     codesign --force --sign - "$helper"
 fi
-cp -X Resources/Land.json Resources/Hamburg.gpx "$app/Contents/Resources/"
+cp -X Resources/Land.json Resources/Hamburg.gpx Resources/Freehub.wav "$app/Contents/Resources/"
 cp -X Resources/Worlds/*.jpg "$app/Contents/Resources/Worlds/"
 mkdir -p "$app/Contents/Resources/RSVE/Tracks" "$app/Contents/Resources/RSVE/Maps"
 cp -X Resources/RSVE/Tracks/*.gpx Resources/RSVE/Tracks/README.md "$app/Contents/Resources/RSVE/Tracks/"

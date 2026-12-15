@@ -35,7 +35,7 @@ final class GroupRideTests: XCTestCase {
             if mode.isTest { XCTAssertEqual(paced.distance,solo.distance) }
             else { XCTAssertGreaterThan(paced.distance,solo.distance) }
             paced.distance = 201
-            paced.advance(seconds:3,sample:source,groupPace:26, drafting:true)
+            paced.advance(seconds:3,sample:source,groupPace:26, draftReduction:0.22)
             XCTAssertEqual(paced.speed,paced.unassistedSpeed)
             XCTAssertLessThan(paced.speed,15)
             paced.distance = 500

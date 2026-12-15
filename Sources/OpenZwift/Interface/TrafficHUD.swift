@@ -7,7 +7,7 @@ struct TrafficControls: View {
             Toggle(isOn:Binding(get:{ game.trafficEnabled },set:game.setTraffic)) {
                 Label("Traffic",systemImage:"car.fill").font(.system(size:14,weight:.semibold))
             }.toggleStyle(.switch).tint(Paint.orange)
-                .help("Cars honk and cut in every 2–4 minutes. Click Anzeigen or press A for \(TrafficFlow.reportXP) XP per car. Fictional reports only. Toggle with T.")
+                .help("Cars honk and cut in every 2–4 minutes. Click Anzeigen or press A for \(TrafficFlow.reportXP) XP per car. Follow for up to 500 m of draft. Press X near parked vehicles. Toggle with T.")
             if game.trafficEnabled {
                 IconButton(icon:game.hornMuted ? "speaker.slash.fill" : "speaker.wave.2.fill",
                            label:game.hornMuted ? "Unmute car horns" : "Mute car horns",
@@ -65,5 +65,34 @@ struct TrafficPrompt: View {
                 }.padding(14).frame(width:395).glass(18)
             }
         }.lineLimit(1).fixedSize().id(pass.id)
+    }
+}
+
+struct RoadsidePrompt: View {
+    @ObservedObject var game: Game
+    let item: ParkedTraffic
+
+    var body: some View {
+        let hit = item.impactAge != nil
+        let action = item.scooter ? "Push scooter" : "Kick mirror off"
+        let result = item.scooter ? "Scooter down!" : "Mirror off!"
+        HStack(spacing:12) {
+            Image(systemName:item.scooter ? "scooter" : "car.side.fill")
+                .font(.title2).foregroundStyle(Paint.mint)
+            if item.armed {
+                Text(hit ? result : "Ready · \(action)").fontWeight(.bold)
+            } else {
+                Text("\(Int(ceil(max(0,item.gap)))) m").digits(15)
+                Button { game.interactWithTraffic(item.id) } label: {
+                    HStack(spacing:9) {
+                        Text(action)
+                        #if os(macOS)
+                        Text("X").font(.system(size:12,weight:.heavy)).frame(width:20,height:20)
+                            .background(.black.opacity(0.17),in:RoundedRectangle(cornerRadius:5))
+                        #endif
+                    }
+                }.buttonStyle(Press(accent:true)).accessibilityLabel(action)
+            }
+        }.padding(12).glass(16).fixedSize().id(item.id)
     }
 }

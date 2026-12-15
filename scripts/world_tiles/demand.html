@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
+<title>Atlas · Map improvements</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0 auto;padding:clamp(16px,5vw,64px);max-width:1060px;background:#0d2021;color:#ebf6f1;font:15px system-ui;font-variant-numeric:tabular-nums}
+header,nav,td,th{border-bottom:1px solid #284040}
+header{padding-bottom:22px}
+small{color:#c7fc83;letter-spacing:2px;font-weight:700}
+h1{font-size:clamp(28px,5vw,52px);letter-spacing:-.04em;margin:12px 0}
+p,th,aside{color:#abc3bf;line-height:1.55;margin:6px 0}
+nav{display:flex;flex-wrap:wrap;align-items:center;gap:12px;padding:18px 0}
+button,select{font:inherit;border:1px solid #526866;border-radius:8px;color:inherit;background:#183331;padding:9px}
+button{color:#0d2021;background:#c7fc83;border:none;font-weight:650;cursor:pointer;margin-left:auto}
+button:disabled{opacity:.5}
+table{width:100%;border-collapse:collapse;white-space:nowrap}section{overflow:auto;max-height:58vh}
+th,td{text-align:left;padding:13px 10px}
+th{position:sticky;top:0;background:#16302f;font-size:12px;letter-spacing:.03em}
+td:first-child{color:#91aeaa}
+td:last-child{min-width:145px;width:28%}
+i{display:inline-block;background:#bdee80;height:7px;border-radius:2px;vertical-align:middle}
+b{display:inline-block;width:4em}
+span{color:#f3be80}
+aside{margin-top:16px;font-size:13px}
+</style>
+<header><small>OPENBALLERN &nbsp; / &nbsp; PRIVATE ATLAS</small>
+<h1>Map improvements</h1>
+<p id="summary"></p>
+<p>Ranked by visits since the last improvement. Coverage reflects this device when the list was created.</p></header>
+<nav>
+<select id="coverage" aria-label="Local coverage">
+<option value="all">All areas</option><option value="missing">Missing locally</option><option value="installed">Installed locally</option>
+</select>
+<label><input type="checkbox" id="repeat"> Repeat visits only</label>
+<output id="count"></output>
+<button id="save">Export priority list</button>
+</nav>
+<section>
+<table>
+<thead><tr><th>Rank</th><th>Tile · z14</th><th>Center · lat, lon</th><th>Local task</th><th>Pending visits</th></tr></thead>
+<tbody id="rows"></tbody>
+</table>
+</section>
+<aside>Keep this snapshot private. Export the filtered JSON for the Atlas builder with <code>seed --demand</code>. Exporting does not mark any work complete.</aside>
+<script>
+const tiles = __TILES__;
+const el = id => document.getElementById(id);
+el('summary').textContent = tiles.length + ' areas  ·  ' + tiles.filter(t => t.installed).length +
+  ' installed  ·  ' + tiles.filter(t => t.pending > 1).length + ' with repeat visits';
+let selection;
+function update() {
+  selection = tiles.filter(t => (el('coverage').value === 'all' ||
+    t.installed === (el('coverage').value === 'installed')) && (!el('repeat').checked || t.pending > 1));
+  el('count').textContent = selection.length + ' shown';
+  el('save').disabled = !selection.length;
+  const body = el('rows');
+  body.replaceChildren();
+  selection.forEach(({x, y, installed, pending}, index) => {
+    const row = body.insertRow();
+    const lat = Math.atan(Math.sinh(Math.PI*(1-(y+.5)/8192))) * 180/Math.PI;
+    const lon = (x+.5) * 360/16384 - 180;
+    for (const value of [index+1, x+' / '+y, lat.toFixed(4)+', '+lon.toFixed(4)]) row.insertCell().textContent = value;
+    const task = row.insertCell().appendChild(document.createElement(installed ? 'div' : 'span'));
+    task.textContent = installed ? 'Review detail' : 'Check coverage';
+    const bar = row.insertCell();
+    bar.appendChild(document.createElement('b')).textContent = pending;
+    bar.appendChild(document.createElement('i')).style.width = (65*pending/selection[0].pending)+'%';
+  });
+}
+el('coverage').onchange = el('repeat').onchange = update;
+el('save').onclick = () => {
+  const values = selection.map(({x,y,visits,pending}) => ({x,y,visits,pending}));
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(new Blob([JSON.stringify(values)], {type:'application/json'}));
+  link.download = 'atlas-priorities.json';
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 5000);
+};
+update();
+</script>
+</html>

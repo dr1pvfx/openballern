@@ -283,6 +283,18 @@ enum BikeMesh {
                                      gap:gap,width:fw,depth:fd,paint:fork)
             m.solid(start,finish,fork,[V3(0,fw,fd),V3(0.09,fw*1.08,fd),
                 V3(0.35,fw*0.92,fd*0.94), V3(1,fw*0.73,fd*0.58)],n:10)
+            if kit.catalogueBike == .cycling1991, forkShape == "Aero blade", kit.design?["framePattern"] == nil {
+                // Follow the taper between the final two fork stations.
+                let axis = normalize(finish-start)
+                let along = normalize(cross(east,axis))
+                let outward = cross(axis,along)*side
+                Cycling1991.flame(&m, silver: 0xe7eaf0, normal: outward) { x,y in
+                    let t = y*0.01, angle = x*0.020
+                    let center = start + (finish-start)*(0.35 + t*0.65)
+                    let width = fw*(0.92-0.19*t), depth = fd*(0.94-0.36*t)
+                    return center + outward*(cos(angle)*width+0.001) + along*(sin(angle)*depth)
+                }
+            }
             if finish != forkEnd {
                 curve(&m,finish,finish-up*0.04,forkEnd+south*0.033,forkEnd,0.009,fork)
             }

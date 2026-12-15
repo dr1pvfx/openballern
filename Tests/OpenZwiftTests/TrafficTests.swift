@@ -7,13 +7,13 @@ final class TrafficTests: XCTestCase {
 
     func testSpacingUsesPedalingTimeAndHonksOncePerCar() throws {
         var flow = TrafficFlow(seed:17)
-        for _ in 0..<3000 { flow.advance(0.1, demo:false, moving:false) }
+        for _ in 0..<3000 { flow.advance(0.1, demo:false, moving:false, speed:0, meters:0) }
         XCTAssertNil(flow.pass)
         var elapsed = 0.0, previous = 0.0
         var gaps = Set<Int>()
         for serial in 1...8 {
             for _ in 0...2400 {
-                flow.advance(0.1, demo:false, moving:true)
+                flow.advance(0.1, demo:false, moving:true, speed:10, meters:1)
                 elapsed += 0.1
                 if flow.pass?.id == serial { break }
             }
@@ -25,13 +25,13 @@ final class TrafficTests: XCTestCase {
             previous = start
             XCTAssertEqual(flow.honks,serial-1)
             XCTAssertFalse(flow.report(serial))
-            for _ in 0..<40 { flow.advance(0.1, demo:false, moving:false) }
+            for _ in 0..<40 { flow.advance(0.1, demo:false, moving:false, speed:0, meters:0) }
             XCTAssertEqual(flow.honks,serial)
             XCTAssertFalse(flow.report(serial-1))
             XCTAssertTrue(flow.report(serial))
             XCTAssertFalse(flow.report(serial))
             XCTAssertTrue(flow.pass?.showReceipt == true)
-            for _ in 0..<30 { flow.advance(0.1, demo:false, moving:false) }
+            for _ in 0..<30 { flow.advance(0.1, demo:false, moving:false, speed:0, meters:0) }
             XCTAssertTrue(flow.pass?.showReceipt == false)
             XCTAssertEqual(flow.honks,serial)
             XCTAssertEqual(flow.xp,5*serial)
@@ -41,20 +41,21 @@ final class TrafficTests: XCTestCase {
 
     func testExpiresAndCannotBeReplayed() throws {
         var flow = TrafficFlow(seed:6)
-        for _ in 0..<115 { flow.advance(0.1, demo:true, moving:true) }
+        for _ in 0..<115 { flow.advance(0.1, demo:true, moving:true, speed:10, meters:1) }
         let car = try XCTUnwrap(flow.pass)
         XCTAssertTrue(car.canReport)
         XCTAssertEqual(car.remaining,11.7,accuracy:0.001)
-        for _ in 0..<120 { flow.advance(0.1, demo:true, moving:true) }
+        for _ in 0..<120 { flow.advance(0.1, demo:true, moving:true, speed:10, meters:1) }
         XCTAssertFalse(flow.report(car.id))
         XCTAssertEqual(flow.xp,0)
-        for _ in 0..<80 { flow.advance(0.1, demo:true, moving:true) }
+        for _ in 0..<180 { flow.advance(0.1, demo:true, moving:true, speed:10, meters:1) }
         XCTAssertNil(flow.pass)
         XCTAssertFalse(flow.report(car.id))
     }
 
-    func testRidePhysicsAndTargetsAreIndependentOfTraffic() {
+    func testTrafficDraftOnlyChangesVirtualMotion() {
         var off = Ride(rider:Rider(),source:.bluetooth,mode:.workout,workout:.endurance)
+        off.traffic = TrafficFlow(seed:17)
         var on = off
         on.rider.trafficEnabled = true
         var hidden = on
@@ -63,11 +64,14 @@ final class TrafficTests: XCTestCase {
             on.advance(seconds:1,sample:sample)
             hidden.advance(seconds:1,sample:sample,trafficVisible:false)
             XCTAssertEqual(on.target,off.target)
-            XCTAssertEqual(on.speed,off.speed)
-            XCTAssertEqual(on.distance,off.distance)
+            XCTAssertEqual(hidden.speed,off.speed)
+            XCTAssertEqual(hidden.distance,off.distance)
             XCTAssertEqual(on.watts,off.watts)
         }
         XCTAssertGreaterThan(on.traffic.honks,2)
+        XCTAssertTrue(on.assisted)
+        XCTAssertGreaterThan(on.distance,off.distance)
+        XCTAssertEqual(on.joules,off.joules)
         XCTAssertEqual(off.traffic.honks,0)
         XCTAssertEqual(hidden.traffic.honks,0)
         XCTAssertEqual(on.points.count,off.points.count)
@@ -150,7 +154,7 @@ final class TrafficTests: XCTestCase {
         var pass = TrafficPass(id:1,car:.init(body:.wagon,paint:0xff7813),approach:5.8,returnLane:1.55)
         XCTAssertLessThan(pass.gap,0)
         pass.age = TrafficPass.honkAt
-        XCTAssertLessThan(pass.lane,-1.5)
+        XCTAssertEqual(Drafting.lane - pass.lane,1.5,accuracy:0.001)
         pass.age = 2.7
         XCTAssertGreaterThan(pass.gap,3.3)
         pass.age = 4.5

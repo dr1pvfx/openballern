@@ -86,6 +86,7 @@ final class DesignerSession: ObservableObject {
         sessionID = UUID()
         revision = 0
         nonce = UUID()
+        #if os(macOS)
         let currentNonce = nonce
         guard let port = bridge.port.listen(nonce: currentNonce, handle: { [weak self] name, args in
             guard let self, self.nonce == currentNonce else { return LocalToolPort.failure("Garage closed.") }
@@ -98,6 +99,7 @@ final class DesignerSession: ObservableObject {
         } catch {
             CFMessagePortInvalidate(port)
         }
+        #endif
     }
 
     func stop() {

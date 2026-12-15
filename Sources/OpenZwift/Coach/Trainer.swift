@@ -49,17 +49,23 @@ final class Trainer: ObservableObject {
     private var lastTick = -Double.infinity
     private var next = 30
     private var until = 0.0
+    #if os(macOS)
     private var task: Process?
     private var requestStep = 0
     private var requestTarget: Int?
+    #endif
     private var live = false
 
     nonisolated static var installedCLI: URL? {
+        #if os(macOS)
         let options = [
             "/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex",
             "/Applications/Codex.app/Contents/Resources/codex", "/opt/homebrew/bin/codex", "/usr/local/bin/codex"
         ]
         return options.first(where: { FileManager.default.isExecutableFile(atPath: $0) }).map(URL.init(fileURLWithPath:))
+        #else
+        return nil
+        #endif
     }
 
     init(bridge: TrainerBridge = .init(), executable: URL? = Trainer.installedCLI,
@@ -136,10 +142,12 @@ final class Trainer: ObservableObject {
     }
 
     private func cancelRequest() {
+        #if os(macOS)
         guard let task else { return }
         self.task = nil
         if task.isRunning { task.terminate() }
         if live { status = "Waiting for a cue" }
+        #endif
     }
 
     func suspend() {
@@ -151,7 +159,9 @@ final class Trainer: ObservableObject {
         hint = ""
         status = "Paused"
         lastTick = -.infinity
+        #if os(macOS)
         bridge.clear()
+        #endif
     }
 
     func stop() {
@@ -179,9 +189,11 @@ final class Trainer: ObservableObject {
         if ride.finished { stop(); return }
         if !live { stopPreview() }
         live = true
+        #if os(macOS)
         // A slow CLI reply may describe a previous step, even between
         // one-second mailbox updates. Drop it on a skip or target change.
         if task != nil, requestStep != ride.index || requestTarget != ride.target { cancelRequest() }
+        #endif
         if speechEnabled, speaker != nil, volume > 0, let instruction = workoutVoice.instruction(for:ride) {
             speak(instruction, as:.workout)
         }
@@ -193,6 +205,7 @@ final class Trainer: ObservableObject {
             if spoken == .hint { silence() }
         }
         let frame = CoachFrame(ride: ride, id: id)
+        #if os(macOS)
         do { try bridge.publish(frame) }
         catch { status = "MCP unavailable on this Mac" }
         if let cue = bridge.receive(id: id) {
@@ -206,8 +219,15 @@ final class Trainer: ObservableObject {
         requestStep = ride.index
         requestTarget = frame.targetW
         request(frame)
+        #else
+        guard automatic, frame.elapsed >= next else { return }
+        next = frame.elapsed + minutes * 60
+        status = "On-device coaching"
+        show(frame.localCue, from: "Local coach")
+        #endif
     }
 
+    #if os(macOS)
     private func request(_ frame: CoachFrame) {
         guard let executable, let json = try? JSONEncoder().encode(frame),
               let info = String(data: json, encoding: .utf8) else { fallback(frame); return }
@@ -268,4 +288,6 @@ final class Trainer: ObservableObject {
         status = "Codex unavailable · local cues"
         show(frame.localCue, from: "Local coach")
     }
+    #endif
+
 }

@@ -31,6 +31,7 @@ struct ShiftingCalibrationPane: View {
                 }
                 Button("Done") { session.close(); dismiss() }.buttonStyle(Press(small: true))
             }
+            #if os(macOS)
             HStack(spacing: 14) {
                 Toggle("Enable local MCP access", isOn: Binding(get: { session.mcpReady }, set: {
                     if $0 { session.open() } else { session.disconnectMCP() }
@@ -40,6 +41,7 @@ struct ShiftingCalibrationPane: View {
                      : "Connect Codex or Claude for guided tests, or tune manually below.")
                     .font(.callout).foregroundStyle(Paint.dim)
             }.padding(12).frame(maxWidth: .infinity, alignment: .leading).tile()
+            #endif
             Picker("Fine-tuning", selection: $page) {
                 ForEach(Page.allCases, id: \.self) { Text($0.rawValue).tag($0) }
             }.pickerStyle(.segmented).labelsHidden()

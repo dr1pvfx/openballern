@@ -238,7 +238,7 @@ struct RideAtlas: View {
                 HStack {
                     Text(track.name).fontWeight(.bold).lineLimit(1)
                     Spacer()
-                    Text(String(format:"%.2f km left  ·  %d W",(track.length-game.ride.routeDistance)/1000,game.ride.watts)).digits(14)
+                    Text(String(format:"%.2f km left  ·  %d W",(track.length-game.ride.routeDistance)/1000,game.ride.drivingWatts)).digits(14)
                 }
                 ProfileGraph(distance:game.ride.routeDistance,world:.real(track)).frame(height:36)
             }

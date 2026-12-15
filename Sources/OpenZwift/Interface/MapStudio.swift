@@ -96,7 +96,7 @@ struct MapStudio: View {
                     primaryButton: .default(Text("Send for review")) { share() }, secondaryButton: .cancel())
             }
             return Alert(title: Text("Remove \(chosen.count) local tiles?"),
-                message: Text("All rides on this Mac will lose these local improvements. Shared copies are unaffected."),
+                message: Text("All rides on this device will lose these local improvements. Shared copies are unaffected."),
                 primaryButton: .destructive(Text("Remove")) { remove() }, secondaryButton: .cancel())
         }
     }
@@ -135,14 +135,20 @@ struct MapStudio: View {
             }.frame(maxHeight: .infinity).tile()
             HStack {
                 Button {
+                    #if os(macOS)
                     NSPasteboard.general.clearContents()
                     NSPasteboard.general.setString(text, forType: .string)
-                    message = "Copied the prompt for \(region.ids.count) areas. Your GPX stays on this Mac."
+                    #else
+                    UIPasteboard.general.string = text
+                    #endif
+                    message = "Copied the prompt for \(region.ids.count) areas. Your GPX stays on this device."
                 } label: { Label("Copy prompt", systemImage: "doc.on.doc") }
                     .buttonStyle(Press(small: true))
+                #if os(macOS)
                 Button { saveBuilder(region) } label: { Label("Save builder", systemImage: "folder.badge.plus") }
                     .buttonStyle(Press(small: true))
                     .help("Save the prompt, tile numbers and optional Python builder in a new folder for your assistant.")
+                #endif
                 Spacer()
                 Button { pick(region) } label: { Label("Import tiles", systemImage: "square.and.arrow.down") }
                     .buttonStyle(Press(small: true))
@@ -174,7 +180,11 @@ struct MapStudio: View {
                                     Text(record.credit).foregroundStyle(Paint.dim).textSelection(.enabled)
                                         .fixedSize(horizontal: false, vertical: true)
                                 }.frame(maxWidth: .infinity, alignment: .leading)
-                            }.toggleStyle(.checkbox).padding(8).tile(selected.contains(record.id))
+                            }
+                            #if os(macOS)
+                            .toggleStyle(.checkbox)
+                            #endif
+                            .padding(8).tile(selected.contains(record.id))
                         }
                     }
                 }
@@ -196,6 +206,7 @@ struct MapStudio: View {
         dismiss()
     }
 
+    #if os(macOS)
     private func saveBuilder(_ region: MapRegion) {
         let panel = NSOpenPanel()
         panel.canChooseDirectories = true
@@ -211,6 +222,7 @@ struct MapStudio: View {
         } catch { message = error.localizedDescription }
     }
 
+    #endif
     private func refresh(_ area: MapRegion, style current: MapStyle) async {
         let list = await MapLibrary.shared.records(in: area, style: current)
         guard !Task.isCancelled, style == current else { return }
@@ -219,6 +231,7 @@ struct MapStudio: View {
     }
 
     private func pick(_ area: MapRegion) {
+        #if os(macOS)
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [.json]
         panel.canChooseDirectories = false
@@ -226,7 +239,13 @@ struct MapStudio: View {
         panel.prompt = "Import tiles"
         panel.message = "Select up to 128 \(style.title) JSON tiles. Existing local tiles of this style in the same areas will be replaced."
         guard panel.runModal() == .OK else { return }
-        let files = panel.urls
+        install(panel.urls, area: area)
+        #else
+        iPadFiles.pick([.json], multiple: true) { install($0, area: area) }
+        #endif
+    }
+
+    private func install(_ files: [URL], area: MapRegion) {
         message = "Checking map tiles…"
         work = Task {
             defer { work = nil }

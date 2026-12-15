@@ -12,7 +12,7 @@ final class FreehubSoundTests: XCTestCase {
             var ticks = [Int]()
             for frame in 0..<(samplesPerTurn + 8) {
                 let value = sound.sample(voice: hub, revolutionsPerSecond: 0.4)
-                // Skip each impact's secondary tap and resonance.
+                // Skip the remainder of each recorded contact.
                 if abs(value) > 0.01 && frame - (ticks.last ?? -1000) > 300 {
                     ticks.append(frame)
                 }
@@ -40,6 +40,32 @@ final class FreehubSoundTests: XCTestCase {
         let ring = (0..<4000).map { _ in sound.sample(voice: .stock, revolutionsPerSecond: 0) }
         XCTAssertTrue(ring.prefix(120).contains { abs($0) > 0.01 })
         XCTAssertTrue(ring.suffix(1000).allSatisfy { $0 == 0 })
+    }
+
+    func testRecordedContactsVaryButKeepTheirPitchAsTheWheelSpeedsUp() {
+        // At these speeds each contact has time to decay before the next.
+        // Match whole waveforms to catch pitch-shifting an audio loop.
+        func clicks(period: Int) -> [[Float]] {
+            var sound = FreehubSound(sampleRate: 48000)
+            let speed = 48000.0 / Double(period * HubVoice.stock.engagements)
+            let samples = (0..<(period * 9)).map { _ in
+                sound.sample(voice: .stock, revolutionsPerSecond: speed)
+            }
+            return (1...8).map { hit in
+                let start = hit * period - 1
+                return Array(samples[start..<(start + 800)])
+            }
+        }
+        let slow = clicks(period: 2000)
+        let fast = clicks(period: 1000)
+        for (a, b) in zip(slow, fast) {
+            XCTAssertTrue(zip(a, b).allSatisfy { abs($0 - $1) < 0.0001 })
+            XCTAssertTrue(a.suffix(24).allSatisfy { $0 == 0 })
+        }
+        for (a, b) in zip(slow, slow.dropFirst()) {
+            let difference = zip(a, b).reduce(0.0) { $0 + Double(abs($1.0 - $1.1)) }
+            XCTAssertGreaterThan(difference, 1)
+        }
     }
 
     func testCruisingLevelsAndDistinctTimbres() throws {

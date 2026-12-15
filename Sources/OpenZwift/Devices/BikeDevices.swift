@@ -339,6 +339,14 @@ final class BikeDevices: NSObject, ObservableObject {
         updateControl()
     }
 
+    #if os(iOS)
+    func interruptControl() {
+        stopScan()
+        shiftingTest?.stop("Test stopped while the app was inactive.")
+        if controlling || requestingControl { releaseControl() }
+    }
+    #endif
+
     func stop() { releaseControl() }
 
     func releaseControl() {

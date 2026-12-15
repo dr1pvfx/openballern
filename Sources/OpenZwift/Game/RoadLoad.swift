@@ -24,7 +24,7 @@ struct RoadLoad {
     private let dragFactor, windbreakFactor, rearwardDragFactor, alongWind, otherWindSquared: Double
 
     init(mass: Double, rotatingMass: Double, grade: Double, cda: Double, crr: Double,
-         air: RoadAir, drafting: Bool = false, windbreakCda: Double = 0, noveltyCda: Double = 0) {
+         air: RoadAir, draftReduction: Double = 0, windbreakCda: Double = 0, noveltyCda: Double = 0) {
         self.air = air
         let slope = grade / 100
         let cosine = 1 / hypot(1, slope)
@@ -36,12 +36,16 @@ struct RoadLoad {
         // Limit the wheel force only at launch and very low speed, where
         // P/v is singular. Scale with available normal load and conditions.
         traction = normal * (air.wetCrr > 0 ? 0.35 : 0.5)
-        dragFactor = 0.5 * air.density * cda * (drafting ? 0.78 : 1)
+        dragFactor = 0.5 * air.density * cda * (1 - min(1, max(0, draftReduction)))
         windbreakFactor = 0.5 * air.density * windbreakCda
         rearwardDragFactor = windbreakFactor + 0.5 * air.density * noveltyCda
         alongWind = air.head * cosine
         let vertical = alongWind * slope
         otherWindSquared = air.cross*air.cross + vertical*vertical
+    }
+
+    func effectiveCdA(at speed: Double) -> Double {
+        2 * (dragFactor + (speed + alongWind > 0 ? rearwardDragFactor : 0)) / air.density
     }
 
     func drag(at speed: Double) -> Double {

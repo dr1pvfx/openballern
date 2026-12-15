@@ -28,7 +28,11 @@ struct VoiceSettings: View {
                 }
             }.disabled(!voice.preferences.enabled)
             HStack(spacing: 10) {
+                #if os(macOS)
                 Text("K").digits(17).frame(width: 31, height: 31).tile(true)
+                #else
+                Image(systemName: "mic.fill").frame(width: 40, height: 40).tile(true)
+                #endif
                 VStack(alignment: .leading, spacing: 3) {
                     Text("Hold to talk · Release to mute").fontWeight(.bold)
                     Text("Click v2  A    /    Click v1  + and − together")
@@ -60,7 +64,11 @@ struct VoiceStatus: View {
         case .ready:
             if voice.broadcasting { return voice.cameraLive ? "Mic and camera live" : "Mic live" }
             if voice.pressed { return "Opening mic…" }
+            #if os(macOS)
             return voice.preferences.shareCamera ? "Hold K · Mic + camera" : "Hold K to talk"
+            #else
+            return voice.preferences.shareCamera ? "Hold mic for voice and video" : "Hold mic to talk"
+            #endif
         }
     }
 

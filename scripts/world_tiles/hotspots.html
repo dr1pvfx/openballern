@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Openballern · Ride atlas</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#e9f0e9;background:#101c1e;font:15px -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+button,a,select{cursor:pointer;color:inherit;font:inherit}button,select{border:0;background:#233639;border-radius:8px;padding:8px 12px}
+a{text-decoration:none}a:hover,button:hover{color:#d8ff80}button:focus-visible,a:focus-visible{outline:2px solid #fff}
+header,footer,.row{display:flex;align-items:center;justify-content:space-between;gap:12px}
+header,footer{padding:18px 3vw}header{border-bottom:1px solid #304244}header strong{font-size:20px;letter-spacing:-.7px}b{color:#cdff78}
+small,.meta,footer{color:#9cb7b5;font-size:12px}small{font:600 11px ui-monospace,monospace;text-transform:uppercase;letter-spacing:1.6px}
+main{max-width:1550px;margin:auto;padding:20px 3vw 0;display:grid;grid-template-columns:minmax(265px,28%) 1fr;gap:20px}
+aside,article,.map{border:1px solid #2e4245;background:#162629;border-radius:16px;overflow:hidden}
+aside{display:flex;flex-direction:column;contain:size}aside .row{padding:15px}#list{height:0;flex:1;overflow:auto;padding:0 8px 8px}
+#list button{display:flex;text-align:left;align-items:center;width:100%;margin-bottom:3px;gap:11px;padding:11px 9px;background:transparent}
+#list button[aria-pressed=true]{background:#2c4341;color:#d4fc87}#list button:hover{background:#24393b}
+#list span{font-size:14px;font-weight:600;line-height:1.3}#list i{display:block;color:#a6c0bd;font-size:12px;margin-top:3px;font-weight:400;font-style:normal}
+#list svg{flex-shrink:0;width:46px;height:38px}#list em{white-space:nowrap;color:#96b9b2;font:11px ui-monospace,monospace;margin-left:auto}
+.map{position:relative;background:radial-gradient(ellipse at 58% 34%,#1d3d40,#122629);margin-bottom:16px}
+#globe{width:100%;display:block;aspect-ratio:2.38;min-height:260px}.tools{position:absolute;top:12px;right:12px;display:flex;gap:5px}
+.tools{flex-wrap:wrap;justify-content:end;max-width:95%}.tools button{font-size:12px;background:#0d2226c9;border:1px solid #456063}.tools [aria-pressed=true]{color:#ceff78}
+#land{fill:#355859;stroke:#517373;stroke-width:.7}.pin{cursor:pointer;stroke:#112627;stroke-width:2;fill:#9eead9}
+.course{fill:none;stroke:#92dad2;stroke-width:4;stroke-linecap:round;stroke-linejoin:round;cursor:pointer}
+.course.active{stroke:#d5ff78;stroke-width:6}.course:hover{stroke:white}
+.place{fill:#e2f6f1;stroke:#13292b;stroke-width:4px;paint-order:stroke;font-size:17px;font-weight:600;pointer-events:none}
+.pin:hover,.pin:focus,.pin.selected{fill:#ceff78;stroke:#fff;outline:0}
+article{display:grid;grid-template-columns:1fr 33%;padding:22px;gap:16px}
+h1{font-size:clamp(23px,2.4vw,36px);line-height:1.07;letter-spacing:-1px;margin:9px 0}
+#note{color:#acc4bf;font-size:14px;margin:0}#trace{width:100%;height:130px}#numbers{margin:18px 0;font-weight:600;font-variant-numeric:tabular-nums}
+nav{display:flex;gap:9px;flex-wrap:wrap}nav a{font-size:14px;display:inline-block;padding:11px 16px;border:1px solid #496161;border-radius:9px}
+#fly{color:#152720;background:#ceff78;font-weight:700;border-color:#ceff78}#fly:hover{background:#e2ffac}
+#profile{width:100%;height:62px;display:block;margin:6px 0}.meta{line-height:1.6}footer{flex-wrap:wrap}footer a{text-decoration:underline}
+@media(max-width:850px){main{grid-template-columns:1fr}aside{height:262px;order:2;contain:none}article{padding:16px;grid-template-columns:1fr 27%}header{flex-wrap:wrap}#trace{height:82px}.tools{top:5px;right:5px}#globe{min-height:225px}}
+</style>
+<header><strong><b>openballern</b> &nbsp; / &nbsp; Ride atlas</strong><small id="totals"></small></header>
+<main><aside><div class="row"><small>Courses</small><select aria-label="Filter routes" id="filter"><option value="">All terrain</option></select></div><div id="list"></div></aside>
+<section><div class="map"><svg id="globe" viewBox="0 0 1000 420" aria-label="Route locations">
+<g id="grid" stroke="#83afaa" stroke-opacity=".13"></g><path id="land"/><g id="pins"></g></svg>
+<div class="tools"><button id="world">World</button><button id="europe">Europe</button></div></div>
+<article><div><small id="type"></small><h1 id="title"></h1><p id="note"></p><div id="numbers"></div>
+<nav><a id="fly">Explore in 3D &nbsp; ↗</a><a id="gpx" download>Get GPX ↓</a></nav></div>
+<div><svg id="trace" viewBox="0 0 200 118"></svg><svg id="profile" viewBox="0 0 220 65" preserveAspectRatio="none"></svg><div class="meta" id="height"></div></div>
+</article></section></main>
+<footer><span>Virtual courses · Estimated terrain · <a href="Credits.txt">Sources</a></span><span>© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a> · <a href="https://www.openstreetmap.org/fixthemap">Fix the map</a></span></footer>
+<script type="application/json" id="data">__DATA__</script>
+<script>
+const $=id=>document.getElementById(id)
+const {land,entries,tiles,regions}=JSON.parse($('data').textContent)
+const km=r=>(r.line.at(-1)[3]/1000).toFixed(1)+' km'
+const path=pts=>'M'+pts.map(([x,y])=>x.toFixed(2)+','+y.toFixed(2)).join('L')
+let selected=entries[0], europe=false, region=null
+function shape(r){
+ const a=r.line.map(([x,y])=>[x*Math.cos(r.line[0][1]*Math.PI/180),-y])
+ const xs=a.map(p=>p[0]),ys=a.map(p=>p[1])
+ const cx=(Math.min(...xs)+Math.max(...xs))/2,cy=(Math.min(...ys)+Math.max(...ys))/2
+ const s=Math.min(180/(Math.max(...xs)-Math.min(...xs)||1e-8),98/(Math.max(...ys)-Math.min(...ys)||1e-8))
+ const line=a.map(([x,y])=>[100+(x-cx)*s,59+(y-cy)*s])
+ return '<path d="'+path(line)+'" stroke="currentColor" stroke-width="3" stroke-linejoin="round" fill="none"/><circle cx="'+line[0][0]+'" cy="'+line[0][1]+'" r="6" fill="#ffb675"/>'
+}
+function svg(tag,attrs,text){
+ const node=document.createElementNS('http://www.w3.org/2000/svg',tag)
+ for(const [key,value] of Object.entries(attrs))node.setAttribute(key,value)
+ if(text)node.textContent=text
+ return node
+}
+function drawRegion(){
+ const group=$('pins')
+ const courses=region.courses.map(name=>entries.find(r=>r.name===name))
+ const points=courses.flatMap(r=>r.line)
+ const xs=points.map(p=>p[0]),ys=points.map(p=>p[1])
+ const west=Math.min(...xs), east=Math.max(...xs), south=Math.min(...ys), north=Math.max(...ys)
+ const cx=(west+east)/2,cy=(north+south)/2,ratio=Math.cos(cy*Math.PI/180)
+ const scale=Math.min(650/Math.max(.0001,(east-west)*ratio),342/Math.max(.0001,north-south))
+ const project=([x,y])=>[500+(x-cx)*ratio*scale,220+(cy-y)*scale]
+ $('land').setAttribute('d',region.land.map(r=>path(r.map(project))+'Z').join(''))
+ const visible=courses.filter(r=>!$('filter').value||r.category===$('filter').value)
+ for(const r of visible.filter(r=>r!==selected).concat(selected)){
+  const trace=svg('path',{d:path(r.line.map(project)),class:'course'+(r===selected?' active':'')})
+  trace.append(svg('title',{},r.name))
+  trace.onclick=()=>choose(r,true)
+  group.append(trace)
+ }
+ for(const place of region.places||[]){
+  const [x,y]=project(place),sign=place[3]==='left'?-1:1
+  const labelX=sign<0?Math.min(x-22,333):Math.max(x+22,667)
+  group.append(svg('line',{x1:x,y1:y,x2:labelX,y2:y,stroke:'#b1d5ce','stroke-opacity':.6}),
+    svg('circle',{cx:x,cy:y,r:3,fill:'white'}),
+    svg('text',{x:labelX+sign*7,y:y+5,class:'place','text-anchor':sign<0?'end':'start'},place[2]))
+ }
+ const [x,y]=project(selected.line[0])
+ group.append(svg('circle',{cx:x,cy:y,r:6,fill:'#ffb675',stroke:'#18292d','stroke-width':2}))
+}
+function draw(){
+ const project=([x,y])=>europe?[440+(x-5)*22,220+(46-y)*27]:[500+x*2.7,218-y*2.52]
+ $('world').setAttribute('aria-pressed',!europe&&!region)
+ for(const btn of document.querySelectorAll('.tools button[data-region]'))
+  btn.setAttribute('aria-pressed',region?.name===btn.dataset.region)
+ $('europe').setAttribute('aria-pressed',europe)
+ $('pins').replaceChildren()
+ if(region)return drawRegion()
+ $('land').setAttribute('d',land.map(r=>path(r.map(project))+'Z').join(''))
+ const visible=entries.filter(r=>!$('filter').value||r.category===$('filter').value)
+ for(const r of visible.filter(r=>r!==selected).concat(selected)){
+  const [x,y]=project(r.line[0])
+  if(x<0||x>1000||y<0||y>420)continue
+  const p=document.createElementNS('http://www.w3.org/2000/svg','circle')
+  for(const [k,v] of Object.entries({cx:x,cy:y,r:r===selected?10:7,tabindex:0,role:'button','aria-label':r.name,class:r===selected?'pin selected':'pin'}))p.setAttribute(k,v)
+  const title=document.createElementNS(p.namespaceURI,'title');title.textContent=r.name;p.append(title)
+  p.onclick=()=>{
+   const area=regions.find(item=>item.courses.includes(r.name))
+   if(area)switchMap(area)
+   choose(r,true)
+  }
+  p.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();p.onclick()}}
+  $('pins').append(p)
+  if(r===selected){
+   const label=document.createElementNS(p.namespaceURI,'text')
+   label.setAttribute('x',x>750?x-15:x+15)
+   label.setAttribute('y',y+5)
+   label.setAttribute('style','paint-order:stroke;stroke:#122629;stroke-width:4px;fill:#d7ff89;font-weight:650;font-size:16px;pointer-events:none')
+   label.setAttribute('text-anchor',x>750?'end':'start')
+   label.textContent=r.name
+   $('pins').append(label)
+  }
+ }
+}
+function choose(r,scroll=false){
+ selected=r
+ const [x,y]=r.line[0]
+ if(europe&&(x< -14||x>29||y<39||y>54))europe=false
+ const h=r.line.map(p=>p[2]),low=Math.min(...h),high=Math.max(...h)
+ $('title').textContent=r.name
+ $('type').textContent=r.category+'  /  '+r.country
+ $('note').textContent=r.note
+ $('numbers').textContent=km(r)+'　·　'+Math.round(high)+' m peak　·　'+r.tiles+' tiles'
+ $('trace').innerHTML=shape(r)
+ const profile=r.line.map(p=>[p[3]/r.line.at(-1)[3]*220,58-(p[2]-low)/Math.max(1,high-low)*51])
+ $('profile').innerHTML='<path d="'+path(profile)+'L220 65H0Z" fill="#2f5349"/><path d="'+path(profile)+'" stroke="#caff78" stroke-width="2" fill="none"/>'
+ $('height').textContent='Elevation  '+Math.round(low)+' – '+Math.round(high)+' m'
+ $('fly').href='Fly/'+r.path+'.html'
+ $('gpx').href='Routes/'+r.path+'.gpx'
+ for(const el of $('list').children){
+  el.setAttribute('aria-pressed',el.route===r)
+  if(scroll&&el.route===r)el.scrollIntoView({block:'nearest'})
+ }
+ draw()
+}
+function list(keep=false){
+ $('list').replaceChildren()
+ const collection=region?region.courses.map(name=>entries.find(r=>r.name===name)):entries
+ for(const r of collection){
+  if($('filter').value&&r.category!==$('filter').value)continue
+  const b=document.createElement('button')
+  b.innerHTML='<svg viewBox="0 0 200 118" aria-hidden="true">'+shape(r)+'</svg><span></span><em></em>'
+  b.querySelector('span').textContent=r.name
+  const country=document.createElement('i');country.textContent=r.country;b.querySelector('span').append(country)
+  b.querySelector('em').textContent=km(r)
+  b.route=r;b.onclick=()=>choose(r);$('list').append(b)
+ }
+ const active=keep&&Array.from($('list').children).find(b=>b.route===selected)
+ choose(active?selected:$('list').firstChild.route)
+ if(active)$('list').scrollTop=active.offsetTop-$('list').firstChild.offsetTop
+}
+function switchMap(next,zoom=false){
+ const changed=region!==next
+ region=next
+ europe=zoom
+ if(changed||!$('list').children.length){
+  const collection=region?entries.filter(r=>region.courses.includes(r.name)):entries
+  $('filter').replaceChildren(new Option('All terrain',''))
+  for(const category of new Set(collection.map(r=>r.category)))$('filter').add(new Option(category,category))
+  list(!region&&!zoom)
+ }else draw()
+}
+$('filter').onchange=()=>list()
+$('world').onclick=()=>switchMap(null)
+$('europe').onclick=()=>switchMap(null,true)
+for(const item of regions){
+ const button=document.createElement('button')
+ button.textContent=button.dataset.region=item.name
+ button.onclick=()=>switchMap(item)
+ document.querySelector('.tools').append(button)
+}
+$('totals').textContent=entries.length+' routes  /  '+Math.round(entries.reduce((n,r)=>n+r.line.at(-1)[3],0)/1000)+' km  /  '+tiles+' tiles'
+for(let x=0;x<=1000;x+=50)$('grid').innerHTML+='<path d="M'+x+' 0V420 M0 '+x+'H1000"/>'
+switchMap(regions.find(r=>encodeURIComponent(r.name)===location.hash.slice(1))||null)
+</script></html>

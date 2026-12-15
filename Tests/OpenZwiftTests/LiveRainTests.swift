@@ -34,7 +34,7 @@ final class LiveRainTests: XCTestCase {
             let normal = 85.0 * 9.80665
             XCTAssertEqual(road.rolling-road.wetRolling,normal*0.004,accuracy:1e-8)
             XCTAssertEqual(road.wetRolling,normal*road.air.wetCrr,accuracy:1e-8)
-            XCTAssertEqual(ride.roadLoad(at:0,drafting:true).rolling,road.rolling,accuracy:1e-8)
+            XCTAssertEqual(ride.roadLoad(at:0,draftReduction:0.22).rolling,road.rolling,accuracy:1e-8)
             ride.weather = nil
             XCTAssertEqual(ride.roadLoad(at:0).wetRolling,0)
         }

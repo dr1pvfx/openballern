@@ -56,6 +56,7 @@ struct SpeedSetup: View {
 
     var body: some View {
         let base = automatic
+        let preview = RideSetupPreview(game.library.rider, source: game.source, settings: draft.settings)
         VStack(spacing:12) {
             HStack(spacing:12) {
                 Image(systemName:"speedometer").font(.title2).foregroundStyle(Paint.mint)
@@ -64,6 +65,7 @@ struct SpeedSetup: View {
                     .font(.system(size:13,weight:.medium)).lineLimit(1).foregroundStyle(Paint.dim)
                 Spacer()
                 Button("Defaults") { draft = SpeedDraft() }.buttonStyle(Press(small:true))
+                    .help("Reset position, road, meter and measurements. Save to apply the defaults.")
                 Button("Save settings") {
                     let settings = draft.settings
                     guard settings.valid else { return }
@@ -71,27 +73,12 @@ struct SpeedSetup: View {
                         game.panel = .setup
                     }
                 }.buttonStyle(Press(accent:true,small:true)).disabled(draft.message != nil)
+                    .help("Apply these settings to the next ride for this rider.")
             }
             HStack(spacing:16) {
-                VStack(alignment:.leading,spacing:10) {
-                    choices("RIDING POSITION",selection:$draft.position,values:SpeedSettings.Position.allCases)
-                    HStack(spacing:12) {
-                        choices("ROAD SURFACE",selection:$draft.surface,values:RoadSurface.allCases)
-                        choices("BLUETOOTH POWER",selection:$draft.meter,values:SpeedSettings.PowerMeter.allCases)
-                    }
-                    Divider()
-                    Text("CALIBRATION  /  OPTIONAL").captionStyle()
-                    HStack(spacing:10) {
-                        entry("Loaded bike · kg",String(format:"%.2f",base.bikeKg),$draft.bike)
-                        entry("Drag · CdA m²",String(format:"%.3f",base.cda),$draft.area)
-                        entry("Rolling · Crr",String(format:"%.4f",base.crr),$draft.rolling)
-                    }
-                    Text(draft.message ?? "Leave CdA blank to use your riding position and body proportions. Measured values override estimates for all bikes on this profile.")
-                        .font(.system(size:12)).lineSpacing(2).fixedSize(horizontal:false,vertical:true)
-                        .foregroundStyle(draft.message == nil ? Paint.dim : Paint.gold)
-                }.padding(15).frame(width:444,alignment:.topLeading).frame(maxHeight:.infinity).tile()
-                if draft.message == nil {
-                    forecast
+                SpeedControls(draft: $draft, preview: preview, automatic: base)
+                if let preview {
+                    forecast(preview.model)
                 } else {
                     Label("Check your calibration values",systemImage:"exclamationmark.triangle")
                         .foregroundStyle(Paint.gold).frame(maxWidth:.infinity,maxHeight:.infinity).tile()
@@ -100,33 +87,11 @@ struct SpeedSetup: View {
         }.frame(width:780,height:365)
     }
 
-    private func choices<T>(_ title:String, selection:Binding<T>, values:[T]) -> some View
-    where T: RawRepresentable & Hashable, T.RawValue == String {
-        VStack(alignment:.leading,spacing:6) {
-            Text(title).captionStyle()
-            Picker(title,selection:selection) {
-                ForEach(values,id:\.self) { item in
-                    Text(item.rawValue.prefix(1).uppercased() + item.rawValue.dropFirst()).tag(item)
-                }
-            }.labelsHidden().pickerStyle(.segmented)
-        }
-    }
-
-    private func entry(_ title:String, _ estimate:String, _ value:Binding<String>) -> some View {
-        VStack(alignment:.leading,spacing:5) {
-            Text(title).font(.system(size:12,weight:.semibold)).foregroundStyle(Paint.dim)
-            TextField(estimate,text:value).fieldStyle().accessibilityLabel(title)
-        }
-    }
-
-    private var forecast: some View {
-        var rider = game.library.rider
-        rider.speedSettings = draft.settings
-        let model = SpeedModel(rider:rider,source:.bluetooth)
-        let hubLabel = "KICKR watts are measured after the chain." +
-            (game.allowsDemoRides ? " Demo uses pedal power." : "")
+    private func forecast(_ model: SpeedModel) -> some View {
+        let meter = game.source == .demo ? "Demo · pedals" : model.meter.rawValue
         let rows: [(String,Double,Color)] = [("−5%",-5,.cyan),("Flat",0,Paint.mint),("+5%",5,Paint.orange),("+10%",10,Paint.pink)]
-        let speeds = rows.map { model.steadySpeed(watts:watts,grade:$0.1)*3.6 }
+        let flat = model.steadySpeed(watts: watts, grade: 0)
+        let speeds = rows.map { ($0.1 == 0 ? flat : model.steadySpeed(watts: watts, grade: $0.1)) * 3.6 }
         return VStack(alignment:.leading,spacing:10) {
             HStack {
                 Text("STEADY SPEED").captionStyle()
@@ -134,6 +99,7 @@ struct SpeedSetup: View {
                 Text("\(Int(watts)) W").digits(22).foregroundStyle(Paint.mint)
             }
             Slider(value:$watts,in:50...800,step:5).tint(Paint.mint).accessibilityLabel("Preview power in watts")
+                .help("Compare solo speeds at a constant power. This slider leaves your trainer and workout targets unchanged.")
             ForEach(rows.indices,id:\.self) { i in
                 HStack(spacing:8) {
                     Text(rows[i].0).digits(13).frame(width:42,alignment:.leading)
@@ -146,13 +112,26 @@ struct SpeedSetup: View {
                 }
             }
             Divider()
-            Text(String(format:"%.2f kg  ·  %@  ·  CdA %.3f m²",model.mass,model.position.rawValue,model.cda))
+            HStack {
+                Text(meter).font(.system(size: 13, weight: .semibold))
+                Spacer()
+                Text(String(format: "%.1f W at wheel", watts * model.efficiency)).digits(14)
+            }
+            Text(model.meter == .hub ? "Power is measured after the chain." :
+                    String(format: "%.1f%% drivetrain loss from pedals to wheel.", 100 * (1 - model.efficiency)))
+                .font(.system(size: 12)).foregroundStyle(Paint.dim)
+            let road = model.load(grade: 0)
+            HStack {
+                Text("Flat").foregroundStyle(Paint.dim)
+                Spacer()
+                Text(String(format: "%.1f W air  ·  %.1f W rolling", road.drag(at: flat) * flat,
+                            (road.rolling + road.bearings(at: flat)) * flat))
+                    .monospacedDigit()
+            }.font(.system(size: 12, weight: .semibold))
+                .help("At steady speed on the flat, wheel power balances air drag, tyre resistance and bearing friction.")
+            Text("Solo · Dry road · Calm air · Sea level").captionStyle()
                 .lineLimit(1).minimumScaleFactor(0.85)
-                .font(.system(size:14,weight:.bold))
-            Text(model.meter == .hub ? hubLabel :
-                    String(format:"Pedal power includes %.1f%% drivetrain loss.",100*(1-model.efficiency)))
-                .font(.system(size:12)).foregroundStyle(Paint.dim).fixedSize(horizontal:false,vertical:true)
-            Text("Dry road · sea level · calm air").captionStyle()
+                .help("Steady speeds exclude drafting, braking, weather and virtual power bonuses.")
         }.padding(15).frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topLeading).tile()
     }
 }
@@ -163,9 +142,9 @@ struct SpeedBreakdown: View {
     let ride: Ride
     var body: some View {
         let model = ride.physics
-        let road = ride.roadLoad(at:ride.routeDistance,drafting:ride.assistance == .draft)
+        let road = ride.roadLoad(at:ride.routeDistance,draftReduction:ride.dragReduction)
         let speed = ride.speed
-        let wheel = Double(ride.watts) * model.efficiency
+        let wheel = Double(ride.drivingWatts) * model.efficiency
         let windbreak = road.windbreakWatts(at: speed)
         let balance = min(wheel,speed*road.traction) - road.total(at:speed)*speed - ride.brakeWatts
         VStack(alignment:.leading,spacing:10) {
@@ -191,9 +170,9 @@ struct SpeedBreakdown: View {
                 Text(String(format:"Stay together · solo %.1f km/h",ride.unassistedSpeed*3.6)).foregroundStyle(Paint.gold)
             } else {
                 row("Net power",balance)
-                if ride.assistance == .draft { Text("Drafting · 22% drag reduction").foregroundStyle(Paint.mint) }
+                if ride.assistance == .draft { Text("Drafting · \(ride.draftPercent)% drag reduction").foregroundStyle(Paint.mint) }
             }
-            Text(String(format:"CdA %.3f m²  ·  Crr %.4f  ·  %.3f kg/m³",model.cda,model.crr+road.air.wetCrr,road.air.density))
+            Text(String(format:"CdA 3s %.3f m²  ·  Crr %.4f  ·  %.3f kg/m³",ride.cda3s,model.crr+road.air.wetCrr,road.air.density))
                 .font(.system(size:12)).foregroundStyle(Paint.dim)
             if ride.weather != nil {
                 Text(String(format:"At rider height · %.1f km/h %@ · %.1f km/h crosswind",

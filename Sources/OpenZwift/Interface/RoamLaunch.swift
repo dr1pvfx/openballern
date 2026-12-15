@@ -158,7 +158,11 @@ struct RoamControlsGuide: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
+            #if os(macOS)
             Label("← → or A / D steer    ·    X brakes    ·    ↑ ↓ shift", systemImage: "keyboard")
+            #else
+            Label("Hold the arrows to steer and the hand to brake.", systemImage: "hand.tap")
+            #endif
             Label {
                 Text(controls.controllerName.map { $0 + "  ·  Stick / D-pad  ·  Trigger brakes" }
                      ?? "Gamepad  ·  Left stick or D-pad  ·  Trigger brakes")

@@ -60,6 +60,13 @@ final class RideSceneView: MTKView, MTKViewDelegate {
             needsDisplay = true
         }
     }
+    var parked: ParkedTraffic? {
+        didSet {
+            guard parked != oldValue else { return }
+            frameState.parked = parked
+            needsDisplay = true
+        }
+    }
     var pack: [PackPose] = [] {
         didSet {
             guard oldValue != pack else { return }
@@ -102,6 +109,7 @@ final class RideSceneView: MTKView, MTKViewDelegate {
         equipped = kit
         frameState.model = kit.model
         frameState.cosmetics = BikeCosmetics(kit: kit)
+        frameState.ashTap = bikeOnly ? nil : AshTap(kit)
         frameState.body = body
         frameState.bikeOnly = bikeOnly
         renderer?.setKit(kit, bikeOnly: bikeOnly, body: body)
@@ -159,7 +167,24 @@ final class RideSceneView: MTKView, MTKViewDelegate {
         }
     }
 
-    init(frame: NSRect) {
+    #if os(iOS)
+    private var needsDisplay: Bool {
+        get { layer.needsDisplay() }
+        set { if newValue { setNeedsDisplay() } }
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        // Bound color/depth bandwidth on Retina displays. SwiftUI stays native.
+        let longest = max(bounds.width, bounds.height)
+        guard longest > 0 else { return }
+        let scale = min(contentScaleFactor, 1600 / longest)
+        let size = CGSize(width: (bounds.width * scale).rounded(), height: (bounds.height * scale).rounded())
+        if size != drawableSize { drawableSize = size }
+    }
+    #endif
+
+    init(frame: CGRect) {
         let gpu = MTLCreateSystemDefaultDevice()
         super.init(frame: frame, device: gpu)
         isPaused = true
@@ -168,7 +193,13 @@ final class RideSceneView: MTKView, MTKViewDelegate {
         colorPixelFormat = .bgra8Unorm
         depthStencilPixelFormat = .depth32Float
         clearDepth = 0
+        #if os(macOS)
         sampleCount = gpu.supportsTextureSampleCount(4) ? 4 : 1
+        #else
+        autoResizeDrawable = false
+        sampleCount = 1
+        preferredFramesPerSecond = 30
+        #endif
         do {
             renderer = try RideRenderer(gpu: gpu, samples: sampleCount)
             delegate = self
@@ -179,9 +210,17 @@ final class RideSceneView: MTKView, MTKViewDelegate {
     required init(coder: NSCoder) { fatalError() }
 
     private func showError(_ message: String) {
+        #if os(macOS)
         let label = NSTextField(wrappingLabelWithString: message)
         label.frame = bounds.insetBy(dx: 30,dy: 30)
         label.autoresizingMask = [.width,.height]
+        #else
+        let label = UILabel(frame: bounds.insetBy(dx: 30, dy: 30))
+        label.text = message
+        label.numberOfLines = 0
+        label.textColor = .white
+        label.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        #endif
         addSubview(label)
     }
 
@@ -224,8 +263,12 @@ final class RideSceneView: MTKView, MTKViewDelegate {
 
     /// Synchronous offscreen frame, for previews and deterministic visual checks.
     func snapshot() -> NSImage {
+        #if os(macOS)
         guard let image = renderer?.snapshot(frameState, size: bounds.size) else { return NSImage(size: bounds.size) }
         return image
+        #else
+        return renderer?.snapshot(frameState, size: bounds.size) ?? UIImage()
+        #endif
     }
 }
 
@@ -262,9 +305,11 @@ private struct RideCamera {
     var world: RideWorld = .azure
     var pack = [PackPose]()
     var traffic: TrafficPass?
+    var parked: ParkedTraffic?
     var green = false
     var model: ClubBike = .terraRace
     var cosmetics = BikeCosmetics()
+    var ashTap: AshTap?
     var body = RiderBody.standard
     var studioPhase: Float = 1.84
     var coastAngle: Float = 0
@@ -301,13 +346,13 @@ private struct RideCamera {
         let crank = Float(ghost.phase.truncatingRemainder(dividingBy: 2 * .pi))
         let roll = Float((ghost.distance / Double(model.fit.wheelRadius)).truncatingRemainder(dividingBy: 2 * .pi))
         return Array(repeating: matrix_identity_float4x4, count: 4)
-            + Cyclist.skeleton(bike, phase: crank, roll: roll, activity: min(1.6,max(0,Float(ghost.cadence)/90)), model: model, body: body)
+            + Cyclist.skeleton(bike, phase: crank, roll: roll, activity: min(1.6,max(0,Float(ghost.cadence)/90)), model: model, body: body, ashTap: ashTap)
     }
 
     private func showroom(_ aspect: Float) -> (SceneFrame, [simd_float4x4]) {
         let bike = spin(-azimuth,up) * pose(south*0.045)
         let roll = PedalPreview.roll(phase:studioPhase, model:model) + coastAngle
-        let skeleton = Cyclist.skeleton(bike, phase:studioPhase, roll:roll, activity:bikeOnly ? 0 : 0.67, model:model, body:body, time:time)
+        let skeleton = Cyclist.skeleton(bike, phase:studioPhase, roll:roll, activity:bikeOnly ? 0 : 0.67, model:model, body:body, time:time, ashTap:ashTap)
         let shot = focus.shot(bikeOnly:bikeOnly, fit:model.fit, skeleton:skeleton, angle:azimuth, cosmetics:cosmetics)
         let eye = shot.target + V3(0,sin(shot.pitch),cos(shot.pitch))*StudioFocus.eyeDistance
         let look = normalize(shot.target-eye)
@@ -323,7 +368,7 @@ private struct RideCamera {
                                             .init(0,0,0.13,0), .init(0,0,0.5,1))
         let frame = SceneFrame(projection: projection * view, light: matrix_identity_float4x4,
                                bikeLight: projectionLight * lightView, bike: bike.inverse,
-                               eye: .init(eye,0), sun: .init(sun,0),
+                               eye: .init(eye,0), sun: .init(sun,time),
                                across: .init(east*(tangent*aspect),0), above: .init(above*tangent,RiderMotion.blink(at: time)),
                                forward: .init(look,0),
                                atmosphere: .init(0,0,model.fit.rear.z,model.fit.front.z), underglow: underglow)
@@ -337,7 +382,7 @@ private struct RideCamera {
         let steering = isRoaming ? roam : nil
         let r = steering?.roadPoint ?? world.sample(meters)
         let fwd = r.forward
-        let rider = isRoaming ? r.p : r.point(1.48)
+        let rider = isRoaming ? r.p : r.point(Float(Drafting.lane))
         let terrainUp = normalize(cross(r.right, fwd))
         let bend: Float
         if isRoaming { bend = Float(steering?.curvature ?? 0) }
@@ -422,7 +467,8 @@ private struct RideCamera {
         var joints = [matrix_identity_float4x4, horizon, horizon, horizon]
         joints += Cyclist.skeleton(bike, phase: phase, roll: Float(distance / Double(model.fit.wheelRadius)),
                                    activity: min(1.6,cadence/90), model: model, effort: effort, body: body,
-                                   time: time, gaze: -min(0.19,max(-0.19,bend*speed*0.7)))
+                                   time: time, gaze: -min(0.19,max(-0.19,bend*speed*0.7)), ashTap: ashTap,
+                                   roadside:RoadsideGesture(parked))
         return (frame,joints)
     }
 }
@@ -494,7 +540,11 @@ private struct SurveyBatch {
         let w = surface.width, h = surface.height
         let image = MTLTextureDescriptor.texture2DDescriptor(pixelFormat:.rgba8Unorm_srgb,
                                                              width:w,height:h,mipmapped:true)
+        #if os(macOS)
         image.storageMode = gpu.hasUnifiedMemory ? .shared : .managed
+        #else
+        image.storageMode = .shared
+        #endif
         image.usage = .shaderRead
         guard let texture = gpu.makeTexture(descriptor:image),
               let vertices = gpu.makeBuffer(bytes:surface.vertices, length:surface.vertices.count *
@@ -545,11 +595,12 @@ private final class RideRenderer {
     private let gpu: MTLDevice
     private let queue: MTLCommandQueue
     private let opaque, sky, shadows, survey: MTLRenderPipelineState
-    private let ghostMask, ghostSurface: MTLRenderPipelineState
-    private let depth, equalDepth: MTLDepthStencilState
+    private let ghostMask, ghostSurface, smoke: MTLRenderPipelineState
+    private let depth, equalDepth, smokeDepth: MTLDepthStencilState
     private let atlas, bikeAtlas: MTLTexture
     private var backdrop: Batch
     private var world: RideWorld = .azure
+    private var parkedMesh: (kind: ParkedTraffic.Kind, batch: Batch)?
     private var carMesh: (car: TrafficCar, batch: Batch)?
     private var clubMeshes = [ClubBike:Batch]()
     private var designs = [String:(RiderKit,Batch)]()
@@ -568,8 +619,13 @@ private final class RideRenderer {
         let depthDesc = MTLDepthStencilDescriptor()
         depthDesc.depthCompareFunction = .greater
         depthDesc.isDepthWriteEnabled = true
+        #if os(iOS)
+        let shadowSize = 1024, bikeShadowSize = 768
+        #else
+        let shadowSize = 2048, bikeShadowSize = 1280
+        #endif
         let texture = MTLTextureDescriptor.texture2DDescriptor(pixelFormat:.depth32Float,
-                                width:2048,height:2048,mipmapped:false)
+                                width:shadowSize,height:shadowSize,mipmapped:false)
         texture.storageMode = .private
         texture.usage = [.renderTarget,.shaderRead]
         guard let q = gpu.makeCommandQueue(), let depth = gpu.makeDepthStencilState(descriptor:depthDesc),
@@ -578,13 +634,15 @@ private final class RideRenderer {
         else { throw CocoaError(.coderValueNotFound) }
         self.queue = q
         self.depth = depth
-        depthDesc.depthCompareFunction = .equal
         depthDesc.isDepthWriteEnabled = false
+        guard let smokeDepth = gpu.makeDepthStencilState(descriptor:depthDesc) else { throw CocoaError(.coderValueNotFound) }
+        self.smokeDepth = smokeDepth
+        depthDesc.depthCompareFunction = .equal
         guard let equalDepth = gpu.makeDepthStencilState(descriptor:depthDesc) else { throw CocoaError(.coderValueNotFound) }
         self.equalDepth = equalDepth
         self.atlas = atlas
-        texture.width = 1280
-        texture.height = 1280
+        texture.width = bikeShadowSize
+        texture.height = bikeShadowSize
         guard let bikeAtlas = gpu.makeTexture(descriptor:texture) else { throw CocoaError(.coderValueNotFound) }
         self.bikeAtlas = bikeAtlas
         self.backdrop = backdrop
@@ -618,6 +676,7 @@ private final class RideRenderer {
         opaque = try pipeline("scene", "scene")
         survey = try pipeline("survey", "survey")
         shadows = try pipeline("shadow",depthOnly:true)
+        smoke = try pipeline("smoke", "smoke", blend:true)
         ghostMask = try pipeline("scene")
         ghostSurface = try pipeline("scene", "ghost", blend:true)
     }
@@ -690,18 +749,35 @@ private final class RideRenderer {
                 encoder.setVertexBytes(bytes.baseAddress!,length:bytes.count,index:2)
             }
         }
-        var carBones = [simd_float4x4]()
-        if drawWorld, !state.isRoaming, let pass = state.traffic {
+        var traffic = [(batch: Batch, bones: [simd_float4x4], gap: Double)]()
+        func visible(_ gap: Double) -> Bool {
+            drawWorld && !state.isRoaming && gap < 100 &&
+                (world.track == nil || state.distance + gap < world.length)
+        }
+        if let pass = state.traffic, visible(pass.gap) {
             if carMesh?.car != pass.car {
                 carMesh = Batch(gpu,pass.car.mesh()).map { (pass.car,$0) }
             }
-            carBones = pass.joints(world:state.world,meters:state.meters,distance:state.distance,speed:state.speed)
-        }
-        func drawCar(_ encoder: MTLRenderCommandEncoder) {
-            carBones.withUnsafeBytes { bytes in
-                encoder.setVertexBytes(bytes.baseAddress!,length:bytes.count,index:2)
+            if let mesh = carMesh {
+                let bones = pass.joints(world:state.world,meters:state.meters,distance:state.distance,speed:state.speed)
+                traffic.append((mesh.batch,bones,pass.gap))
             }
-            carMesh?.batch.draw(encoder)
+        }
+        if let object = state.parked, visible(object.gap) {
+            if parkedMesh?.kind != object.kind {
+                parkedMesh = Batch(gpu,object.kind.mesh()).map { (object.kind,$0) }
+            }
+            if let mesh = parkedMesh {
+                traffic.append((mesh.batch,object.joints(world:world,meters:state.meters),object.gap))
+            }
+        }
+        func drawTraffic(_ encoder: MTLRenderCommandEncoder, shadow: Bool = false) {
+            for object in traffic where !shadow || object.gap < 60 {
+                object.bones.withUnsafeBytes { bytes in
+                    encoder.setVertexBytes(bytes.baseAddress!,length:bytes.count,index:2)
+                }
+                object.batch.draw(encoder)
+            }
         }
         let shadowPass = MTLRenderPassDescriptor()
         shadowPass.depthAttachment.texture = atlas
@@ -717,13 +793,13 @@ private final class RideRenderer {
             if showRoad {
                 for i in (block-1)...(block+1) { terrain[i]?.draw(map,shadow:true) }
             }
-            if !carBones.isEmpty, let pass = state.traffic, pass.gap < 60 {
+            if !traffic.isEmpty {
                 // Articulated meshes normally use the rider's close-up light.
                 // Project the whole car into the wider roadside shadow map.
                 var carFrame = frame
                 carFrame.bikeLight = frame.light
                 map.setVertexBytes(&carFrame,length:MemoryLayout<SceneFrame>.stride,index:1)
-                drawCar(map)
+                drawTraffic(map,shadow:true)
             }
             map.endEncoding()
         }
@@ -745,7 +821,11 @@ private final class RideRenderer {
         draw.drawPrimitives(type:.triangle,vertexStart:0,vertexCount:3)
         draw.setRenderPipelineState(opaque)
         draw.setDepthStencilState(depth)
-        if state.mode != 2 || state.aerialPreview { cyclist.draw(draw) }
+        var smokeSources = [RiderCigarette.SmokeSource]()
+        if state.mode != 2 || state.aerialPreview {
+            cyclist.draw(draw)
+            if state.ashTap != nil { smokeSources.append(.init(joints: joints, speed: drawWorld ? state.speed : 0)) }
+        }
         if drawWorld {
             if showRoad {
                 for i in range { terrain[i]?.draw(draw) }
@@ -760,8 +840,8 @@ private final class RideRenderer {
             }
             contextBatch?.draw(draw)
             backdrop.draw(draw)
-            if !carBones.isEmpty {
-                drawCar(draw)
+            if !traffic.isEmpty {
+                drawTraffic(draw)
                 bind(draw)
             }
             // Bound draw calls independently of the number of online users.
@@ -783,7 +863,10 @@ private final class RideRenderer {
                     stock.select(rider.model)
                     clubMeshes[rider.model] = Batch(gpu,Cyclist.mesh(kit:stock))
                 }
-                let bones = rider.joints(world:world, meters:state.meters)
+                let bones = rider.joints(world:world, meters:state.meters, time:state.time)
+                if custom != nil && rider.kit?.hasCigarette == true {
+                    smokeSources.append(.init(joints: bones, speed: rider.speed))
+                }
                 peerFrame.jersey.x = custom == nil || rider.green ? rider.color | 0x01000000 : 0
                 draw.setVertexBytes(&peerFrame, length:MemoryLayout<SceneFrame>.stride, index:1)
                 bones.withUnsafeBytes { bytes in
@@ -804,6 +887,17 @@ private final class RideRenderer {
             draw.setDepthStencilState(equalDepth)
             draw.setRenderPipelineState(ghostSurface)
             cyclist.draw(draw)
+        }
+        if !smokeSources.isEmpty {
+            // One instanced draw for the visible riders. Test against the scene
+            // depth without writing it, allowing overlapping wisps to blend.
+            draw.setDepthStencilState(smokeDepth)
+            draw.setRenderPipelineState(smoke)
+            smokeSources.withUnsafeBytes { bytes in
+                draw.setVertexBytes(bytes.baseAddress!, length: bytes.count, index: 0)
+            }
+            draw.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 2 * 32 * 6,
+                                instanceCount: smokeSources.count)
         }
         draw.endEncoding()
         return cmd
@@ -852,6 +946,10 @@ private final class RideRenderer {
                                space:CGColorSpace(name:CGColorSpace.sRGB)!,bitmapInfo:.init(rawValue:info),
                                provider:provider,decode:nil,shouldInterpolate:false,intent:.defaultIntent)
         else { return nil }
+        #if os(macOS)
         return NSImage(cgImage:cg,size:size)
+        #else
+        return UIImage(cgImage: cg)
+        #endif
     }
 }

@@ -30,7 +30,7 @@ struct CatalogueTubeShape {
             (downWidth, downDepth, seatDepth, topDepth, stayDrop, forkDepth) = (0.025, 0.030, 0.021, 0.015, 0.10, 0.029)
         case .sWerksTarmac:
             (downWidth, downDepth, seatDepth, topDepth, stayDrop, forkDepth) = (0.028, 0.041, 0.035, 0.016, 0.132, 0.038)
-        case .kubeLitening:
+        case .kubeLitening, .cycling1991:
             (downWidth, downDepth, seatDepth, topDepth, stayDrop, forkDepth) = (0.032, 0.055, 0.043, 0.020, 0.092, 0.051)
         case .vanyonAeroroad:
             (downWidth, downDepth, seatDepth, topDepth, stayDrop, forkDepth) = (0.030, 0.049, 0.047, 0.021, 0.116, 0.043)

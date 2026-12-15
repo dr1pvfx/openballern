@@ -39,6 +39,7 @@ var featureTables = []importTable{
 	{"club_members", "club,account"},
 	{"club_invitations", "club,account,expires"},
 	{"club_links", "digest,club,single_use,expires,redeemed_by"},
+	{"map_demand", "x,y,visits,completed"},
 	{"map_tiles", "id,style,x,y,digest,tile,uploader"},
 	{"shifting_calibrations", "id,received_at,trainer,cog,chainring_teeth,cog_teeth,payload"},
 	{"hardware_support_tickets", "id,received_at,package"},

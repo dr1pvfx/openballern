@@ -1,9 +1,19 @@
+#if os(macOS)
 import AppKit
+#else
+import UIKit
+#endif
 import Combine
 import UniformTypeIdentifiers
 
 enum Panel: String, CaseIterable {
-    case setup = "Ride setup", devices = "Devices", workouts = "Builder", riders = "Riders", friends = "Friends", history = "History", coach = "AI Trainer"
+    case welcome = "Welcome"
+    case setup = "Ride setup", devices = "Devices", workouts = "Builder", riders = "Riders", friends = "Friends", history = "History"
+    #if os(iOS)
+    case coach = "Coach"
+    #else
+    case coach = "AI Trainer"
+    #endif
     case speed = "Speed model"
     case career = "Career", worlds = "Worlds", online = "Online", realLife = "Real Life"
     var icon: String {
@@ -14,6 +24,7 @@ enum Panel: String, CaseIterable {
         case .online: return "person.2.fill"
         case .worlds: return "globe.americas.fill"
         case .realLife: return "map.fill"
+        case .welcome: return "person.crop.circle"
         case .setup: return "bicycle"
         case .devices: return "antenna.radiowaves.left.and.right"
         case .workouts: return "slider.horizontal.3"
@@ -88,7 +99,6 @@ final class Game: ObservableObject {
     }
 
     private var pack = RiderPack()
-    private(set) var drafting = false
     private var sprintRecord: Double = .infinity
     var green: Bool {
         guard !preview, result == nil else { return false }
@@ -147,7 +157,9 @@ final class Game: ObservableObject {
     let strava = StravaLogin()
     let coach: Trainer
     let bikeAudio: BikeAudio
+    #if os(macOS)
     let desktopSettings: DesktopSettings
+    #endif
     @Published var startOnDesktop = false
     @Published var desktopActive = false {
         didSet { if desktopActive { horn.stop(); online.voice.stop() } }
@@ -165,6 +177,7 @@ final class Game: ObservableObject {
             horn.stop()
             ride.traffic.clear()
             scene?.traffic = nil
+            scene?.parked = nil
         }
         saveRider(rider)
     }
@@ -174,6 +187,12 @@ final class Game: ObservableObject {
         rider.hornMuted = !hornMuted
         if rider.hornMuted == true { horn.stop() }
         saveRider(rider)
+    }
+
+    func interactWithTraffic(_ id: Int) {
+        guard active, trafficVisible, !spinningUp, trafficEnabled,
+              ride.traffic.interact(id) else { return }
+        objectWillChange.send()
     }
 
     func reportCar(_ id: Int) {
@@ -250,7 +269,7 @@ final class Game: ObservableObject {
 
     init(previewOnly: Bool = false, previewLibrary: Library? = nil, previewDemo: Bool = true, previewOnline: Multiplayer? = nil) {
         self.previewOnly = previewOnly
-        #if DEBUG
+        #if DEBUG || os(iOS)
         let allowsDemoRides = !previewOnly || previewDemo
         #else
         // In-memory fixtures can still exercise simulated rides in release-mode tests.
@@ -262,7 +281,9 @@ final class Game: ObservableObject {
         online = previewOnly ? (previewOnline ?? Multiplayer()) : Multiplayer()
         coach = Trainer(speechAllowed: !previewOnly)
         bikeAudio = BikeAudio(defaults:previewOnly ? nil : .standard, playable:!previewOnly)
+        #if os(macOS)
         desktopSettings = DesktopSettings(defaults: previewOnly ? nil : .standard)
+        #endif
         canWrite = !previewOnly
         var error: String?
         do { library = previewOnly ? (previewLibrary ?? Library()) : try Library.load() }
@@ -275,7 +296,10 @@ final class Game: ObservableObject {
         world = course
         ride = Ride(rider: library.rider, source: input, mode: .free, world: course)
         problem = error
-        panel = allowsDemoRides ? nil : .setup
+        panel = previewOnly ? .setup : .welcome
+        #if os(macOS)
+        if previewOnly && allowsDemoRides { panel = nil }
+        #endif
         online.selectProfile(library.active, defaults: previewOnly ? nil : .standard)
         devices.talkEnabled = { [weak self] in self?.canTalk == true }
         devices.onTalk = { [weak self] down in
@@ -341,16 +365,23 @@ final class Game: ObservableObject {
     }
 
     func startClock() {
+        guard timer == nil else { return }
         if !previewOnly {
             findRecoveredRides(onLaunch: true)
-            if !recoveredRides.isEmpty { open(.history) }
+            #if os(macOS)
             sleepObserver = NSWorkspace.shared.notificationCenter.addObserver(
                 forName: NSWorkspace.willSleepNotification, object: nil, queue: .main
             ) { [weak self] _ in
                 MainActor.assumeIsolated { self?.prepareForSleep() }
             }
+            #endif
         }
-        let timer = Timer(timeInterval: 1.0 / 60, repeats: true) { [weak self] _ in
+        #if os(iOS)
+        let fps = 30.0
+        #else
+        let fps = 60.0
+        #endif
+        let timer = Timer(timeInterval: 1.0 / fps, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.tick() }
         }
         self.timer = timer
@@ -380,7 +411,18 @@ final class Game: ObservableObject {
         checkpointRide(flush: true)
     }
 
+    func finishWelcome() {
+        guard panel == .welcome else { return }
+        panel = recoveredRides.isEmpty ? .setup : .history
+    }
+
     func close() {
+        if panel == .welcome {
+            // Escape and Continue offline also cancel any pending authentication.
+            online.reset()
+            finishWelcome()
+            return
+        }
         devices.stopScan()
         if result != nil {
             panel = nil
@@ -469,7 +511,6 @@ final class Game: ObservableObject {
             $0.riderID == library.active && $0.courseID == world.rawValue && $0.input == RideInput.bluetooth.rawValue
         }.compactMap(\.bestSprint).min() ?? .infinity
         pack = RiderPack()
-        drafting = false
         if recovered == nil && !previewOnly && online.enabled { online.start(ride: ride) }
         requestedAt = nil
         lastTick = 0
@@ -584,6 +625,7 @@ final class Game: ObservableObject {
         horn.stop()
         bikeAudio.stop()
         scene?.traffic = nil
+        scene?.parked = nil
         expandedMap = false
         if usesControl { devices.stop() }
         coach.enabled = false
@@ -777,8 +819,12 @@ final class Game: ObservableObject {
     func garmin(_ item: RideSummary, kind: RideExportKind? = nil) {
         do {
             let url = try Library.exportFIT(item, kind:kind)
+            #if os(macOS)
             NSWorkspace.shared.activateFileViewerSelecting([url])
             NSWorkspace.shared.open(URL(string: "https://connect.garmin.com/app/import-data")!)
+            #else
+            iPadFiles.share(url)
+            #endif
         } catch { problem = error.localizedDescription }
     }
 
@@ -809,12 +855,25 @@ final class Game: ObservableObject {
         }
         if active && backup.needsPause(ride) {
             if autosaveProblem == nil {
-                autosaveProblem = "Ride paused while the Mac finishes writing the local backup."
+                autosaveProblem = "Ride paused while the device finishes writing the local backup."
                 problem = autosaveProblem
             }
             pause()
         }
     }
+
+    #if os(iOS)
+    func interruptRide() {
+        online.voice.stop()
+        coach.stopPreview()
+        if active && !preview { pause() }
+        if panel != nil && !preview { wasPaused = true }
+        checkpointRide(flush: true)
+        devices.interruptControl()
+        bikeAudio.stop()
+        horn.stop()
+    }
+    #endif
 
     private func prepareForSleep() {
         guard let backup = backupForRide() else { return }
@@ -826,7 +885,7 @@ final class Game: ObservableObject {
     }
 
     private func showAutosaveProblem(_ error: Error) {
-        let note = "Ride autosave couldn’t write to this Mac. " + error.localizedDescription
+        let note = "Ride autosave couldn’t write to this device. " + error.localizedDescription
         autosaveProblem = note
         problem = note
     }
@@ -915,12 +974,21 @@ final class Game: ObservableObject {
             problem = "Couldn’t create the FIT file."
             return
         }
+        #if os(macOS)
         let panel = NSSavePanel()
         panel.allowedContentTypes = [UTType(filenameExtension: "fit") ?? .data]
         panel.nameFieldStringValue = "Recovered ride.fit"
         guard panel.runModal() == .OK, let url = panel.url else { return }
         do { try data.write(to: url, options: .atomic) }
         catch { problem = "Couldn’t save the FIT file. " + error.localizedDescription }
+        #else
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("Recovered-\(summary.id).fit")
+        do {
+            try data.write(to: url, options: .atomic)
+            iPadFiles.share(url)
+        }
+        catch { problem = "Couldn’t save the FIT file. " + error.localizedDescription }
+        #endif
     }
 
     private func save() {
@@ -930,7 +998,9 @@ final class Game: ObservableObject {
     }
 
     func shutdown() {
+        #if os(macOS)
         if let sleepObserver { NSWorkspace.shared.notificationCenter.removeObserver(sleepObserver) }
+        #endif
         prepareForSleep()
         stopEarth()
         horn.stop()
@@ -1020,13 +1090,12 @@ final class Game: ObservableObject {
             stall("Power lost · Check Devices, then resume")
         } else {
             let together = !preview && online.riding && !ride.mode.isTest && ride.roam == nil
-            drafting = together && !online.banded && (ride.world.track != nil || ride.lapDistance < ride.world.sprintStart - 50 ||
-                ride.lapDistance > ride.world.sprintEnd) && ride.watts > 0 && online.riders.contains {
-                    $0.demo == (ride.source == .demo) && $0.speed > 1 && (2...12).contains($0.gap(from: ride.routeDistance, world: ride.world))
-                }
+            let peers = nearbyRiders(now:now)
+            let reduction = together && !online.banded
+                ? peers.reduce(0.0) { max($0, $1.draftReduction(demo:ride.source == .demo)) } : 0
             let pace = together && online.banded ? online.pace : 0
             let honks = ride.traffic.honks
-            ride.advance(seconds: dt, sample: sample, groupPace: pace, drafting: drafting,
+            ride.advance(seconds: dt, sample: sample, groupPace: pace, draftReduction: reduction,
                          trafficVisible: trafficVisible)
             if ride.traffic.honks != honks && !hornMuted && !previewOnly && !ride.finished { horn.play() }
             if ride.finished {
@@ -1039,7 +1108,7 @@ final class Game: ObservableObject {
                 else { devices.setSimulation(gradePercent: ride.simulationGrade, gear: ride.gear) }
             }
             if !preview && coach.enabled { coach.tick(ride: ride, now: now) }
-            updateScene(moving: true)
+            updateScene(moving: true, peers:peers)
         }
 
         if now - lastHUD >= 0.125 {
@@ -1056,7 +1125,12 @@ final class Game: ObservableObject {
         problem = text
     }
 
-    func updateScene(moving: Bool) {
+    private func nearbyRiders(now: Double) -> [PackPose] {
+        pack.update(ride.roam == nil && online.enabled && !preview && result == nil ? online.riders : [],
+                    distance: ride.routeDistance, world: ride.world, now: now)
+    }
+
+    func updateScene(moving: Bool, peers: [PackPose]? = nil) {
         let now = ProcessInfo.processInfo.systemUptime
         let live = ride.source == .bluetooth && !previewOnly
         pedalClock.update(now: now, rpm: live ? devices.animationRPM : ride.rpm.map(Double.init),
@@ -1070,9 +1144,10 @@ final class Game: ObservableObject {
         scene.roam = ride.roam?.pose
         scene.scenery = scenery.snapshot
         scene.weather = ride.weather
-        scene.traffic = trafficVisible && result == nil && trafficEnabled ? ride.traffic.pass : nil
-        scene.pack = pack.update(ride.roam == nil && online.enabled && !preview && result == nil ? online.riders : [],
-                                 distance: ride.routeDistance, world: ride.world, now: now)
+        let showTraffic = trafficVisible && result == nil && trafficEnabled
+        scene.traffic = showTraffic ? ride.traffic.pass : nil
+        scene.parked = showTraffic ? ride.traffic.parked : nil
+        scene.pack = peers ?? nearbyRiders(now:now)
         scene.cameraMode = camera
         scene.ghost = ghost?.pose(lap: ride.routeLap, elapsed: ride.lapElapsed)
         scene.green = green

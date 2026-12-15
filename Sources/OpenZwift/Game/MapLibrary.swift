@@ -151,20 +151,25 @@ actor MapLibrary {
         .appendingPathComponent("OpenZwift", isDirectory: true)
     static let shared = MapLibrary(directory: root.appendingPathComponent("MapTiles", isDirectory: true),
                                    detailsDirectory: root.appendingPathComponent("Vegetation", isDirectory: true),
-                                   surveyDirectory: root.appendingPathComponent("SurveyDetails", isDirectory: true))
+                                   surveyDirectory: root.appendingPathComponent("SurveyDetails", isDirectory: true),
+                                   atlasDirectory: root.appendingPathComponent("Atlas", isDirectory: true))
 
     let directory: URL
     private let cache = NSCache<NSString, Entry>()
     private let detailsDirectory: URL?
     private let details = NSCache<NSString, MappedDetails>()
     private let surveyDirectory: URL?
+    private let atlasDirectory: URL?
+    private let atlasTiles = NSCache<NSString, AtlasTile>()
     private let surveys = NSCache<NSString, SurveyDetails>()
     private final class Entry {
         let tile: MapTile
         init(_ tile: MapTile) { self.tile = tile }
     }
 
-    init(directory: URL, detailsDirectory: URL? = nil, surveyDirectory: URL? = nil) {
+    init(directory: URL, detailsDirectory: URL? = nil, surveyDirectory: URL? = nil, atlasDirectory: URL? = nil) {
+        self.atlasDirectory = atlasDirectory
+        atlasTiles.countLimit = 6
         self.directory = directory
         self.detailsDirectory = detailsDirectory
         self.surveyDirectory = surveyDirectory
@@ -230,6 +235,34 @@ actor MapLibrary {
               tile.id == id, tile.style == style else { return nil }
         cache.setObject(Entry(tile), forKey: key)
         return tile
+    }
+
+    func atlas(_ id: RealTileID, style: MapStyle) -> (MapTile, AtlasTile)? {
+        guard id.z == 14, let file = atlasDirectory?.appendingPathComponent("\(id.x)/\(id.y).atlas"),
+              let info = try? FileManager.default.attributesOfItem(atPath:file.path),
+              info[.type] as? FileAttributeType == .typeRegular,
+              let date = info[.modificationDate] as? Date, let size = info[.size] as? Int,
+              (1...2_097_152).contains(size) else { return nil }
+        let key = "atlas-\(id.x)-\(id.y)-\(date.timeIntervalSinceReferenceDate.bitPattern)-\(size)" as NSString
+        let atlas: AtlasTile
+        if let hit = atlasTiles.object(forKey:key) {
+            atlas = hit
+        } else {
+            guard let data = unpack(file,limit:8 << 20), let decoded = try? AtlasTile.decode(data,for:id)
+                else { return nil }
+            atlas = decoded
+            atlasTiles.setObject(atlas,forKey:key)
+        }
+        if style == .normal { return (atlas.tile, atlas) }
+        if let hit = cache.object(forKey:key) { return (hit.tile, atlas) }
+        guard let jpeg = atlas.ground, jpeg.starts(with:[0xff,0xd8]),
+              let source = CGImageSourceCreateWithData(jpeg as CFData,nil),
+              let properties = CGImageSourceCopyPropertiesAtIndex(source,0,nil) as? [CFString:Any],
+              let width = properties[kCGImagePropertyPixelWidth] as? Int, (1...1024).contains(width),
+              properties[kCGImagePropertyPixelHeight] as? Int == width,
+              let tile = MapTile(survey:atlas.tile,source:source,credit:atlas.tile.credit) else { return nil }
+        cache.setObject(Entry(tile),forKey:key)
+        return (tile, atlas)
     }
 
     /// The prebuilt pack is a read-only fallback for all rides crossing
@@ -338,12 +371,14 @@ actor MapLibrary {
 }
 
 private extension MapTile {
-    // The two bundled styles share all survey data. JPEG decoding is only
-    // for the shipped satellite mosaic. Imports never invoke image codecs.
     init?(survey: MapTile, image url: URL) {
-        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
-              let image = CGImageSourceCreateImageAtIndex(source, 0, nil),
-              image.width == 256, image.height == 256,
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
+        self.init(survey:survey, source:source, credit:survey.credit + " · " + MapLibrary.satelliteCredit)
+    }
+
+    init?(survey: MapTile, source: CGImageSource, credit: String) {
+        guard let image = CGImageSourceCreateImageAtIndex(source, 0, nil),
+              image.width <= 1024, image.height == image.width,
               let space = CGColorSpace(name: CGColorSpace.sRGB),
               let context = CGContext(data: nil, width: 256, height: 256, bitsPerComponent: 8,
                                       bytesPerRow: 1024, space: space, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue),
@@ -359,7 +394,7 @@ private extension MapTile {
         y = survey.y
         heights = survey.heights
         objects = survey.objects
-        credit = survey.credit + " · " + MapLibrary.satelliteCredit
+        self.credit = credit
         photo = rgb
     }
 }

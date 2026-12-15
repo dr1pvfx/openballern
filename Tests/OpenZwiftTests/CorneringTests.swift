@@ -63,7 +63,7 @@ final class CorneringTests: XCTestCase {
             .init(latitude:53,longitude:10,elevation:0), .init(latitude:53.03,longitude:10,elevation:0)
         ])
         var ride = Ride(rider:Rider(),source:.bluetooth,mode:.free,world:.real(track))
-        ride.advance(seconds:65,sample:SensorSample(watts:220,rpm:85),drafting:true)
+        ride.advance(seconds:65,sample:SensorSample(watts:220,rpm:85),draftReduction:0.22)
         XCTAssertEqual(ride.assistance,.draft)
         let v = ride.speed
         XCTAssertGreaterThan(v,ride.unassistedSpeed)
