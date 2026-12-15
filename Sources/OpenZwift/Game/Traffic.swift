@@ -82,14 +82,17 @@ struct TrafficPass: Equatable {
 }
 
 struct ParkedTraffic: Equatable {
-    enum Kind: Hashable { case scooter, car(TrafficCar) }
+    enum Kind: Hashable { case scooter(TrafficScooter), car(TrafficCar) }
     let id: Int
     let kind: Kind
     var gap: Double
     private(set) var armed = false
     private(set) var impactAge: Double?
     private(set) var impactSpeed = 0.0
-    var scooter: Bool { kind == .scooter }
+    var scooter: Bool {
+        if case .scooter = kind { return true }
+        return false
+    }
     var canAct: Bool { !armed && (-1...reach).contains(gap) }
     private(set) var speed: Double
     var reach: Double { min(35, max(9, speed * 1.8)) }
@@ -97,7 +100,7 @@ struct ParkedTraffic: Equatable {
     // with the outstretched foot before triggering the kick.
     var contact: Double {
         if case .car(let car) = kind { return Double(car.driverMirror.z) + 0.30 }
-        return 0.25
+        return 0.36
     }
 
     init(id: Int, kind: Kind, gap: Double, speed: Double) {
@@ -124,6 +127,22 @@ struct ParkedTraffic: Equatable {
     }
 }
 
+/// Draw each model once per cycle, avoiding a repeat across the boundary.
+/// Keep independent rotations for passing cars, parked cars and scooters.
+private struct ModelRotation<Model: CaseIterable & Equatable> {
+    private var remaining: [Model] = []
+    private var last: Model?
+
+    mutating func draw(using random: inout LandscapeRandom) -> Model {
+        if remaining.isEmpty { remaining = Array(Model.allCases) }
+        var index = Int(random.next()*Float(remaining.count))
+        if remaining[index] == last { index = (index+1) % remaining.count }
+        let model = remaining.remove(at:index)
+        last = model
+        return model
+    }
+}
+
 struct TrafficFlow {
     static let reportXP = 5
     static let interval = 120.0...240.0
@@ -133,6 +152,9 @@ struct TrafficFlow {
     private var next: Double?
     private var serial = 0
     private var parkedSerial = 0
+    private var passingCars = ModelRotation<TrafficCar.Body>()
+    private var parkedCars = ModelRotation<TrafficCar.Body>()
+    private var scooters = ModelRotation<TrafficScooter>()
     private(set) var parked: ParkedTraffic?
     private(set) var pass: TrafficPass?
     private(set) var reports = 0
@@ -167,9 +189,13 @@ struct TrafficFlow {
             let gap = parkedSerial == 0 ? 70.0 : Double(random.between(95,165))
             if gap + 3 < remaining {
                 parkedSerial += 1
-                let kind: ParkedTraffic.Kind = parkedSerial.isMultiple(of:2)
-                    ? .car(TrafficCar(body:.hatch,paint:random.pick(Self.colors),number:parkedSerial % 100))
-                    : .scooter
+                let kind: ParkedTraffic.Kind
+                if parkedSerial.isMultiple(of:2) {
+                    let body = parkedCars.draw(using:&random)
+                    kind = .car(TrafficCar(body:body,paint:random.pick(Self.colors),number:parkedSerial % 100))
+                } else {
+                    kind = .scooter(scooters.draw(using:&random))
+                }
                 parked = ParkedTraffic(id:parkedSerial,kind:kind,gap:gap,speed:speed)
             }
         }
@@ -177,8 +203,7 @@ struct TrafficFlow {
         guard let wait = next else { return }
         next = wait - dt
         if wait > dt || pass != nil { return }
-        let bodies = TrafficCar.Body.allCases
-        let body = bodies[min(bodies.count-1,Int(random.next()*Float(bodies.count)))]
+        let body = passingCars.draw(using:&random)
         let car = TrafficCar(body:body,paint:random.pick(Self.colors),number:1 + Int(random.next()*99))
         serial += 1
         pass = TrafficPass(id:serial,car:car,approach:Double(random.between(5.8,6.1)),
