@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -9,15 +10,22 @@ import (
 )
 
 func testBundle() fstest.MapFS {
-	return fstest.MapFS{
+	files := fstest.MapFS{
 		"index.html":    {Data: []byte("ride")},
 		"ride.js":       {Data: []byte("start()")},
-		"scene.bin":     {Data: []byte{0, 1, 2}},
+		"scene.gz":      {Data: []byte{0, 1, 2}},
 		"font/ui.woff2": {Data: []byte("font")},
 		"physics.wasm":  {Data: []byte("wasm")},
 		".private.json": {Data: []byte("hidden")},
 		"README.md":     {Data: []byte("internal")},
 	}
+	for _, name := range []string{"scene.js", "ride.css", "mark.svg"} {
+		files[name] = &fstest.MapFile{Data: []byte("fixture")}
+	}
+	for i := 0; i < 80; i++ {
+		files[fmt.Sprintf("coast-%02d.gz", i)] = &fstest.MapFile{Data: []byte{1}}
+	}
+	return files
 }
 
 func TestEmbeddedOnly(t *testing.T) {
@@ -78,9 +86,9 @@ func TestWasmPolicy(t *testing.T) {
 }
 
 func TestLoopbackCheck(t *testing.T) {
-	for _, invalid := range []string{"", "index.html", "ride.js", "scene.bin"} {
+	for _, invalid := range []string{"", "index.html", "ride.js", "scene.gz", "coast-79.gz"} {
 		files := testBundle()
-		if invalid == "scene.bin" {
+		if invalid == "scene.gz" {
 			files[invalid].Data = nil
 		} else {
 			delete(files, invalid)

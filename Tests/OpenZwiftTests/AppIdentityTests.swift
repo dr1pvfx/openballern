@@ -10,12 +10,12 @@ final class AppIdentityTests: XCTestCase {
         let plist = try PropertyListSerialization.propertyList(from:bytes,format:nil)
         let info = try XCTUnwrap(plist as? [String:Any])
         XCTAssertEqual(AppIdentity.name, "openballern")
-        XCTAssertEqual(AppIdentity.version, "0.1.7")
+        XCTAssertEqual(AppIdentity.version, "0.2.0")
         for key in ["CFBundleName", "CFBundleDisplayName", "CFBundleExecutable", "CFBundleIconFile"] {
             XCTAssertEqual(info[key] as? String, AppIdentity.name)
         }
         XCTAssertEqual(info["CFBundleShortVersionString"] as? String, AppIdentity.version)
-        XCTAssertEqual(info["CFBundleVersion"] as? String, "10")
+        XCTAssertEqual(info["CFBundleVersion"] as? String, "11")
         // The bundle ID and local paths anchor pre-rename preferences and data.
         XCTAssertEqual(info["CFBundleIdentifier"] as? String, "local.openzwift.ride")
         XCTAssertEqual(Library.folder.lastPathComponent, "OpenZwift")

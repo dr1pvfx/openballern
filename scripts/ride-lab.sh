@@ -1,5 +1,5 @@
 #!/bin/bash
-# Developer builds only. This never updates Website or the packaged service.
+# Stage the portable ride for the website and standalone desktop launchers.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 if [[ -z ${OPENBALLERN_HEAVY_TICKET:-} ]]; then
@@ -34,7 +34,8 @@ if [[ $target != desktop ]]; then
         ${flags[@]+"${flags[@]}"} Platforms/Export.swift -Xlinker -filelist \
         -Xlinker "$bin/openballern.product/Objects.LinkFileList" -o "$stage/export"
     mkdir "$stage/web"
-    "$stage/export" "$stage/web/scene.bin"
+    "$stage/export" "$stage/web"
+    gzip -n -6 "$stage"/web/{scene,coast-??}
     cp Platforms/web/{ride.css,ride.js,scene.js} Website/assets/mark.svg "$stage/web/"
     if [[ -n ${OPENBALLERN_PHYSICS_WASM:-} ]]; then
         node Platforms/physics/check.cjs "$OPENBALLERN_PHYSICS_WASM"
@@ -57,7 +58,7 @@ if [[ $target == web ]]; then exit 0; fi
 # from an existing scene on a non-Mac host.
 mkdir -p "$stage/launcher/web"
 cp Platforms/launcher/{go.mod,main.go,main_test.go} "$stage/launcher/"
-cp "$out"/web/{index.html,ride.css,ride.js,scene.js,mark.svg,scene.bin} "$stage/launcher/web/"
+cp "$out"/web/{index.html,ride.css,ride.js,scene.js,mark.svg,scene.gz,coast-{0..7}{0..9}.gz} "$stage/launcher/web/"
 if grep -q 'data-physics' "$out/web/index.html"; then
     cp "$out/web/physics.wasm" "$stage/launcher/web/"
 fi

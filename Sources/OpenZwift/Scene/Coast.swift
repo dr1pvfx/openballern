@@ -50,54 +50,43 @@ enum Coast {
         let colors = world.materials
         let road = colors.road, paint = colors.paint
         let edge = colors.shoulder
-        var before = world.sample(start)
+        // Reuse shared corners across adjoining strips and successive rows.
+        // Each pair gives a strip's right edge and tint, starting at -190 m.
+        let strips: [(x: Float, color: UInt32)] = [
+            (-46, edge[0]), (-23, edge[1]), (-10, edge[2]), (-5, edge[3]),
+            (-4.15, edge[4]), (-3.76, colors.gravel), (-3.50, road), (-3.37, paint),
+            (-3.27, colors.track), (-2.71, road), (-2.15, colors.track), (-1.13, road),
+            (-0.64, colors.track), (-0.07, road), (0.07, colors.center), (0.64, road),
+            (1.13, colors.track), (2.15, road), (2.71, colors.track), (3.27, road),
+            (3.37, colors.track), (3.50, paint), (3.76, road), (4.15, colors.gravel),
+            (5, edge[5]), (8, edge[6]), (16, edge[7]), (29, edge[8]),
+            (66, edge[9]), (190, edge[9]),
+        ]
+        let count = world == .azure ? strips.count - 1 : strips.count
+        func sampleRow(_ row: inout [V3], at r: RoadPoint) {
+            for i in row.indices {
+                let x: Float = i == 0 ? -190 : strips[i-1].x
+                row[i] = world == .azure ? ground(r, x) : world.site(r, x)
+            }
+        }
+        var previous = [V3](repeating: .zero, count: count + 1)
+        var current = [V3](repeating: .zero, count: count + 1)
+        sampleRow(&previous, at: world.sample(start))
         for slice in 0..<50 {
-            let s = start + Float(slice*2)
-            let after = world.sample(s+2)
-            func strip(_ lo: Float, _ hi: Float, _ color: UInt32) {
-                func site(_ r: RoadPoint,_ x: Float) -> V3 {
-                    world == .azure ? ground(r,x) : world.site(r,x)
-                }
-                // Negative joints on static ULTRA geometry select the PBR
-                // pavement and the textured verge. Preserve all painted lines.
+            let after = world.sample(start + Float(slice*2) + 2)
+            sampleRow(&current, at: after)
+            for i in 0..<count {
+                let (hi,tint) = strips[i]
+                let color = hi == 0.07 && slice % 4 != 0 ? road : tint
                 if ultra {
+                    // Negative joints mark PBR pavement and verge.
                     if color == road || color == colors.track { m.joint = -1 }
-                    else if lo >= 3.76 || hi <= -3.76 { m.joint = -2 }
+                    else if hi <= -3.76 || hi > 3.76 { m.joint = -2 }
                 }
-                m.quad(site(before,lo),site(before,hi),site(after,hi),site(after,lo),color)
+                m.quad(previous[i], previous[i+1], current[i+1], current[i], color)
                 if ultra { m.joint = 0 }
             }
-            strip(-190, -46, edge[0])
-            strip(-46, -23, edge[1])
-            strip(-23, -10, edge[2])
-            strip(-10, -5, edge[3])
-            strip(-5, -4.15, edge[4])
-            strip(-4.15, -3.76, colors.gravel)
-            strip(-3.76, -3.50, road)
-            strip(-3.5, -3.37, paint)
-            strip(-3.37, -3.27, colors.track)
-            strip(-3.27, -2.71, road)
-            strip(-2.71, -2.15, colors.track)
-            strip(-2.15, -1.13, road)
-            strip(-1.13, -0.64, colors.track)
-            strip(-0.64, -0.07, road)
-            strip(-0.07, 0.07, slice % 4 == 0 ? colors.center : road)
-            strip(0.07, 0.64, road)
-            strip(0.64, 1.13, colors.track)
-            strip(1.13, 2.15, road)
-            strip(2.15, 2.71, colors.track)
-            strip(2.71, 3.27, road)
-            strip(3.27, 3.37, colors.track)
-            strip(3.37, 3.50, paint)
-            strip(3.50, 3.76, road)
-            strip(3.76, 4.15, colors.gravel)
-            strip(4.15, 5, edge[5])
-            strip(5, 8, edge[6])
-            strip(8, 16, edge[7])
-            strip(16, 29, edge[8])
-            strip(29, 66, edge[9])
-            if world != .azure { strip(66,190,edge[9]) }
-            before = after
+            swap(&previous, &current)
             for _ in 0..<9 {
                 let x = rng.between(-3.3, 3.3)
                 let p = after.point(x, 0.006) - after.forward * rng.between(0, 2)

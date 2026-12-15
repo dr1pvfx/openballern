@@ -4,8 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#f8f7f2">
-  <meta name="description" content="A free indoor cycling game for Apple silicon Macs. Ride eight worlds, build your bike, import GPX routes and plan workouts on your phone.">
-  <title>openballern — Indoor cycling for Mac</title>
+  <meta name="description" content="Ride Azure Coast in your browser or download the free Apple silicon Mac app. Ride eight worlds, build your bike, import GPX routes and plan workouts on your phone.">
+  <title>openballern — Indoor cycling for Mac and web</title>
   <link rel="icon" type="image/svg+xml" href="/assets/mark.svg">
   <link rel="preload" href="/assets/anton.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/style.css">
@@ -35,14 +35,14 @@
     </div>
   </header>
   <main>
-    <section class="hero" aria-label="openballern for Mac">
+    <section class="hero" aria-label="openballern for Mac and web">
       <div class="intro">
-        <div class="eyebrow"><i></i> Indoor cycling for Mac</div>
+        <div class="eyebrow"><i></i> Alpha Stage 2 · Mac and web</div>
         <h1 class="display">Full gas.<br><em>Indoors.</em></h1>
-        <p>Race your mates, build your dream bike and ride eight worlds on your smart trainer. Free to play, even offline.</p>
+        <p>Race your mates on a smart trainer across eight worlds on Mac. Try the 8 km Azure Coast loop in your browser with simulated power.</p>
         <div class="actions">
           <a class="btn hot" href="/download"><svg aria-hidden="true"><use href="#save"/></svg>Download for Mac</a>
-          <button class="watch" data-clip="traffic"><svg aria-hidden="true"><use href="#play"/></svg>Watch gameplay</button>
+          <a class="watch" href="/ride/"><svg aria-hidden="true"><use href="#play"/></svg>Ride in browser</a>
         </div>
         <div class="requirements">Apple silicon · macOS 14+ · <a href="#ultra">ULTRA in 4K</a></div>
       </div>
@@ -273,7 +273,7 @@
     <section id="setup" class="setup light">
       <div class="wrap split">
         <div class="getting-started">
-          <div class="eyebrow"><i class="stripes"></i> Alpha 0.1.7</div>
+          <div class="eyebrow"><i class="stripes"></i> Alpha Stage 2 · 0.2.0</div>
           <h2 class="display">Start your first ride.</h2>
           <p>Pair your Bluetooth smart trainer in Devices, choose a route or workout, and start from Ride setup.</p>
           <a class="btn hot" href="/download"><svg aria-hidden="true"><use href="#save"/></svg>Download for Mac</a>
@@ -285,6 +285,11 @@
             <p>Early trainer testing exposed excessive resistance. The latest changes to starting, low cadence and release have only been tested in simulation. Physical resistance still needs verification.</p>
             <p>If resistance feels excessive, <strong>stop pedaling</strong>. Press <kbd>Esc</kbd> or choose <strong>End &amp; release</strong>. A Bluetooth acknowledgment cannot confirm the physical load.</p>
           </aside>
+          <details>
+            <summary>Can I ride on Windows, Linux or my phone?</summary>
+            <p><a href="/ride/">Ride Azure Coast in your browser</a> with WebGL 2. Adjust simulated power and try three cameras on the full 8 km loop. No account or trainer required. This preview runs locally without multiplayer or ride saves.</p>
+            <p>For offline rides, download the unsigned <a href="https://github.com/dr1pvfx/openballern/releases/download/v0.2.0-alpha.1/ride-windows-amd64.exe">Windows x64</a> or <a href="https://github.com/dr1pvfx/openballern/releases/download/v0.2.0-alpha.1/ride-linux-amd64">Linux x64</a> preview. Launch it from a terminal and keep it open while riding. Press Ctrl+C to quit. <a href="https://github.com/dr1pvfx/openballern/blob/main/Platforms/README.md">Setup and checksums</a></p>
+          </details>
           <details>
             <summary>What hardware can I try?</summary>
             <p>The main setup is a Wahoo KICKR CORE, Zwift Cog and Zwift Click. The Cog is mechanical. Pair the trainer, Click and optional Bluetooth heart rate monitor. You can also shift with the arrow keys.</p>
