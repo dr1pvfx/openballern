@@ -201,3 +201,23 @@ python3 -B -m scripts.world_tiles seed --db /private/pass1/jobs.db \
 * `active.json` includes the planned [x,y] pairs. `deferred.json` lists remaining candidates. All other cells are implicitly excluded. With `--atlas`, `missing.json` lists work absent from disk and `ready.json` lists the union of complete planned views already on disk and the pin set if fully present. Without a local Atlas, seed with the nonempty active list instead.
 * Check `report.json`. The budget covers compact file payloads. Unknown tiles use the chosen reserve, an estimate. Replan against the finished files to measure actual bytes before any distribution. Presence means a nonempty file only. Verify revisions, integrity and distribution rights separately. Keep extra room for indexes, staging and old versions.
 * Always start with a fresh job database. Existing queues are additive. Rerun into a new directory when demand or pinned routes change. No files are removed, no running workers are reconfigured and no operator demand is acknowledged. This filter controls a detail build, with streaming and cache eviction still separate work.
+
+### Start a region with open cycling counts
+
+Before enough riders contribute, fill the remaining budget with busy cycling corridors. First run the normal plan for known demand, then give its active list to a separate street-count pass. Omit the pin argument if there is no prior plan.
+
+```sh
+umask 077
+scripts/heavy -- python3 -B -m scripts.world_tiles.heat \
+  --traffic /private/annual.geojson --field anzahl --credits /private/credits.txt \
+  --pin /private/pass1/active.json --atlas /private/Atlas \
+  --budget-mib 64 --reserve-kib 322 --out /private/extension
+```
+
+Use a trusted local GeoJSON FeatureCollection with WGS84 longitude and latitude, LineString or MultiLineString roads and one integer count per feature. Use one period from one source and region per pass. Check that the download is complete and has no overlapping copies of the same observations. The file is loaded into memory, so split large datasets by region. Supply source name, edition, attribution, license and modifications in the credits file. This text stays in the private report.
+
+For example, [Hamburg DB Rad+](https://suche.transparenz.hamburg.de/dataset/radverkehrsmengen-db-rad-hamburg10) provides annual counts through its [WFS](https://geodienste.hamburg.de/HH_WFS_DB_Rad_Plus?SERVICE=WFS&REQUEST=GetCapabilities). Request one full year such as `de.hh.up:jahr2025` as GeoJSON in EPSG:4326, then use `anzahl`. Credit Freie und Hansestadt Hamburg, Behörde für Verkehr und Mobilitätswende ([DL-DE BY 2.0](https://www.govdata.de/dl-de/by-2-0)) and © OpenStreetMap-Mitwirkende ([ODbL](https://www.openstreetmap.org/copyright)). The source covers consenting app users and suppresses low counts. Treat missing streets as unknown.
+
+The planner splits road edges at tile boundaries and weights each piece by approximate ground length times recorded trips. This avoids favoring roads split into many short records. It ranks complete camera neighborhoods by estimated rider-km (minimum 1, adjustable with `--min-rider-km`). A city commute may be a weak predictor of game interest. Keep actual game demand first and never feed public scores into visit counts or acknowledgments.
+
+Compare `pinned_rider_km` and `covered_rider_km` in the report to see how much of this dataset the extension adds. Seed **only a nonempty additional.json** for supplemental work. It excludes pins and existing files. The full active list includes pins. Replan from the current real-demand list for each refresh so yesterday's estimate can give way to new rides. No workers or hosted tiles change automatically.

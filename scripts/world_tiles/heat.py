@@ -1,4 +1,4 @@
-"""Plan a finite, private Atlas detail pass from local tracks or aggregate demand."""
+"""Plan a finite, private Atlas detail pass from local tracks, aggregate demand or street counts."""
 
 import argparse
 import json
@@ -6,7 +6,7 @@ import math
 import os
 from pathlib import Path
 
-from . import queue, routes
+from . import queue, routes, traffic
 from .build import BASE
 
 
@@ -70,24 +70,39 @@ def main():
     source = parser.add_mutually_exclusive_group(required=True)
     source.add_argument("--tracks", type=Path, nargs="+", help="Private GPX, FIT, TCX or export ZIP")
     source.add_argument("--demand", type=Path, help="Operator snapshot of outstanding visits")
+    source.add_argument("--traffic", type=Path, help="Local GeoJSON street counts for one period")
+    parser.add_argument("--field", help="Traffic count property on each road segment")
+    parser.add_argument("--credits", type=Path, help="Source, period, license and attribution for street counts")
+    parser.add_argument("--min-rider-km", type=int, help="Minimum estimated rider-km per traffic cell")
     parser.add_argument("--pin", type=Path, help="Always include these camera-buffered [x,y] pairs")
     parser.add_argument("--atlas", type=Path, help="Measure existing compact files in this Atlas")
-    parser.add_argument("--min-visits", type=int, default=3)
+    parser.add_argument("--min-visits", type=int, help="Minimum visits per cell (default 3)")
     parser.add_argument("--budget-mib", type=int, required=True)
     parser.add_argument("--reserve-kib", type=int, required=True, help="Estimated bytes per missing tile in KiB")
     parser.add_argument("--out", type=Path, required=True, help="New private directory")
     args = parser.parse_args()
     views = {}
-    if args.tracks:
+    if args.traffic:
+        if not args.field or not args.credits or args.min_visits is not None:
+            parser.error("Provide --field and --credits for traffic, use --min-rider-km for the cutoff")
+        credit = args.credits.read_text(encoding="utf8").strip()
+        if not credit:
+            parser.error("Missing traffic attribution")
+        minimum = 1 if args.min_rider_km is None else args.min_rider_km
+        counts, features = traffic.read(args.traffic, args.field)
+    elif args.field or args.credits or args.min_rider_km is not None:
+        parser.error("Street count options require --traffic")
+    elif args.tracks:
         rows, stats = routes.read(args.tracks, demand=True, footprints=views)
         if not rows or stats.get("unreadable"):
             parser.error("Provide readable GPS tracks and install fitdecode and defusedxml")
     else:
         rows = queue.demand_list(args.demand)
-        for row in rows:
-            key = row["x"], row["y"]
-            views[key] = neighborhood(*key)
-    counts = {(r["x"], r["y"]): r["pending"] for r in rows}
+    if not args.traffic:
+        minimum = 3 if args.min_visits is None else args.min_visits
+        counts = {(r["x"], r["y"]): r["pending"] for r in rows}
+    if not args.tracks:
+        views = {key: neighborhood(*key) for key in counts}
     pins = set(BASE["tile_list"](args.pin)) if args.pin else set()
     sizes = {}
     if args.atlas:
@@ -102,7 +117,7 @@ def main():
                 sizes[x, y] = size
 
     active, deferred, report = select(counts, views, pins, sizes, args.budget_mib << 20,
-                                      args.reserve_kib << 10, args.min_visits)
+                                      args.reserve_kib << 10, minimum)
     report["source"] = "tracks" if args.tracks else "pending"
     outputs = {"active": active, "deferred": deferred, "report": report}
     if args.atlas:
@@ -111,6 +126,16 @@ def main():
         outputs["missing"] = sorted(set(active).difference(sizes))
         report.update(ready_tiles=len(ready), ready_visits=visits,
                       ready_bytes=sum(sizes[key] for key in ready))
+    if args.traffic:
+        baseline = sum(score for key, score in counts.items() if views[key] <= pins)
+        report.update(source="traffic", credits=credit, field=args.field, features=features,
+                      counted_cells=len(counts), additional_tiles=len(active) - len(pins),
+                      pinned_rider_km=round(baseline, 3))
+        for key in ("min", "total", "covered", "ready"):
+            if key + "_visits" in report:
+                report[key + "_rider_km"] = round(report.pop(key + "_visits"), 3)
+        # Keep the supplemental queue disjoint from any existing pinned job list.
+        outputs["additional"] = sorted(set(active) - pins - sizes.keys())
     args.out.mkdir(mode=0o700)
     for name, value in outputs.items():
         with (args.out / f"{name}.json").open("x", encoding="utf8") as file:
