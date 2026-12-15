@@ -66,8 +66,8 @@ function list() {
 }
 $('input').oninput = list;
 
-function update(base, pack, community) {
-  const state = JSON.stringify([base,pack,community]);
+function update(base, pack, community, mapped = []) {
+  const state = JSON.stringify([base,pack,community,mapped]);
   if (current === state) return;
   const {bundled} = base, {routes,tiles} = pack;
   const index = new Map();
@@ -81,6 +81,7 @@ function update(base, pack, community) {
   }
   bundled.forEach(row => add(row,'bundled'));
   community.forEach(row => add(row,'approved'));
+  mapped.forEach(row => add(row,'mapped'));
   tiles.forEach(row => add(row,'preview'));
   const outline = new Path2D();
   for (const ring of base.land) {
@@ -107,10 +108,22 @@ function update(base, pack, community) {
     places.push({group:'Atlas previews',name:route.name,preview:true,cells:route.cells,
       info:route.country+' · '+route.category+' · '+(route.metres/1000).toFixed(1)+' km'});
   }
+  const areas = new Map();
+  for (const row of mapped) {
+    const id = row.map(n => Math.floor(n / 128)).join('/');
+    if (!areas.has(id)) areas.set(id, []);
+    areas.get(id).push(row);
+  }
+  for (const rows of areas.values()) {
+    const [x,y] = rows[0], lon = (x+.5)*360/16384-180;
+    const lat = Math.atan(Math.sinh(Math.PI*(1-(y+.5)/8192)))*180/Math.PI;
+    places.push({group:'Live mapping',preview:true,name:lat.toFixed(2)+'°, '+lon.toFixed(2)+'°',
+      info:number(rows.length)+' mapped tiles',cells:rows});
+  }
   $('#total').textContent = number(cells.size);
   $('#routes').textContent = number(routes.length);
   $('#distance').textContent = number(Math.round(routes.reduce((n,r) => n+r.metres,0)/1000));
-  $('#counts').textContent = [bundled.length+' bundled',community.length+' community',tiles.length+' preview tiles'].join(' · ');
+  $('#counts').textContent = [bundled.length+' bundled',community.length+' community',tiles.length+' route tiles',number(mapped.length)+' live tiles'].join(' · ');
   selected = places.find(p => p.name === selected?.name);
   if (!selected) report.hidden = true;
   list();
@@ -129,7 +142,7 @@ async function refresh() {
   checking = true;
   const status = $('#status');
   try {
-    update(...await Promise.all([read('/assets/atlas.json'),read('/assets/previews.json',true),read('/v1/coverage')]));
+    update(...await Promise.all([read('/assets/atlas.json'),read('/assets/previews.json',true),read('/v1/coverage'),read('/v1/atlas-coverage',true).then(data => Array.isArray(data) ? data : [])]));
     status.textContent = 'Checked '+new Date().toLocaleTimeString()+' · Refreshes every minute';
     status.className = 'ok';
   } catch {
@@ -194,7 +207,7 @@ function draw() {
     ctx.globalAlpha = !focus || focus.has(id) ? 1 : .24;
     ctx.fillStyle = c.bundled || c.approved ? game : preview;
     ctx.fillRect(x,y,size,size);
-    if (c.preview && (c.bundled || c.approved)) {
+    if ((c.preview || c.mapped) && (c.bundled || c.approved)) {
       ctx.fillStyle = preview;
       ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(x+size,y);ctx.lineTo(x,y+size);ctx.fill();
     }
@@ -231,7 +244,7 @@ function pick(x,y) {
   if (i<0 || j<0 || i>=16384 || j>=16384) return;
   const c = cells.get(key([i,j]));
   if (!c) return zoom(2,x,y);
-  const sources = [c.bundled && 'Bundled',c.approved && 'Community',c.preview && 'Atlas preview'].filter(Boolean);
+  const sources = [c.bundled && 'Bundled',c.approved && 'Community',c.preview && 'Atlas preview',c.mapped && 'Live mapping'].filter(Boolean);
   $('#focus').textContent = sources.join(' + ');
   $('#detail').textContent = '14 / '+i+' / '+j+(c.preview?' · '+number(c.preview[2])+' tree crowns · '+number(c.preview[3])+' building parts':'');
   report.hidden = false;
