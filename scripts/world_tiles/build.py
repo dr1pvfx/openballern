@@ -53,7 +53,9 @@ def vision(image, model, host, port):
         options=dict(temperature=0, seed=7, num_ctx=4096, num_predict=120),
         messages=[dict(role="user", content=prompt, images=[base64.b64encode(jpeg.getvalue()).decode()])],
     )
-    conn = http.client.HTTPConnection(host, port, timeout=180)
+    if model.startswith("qwen4"):
+        body["think"] = False
+    conn = http.client.HTTPConnection(host, port, timeout=300)
     start = time.monotonic()
     try:
         conn.request("POST", "/api/chat", encode(body), {"Content-Type": "application/json"})
@@ -235,7 +237,11 @@ def build(args, x, y):
         path = args.details / f"{x}-{y}.detailz"
         details = json.loads(inflate(path.read_bytes(), 48 << 20))
     image = imagery(args.images, x, y) if args.images else None
-    if details or image:
+    return finish(args, tile, details, image)
+
+
+def finish(args, tile, details, image, *, measure=True):
+    if measure and (details or image):
         enrich(tile, details, image)
     if image:
         if args.model and (details.get("solids") or any(o["kind"] == "building" for o in tile["objects"])):

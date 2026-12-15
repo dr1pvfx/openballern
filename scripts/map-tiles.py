@@ -188,6 +188,10 @@ def category(layer, tags):
 
 def objects(data):
     import mapbox_vector_tile
+    return layer_objects(mapbox_vector_tile.decode(data, default_options={"y_coord_down": True}).items())
+
+
+def layer_objects(layers):
     from shapely.geometry import shape
     from shapely import clip_by_rect
 
@@ -201,7 +205,7 @@ def objects(data):
             yield geometry
 
     candidates = []
-    for layer, content in mapbox_vector_tile.decode(data, default_options={"y_coord_down": True}).items():
+    for layer, content in layers:
         extent = content["extent"]
         for item in content["features"]:
             tags = item["properties"]
