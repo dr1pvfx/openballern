@@ -8,7 +8,7 @@ WebGL covers drawing. The rest of the app still needs a portable ride loop, cont
 
 [Ride Azure Coast in a browser](https://ballern.finn.wtf/ride/) with WebGL 2, WebAssembly and gzip streaming support. Use the slider to set simulated power. Change camera with C, pause or play with Space and restart with the circular arrow. Reduced motion starts paused. The 8 km course loops automatically. This preview has no account, hardware control, online rooms, ride saves or map requests.
 
-For offline use download the unsigned [Windows x64 launcher](https://github.com/dr1pvfx/openballern/releases/download/v0.2.0-alpha.1/ride-windows-amd64.exe) or [Linux x64 launcher](https://github.com/dr1pvfx/openballern/releases/download/v0.2.0-alpha.1/ride-linux-amd64) and [SHA256SUMS](https://github.com/dr1pvfx/openballern/releases/download/v0.2.0-alpha.1/SHA256SUMS). Compare the matching digest before running.
+For offline use download the unsigned [Windows x64 launcher](https://github.com/dr1pvfx/openballern/releases/download/v0.2.0-alpha.1/ride-windows-amd64.exe) or [Linux x64 launcher](https://github.com/dr1pvfx/openballern/releases/download/v0.2.0-alpha.1/ride-linux-amd64) and [SHA256SUMS](https://github.com/dr1pvfx/openballern/releases/download/v0.2.0-alpha.1/SHA256SUMS). Compare the matching digest before running. Windows Device Guard blocked the unsigned executable on our test host. If your device blocks the launcher, use the [hosted ride](https://ballern.finn.wtf/ride/).
 
 - In Windows PowerShell, run `Get-FileHash .\ride-windows-amd64.exe`, then `.\ride-windows-amd64.exe`.
 - On Linux, run `sha256sum ride-linux-amd64`, then `chmod +x ride-linux-amd64` and `./ride-linux-amd64`.
