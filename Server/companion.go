@@ -175,7 +175,30 @@ func (a *app) saveItem(w http.ResponseWriter, r *http.Request, s session, kind s
 	}
 	revision := randomID(12)
 	err = a.db.writeAttachments(r.Context(), s.ID, item, func(tx *sql.Tx, keys fileKeys) error {
-		return item.save(tx, s.ID, kind, r.URL.Query().Get("version"), revision, keys)
+		// Preserve settings that older Mac clients don't know how to send.
+		version := r.URL.Query().Get("version")
+		if profile, ok := item.record.(riderProfile); ok && version != "" && (profile.SpeedSettings == nil || profile.ShowGhost == nil) {
+			var raw string
+			err := tx.QueryRow("SELECT record FROM companion WHERE account=$1 AND kind='profile' AND version=$2", s.ID, version).Scan(&raw)
+			if errors.Is(err, sql.ErrNoRows) {
+				return staleItem
+			}
+			if err != nil {
+				return err
+			}
+			var previous riderProfile
+			if err := json.Unmarshal([]byte(raw), &previous); err != nil {
+				return err
+			}
+			if profile.SpeedSettings == nil {
+				profile.SpeedSettings = previous.SpeedSettings
+			}
+			if profile.ShowGhost == nil {
+				profile.ShowGhost = previous.ShowGhost
+			}
+			item.record = profile
+		}
+		return item.save(tx, s.ID, kind, version, revision, keys)
 	})
 	if err == nil {
 		w.Header().Set("ETag", `"`+revision+`"`)

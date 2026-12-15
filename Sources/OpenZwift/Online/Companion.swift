@@ -8,6 +8,9 @@ struct CompanionProfile: Codable, Equatable {
     let height, ftp, weeklyMinutes: Int
     let trafficEnabled, hornMuted: Bool
     let preferredWorld: String
+    // Older website profiles leave the rider's calibration and ghost untouched.
+    let speedSettings: SpeedSettings?
+    let showGhost: Bool?
 
     init(_ rider: Rider) {
         name = rider.name
@@ -17,6 +20,8 @@ struct CompanionProfile: Codable, Equatable {
         weeklyMinutes = rider.weeklyMinutes ?? 90
         trafficEnabled = rider.trafficEnabled == true
         hornMuted = rider.hornMuted == true
+        speedSettings = rider.speedSettings ?? SpeedSettings()
+        showGhost = rider.showGhost == true
         // Never reveal a local GPX identifier as a profile preference.
         let world = rider.preferredWorld ?? .azure
         preferredWorld = world.track == nil ? world.rawValue : RideWorld.azure.rawValue
@@ -40,6 +45,8 @@ struct CompanionProfile: Codable, Equatable {
         rider.trafficEnabled = trafficEnabled
         rider.hornMuted = hornMuted
         rider.preferredWorld = world
+        if let speedSettings { rider.speedSettings = speedSettings }
+        if let showGhost { rider.showGhost = showGhost }
         guard rider.valid else { throw OnlineError.badResponse }
     }
 }

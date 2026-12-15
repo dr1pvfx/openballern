@@ -10,6 +10,12 @@ scripts/heavy -- go -C Server build -o "$state/openballernd" .
 
 Open [the local signup page](http://127.0.0.1:8787/signup). See [account setup](README.md#accounts-and-privacy) for mail configuration.
 
+## Garage preview
+
+In **Garage**, drag the bike or use the arrow keys to rotate it. **Home** resets the camera. **Show rider** adds your kit and **Spin** or **Pedal** plays a preview at the selected cadence. Use the focus menu for close-ups. The browser builds a simplified WebGL 2 model from the same frame measurements, stock builds, colours and wheel dimensions as the Mac. The **Paint photo** view shows the base club frame and its paint only. Browsers without WebGL 2 use that view automatically.
+
+Camera angles, playback and undo history stay in the tab. **Save garage** sends the selected parts, rider appearance and jersey together. **Restore stock bike** keeps the selected frame, rider and jersey. **Revert** goes back to the last web save. The Mac checks your level when you equip the kit.
+
 ## Access and storage
 
 All paths below start with `/v1/companion`. Native clients use the existing bearer token. Same-origin browser requests use the session cookie and `X-Companion: web` header, including file requests. Unsigned requests receive 401 and guests receive 403. Responses use `Cache-Control: no-store`.
@@ -26,7 +32,7 @@ Send one JSON record per POST. Success returns HTTP 200 with the saved record or
 
 | Path | Content |
 | --- | --- |
-| `POST /profile` | `name` up to 30 characters, `weight` 25–250 kg, `height` 120–225 cm, `ftp` 40–600 W, `weeklyMinutes` 5–10,080, booleans `trafficEnabled` and `hornMuted`, and `preferredWorld` as a built-in world ID. |
+| `POST /profile` | `name` up to 30 characters, `weight` 25–250 kg, `height` 120–225 cm, `ftp` 40–600 W, `weeklyMinutes` 5–10,080, booleans `trafficEnabled` and `hornMuted`, and `preferredWorld` as a built-in world ID. Optional `showGhost` and `speedSettings` preserve existing values when omitted. |
 | `POST /garage` | A complete string-to-string dictionary matching the Mac's `DesignCatalog.values`. Empty values clear overrides. The public `/assets/catalog.json` supplies valid options, colors, text limits, stock values and logos. The game checks level requirements before equipping a kit. |
 | `POST /workouts` | UUID `id`, `name` up to 40 characters and 1–100 `blocks`. Each block has a unique UUID `id`, `name` up to 28 characters, `seconds` from 5 to 10,800, `absolute` and `percent`. Power targets are 20–250% of FTP or 30–800 watts when `absolute` is true. |
 | `POST /plans` | UUID `id`, `name` up to 60 characters and 1–100 `sessions`. Each session references a saved `workoutID`, a `world` and a `startsAt` time in Unix seconds. A world is a built-in ID or `gpx-` followed by a saved route ID. |
@@ -37,6 +43,10 @@ Send one JSON record per POST. Success returns HTTP 200 with the saved record or
 | `DELETE /{collection}/{id}` | Remove a record from `workouts`, `plans`, `routes` or `rides`. Include the current version for workouts and plans. Update plans that still reference a workout or route first. |
 
 Training plans stay private. To schedule a solo or group ride in the shared game calendar, use the [calendar endpoints](README.md#friends-and-scheduled-rides) with an empty `invitees` list for solo rides. GPX invitations carry the fingerprint and optional name. Each participant needs the corresponding track.
+
+### Ride settings
+
+The profile's optional `speedSettings` record contains `position` (Auto, Upright, Hoods, Drops or Aero), `surface` (paved, hardpack or loose) and `meter` (Trainer / hub or Pedals / crank). Include optional numeric overrides for loaded bike mass (`bikeKg`, 4–60 kg), drag area (`cda`, 0.12–1.20 m²) and rolling resistance (`crr`, 0.001–0.080). Omit a number inside the record to return that measurement to automatic. The lap ghost toggle only controls playback of a local best lap. Body composition, device settings, saved looks and sharing permissions stay local.
 
 ### Route handling and limits
 
@@ -57,4 +67,4 @@ npm install --prefix "$deps" playwright
 NODE_PATH="$deps/node_modules" scripts/heavy -- go -C Server test -tags browsertest -run '^TestCompanionBrowser$' -count=1 -v
 ```
 
-The landing-page checks exercise mobile navigation, the Connections links, world previews, video playback and both galleries. The rider tests cover signup, recovery forms, profile estimates, custom bike builds, workouts, GPX import and ride exports.
+The landing-page checks exercise mobile navigation, the Connections links, world previews, video playback and both galleries. The rider tests cover signup, recovery forms, profile estimates, ride settings, catalogue options, 3D rotation, custom bike builds, workouts, GPX import and ride exports.
