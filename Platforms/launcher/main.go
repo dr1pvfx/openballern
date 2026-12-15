@@ -85,9 +85,15 @@ func handler(files fs.FS, host string) http.HandlerFunc {
 
 func checkAssets(base string) error {
 	client := &http.Client{Timeout: 10 * time.Second, Transport: &http.Transport{DisableKeepAlives: true}}
-	names := []string{"index.html", "scene.gz", "ride.js", "scene.js", "ride.css", "mark.svg"}
-	for i := 0; i < 80; i++ {
-		names = append(names, fmt.Sprintf("coast-%02d.gz", i))
+	names := []string{"index.html", "rides.json", "ride.js", "scene.js", "session.js", "setup.js", "bike.js", "room.js", "activity.js", "ride.css", "mark.svg"}
+	for i := 0; i < 14; i++ {
+		names = append(names, fmt.Sprintf("bike-%02d.gz", i))
+	}
+	for i := 0; i < 8; i++ {
+		names = append(names, fmt.Sprintf("world-%d.gz", i))
+	}
+	for i := 0; i < 1000; i++ {
+		names = append(names, fmt.Sprintf("road-%03d.gz", i))
 	}
 	for _, name := range names {
 		resp, err := client.Get(base + name)

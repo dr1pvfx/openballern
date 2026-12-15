@@ -1,0 +1,14 @@
+#!/bin/bash
+# Keep the offline embed, server archive and production site on the same
+# explicit file list. Never glob private or obsolete files into a package.
+set -euo pipefail
+src=$1
+dest=$2
+install -d -m 755 "$dest"
+install -m 644 "$src"/{index.html,ride.css,mark.svg,rides.json} \
+    "$src"/{ride,scene,session,setup,bike,room,activity}.js \
+    "$src"/world-{0..7}.gz "$src"/bike-{0{0..9},1{0..3}}.gz \
+    "$src"/road-{0..9}{0..9}{0..9}.gz "$dest/"
+if grep -q 'data-physics' "$src/index.html"; then
+    install -m 644 "$src/physics.wasm" "$dest/"
+fi

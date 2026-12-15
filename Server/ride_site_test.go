@@ -9,7 +9,10 @@ import (
 
 func TestRideManifest(t *testing.T) {
 	a, dir := siteFixture(t)
-	for _, name := range []string{"ride/index.html", "ride/scene.gz", "ride/coast-00.gz", "ride/coast-79.gz", "ride/coast-80.gz", "ride/physics.wasm", "ride/ride.js", "ride/private.js", "assets/physics.wasm", "assets/scene.gz", "index.html"} {
+	for _, name := range []string{"ride/index.html", "ride/scene.gz", "ride/world-7.gz", "ride/bike-13.gz", "ride/bike-14.gz", "ride/world-8.gz", "ride/rides.json",
+		"ride/session.js", "ride/setup.js", "ride/bike.js", "ride/room.js", "ride/activity.js",
+		"ride/road-000.gz", "ride/road-999.gz", "ride/road-1000.gz", "ride/physics.wasm", "ride/ride.js", "ride/private.js",
+		"assets/physics.wasm", "assets/scene.gz", "index.html"} {
 		file := filepath.Join(dir, name)
 		if err := os.MkdirAll(filepath.Dir(file), 0700); err != nil {
 			t.Fatal(err)
@@ -22,8 +25,10 @@ func TestRideManifest(t *testing.T) {
 		t.Fatal(err)
 	}
 	for path, mime := range map[string]string{
-		"/ride/": "text/html", "/ride/ride.js": "text/javascript", "/ride/scene.gz": "application/gzip",
-		"/ride/coast-00.gz": "application/gzip", "/ride/coast-79.gz": "application/gzip", "/ride/physics.wasm": "application/wasm", "/": "text/html",
+		"/ride/": "text/html", "/ride/ride.js": "text/javascript", "/ride/world-7.gz": "application/gzip", "/ride/bike-13.gz": "application/gzip",
+		"/ride/rides.json": "application/json", "/ride/session.js": "text/javascript", "/ride/setup.js": "text/javascript", "/ride/bike.js": "text/javascript",
+		"/ride/room.js": "text/javascript", "/ride/activity.js": "text/javascript",
+		"/ride/road-000.gz": "application/gzip", "/ride/road-999.gz": "application/gzip", "/ride/physics.wasm": "application/wasm", "/": "text/html",
 	} {
 		w := request(a, "GET", path, "")
 		policy := w.Header().Get("Content-Security-Policy")
@@ -31,7 +36,7 @@ func TestRideManifest(t *testing.T) {
 			t.Errorf("%s: %d %v", path, w.Code, w.Header())
 		}
 	}
-	for _, path := range []string{"/ride/private.js", "/ride/scene.js", "/ride/coast-80.gz", "/ride/sub/ride.js", "/assets/physics.wasm", "/assets/scene.gz"} {
+	for _, path := range []string{"/ride/private.js", "/ride/bike-14.gz", "/ride/scene.gz", "/ride/world-8.gz", "/ride/scene.js", "/ride/road-1000.gz", "/ride/sub/ride.js", "/assets/physics.wasm", "/assets/scene.gz"} {
 		if w := request(a, "GET", path, ""); w.Code != 404 {
 			t.Errorf("%s: %d", path, w.Code)
 		}
