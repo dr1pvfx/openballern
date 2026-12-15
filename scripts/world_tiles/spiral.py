@@ -12,9 +12,8 @@ import socket
 import sqlite3
 import sys
 import time
-import zlib
 
-from . import build, planet
+from . import build, geometry, planet
 
 MODEL = "qwen4:35b-a3b"
 ROOT = Path(__file__).resolve().parents[2]
@@ -148,7 +147,7 @@ def child(pipe):
             used = bool(result["details"].get("look"))
             if used:
                 result["details"]["model"] = MODEL
-            pipe.send((zlib.compress(build.encode(result), 4), used, ""))
+            pipe.send((geometry.compress(build.encode(result)), used, ""))
         except Exception as exc:
             pipe.send((None, False, f"{type(exc).__name__} {exc}"[:240]))
 

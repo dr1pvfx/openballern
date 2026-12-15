@@ -26,6 +26,7 @@ type message struct {
 	Friends    *bool    `json:"friends,omitempty"`
 	Voice      bool     `json:"voice,omitempty"`
 	VoiceToken bool     `json:"voiceToken,omitempty"`
+	MapDemand  bool     `json:"mapDemand,omitempty"`
 	LiveMap    bool     `json:"liveMap,omitempty"`
 	Latitude   *float64 `json:"latitude,omitempty"`
 	Longitude  *float64 `json:"longitude,omitempty"`

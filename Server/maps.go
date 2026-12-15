@@ -16,7 +16,7 @@ import (
 
 // Pending and approved tiles share the same content digest. An id must never
 // be reused, even if an old decision arrives after the queue was emptied.
-const mapSchema = `
+const mapSchema = demandSchema + `
 CREATE TABLE IF NOT EXISTS map_tiles (
  id INTEGER PRIMARY KEY AUTOINCREMENT,
  style TEXT NOT NULL, x INTEGER NOT NULL, y INTEGER NOT NULL,
@@ -68,6 +68,11 @@ func (a *app) mapRoutes() {
 			next(w, r)
 		}
 	}
+	if enabled {
+		a.hub.demand = make(chan int, 4096)
+	}
+	a.HandleFunc("GET /v1/map-demand", operator(a.mapDemand))
+	a.HandleFunc("POST /v1/map-demand", operator(a.completeDemand))
 	a.HandleFunc("GET /v1/map-reviews", operator(a.nextMap))
 	a.HandleFunc("POST /v1/map-reviews", operator(a.decideMap))
 }

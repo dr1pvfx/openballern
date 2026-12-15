@@ -50,6 +50,7 @@ def parser():
         if op == "seed":
             group = p.add_mutually_exclusive_group(required=True)
             group.add_argument("--tiles", type=Path)
+            group.add_argument("--demand", type=Path, help="Operator or local tile visit counts")
             group.add_argument("--gpx", type=Path, nargs="+")
             group.add_argument("--mbtiles", type=Path)
         if op in ("prepare", "export"):
@@ -58,6 +59,7 @@ def parser():
         if op == "ride":
             p.add_argument("--out", type=Path, required=True, help="Private Atlas directory")
             p.add_argument("--credits", type=Path, help="Attribution for local survey layers")
+            p.add_argument("--legacy", action="store_true", help="Export for older game builds")
             p.add_argument("--replace", action="store_true", help="Refresh previously installed tiles")
         if op == "prepare":
             p.add_argument("--osm", type=Path)
@@ -99,8 +101,10 @@ def main():
     if a.op == "prepare":
         prepare(BASE["tile_list"](a.tiles), a.out, a.osm, a.lod, a.canopy)
     elif a.op == "ride":
-        written, skipped = ride.install(a.db, a.out, a.credits, a.replace)
+        written, skipped = ride.install(a.db, a.out, a.credits, a.replace, a.legacy)
         print(written, "Atlas tiles installed,", skipped, "already present")
+    elif a.op == "seed" and a.demand:
+        print(queue.seed_demand(a.db, a.snapshot, a.demand), "tiles added or reprioritized")
     elif a.op == "seed":
         print(queue.seed(a.db, a.snapshot, keys(a)), "new tiles")
     elif a.op == "serve":

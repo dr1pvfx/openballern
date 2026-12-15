@@ -28,6 +28,7 @@ type visibleDesign struct{ id, data string }
 type peer struct {
 	session
 	rideState
+	votes                       tileVotes
 	key                         roomKey
 	demo, band, friends         bool
 	schedule                    string
@@ -87,6 +88,7 @@ type job struct {
 }
 
 type hub struct {
+	demand     chan int
 	voice      *voiceConfig
 	events     chan event
 	done       chan struct{}
@@ -214,6 +216,7 @@ func (h *hub) apply(e event) {
 			p.voiceID = randomID(16)
 		}
 		h.users[p.ID] = p
+		p.votes.enabled = h.demand != nil && p.ranked() && p.key.code == "" && p.schedule == "" && trackWorld.MatchString(p.key.world)
 		p.joined = e.when
 		p.nextSave = e.when.Add(30 * time.Second)
 		h.online.Add(1)
@@ -248,7 +251,10 @@ func (h *hub) apply(e event) {
 			}
 			delete(h.resume, p.ID)
 		}
-		if p.advance(e.msg, e.when, laps[p.key.world]) && p.ranked() {
+		prev, before := p.previous, p.pending.meters
+		result := p.advance(e.msg, e.when, laps[p.key.world])
+		p.votes.observe(prev, e.msg, p.pending.meters-before, h.demand)
+		if result && p.ranked() {
 			if !p.won && h.rooms[p.key].takesLead(p, e.when) {
 				p.won = true
 				p.pending.wins++
@@ -302,6 +308,11 @@ func (h *hub) run(ctx context.Context) {
 	dbDone := make(chan struct{})
 	go h.persist(dbDone)
 	defer close(h.done)
+	if h.demand != nil {
+		done := make(chan struct{})
+		go h.collectDemand(done)
+		defer func() { close(h.demand); <-done }()
+	}
 	t := time.NewTicker(broadcastInterval)
 	defer t.Stop()
 	for {
@@ -422,6 +433,9 @@ func (r *room) publish(now time.Time, lap float64, markers ...mapMarker) {
 		b = append(b, `,"last":`...)
 		b = strconv.AppendFloat(b, p.last, 'f', -1, 64)
 		b = append(b, `,"liveMap":true`...)
+		if p.votes.enabled {
+			b = append(b, `,"mapDemand":true`...)
+		}
 		if p.key.privateTrack() {
 			b = append(b, `,"mapAvailable":true`...)
 			if p.allowsRoamJoin() {

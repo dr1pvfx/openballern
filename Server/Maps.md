@@ -56,3 +56,13 @@ The server caps a submission at 2 MiB and processes at most three uploads concur
 - Only High tiles (`realistic`) include `photo`. It must be standard base64 of exactly 196,608 bytes, a 256 × 256 north-up RGB8 image in row order without headers or metadata.
 
 Submit only data suitable for public redistribution. The service accepts no GPX attachments, external asset references or executable content. The server validates structure and limits. It cannot establish the truth of attribution or the accuracy of scenery.
+
+## Prioritize scenery improvements
+
+Enabling the operator review key also enables opt-in tile counts for signed-in, public Real Life rides. Apply the additive PostgreSQL migration before starting the new service. SQLite initializes the table on startup. See [the ride protocol](../Multiplayer.md#real-life-map-improvements) for the sampling rules.
+
+The operator can request `GET /v1/map-demand` with the same bearer token as map review. The JSON array contains up to 1,024 tiles in descending order of outstanding visits, then x and y. Each entry has `x`, `y`, `visits` (all qualifying visits) and `pending` (visits since completion). Save the response privately for the [offline dashboard and builder](../scripts/world_tiles/README.md#rank-map-improvements). Treat snapshots as sensitive. Even aggregate counts may reveal rarely ridden locations.
+
+After checking that an improvement is actually available, send `POST /v1/map-demand` with just `{"x":8192,"y":8192,"visits":12}` using the coordinates and visit count from the reviewed snapshot. This advances the completion count only through that snapshot. Newer requests remain pending. A repeated, unknown or future count returns 409. Marking work complete neither approves nor publishes a tile.
+
+The database holds one row per visited tile with lifetime and completed counts. It stores no contributor identity, route, order or observation time. Batches flush independently of ride stats after 30 seconds, at 1,024 distinct tiles or on clean shutdown. These popularity estimates can miss visits during outages, queue saturation or a crash. A reconnect starts a new sample. Keep the operator token out of clients and logs.
