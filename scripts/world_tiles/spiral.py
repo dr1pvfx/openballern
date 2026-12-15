@@ -1,6 +1,6 @@
 """One local expedition. Run from a private installation with -m scripts.world_tiles.spiral."""
 
-from contextlib import closing
+from contextlib import closing, contextmanager
 import ipaddress
 import json
 import math
@@ -65,9 +65,12 @@ def save(db, cell, raw, classified):
     index, x, y = cell
     with db:
         db.execute("INSERT INTO results VALUES(?,?,?)", (x, y, raw))
+        if index is None:
+            if not db.execute("DELETE FROM reserved WHERE x=? AND y=?", (x, y)).rowcount:
+                raise ValueError("Unexpected route cell")
         db.execute(
-            "UPDATE progress SET cursor=?,total=total+1,classified=classified+?,x=?,y=?",
-            (index + 1, int(classified), x, y),
+            "UPDATE progress SET cursor=coalesce(?,cursor),total=total+1,classified=classified+?,x=?,y=?",
+            (None if index is None else index + 1, int(classified), x, y),
         )
 
 
@@ -172,6 +175,12 @@ def unload():
 
 
 def supervise(db, origin):
+    from .pair import next_job
+
+    if db.execute("SELECT 1 FROM sqlite_master WHERE name='pairing'").fetchone():
+        if db.execute("SELECT helper FROM pairing").fetchone()[0]:
+            raise ValueError("Use the Mac worker on this database")
+
     process = pipe = None
     failures = 0
     due = 0
@@ -197,7 +206,7 @@ def supervise(db, origin):
     try:
         while True:
             cursor = db.execute("SELECT cursor FROM progress").fetchone()[0]
-            cell = next_cell(origin, cursor)
+            cell = next_job(db, origin, cursor)
             if PAUSE.exists() or shutil.disk_usage(ROOT).free < RESERVE or not cell:
                 reason = "Paused for gaming" if PAUSE.exists() else "Low disk space" if cell else "Complete"
                 stop()
@@ -260,7 +269,8 @@ def supervise(db, origin):
         stop()
 
 
-def run():
+@contextmanager
+def worker_lock():
     # A process-owned byte lock survives stale files and is released on exit.
     with (ROOT / "atlas.lock").open("a+b") as lock:
         try:
@@ -272,8 +282,13 @@ def run():
                 import fcntl
 
                 fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except OSError:
-            return
+        except OSError as exc:
+            raise BlockingIOError("Atlas worker already running") from exc
+        yield
+
+
+def run():
+    with worker_lock():
         focus = json.loads((SOURCE / "focus.json").read_bytes())
         origin = tuple(map(math.floor, focus))
         if len(origin) != 2 or not all(0 <= v < 16384 for v in origin):
@@ -289,7 +304,10 @@ def control(action):
     elif action == "resume":
         PAUSE.unlink(missing_ok=True)
     elif action == "run":
-        run()
+        try:
+            run()
+        except BlockingIOError:
+            return
     elif action == "panel":
         from .panel import panel
 

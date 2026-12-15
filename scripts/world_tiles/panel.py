@@ -11,17 +11,26 @@ import webbrowser
 from . import export, planet, spiral
 
 
+def nearby(db, bounds, *, scenes=False):
+    fields = "x,y,data" if scenes else "x,y"
+    query = f"SELECT {fields} FROM results WHERE x BETWEEN ? AND ? AND y BETWEEN ? AND ?"
+    rows = db.execute(query, bounds).fetchall()
+    snapshot = spiral.SOURCE / "host-snapshot.db"
+    if snapshot.exists():
+        with closing(sqlite3.connect(snapshot.as_uri() + "?mode=ro", uri=True)) as host:
+            rows.extend(host.execute(query, bounds))
+    return rows
+
+
 def fly(db, centre):
     x, y = centre
-    rows = db.execute(
-        "SELECT x,y,data FROM results WHERE x BETWEEN ? AND ? AND y BETWEEN ? AND ?",
-        (x - 1, x + 1, y - 1, y + 1),
-    ).fetchall()
+    rows = nearby(db, (x - 1, x + 1, y - 1, y + 1), scenes=True)
     if centre not in [(a, b) for a, b, _ in rows]:
         raise ValueError("This tile has not been built yet.")
     source = spiral.SOURCE
-    home = json.loads((source / "focus.json").read_bytes())
-    focus = home if tuple(map(int, home)) == centre else [x + 0.5, y + 0.5]
+    point = source / "focus.json"
+    home = json.loads(point.read_bytes()) if point.exists() else None
+    focus = home if home and tuple(map(int, home)) == centre else [x + 0.5, y + 0.5]
     credits = planet.IMAGERY + "\n" + planet.CANOPY
     if (source / "credits").exists():
         credits += "\n" + (source / "credits").read_text(encoding="utf8")
@@ -39,26 +48,27 @@ def fly(db, centre):
     return html
 
 
-def panel():
+def panel(helper=False):
     import tkinter as tk
     from tkinter import messagebox
 
+    font = "Helvetica" if helper else "Segoe UI"
     win = tk.Tk()
     win.title("Openballern Atlas")
     win.resizable(False, False)
     ink, mint, lime, dim = "#102326", "#e7f3ed", "#cbfc7c", "#9eb5b3"
     win.configure(bg=ink, padx=24, pady=20)
-    win.option_add("*Font", "{Segoe UI} 11")
+    win.option_add("*Font", "Helvetica 13" if helper else "{Segoe UI} 11")
     win.option_add("*Label.Background", ink)
     win.option_add("*Label.Foreground", mint)
-    tk.Label(text="OPENBALLERN     /     QWEN 4", fg=lime, font=("Segoe UI", 10, "bold")).pack(anchor="w")
-    stats = tk.Label(text="World atlas", font=("Segoe UI", 24, "bold"))
+    tk.Label(text="OPENBALLERN     /     QWEN 4", fg=lime, font=(font, 10, "bold")).pack(anchor="w")
+    stats = tk.Label(text="World atlas", font=(font, 24, "bold"))
     stats.pack(anchor="w", pady=(0, 4))
     info = tk.Label(fg=dim)
     info.pack(anchor="w")
     state = tk.Label(wraplength=390, justify="left")
     state.pack(anchor="w", pady=(2, 14))
-    action = tk.Button(bg=lime, fg=ink, relief="flat", cursor="hand2", pady=9, font=("Segoe UI", 12, "bold"))
+    action = tk.Button(bg=lime, fg=ink, relief="flat", cursor="hand2", pady=9, font=(font, 12, "bold"))
     action.pack(fill="x")
     tk.Label(text="Choose a mapped tile to fly", fg=dim).pack(anchor="w", pady=(18, 8))
     board = tk.Canvas(width=399, height=231, bg=ink, highlightthickness=0, cursor="crosshair")
@@ -72,7 +82,7 @@ def panel():
 
     def button(name, fn):
         tk.Button(
-            bar, text=name, fg=mint, bg="#27464a", relief="flat", cursor="hand2", padx=10, pady=5, command=fn
+            bar, text=name, fg=ink if helper else mint, bg="#27464a", relief="flat", cursor="hand2", padx=10, pady=5, command=fn
         ).pack(side="left", padx=(0, 5))
 
     def origin():
@@ -90,12 +100,8 @@ def panel():
         w, h = 399 // tile_size, 231 // tile_size
         left, top = x - w // 2, y - h // 2
         with closing(sqlite3.connect(spiral.DB)) as db:
-            cells = set(
-                db.execute(
-                    "SELECT x,y FROM results WHERE x BETWEEN ? AND ? AND y BETWEEN ? AND ?",
-                    (left, left + w - 1, top, top + h - 1),
-                )
-            )
+            bounds = (left, left + w - 1, top, top + h - 1)
+            cells = set(nearby(db, bounds))
         for j in range(h):
             for i in range(w):
                 key = (left + i, top + j)
@@ -116,7 +122,8 @@ def panel():
     def toggle():
         if spiral.PAUSE.exists():
             spiral.control("resume")
-            subprocess.Popen([sys.executable, "-m", "scripts.world_tiles.spiral", "run"], cwd=spiral.ROOT)
+            if not helper:
+                subprocess.Popen([sys.executable, "-m", "scripts.world_tiles.spiral", "run"], cwd=spiral.ROOT)
         else:
             spiral.control("pause")
         action.configure(text="Resume mapping" if spiral.PAUSE.exists() else "Pause for gaming")
@@ -146,12 +153,26 @@ def panel():
         try:
             with closing(sqlite3.connect(spiral.DB)) as db:
                 current = spiral.status(db)
+                if helper:
+                    pending = db.execute("SELECT COUNT(*) FROM reserved").fetchone()[0]
             redraw = data.get("total") != current["total"]
             data.update(current)
             stats.configure(text=f"{data['total']:,} tiles mapped")
-            info.configure(text=f"{data['classified']:,} with Qwen   /   Home outlined   /   Latest in lime")
-            stale = time.time() - data["heartbeat"] > 50
-            state.configure(text="No heartbeat. Pause and resume to restart." if stale else data["state"])
+            if helper:
+                phase = f"{pending:,} Strava tiles left" if pending else "World spiral"
+                info.configure(text=f"{data['classified']:,} with Qwen   /   {phase}")
+                message = data["state"]
+                if spiral.PAUSE.exists():
+                    message = "Paused" if message == "Paused" else "Pause requested"
+                elif message == "Paused":
+                    message = "Resuming on next scheduled run"
+                elif time.time() - data["heartbeat"] > 600:
+                    message = "Waiting for scheduled worker"
+            else:
+                info.configure(text=f"{data['classified']:,} with Qwen   /   Home outlined   /   Latest in lime")
+                stale = time.time() - data["heartbeat"] > 50
+                message = "No heartbeat. Pause and resume to restart." if stale else data["state"]
+            state.configure(text=message)
             action.configure(text="Resume mapping" if spiral.PAUSE.exists() else "Pause for gaming")
             if redraw:
                 draw()

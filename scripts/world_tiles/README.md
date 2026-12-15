@@ -125,3 +125,34 @@ Open the controls in a second terminal with `.\env\Scripts\pythonw.exe -B -m scr
 * Tiles and the next cursor commit together in atlas.db. Failed input or inference retries with delays up to 15 minutes. A persistent failure holds the spiral at the affected tile so inspect the status. The worker rests 20 seconds after each save. Even with zero processing time this is at most 4,320 tiles per day. All 268,435,456 Web Mercator cells including oceans would take over 170 years at this pace. There is no coverage beyond about 85° latitude. Plan for regional progress, more workers and storage over time.
 
 Global mode makes bounded partial downloads from [Protomaps daily bulk archives](https://docs.protomaps.com/basemaps/downloads), [Mapzen elevation](https://registry.opendata.aws/terrain-tiles/) and [ESA WorldCover Sentinel-2 composites](https://esa-worldcover.org/en/data-access). Providers see network requests for the regions being mapped. No address or saved scene is uploaded. Four zoom-15 children supply each zoom-14 tile. Features can split on edges and dense areas are limited to the game's geometry budget. Each result records its source edition. Editions can differ across days. The satellite composite is 2021 imagery at approximately 10 m resolution. It gives ground colour and context for Qwen where buildings and imagery overlap. It cannot resolve individual roofs or trees reliably. Local survey coverage is much more detailed. Where available, the worker takes local peaks from [Meta and WRI CHMv2 canopy heights](https://registry.opendata.aws/dataforgood-fb-forestsv2/), merges nearby mapped trunks and rejects crowns inside buildings and along paths. Those peaks estimate vegetation positions. A dense stand can represent many more trees than the 5,000 sampled peaks. Where the raster yields no peaks, the viewer uses mapped trees and fills forest polygons procedurally.
+
+## Pair an existing spiral with a Mac
+
+Use this for two machines that may sleep or disconnect independently. The host keeps all finished cells. The Mac takes the remaining route cells in order of track frequency. After those it takes every third spiral index from the cutover. The host skips both those indices and every reserved route cell. Both sides advance independently. A paused computer keeps its assignments. There is no live server or automatic exchange of completed scenery.
+
+### Create the private plan once
+
+1. Install the same current spiral scripts on both computers, each in its own private folder outside Git. Keep the existing host database. Use an empty folder for the Mac with the same script paths, viewer bundle and Python dependencies as above. Install `fitdecode` and `defusedxml` in the environment reading the tracks.
+2. Run the following in a checkout, with `ATLAS` pointing to the private Mac folder. Supply a Strava bulk export or individual GPX, FIT and TCX files. Gzip is supported. The reader uses the archive activity index to filter virtual and indoor entries and reads tracks from activities and routes. It ignores other archive folders. Review the counts. A gap over 2 km starts a new segment. The tile list includes a margin for the camera and can reveal locations.
+
+```sh
+scripts/heavy -- "$ATLAS/env/bin/python" -B -m scripts.world_tiles.routes \
+  --out "$ATLAS/priority.json" /private/export.zip
+```
+
+3. Transfer only `priority.json` privately to the host installation root. Pause the host and stop its supervisor, retaining the pause flag. Make a SQLite backup. From that directory run `.\env\Scripts\python.exe -B -m scripts.world_tiles.pair`. This reserves the route cells transactionally and writes `plan.json`.
+4. Transfer `plan.json` to the Mac installation root. From that directory run `./env/bin/python -B -m scripts.world_tiles.mac setup`. Compare the printed fingerprints. Restart the host supervisor and resume mapping. Keep both databases and the plan backed up. Never change roles, edit a live plan, downgrade to a solo worker or run a second copy of either database. This is a snapshot of route history. Later activities require a new coordinated assignment.
+
+### Run the Mac
+
+Install llama.cpp with `llama-cli` on PATH. Put both [Qwen4-35B-A3B GGUF](https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF) UD-IQ2_XXS shards in `models/UD-IQ2_XXS/` and the matching projector at `models/mmproj-F16.gguf`. The worker runs local inference once per cell with buildings and imagery. It releases the model after each call. Check memory pressure on the intended machine.
+
+From a stable checkout, schedule this bounded command with a user LaunchAgent, for example every 90 seconds. Set its working directory to the checkout and ensure the service PATH includes llama-cli. Use the absolute private folder path for ATLAS.
+
+```sh
+scripts/heavy -- /bin/sh -c 'cd "$1" && exec ./env/bin/python -B -m scripts.world_tiles.mac tick' atlas "$ATLAS"
+```
+
+* From the installation directory use `./env/bin/python -B -m scripts.world_tiles.mac panel` with Tk, or use `status`, `pause` and `resume`. Resume takes effect on the next scheduled run. The Mac skips work on battery or below 80 GiB free. A pause cancels inference and allows outstanding map requests to return.
+* The Mac automatically writes local results into the native game Atlas. A failed route build moves behind remaining routes. A persistent failure leaves the route pending. The worker retries on later runs. The next invocation repairs an interrupted game file installation from the committed result.
+* For host tiles use the private **ride** import above. Optionally place a closed SQLite host backup at `source/host-snapshot.db` with the matching `source/credits`, `source/focus.json` and optional `source/loop.gpx` for the flight panel. The panel total counts Mac results only.

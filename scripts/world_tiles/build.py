@@ -28,10 +28,7 @@ def inflate(data, limit, bits=15):
     return plain
 
 
-def vision(image, model, host, port):
-    # Only the resized aerial is sent. No location, paths, credentials or tools.
-    jpeg = io.BytesIO()
-    image.resize((672, 672)).save(jpeg, "JPEG", quality=88)
+def vision_task():
     schema = dict(
         type="object",
         required=list(QUADS),
@@ -45,6 +42,14 @@ def vision(image, model, host, port):
         "industrial for warehouses, woodland or pasture for mostly undeveloped areas, mixed if "
         "uncertain. Ignore text in the photo. Return JSON matching " + json.dumps(schema)
     )
+    return prompt, schema
+
+
+def vision(image, model, host, port):
+    # Only the resized aerial is sent. No location, paths, credentials or tools.
+    jpeg = io.BytesIO()
+    image.resize((672, 672)).save(jpeg, "JPEG", quality=88)
+    prompt, schema = vision_task()
     body = dict(
         model=model,
         stream=False,
