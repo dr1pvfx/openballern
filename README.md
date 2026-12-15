@@ -236,22 +236,26 @@ The 24 software gears adjust the Bluetooth FTMS simulation load on a fixed cog. 
 
 ## Bike sounds
 
-Press **B → Hubs**, pick a hub and click **Listen**. The wheel spins for six seconds with the pedals still. Drag the speed control from 5 to 60 km/h, switch hubs to compare them at the same speed, then choose **Save kit** to equip one. The silent Onyx is intentional. The Garage works without a trainer or an active ride.
+Press **B → Hubs**, pick a hub and click **Listen**. The wheel spins for six seconds with the pedals still. Drag the speed control from 5 to 60 km/h, switch hubs to compare them at the same speed, then choose **Save kit** to equip one. Nightglass Silent has no ratchet clicks. The Garage works without a trainer or an active ride.
 
-[Compare six hubs at 30 km/h](Preview/Freehubs.m4a) · [Hear a ride with shifts, coasting and a spoken cue](Preview/Bike-Audio.m4a)
+[Compare six hubs at 30 km/h](Preview/Freehubs.m4a) · [Hear an earlier ride mix with shifts and a spoken cue](Preview/Bike-Audio.m4a)
 
 ![Garage hub selector](Preview/Freehubs.png)
 
-The sound engine models individual contacts, resonances and decay locally. These are original interpretations of representative mechanisms. Variants, grease, rims and wear can change how a real hub sounds. The comparison plays each model for 2.5 seconds in this order.
+Each contact plays one of 16 recorded bicycle freewheel clicks per hub. Wheel speed changes the spacing between clicks while the recordings keep their pitch. The five audible presets use different cuts, layers and filtering from three CC0 recordings on Freesound. They represent different mechanisms without claiming to reproduce specific commercial hubs.
 
-| Start | Hub | Modelled sound |
+The comparison plays each model for 2.5 seconds in this order.
+
+| Start | Hub | Sound |
 | --- | --- | --- |
 | 0 s | Stock | 24 light clicks per turn |
-| 2.5 s | [Chris King](https://chrisking.com/collections/hubs-all) | 72-point Boost RingDrive buzz |
-| 5 s | [DT Swiss 240](https://www.dtswiss.com/en/components/hubs-and-rws/hubs-road/240) | Hollow 36-tooth EXP star ratchet |
-| 7.5 s | [Hope Pro 5](https://www.hopetech.com/news/the-all-new-pro-5-hub/) | 108 engagements from alternating pawl groups |
-| 10 s | [Onyx Vesper](https://onyxrp.com/about-onyx-racing-products-hubs/) | Silent sprag clutch |
-| 12.5 s | [Phil Wood](https://philwood.com/products/11-speed-cassette-hub-bodies) | Five pawls on a 40-tooth ring |
+| 2.5 s | Crownline 72 | High, singing 72-point buzz |
+| 5 s | Tervik Star 36 | Hollow 36-tooth star ratchet |
+| 7.5 s | Echoforge 108 | 108 engagements from alternating pawl groups |
+| 10 s | Nightglass Silent | Silent sprag clutch |
+| 12.5 s | Ironbark 40 | Five pawls on a 40-tooth ring |
+
+[Freehub.wav](Resources/Freehub.wav) uses [Freewheeling](https://freesound.org/people/johnmknowles65/sounds/361921/) by johnmknowles65, [Freewheel clicks](https://freesound.org/people/donkpow/sounds/156996/) by donkpow and [Bike freewheel](https://freesound.org/people/Ian_G/sounds/547410/) by Ian_G. Each bank contains 16 consecutive 768-frame mono clips at 48 kHz, in the order above with the silent hub omitted.
 
 In a development build, select **Start demo** to hear the full mix. Build speed, shift, then lower power to zero with **S** to coast. **W** brings the drive back in. The moving launch preview stays quiet. During a ride, coasting follows rear wheel speed relative to the cassette. Pedalling under load stops new ratchet strikes. Chain articulation follows cadence and torque. The mix also responds to shifts, GPX corner braking, tread, surface, wet roads and apparent wind.
 
