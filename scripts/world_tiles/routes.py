@@ -14,7 +14,7 @@ import zipfile
 from .prepare import project
 
 
-def coverage(points, margin=525):
+def coverage(points, margin=525, *, footprints=None):
     """Cover the ride camera, including sparse samples, without bridging GPS gaps."""
     previous = None
     seen = set()
@@ -28,7 +28,8 @@ def coverage(points, margin=525):
             continue
         x, y = project(lon, lat)
         scale = 40075016.686 * math.cos(math.radians(lat)) / 16384
-        r = min(0.499, margin / scale)
+        # Heat planning needs the full view even where a tile is narrow.
+        r = margin / scale if footprints is not None else min(0.499, margin / scale)
         a, b = previous or (x, y)
         dx, dy = math.remainder(x - a, 16384), y - b
         previous = x, y
@@ -38,10 +39,17 @@ def coverage(points, margin=525):
         steps = max(1, math.ceil(distance / 25))
         for i in range(1, steps + 1):
             u, v = a + dx * i / steps, b + dy * i / steps
+            target = seen
+            if footprints is not None:
+                center = math.floor(u) % 16384, math.floor(v)
+                if not 0 <= center[1] < 16384:
+                    continue
+                seen.add(center)
+                target = footprints.setdefault(center, set())
             for j in range(math.floor(v - r), math.floor(v + r) + 1):
                 for k in range(math.floor(u - r), math.floor(u + r) + 1):
                     if 0 <= j < 16384:
-                        seen.add((k % 16384, j))
+                        target.add((k % 16384, j))
     return seen
 
 
@@ -82,7 +90,10 @@ class VirtualRide(Exception):
     pass
 
 
-def read(paths, *, demand=False):
+def read(paths, *, demand=False, footprints=None):
+    """Optionally collect each traversed cell's camera tiles alongside visit counts."""
+    if footprints is not None and not demand:
+        raise ValueError("Footprints require demand counts")
     counts, stats = Counter(), Counter()
     limit = 64 << 20
 
@@ -94,7 +105,10 @@ def read(paths, *, demand=False):
             data = stream.read(limit + 1)
             if len(data) > limit:
                 raise ValueError("Oversize track")
-            cells = coverage(positions(name, data), 0 if demand else 525)
+            # FIT metadata can disqualify an entire ride after its last GPS point.
+            views = {} if footprints is not None else None
+            margin = 0 if demand and views is None else 525
+            cells = coverage(positions(name, data), margin, footprints=views)
         except VirtualRide:
             stats["virtual"] += 1
         except Exception:
@@ -102,6 +116,9 @@ def read(paths, *, demand=False):
         else:
             stats["tracks" if cells else "without_gps"] += 1
             counts.update(cells)
+            if views is not None:
+                for center, tiles in views.items():
+                    footprints.setdefault(center, set()).update(tiles)
 
     for path in paths:
         if path.suffix.lower() != ".zip":
