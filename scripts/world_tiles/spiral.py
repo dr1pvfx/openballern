@@ -180,7 +180,14 @@ def supervise(db, origin):
         if db.execute("SELECT helper FROM pairing").fetchone()[0]:
             raise ValueError("Use the Mac worker on this database")
 
-    process = pipe = None
+    solo = db.execute("SELECT 1 FROM sqlite_master WHERE name='solo'").fetchone()
+    if solo:
+        from .solo import active
+    else:
+        def active():
+            return False
+
+    workers = []
     failures = 0
     due = 0
     previous = ""
@@ -194,20 +201,27 @@ def supervise(db, origin):
             previous, last = message, time.monotonic()
 
     def stop():
-        nonlocal process, pipe
-        if process:
+        while workers:
+            process, pipe = workers.pop()
             process.terminate()
             process.join()
             process.close()
             pipe.close()
-            process = pipe = None
 
     try:
         while True:
             cursor = db.execute("SELECT cursor FROM progress").fetchone()[0]
             cell = next_job(db, origin, cursor)
-            if PAUSE.exists() or shutil.disk_usage(ROOT).free < RESERVE or not cell:
-                reason = "Paused for gaming" if PAUSE.exists() else "Low disk space" if cell else "Complete"
+            reason = None
+            if PAUSE.exists():
+                reason = "Paused for gaming"
+            elif active():
+                reason = "Waiting for 90s idle"
+            elif shutil.disk_usage(ROOT).free < RESERVE:
+                reason = "Low disk space"
+            elif not cell:
+                reason = "Complete"
+            if reason:
                 stop()
                 if previous != reason:
                     report("Releasing Qwen memory")
@@ -226,36 +240,52 @@ def supervise(db, origin):
                 report(previous)
                 time.sleep(0.5)
                 continue
-            if not process:
-                pipe, remote = mp.Pipe()
-                process = mp.Process(target=child, args=(remote,), daemon=True)
-                process.start()
-                remote.close()
-            _, x, y = cell
-            started = time.monotonic()
-            message = f"Mapping {x} / {y}"
-            report(message)
+            batch = [cell]
+            if solo:
+                from .solo import batch_for
+                batch = batch_for(db, origin, cell)
             try:
-                pipe.send((x, y))
-                while not PAUSE.exists():
-                    if pipe.poll(0.4):
-                        packet = pipe.recv()
-                        if not isinstance(packet, str):
-                            break
-                        message = packet
-                        started = time.monotonic()
-                    if time.monotonic() - started > 600:
-                        raise TimeoutError("Tile exceeded ten minutes")
+                while len(workers) < len(batch):
+                    pipe, remote = mp.Pipe()
+                    process = mp.Process(target=child, args=(remote,), daemon=True)
+                    process.start()
+                    remote.close()
+                    workers.append((process, pipe))
+                for (_, pipe), (_, x, y) in zip(workers, batch):
+                    pipe.send((x, y))
+                # Only this supervisor commits. Keep cursor order even when the
+                # second lane returns first or a pause discards in-flight work.
+                for (_, pipe), cell in zip(workers, batch):
+                    _, x, y = cell
+                    started = time.monotonic()
+                    message = f"Mapping {x} / {y}"
                     report(message)
-                else:
-                    stop()
+                    while not PAUSE.exists() and not active():
+                        if pipe.poll(0.4):
+                            packet = pipe.recv()
+                            if not isinstance(packet, str):
+                                break
+                            message = packet
+                            started = time.monotonic()
+                        if time.monotonic() - started > 600:
+                            raise TimeoutError("Tile exceeded ten minutes")
+                        report(message)
+                    else:
+                        stop()
+                        break
+                    raw, used, error = packet
+                    if error:
+                        raise RuntimeError(error)
+                    save(db, cell, raw, used)
+                    failures = 0
+                if not workers:
                     continue
-                raw, used, error = packet
-                if error:
-                    raise RuntimeError(error)
-                save(db, cell, raw, used)
             except (RuntimeError, OSError, EOFError, sqlite3.Error) as exc:
                 stop()
+                if solo and cell[0] is None:
+                    with db:
+                        db.execute("UPDATE reserved SET seq=(SELECT max(seq)+1 FROM reserved) WHERE x=? AND y=?",
+                                   cell[1:])
                 failures += 1
                 delay = min(900, 15 * 2 ** min(failures, 6))
                 report(f"Retry in {delay}s / {str(exc)[:180]}")
@@ -263,7 +293,7 @@ def supervise(db, origin):
                 continue
             failures = 0
             report(f"Saved {x} / {y}   ·   Cooling down")
-            due = time.monotonic() + DELAY
+            due = time.monotonic() + (2 if solo else DELAY)
     finally:
         stop()
 
@@ -294,6 +324,9 @@ def run():
             raise ValueError("Expected fractional zoom 14 tile coordinates")
         with closing(sqlite3.connect(DB, timeout=30)) as db:
             init(db, origin)
+            if (ROOT / "writer.json").exists():
+                from . import sync
+                sync.start(db)
             supervise(db, origin)
 
 

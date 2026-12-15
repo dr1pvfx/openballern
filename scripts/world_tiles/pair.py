@@ -72,7 +72,8 @@ def next_job(db, origin, cursor):
     if not db.execute("SELECT 1 FROM sqlite_master WHERE name='pairing'").fetchone():
         return spiral.next_cell(origin, cursor)
     helper, start = db.execute("SELECT helper,start FROM pairing WHERE id=1").fetchone()
-    if helper:
+    solo = db.execute("SELECT 1 FROM sqlite_master WHERE name='solo'").fetchone()
+    if helper or solo:
         pending = db.execute("SELECT x,y FROM reserved ORDER BY seq LIMIT 1").fetchone()
         if pending:
             # Priority jobs must never move the spiral cursor.
@@ -81,7 +82,10 @@ def next_job(db, origin, cursor):
         index, x, y = cell
         # The host gets two thirds of ordinary cells. Only the helper
         # may visit reserved routes, even if the machines never reconnect.
-        if (index - start) % 3 == 2:
+        if solo:
+            if not db.execute("SELECT 1 FROM results WHERE x=? AND y=?", (x, y)).fetchone():
+                return cell
+        elif (index - start) % 3 == 2:
             if helper and not db.execute("SELECT 1 FROM results WHERE x=? AND y=?", (x, y)).fetchone():
                 return cell
         elif not helper and not db.execute("SELECT 1 FROM reserved WHERE x=? AND y=?", (x, y)).fetchone():
