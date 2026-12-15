@@ -3,19 +3,20 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Azure Coast · openballern · Alpha Stage 2</title>
+  <title>Ride · openballern</title>
   <link rel="icon" href="mark.svg">
   <link rel="stylesheet" href="ride.css">
   <script type="module" src="ride.js"></script>
 </head>
 <body>
-  <canvas aria-label="Animated 3D ride along Azure Coast"></canvas>
+  <canvas aria-label="Animated 3D ride"></canvas>
   <header>
     <div class="brand"><img alt="" src="mark.svg">openballern</div>
-    <div class="course">
-      <strong>Azure Coast</strong>
-      <span id="mode">Alpha Stage 2</span>
-    </div>
+    <button id="online" hidden>Ride together</button>
+    <button id="menu" class="course" disabled title="Ride setup (M)">
+      <span><strong id="course">Azure Coast</strong><small id="mode">Ride setup</small></span>
+      <svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
+    </button>
   </header>
   <main hidden>
     <section aria-label="Ride data">
@@ -23,28 +24,107 @@
       <div><small>Power</small><b id="watts">0</b> W</div>
       <div><small>Cadence</small><b id="rpm">0</b> rpm</div>
       <div><small>Grade</small><b id="grade">0.0</b> %</div>
+      <div><small>Time</small><b id="elapsed">00:00</b></div>
+      <div><small>Climbed</small><b id="ascent">0</b> m</div>
     </section>
     <aside>
       <span>Lap <b id="lap">1</b> · <b id="distance">0</b> / <span id="length"></span> m</span>
+      <svg id="profile" viewBox="0 0 300 48" preserveAspectRatio="none" aria-label="Elevation profile">
+        <path/><line y1="0" y2="48"/><circle r="4"/>
+      </svg>
       <progress aria-label="Distance ridden" value="0"></progress>
+      <span id="split"></span>
     </aside>
     <footer>
-      <div id="power" hidden>
-        <label for="effort">Simulated power</label>
-        <input id="effort" type="range" min="0" max="500" step="10" value="200">
+      <div id="signal" hidden></div>
+      <div id="interval" hidden>
+        <div><strong id="step"></strong><small id="next"></small></div>
+        <button id="skip" title="Skip interval (N)">Skip</button>
       </div>
       <div class="controls">
-        <button id="restart" title="Restart" aria-label="Restart">
-          <svg viewBox="0 0 24 24"><path d="M4 10a8 8 0 1 1 1 7M4 4v6h6"/></svg>
-        </button>
-        <button id="play" title="Play or pause (space)">Pause</button>
-        <button id="camera" title="Switch camera (C)" aria-label="Switch camera">
-          <svg viewBox="0 0 24 24"><path d="M3 7h4l2-3h6l2 3h4v13H3Z"/><circle cx="12" cy="13" r="4"/></svg>
-          <span>Chase</span>
-        </button>
+        <div id="power">
+          <button id="down" aria-label="Easier">−</button>
+          <div>
+            <label id="level" for="effort">Simulated power</label>
+            <input id="effort" type="range" min="0" max="1200" step="10" value="200">
+          </div>
+          <button id="up" aria-label="Harder">+</button>
+          <button id="erg" aria-pressed="false" title="Free ride ERG (E)">ERG</button>
+        </div>
+        <div class="actions">
+          <button id="restart" title="Restart" aria-label="Restart">
+            <svg viewBox="0 0 24 24"><path d="M4 10a8 8 0 1 1 1 7M4 4v6h6"/></svg>
+          </button>
+          <button id="play" title="Play or pause (space)">Pause</button>
+          <button id="camera" title="Switch camera (C)" aria-label="Switch camera">
+            <svg viewBox="0 0 24 24"><path d="M3 7h4l2-3h6l2 3h4v13H3Z"/><circle cx="12" cy="13" r="4"/></svg>
+            <span>Chase</span>
+          </button>
+          <button id="finish" title="Finish ride (F)">Finish</button>
+        </div>
       </div>
     </footer>
   </main>
+  <dialog id="group" aria-labelledby="group-title">
+    <div class="row"><h1 id="group-title">Ride together</h1><button id="close-group">Back</button></div>
+    <div id="account"></div>
+    <a id="login" href="/login" target="_blank" rel="noopener" hidden>Sign in to Companion, then reopen this panel</a>
+    <form id="join" hidden>
+      <label>Room code · blank for public<input id="code" maxlength="16" pattern="[A-Za-z0-9]{0,16}" autocomplete="off"></label>
+      <div class="note">Share your rider name, course position, speed, power and cadence with the room. Joining replaces any active ride on this account. Browser rides are unranked.</div>
+      <button class="primary">Join ride</button>
+    </form>
+    <div id="peers"></div>
+    <div id="cheer" aria-live="polite"></div>
+    <button id="leave" hidden>Leave room</button>
+  </dialog>
+  <dialog id="setup" aria-labelledby="setup-title">
+    <form id="settings">
+      <div class="row"><h1 id="setup-title">Ride setup</h1><button type="button" id="cancel">Back</button></div>
+      <div class="row"><small>Worlds</small><button type="button" hidden id="companion">Use companion setup</button></div>
+      <div id="worlds"></div>
+      <div id="sync" role="alert"></div>
+      <div class="pair">
+        <label>FTP · W<input type="number" id="ftp" min="40" max="600" value="220" required></label>
+        <label>Weight · kg<input type="number" id="weight" min="25" max="250" step="0.1" value="75" required></label>
+      </div>
+      <details>
+        <summary>Garage · <span id="bike-name"></span></summary>
+        <div class="pair">
+          <label>Club bike<select id="model"></select></label>
+          <label>Jersey<input type="color" id="jersey" value="#ff5322"></label>
+        </div>
+      </details>
+      <label>Ride mode<select id="plan"></select></label>
+      <div id="editor" hidden>
+        <div id="blocks"></div>
+        <button type="button" id="add">+ Interval</button>
+        <button type="button" id="repeat">Repeat last two</button>
+      </div>
+      <svg id="chart" viewBox="0 0 480 54" preserveAspectRatio="none" hidden aria-label="Workout targets"></svg>
+      <div id="preview"></div>
+      <div id="bike-tools" hidden>
+        <button type="button" id="bike">Connect bike</button>
+        <span id="reading" aria-live="polite"></span>
+      </div>
+      <div id="notice">Simulated power. No trainer control or FTP updates.</div>
+      <button class="primary" id="start">Start new ride</button>
+    </form>
+  </dialog>
+  <dialog id="summary" aria-labelledby="summary-title">
+    <div class="row"><h1 id="summary-title">Ride summary</h1><button id="back">Back</button></div>
+    <div id="description"></div>
+    <dl id="results"></dl>
+    <div id="splits"></div>
+    <small id="source"></small>
+    <button id="save" hidden>Save to Companion</button>
+    <div id="saved" role="alert"></div>
+    <div class="row">
+      <button id="csv">Export CSV</button>
+      <button id="fit" hidden>Export FIT</button>
+      <button id="again" class="primary">New ride</button>
+    </div>
+  </dialog>
   <p role="status">Loading Azure Coast…</p>
   <noscript>Enable JavaScript to run the WebGL ride.</noscript>
 </body>

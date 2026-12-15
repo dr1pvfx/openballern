@@ -1,0 +1,101 @@
+// Coordinate-free virtual cycling, matching ActivityFIT.swift. A local
+// message definition describes the sizes even when a sensor value is absent.
+export function fit(ride) {
+  if (!ride.sensor || !ride.points.length) throw Error("No measured samples");
+  const seconds = ride.points.length;
+  const start = Math.floor(ride.started / 1000) - 631065600;
+  const end = start + seconds;
+  const body = [];
+  const locals = new Map();
+  const option = 0, byte = 2, word = 0x84, signed = 0x83, long = 0x86, serial = 0x8c;
+  const width = type => type === word || type === signed ? 2 : type < 3 ? 1 : 4;
+  function put(output, value, n) {
+    for (let i=0; i<n; i++) output.push((value >>> (8*i)) & 255);
+  }
+  function message(number, fields) {
+    if (!locals.has(number)) {
+      const index = locals.size;
+      locals.set(number, index);
+      body.push(0x40 | index, 0, 0, number, 0, fields.length);
+      for (const [id,type] of fields) body.push(id, width(type), type);
+    }
+    body.push(locals.get(number));
+    for (const [,type,value] of fields) {
+      const n = width(type);
+      const invalid = type === signed ? 32767 : 2**(8*n)-1;
+      const valid = value != null && Number.isFinite(value) && value < invalid && value >= (type === signed ? -32768 : 0);
+      put(body, valid ? Math.round(value) : invalid, n);
+    }
+  }
+  function timer(t, action) {
+    message(21, [[253,long,t],[0,option,0],[1,option,action],[3,long,0],[4,byte,0]]);
+  }
+  message(0, [[0,option,4],[1,word,255],[2,word,1],[3,serial,parseInt(ride.id.slice(0,8),16) || 1],[4,long,start]]);
+  timer(start,0);
+  let speed = 0;
+  for (const [t,power,rpm,bpm,distance,kph,grade] of ride.points) {
+    speed = Math.max(speed, kph/3.6);
+    message(20, [[253,long,start+t],[3,byte,bpm],[4,byte,rpm],[5,long,distance*100],
+      [6,word,kph/3.6*1000],[7,word,power],[9,signed,grade*100]]);
+  }
+  timer(end,4);
+  function stats(field) {
+    let count = 0, sum = 0, peak = 0;
+    for (const point of ride.points) {
+      const value = point[field];
+      if (value == null || value >= 255) continue;
+      sum += value;
+      peak = Math.max(peak,value);
+      count++;
+    }
+    return [[byte,count ? sum/count : null],[byte,count ? peak : null]];
+  }
+  const ms = seconds*1000;
+  const common = [[254,word,0],[253,long,end],[1,option,1],[2,long,start],[7,long,ms],[8,long,ms],[9,long,ride.distance*100]];
+  const metrics = [[word,ride.distance/seconds*1000],[word,speed*1000],...stats(3),...stats(2),
+    [word,ride.average],[word,ride.peak],[word,ride.ascent]];
+  const totals = from => metrics.map(([type,n],i) => [from+i,type,n]);
+  message(19, [...common,...totals(13),[0,option,9],[24,option,7],[25,option,2],[39,option,58],[41,long,ride.joules]]);
+  message(18, [...common,...totals(14),[0,option,8],[5,option,2],[6,option,58],[25,word,0],[26,word,1],[28,option,0],[48,long,ride.joules]]);
+  message(34, [[253,long,end],[0,long,ms],[1,word,1],[2,option,0],[3,option,26],[4,option,1],
+    [5,long,end - new Date(ride.started).getTimezoneOffset()*60]]);
+  function crc(data) {
+    let remainder = 0;
+    for (const n of data) {
+      remainder ^= n;
+      for (let i=0; i<8; i++) remainder = (remainder >>> 1) ^ (remainder & 1 ? 0xa001 : 0);
+    }
+    return remainder;
+  }
+  const header = [14,0x20];
+  put(header,21223,2);
+  put(header,body.length,4);
+  header.push(46,70,73,84);
+  put(header,crc(header),2);
+  put(body,crc(body),2);
+  return new Uint8Array(header.concat(body));
+}
+
+export async function saveRide(ride) {
+  if (!ride.sensor || !ride.points.length) throw Error("No measured samples");
+  const headers = {"X-Companion":"web"};
+  const session = await fetch("/v1/session", {headers, mode:"same-origin", cache:"no-store"});
+  if (!session.ok) throw Error("Could not check the account.");
+  const user = await session.json();
+  if (!user.id || user.guest) throw Error("Sign in to Companion and try again.");
+  if (!confirm("Save this ride to " + user.name + "’s Companion history? The FIT and CSV include power, cadence and any recorded heart rate.")) return false;
+  const bytes = fit(ride);
+  let binary = "";
+  for (let i=0; i<bytes.length; i+=8192) binary += String.fromCharCode(...bytes.subarray(i,i+8192));
+  const body = {
+    id:ride.id, date:Math.floor(ride.started/1000), title:ride.plan?.name ?? "Free ride",
+    duration:ride.points.length, distance:ride.distance, ascent:ride.ascent, average:ride.average,
+    peak:ride.peak, kilojoules:Math.round(ride.joules/1000), input:"Bluetooth",
+    mode:ride.plan ? (ride.plan.test ? ride.plan.name : "ERG workout") : "Free ride",
+    courseName:ride.world.name, csv:ride.csv(), fit:btoa(binary)
+  };
+  const res = await fetch("/v1/companion/rides", {method:"POST", mode:"same-origin", redirect:"error",
+    headers:{...headers,"X-Rider-ID":user.id,"Content-Type":"application/json"}, body:JSON.stringify(body)});
+  if (!res.ok) throw Error("Could not save this ride. Export your files before starting another ride.");
+  return true;
+}

@@ -13,17 +13,23 @@ func testBundle() fstest.MapFS {
 	files := fstest.MapFS{
 		"index.html":    {Data: []byte("ride")},
 		"ride.js":       {Data: []byte("start()")},
-		"scene.gz":      {Data: []byte{0, 1, 2}},
+		"rides.json":    {Data: []byte{0, 1, 2}},
 		"font/ui.woff2": {Data: []byte("font")},
 		"physics.wasm":  {Data: []byte("wasm")},
 		".private.json": {Data: []byte("hidden")},
 		"README.md":     {Data: []byte("internal")},
 	}
-	for _, name := range []string{"scene.js", "ride.css", "mark.svg"} {
+	for _, name := range []string{"scene.js", "session.js", "setup.js", "bike.js", "room.js", "activity.js", "ride.css", "mark.svg"} {
 		files[name] = &fstest.MapFile{Data: []byte("fixture")}
 	}
-	for i := 0; i < 80; i++ {
-		files[fmt.Sprintf("coast-%02d.gz", i)] = &fstest.MapFile{Data: []byte{1}}
+	for i := 0; i < 14; i++ {
+		files[fmt.Sprintf("bike-%02d.gz", i)] = &fstest.MapFile{Data: []byte{1}}
+	}
+	for i := 0; i < 8; i++ {
+		files[fmt.Sprintf("world-%d.gz", i)] = &fstest.MapFile{Data: []byte{1}}
+	}
+	for i := 0; i < 1000; i++ {
+		files[fmt.Sprintf("road-%03d.gz", i)] = &fstest.MapFile{Data: []byte{1}}
 	}
 	return files
 }
@@ -86,9 +92,9 @@ func TestWasmPolicy(t *testing.T) {
 }
 
 func TestLoopbackCheck(t *testing.T) {
-	for _, invalid := range []string{"", "index.html", "ride.js", "scene.gz", "coast-79.gz"} {
+	for _, invalid := range []string{"", "index.html", "ride.js", "rides.json", "road-999.gz"} {
 		files := testBundle()
-		if invalid == "scene.gz" {
+		if invalid == "rides.json" {
 			files[invalid].Data = nil
 		} else {
 			delete(files, invalid)

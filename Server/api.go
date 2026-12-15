@@ -95,7 +95,7 @@ func newApp(db *store) *app {
 	a.HandleFunc("GET /v1/session", a.authenticate(a.profile, true))
 	a.HandleFunc("GET /v1/leaders", a.auth(a.leaders))
 	a.HandleFunc("POST /v1/logout", a.auth(a.logout))
-	a.HandleFunc("GET /v1/ride", a.auth(a.ride))
+	a.HandleFunc("GET /v1/ride", a.rideHandler())
 	a.HandleFunc("GET /v1/social", a.member(a.social))
 	a.HandleFunc("POST /v1/friends", a.member(a.friends))
 	a.HandleFunc("POST /v1/schedule", a.member(a.schedule))

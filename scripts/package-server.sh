@@ -18,11 +18,7 @@ if [[ -z $ride ]]; then
     scripts/ride-lab.sh web
     ride="$PWD/dist/ride-lab/web"
 fi
-install -d "$stage/Website/ride"
-install -m 644 "$ride"/{index.html,ride.css,ride.js,scene.js,mark.svg,scene.gz,coast-{0..7}{0..9}.gz} "$stage/Website/ride/"
-if grep -q 'data-physics' "$ride/index.html"; then
-    install -m 644 "$ride/physics.wasm" "$stage/Website/ride/"
-fi
+deploy/stage-ride.sh "$ride" "$stage/Website/ride"
 install -d "$stage/Website/assets"
 install -m 644 Website/{index.html,atlas.html,connections.html,companion.html,style.css,ride.js} "$stage/Website/"
 install -m 644 Website/assets/* "$stage/Website/assets/"
@@ -31,7 +27,7 @@ if [[ -n ${OPENBALLERN_PUBLIC_ATLAS_INDEX:-} ]]; then
     install -m 644 "$OPENBALLERN_PUBLIC_ATLAS_INDEX" "$stage/Website/assets/previews.json"
 fi
 install -m 644 deploy/{Caddyfile,openballern.service,mail.conf,README.md} "$stage/"
-install -m 755 deploy/{install,backup,backup-postgres,archive-wal,base-backup,postgres-init}.sh "$stage/"
+install -m 755 deploy/{install,stage-ride,backup,backup-postgres,archive-wal,base-backup,postgres-init}.sh "$stage/"
 install -m 644 deploy/{postgres.conf,postgres-grants.sql,openballern-postgres.service,openballern-{physical,backup}.{service,timer},POSTGRES-RECOVERY.md,POSTGRES.md} "$stage/"
 install -d "$stage/voice"
 install -m 644 deploy/voice/{Caddyfile,README.md,openballern-voice.service,voice.conf} "$stage/voice/"
@@ -44,7 +40,7 @@ if [[ $(tar --version) == *bsdtar* ]]; then
 else
     owners=(--owner=0 --group=0 --numeric-owner)
 fi
-COPYFILE_DISABLE=1 tar "${owners[@]}" -czf "$out" -C "$stage" openballernd Website Caddyfile openballern.service mail.conf install.sh backup.sh README.md \
+COPYFILE_DISABLE=1 tar "${owners[@]}" -czf "$out" -C "$stage" openballernd Website Caddyfile openballern.service mail.conf install.sh stage-ride.sh backup.sh README.md \
     openballern-postgres.service postgres.conf postgres-grants.sql postgres-init.sh archive-wal.sh base-backup.sh \
     backup-postgres.sh openballern-{physical,backup}.{service,timer} POSTGRES-RECOVERY.md POSTGRES.md voice
 echo "$out"

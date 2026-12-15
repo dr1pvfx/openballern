@@ -1,36 +1,52 @@
 // Binary contract with Platforms/Export.swift. Keep geometry on the GPU and
 // send just the road frame and one skeletal pose per draw.
-export function readScene(bytes) {
+function header(bytes, magic) {
   const view = new DataView(bytes);
-  if (bytes.byteLength < 24 || view.getUint32(0) !== 0x4f423032) throw Error("Expected an OB02 scene");
+  if (bytes.byteLength < 16 || view.getUint32(0) !== magic) throw Error("Unexpected asset format");
   const count = view.getUint32(4, true);
-  const length = view.getUint32(8, true);
-  const phases = view.getUint32(12, true);
-  const samples = view.getUint32(16, true);
-  const radius = view.getFloat32(20, true);
-  let offset = 24;
-  function floats(n) {
-    const data = new Float32Array(bytes, offset, n);
-    offset += 4 * n;
-    return data;
-  }
-  const route = floats(7 * (length + 1));
-  const poses = floats(phases * 32 * 16);
-  const trace = floats(samples * 4);
-  if (length !== 8000 || !phases || samples < 2 || !(radius > 0) || !count || count % 3 ||
-      offset + 20 * count !== bytes.byteLength) throw Error("Invalid ride scene");
-  const vertices = new Uint8Array(bytes, offset);
-  return { length, radius, count, phases, samples, route, poses, trace, vertices };
+  let offset = 16;
+  return {
+    size: view.getUint32(8,true),
+    view,
+    floats(n) {
+      const data = new Float32Array(bytes, offset, n);
+      offset += 4*n;
+      return data;
+    },
+    mesh() {
+      if (!count || count % 3 || offset + 20*count !== bytes.byteLength) throw Error("Invalid mesh");
+      return new Uint8Array(bytes, offset);
+    }
+  };
+}
+
+export function readScene(bytes, world) {
+  const file = header(bytes, 0x4f423033); // OB03
+  const length = file.size;
+  const samples = file.view.getUint32(12, true);
+  if (length !== world.length || !length || length % 100 || samples < 2) throw Error("Invalid ride scene");
+  return { world, length, samples, route: file.floats(7*(length+1)), trace: file.floats(samples*4), vertices: file.mesh() };
+}
+
+export function readBike(bytes) {
+  const file = header(bytes, 0x4f424b31); // OBK1
+  const phases = file.size;
+  const radius = file.view.getFloat32(12, true);
+  if (!phases || !(radius > 0 && radius < 1)) throw Error("Invalid bike");
+  return { phases, radius, poses: file.floats(phases*32*16), vertices: file.mesh() };
 }
 
 // The native mesh reserves 0 for the road, 1–3 for the horizon and 4–35
 // for the rider. The camera and lighting below are a small GLSL port.
 const vertex = `#version 300 es
 layout(location=0) in vec3 position;
-layout(location=1) in vec3 tint;
+layout(location=1) in vec4 tint;
+uniform vec3 jersey;
 layout(location=2) in vec4 normal;
 uniform mat4 bones[32];
-uniform mat3 road, camera;
+uniform mat3 road, camera, riderFrame;
+uniform vec3 riderPosition;
+uniform bool peer;
 uniform vec3 origin, eye, offset;
 uniform vec2 lens, wheel;
 out vec3 local, lightingNormal, color;
@@ -41,6 +57,7 @@ void main() {
   vec3 n = normal.xyz;
   color = tint.bgr;
   if (joint >= 4) {
+    if (int(round(tint.a*255.)) == 1) color = jersey;
     if (joint == 6 || joint == 7) {
       mat2 roll = mat2(wheel.x, wheel.y, -wheel.y, wheel.x);
       p.yz = roll * p.yz;
@@ -48,7 +65,11 @@ void main() {
     }
     mat4 bone = bones[joint - 4];
     local = (bone * vec4(p,1.)).xyz;
-    n = road * mat3(bone) * n;
+    if (peer) {
+      local = transpose(road) * (riderFrame * local + riderPosition - origin);
+      color = mix(color, vec3(.12,.77,.88), .38);
+    }
+    n = (peer ? riderFrame : road) * mat3(bone) * n;
   } else {
     if (joint != 0) p.xz += origin.xz;
     local = transpose(road) * (p + offset - origin);
@@ -64,12 +85,13 @@ precision highp float;
 in vec3 local, lightingNormal, color;
 flat in int joint;
 uniform vec3 eye;
+uniform bool night;
 out vec4 pixel;
 void main() {
   vec3 sun = normalize(vec3(-.69,1.,-.53));
   float d = length(local - eye);
   float light = dot(lightingNormal, sun);
-  vec3 haze = vec3(.82,.92,1.);
+  vec3 haze = night ? vec3(.18,.16,.35) : vec3(.82,.92,1.);
   vec3 c = color;
   if (joint == 3) {
     c = mix(vec3(.05,.78,.79), vec3(.02,.49,.79), smoothstep(120.,590.,d));
@@ -125,7 +147,8 @@ export function sample(data, stride, index, field) {
 export const cameras = [
   { title: "Chase", eye: [-.66, 1.94, 4.65], look: [.66, -1.08, -4.65], tangent: .45 },
   { title: "Wide", eye: [-2.15, 3.2, 7.6], look: [2.15, -1.9, -8.6], tangent: .51 },
-  { title: "Side", eye: [2.15, 1.03, .28], look: [-2.15, -.09, -.4], tangent: .62 }
+  { title: "First person", eye: [0, 1.65, -.55], look: [0, -.13, -1], tangent: .57 },
+  { title: "Drive side", eye: [2.15, 1.03, .28], look: [-2.15, -.09, -.4], tangent: .62 }
 ];
 
 // Keep the binary files compressed even inside the offline launchers.
@@ -137,11 +160,12 @@ export async function load(path) {
   return new Response(stream).arrayBuffer();
 }
 
-export function renderer(gl, scene) {
-  const { count, vertices, route, radius, poses, phases } = scene;
+export function renderer(gl, scene, model, jersey = 0xff5322) {
+  const { vertices, route } = scene;
+  const { radius, poses, phases } = model;
   const shader = program(gl);
   const locations = {};
-  for (const name of ["bones", "road", "origin", "camera", "lens", "eye", "wheel", "offset"]) {
+  for (const name of ["bones", "road", "origin", "camera", "lens", "eye", "wheel", "offset", "peer", "riderFrame", "riderPosition", "night", "jersey"]) {
     locations[name] = gl.getUniformLocation(shader, name);
   }
   function mesh() {
@@ -150,13 +174,24 @@ export function renderer(gl, scene) {
     gl.bindVertexArray(vao);
     gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
     gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 20, 0);
-    gl.vertexAttribPointer(1, 3, gl.UNSIGNED_BYTE, true, 20, 12);
+    gl.vertexAttribPointer(1, 4, gl.UNSIGNED_BYTE, true, 20, 12);
     gl.vertexAttribPointer(2, 4, gl.BYTE, false, 20, 16);
     for (let i = 0; i < 3; i++) gl.enableVertexAttribArray(i);
     return { vao, buffer };
   }
+  // The resident mesh stores the horizon followed by the rider. Reuse
+  // just the rider range for nearby peers without allocating GPU buffers.
+  const horizon = vertices.length / 20;
+  const count = horizon + model.vertices.length / 20;
+  function paint(rgb) {
+    gl.uniform3f(locations.jersey, (rgb >> 16 & 255)/255, (rgb >> 8 & 255)/255, (rgb & 255)/255);
+  }
+  paint(jersey);
+  gl.uniform1i(locations.night, scene.world.id === "midnight");
   const rider = mesh();
-  gl.bufferData(gl.ARRAY_BUFFER, vertices, gl.STATIC_DRAW);
+  gl.bufferData(gl.ARRAY_BUFFER, count*20, gl.STATIC_DRAW);
+  gl.bufferSubData(gl.ARRAY_BUFFER, 0, vertices);
+  gl.bufferSubData(gl.ARRAY_BUFFER, vertices.length, model.vertices);
   gl.enable(gl.DEPTH_TEST);
   if (gl.getError() !== gl.NO_ERROR) throw Error("WebGL scene upload failed");
 
@@ -177,7 +212,7 @@ export function renderer(gl, scene) {
       slot.index = index;
       slot.count = 0;
       const local = (index + blocks) % blocks;
-      load(`coast-${String(local).padStart(2, "0")}.gz`).then(bytes => {
+      load(`road-${String(scene.world.first + local).padStart(3, "0")}.gz`).then(bytes => {
         if (slot.index !== index || gl.isContextLost() || !gl.isBuffer(slot.buffer)) return;
         if (!bytes.byteLength || bytes.byteLength % 60) throw Error("Invalid road block");
         gl.bindBuffer(gl.ARRAY_BUFFER, slot.buffer);
@@ -193,7 +228,22 @@ export function renderer(gl, scene) {
 
   const bones = new Float32Array(32 * 16);
   let activeView;
-  function draw(distance, turns, view) {
+  function pose(distance, turns) {
+    const t = (turns % 1) * phases;
+    const a = Math.floor(t) * bones.length;
+    const b = (a + bones.length) % poses.length;
+    for (let i = 0; i < bones.length; i++) bones[i] = mix(poses[a+i], poses[b+i], t % 1);
+    gl.uniformMatrix4fv(locations.bones, false, bones);
+    gl.uniform2f(locations.wheel, Math.cos(-distance/radius), Math.sin(-distance/radius));
+  }
+  function frame(local, matrix, position, shift, lane) {
+    const at = i => sample(route, 7, local, i);
+    const forward = unit([at(3), at(4), at(5)]);
+    const right = unit(cross(forward, [0,1,0]));
+    gl.uniformMatrix3fv(matrix, false, [...right, ...cross(right,forward), ...forward.map(x => -x)]);
+    gl.uniform3fv(position, right.map((v,i) => at(i) + shift*delta[i] + v*lane));
+  }
+  function draw(distance, turns, view, riders = []) {
     prepare(distance);
     const lap = Math.floor(distance / scene.length);
     const local = distance % scene.length;
@@ -211,11 +261,7 @@ export function renderer(gl, scene) {
       gl.viewport(0, 0, w, h);
       activeView = undefined;
     }
-    const at = i => sample(route, 7, local, i);
-    const forward = unit([at(3), at(4), at(5)]);
-    const right = unit(cross(forward, [0,1,0]));
-    gl.uniformMatrix3fv(locations.road, false, [...right, ...cross(right,forward), ...forward.map(x => -x)]);
-    gl.uniform3f(locations.origin, at(0), at(1), at(2));
+    frame(local, locations.road, locations.origin, 0, 0);
     if (view !== activeView) {
       activeView = view;
       const { eye, look, tangent } = cameras[view];
@@ -224,19 +270,27 @@ export function renderer(gl, scene) {
       const y = cross(back,x);
       gl.uniform3fv(locations.eye, eye);
       gl.uniformMatrix3fv(locations.camera, false, x.flatMap((v,i) => [v, y[i], back[i]]));
-      const zoom = Math.min(1, (w/h) / (view === 2 ? 1 : .6)) / tangent;
+      const zoom = Math.min(1, (w/h) / (view === 3 ? 1 : .6)) / tangent;
       gl.uniform2f(locations.lens, zoom*h/w, zoom);
     }
-    const t = (turns % 1) * phases;
-    const a = Math.floor(t) * bones.length;
-    const b = (a + bones.length) % poses.length;
-    for (let i = 0; i < bones.length; i++) bones[i] = mix(poses[a+i], poses[b+i], t % 1);
-    gl.uniformMatrix4fv(locations.bones, false, bones);
-    gl.uniform2f(locations.wheel, Math.cos(-distance/radius), Math.sin(-distance/radius));
+    pose(distance, turns);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     gl.uniform3f(locations.offset, 0, 0, 0);
     gl.bindVertexArray(rider.vao);
     gl.drawArrays(gl.TRIANGLES, 0, count);
+    if (riders.length) {
+      gl.uniform1i(locations.peer, true);
+      for (const [i, rider] of riders.entries()) {
+        const d = local + rider.gap;
+        const shift = Math.floor(d / scene.length);
+        frame(d - shift*scene.length, locations.riderFrame, locations.riderPosition, shift, -1.2 - (i%2)*1.1);
+        paint(rider.color ?? 0x38ccde);
+        pose(rider.distance, rider.turns);
+        gl.drawArrays(gl.TRIANGLES, horizon, count - horizon);
+      }
+      gl.uniform1i(locations.peer, false);
+      paint(jersey);
+    }
     for (const slot of pool) {
       if (slot.index === first + 4) continue;
       const shift = Math.floor(slot.index / blocks) - lap;
@@ -246,5 +300,12 @@ export function renderer(gl, scene) {
     }
     return true;
   }
+  draw.dispose = () => {
+    for (const slot of [rider, ...pool]) {
+      gl.deleteVertexArray(slot.vao);
+      gl.deleteBuffer(slot.buffer);
+    }
+    gl.deleteProgram(shader);
+  };
   return draw;
 }
