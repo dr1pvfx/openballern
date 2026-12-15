@@ -13,8 +13,12 @@ stage=$(mktemp -d)
 trap 'rm -rf "$stage"' EXIT
 (cd Server && CGO_ENABLED=0 GOOS=linux GOARCH="$arch" go build -trimpath -buildvcs=false -ldflags="-s -w" -o "$stage/openballernd" .)
 install -d "$stage/Website/assets"
-install -m 644 Website/{index.html,connections.html,companion.html,style.css,ride.js} "$stage/Website/"
+install -m 644 Website/{index.html,atlas.html,connections.html,companion.html,style.css,ride.js} "$stage/Website/"
 install -m 644 Website/assets/* "$stage/Website/assets/"
+python3 -B -m scripts.world_tiles.coverage "$stage/Website/assets/atlas.json"
+if [[ -n ${OPENBALLERN_PUBLIC_ATLAS_INDEX:-} ]]; then
+    install -m 644 "$OPENBALLERN_PUBLIC_ATLAS_INDEX" "$stage/Website/assets/previews.json"
+fi
 install -m 644 deploy/{Caddyfile,openballern.service,mail.conf,README.md} "$stage/"
 install -m 755 deploy/{install,backup,backup-postgres,archive-wal,base-backup,postgres-init}.sh "$stage/"
 install -m 644 deploy/{postgres.conf,postgres-grants.sql,openballern-postgres.service,openballern-{physical,backup}.{service,timer},POSTGRES-RECOVERY.md,POSTGRES.md} "$stage/"

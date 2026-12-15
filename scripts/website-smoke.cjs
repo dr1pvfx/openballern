@@ -131,9 +131,39 @@ async function checkLanding(browser, width, height, mobile) {
   console.log(`Passed ${width}×${height} · ${names.size} worlds · ${clips.length} videos · garage and training galleries`);
 }
 
+async function checkAtlas(browser) {
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  // Cover one shared tile and one unique preview tile. No survey files needed.
+  const cells = [[8192, 8192], [8193, 8192]];
+  const routes = [{ name: "Test circuit", country: "France", category: "Loop", metres: 8000, cells }];
+  await page.route("**/assets/atlas.json", r => r.fulfill({ json: { land: [], bundled: [cells[0]] } }));
+  await page.route("**/assets/previews.json", r => r.fulfill({ json: { routes, tiles: cells.map(c => [...c, 1, 2, "M0 0 64 64"]) } }));
+  let approved = [];
+  await page.route("**/v1/coverage", r => r.fulfill(approved ? { json: approved } : { status: 503 }));
+  await page.goto(origin + "/atlas");
+  await page.waitForSelector("#status.ok");
+  await checkWidth(page, 390);
+  assert.equal(await page.locator("#total").textContent(), "2");
+  await page.getByRole("searchbox").fill("france");
+  await page.locator(".place").click();
+  assert.equal(await page.locator("#focus").textContent(), "Test circuit");
+  approved = [[9000, 9000]];
+  await page.evaluate(() => window.dispatchEvent(new Event("online")));
+  await page.waitForFunction(() => document.querySelector("#total").textContent === "3");
+  approved = null;
+  await page.evaluate(() => window.dispatchEvent(new Event("online")));
+  await page.waitForSelector("#status.ok", { state: "detached" });
+  assert.equal(await page.locator("#total").textContent(), "3");
+  await page.locator("#world").click();
+  assert(await page.locator(".report").isHidden());
+  await page.close();
+  console.log("Passed Atlas search, overlap, refresh and offline fallback");
+}
+
 (async () => {
   const browser = await chromium.launch({ channel: "chrome" });
   try {
+    await checkAtlas(browser);
     await checkLanding(browser, 320, 720, true);
     await checkLanding(browser, 390, 844, true);
     await checkLanding(browser, 921, 900, false);
