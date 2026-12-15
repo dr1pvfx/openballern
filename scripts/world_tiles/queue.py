@@ -11,7 +11,8 @@ import sqlite3
 import time
 import zlib
 
-from .build import build, encode, inflate
+from . import geometry
+from .build import build, encode
 
 LEASE = 360
 MAX_BODY = 16 << 20
@@ -24,6 +25,8 @@ def database(path):
 
 def seed(path, snapshot, keys):
     with closing(sqlite3.connect(path, timeout=30)) as db:
+        if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='progress'").fetchone():
+            raise ValueError("Use a separate coordinator database for enhancements, never a spiral")
         db.executescript("""
           PRAGMA journal_mode=WAL;
           CREATE TABLE IF NOT EXISTS dataset(id INTEGER PRIMARY KEY CHECK(id=1), snapshot TEXT);
@@ -48,6 +51,40 @@ def seed(path, snapshot, keys):
         return db.total_changes - before
 
 
+def demand_list(source):
+    if source.stat().st_size > 8 << 20:
+        raise ValueError("Oversize enhancement list")
+    items = json.loads(source.read_bytes())
+    if not isinstance(items, list):
+        raise ValueError("Expected a ranked list")
+    rows = {}
+    for item in items:
+        if not isinstance(item, dict) or set(item) != {"x", "y", "visits", "pending"}:
+            raise ValueError("Invalid enhancement")
+        x, y, visits, pending = (item[k] for k in ("x", "y", "visits", "pending"))
+        if (any(type(n) is not int for n in (x, y, visits, pending)) or
+                not 0 <= x < 16384 or not 0 <= y < 16384 or not 0 < pending <= visits < 2**63):
+            raise ValueError("Invalid enhancement")
+        if (x, y) not in rows or rows[x, y]["pending"] < pending:
+            rows[x, y] = item
+    return sorted(rows.values(), key=lambda row: (-row["pending"], row["x"], row["y"]))
+
+
+def seed_demand(path, snapshot, source):
+    """Prioritize real visits over normal ready work in a separate enhancement pass."""
+    items = demand_list(source)
+    seed(path, snapshot, [])
+    with closing(database(path)) as db, db:
+        # Nonpositive due values are immediately eligible. The existing
+        # (state,due) index orders higher counts first, even on old databases.
+        # Leave active leases, completed cells and retry delays untouched.
+        db.executemany("""INSERT INTO jobs(x,y,due) VALUES(?,?,?)
+            ON CONFLICT(x,y) DO UPDATE SET due=excluded.due
+            WHERE jobs.state='ready' AND jobs.due<=0 AND jobs.due!=excluded.due""",
+            ((row["x"], row["y"], -row["pending"]) for row in items))
+        return db.total_changes
+
+
 def check_snapshot(db, name):
     if db.execute("SELECT snapshot FROM dataset").fetchone() != (name,):
         raise ValueError("Snapshot mismatch")
@@ -59,7 +96,7 @@ def valid_result(data, x, y):
 
 def decode_result(data, x, y):
     """Validate the shareable base. Private details are decoded by each renderer."""
-    result = json.loads(inflate(data, 64 << 20))
+    result = json.loads(geometry.scene(data))
     tile = result["tile"]
     credit = tile["credit"]
     if (
@@ -222,7 +259,7 @@ def work(args, send):
             start = time.monotonic()
             x, y = job["x"], job["y"]
             try:
-                data = zlib.compress(encode(build(args, x, y)), 4)
+                data = geometry.compress(encode(build(args, x, y)))
                 if len(data) > MAX_BODY:
                     raise ValueError("Tile exceeds transfer limit")
                 valid_result(data, x, y)

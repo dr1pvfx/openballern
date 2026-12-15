@@ -11,9 +11,8 @@ import subprocess
 import sys
 import tempfile
 import time
-import zlib
 
-from . import build, pair, planet, ride, spiral
+from . import build, geometry, pair, planet, ride, spiral
 
 MODEL = "Qwen4-35B-A3B-UD-IQ2_XXS"
 GAME = Path.home() / "Library/Application Support/OpenZwift/Atlas"
@@ -116,7 +115,7 @@ def prepare(db, label, x, y):
         report(db, f"{label} · Qwen4 {x} / {y}")
         details["look"] = classify(details["ground"])
         details["model"] = MODEL
-    raw = zlib.compress(build.encode(scene), 4)
+    raw = geometry.compress(build.encode(scene))
     packed = ride.pack(x, y, raw, "")
     return raw, packed, used
 

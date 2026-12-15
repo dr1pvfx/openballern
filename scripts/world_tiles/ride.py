@@ -4,13 +4,12 @@ from contextlib import closing
 from pathlib import Path
 import sqlite3
 import tempfile
-import zlib
 
-from . import planet, queue
+from . import geometry, planet, queue
 from .build import LOOKS, encode
 
 
-def pack(x, y, raw, credit):
+def pack(x, y, raw, credit, legacy=False):
     if not (0 <= x < 16384 and 0 <= y < 16384):
         raise ValueError("Invalid tile address")
     result = queue.decode_result(raw, x, y)
@@ -40,14 +39,13 @@ def pack(x, y, raw, credit):
     payload = encode(dict(version=1, tile=tile, credits=credits, look=look, ways=ways, lamps=lamps,
                           solids=details.get("solids", []), trees=details.get("trees", []),
                           ground=details.get("ground")))
-    compressor = zlib.compressobj(6, wbits=-15)
-    data = compressor.compress(payload) + compressor.flush()
+    data = geometry.compress(payload, native=True, legacy=legacy)
     if len(payload) > 8 << 20 or len(data) > 2 << 20:
         raise ValueError("Atlas tile exceeds the native scenery budget")
     return data
 
 
-def install(path, out, credits=None, replace=False):
+def install(path, out, credits=None, replace=False, legacy=False):
     """Read one result at a time. Never hold a SQLite snapshot across the whole export."""
     credit = " ".join(credits.read_text(encoding="utf-8-sig").split()) if credits else ""
     out.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -70,7 +68,7 @@ def install(path, out, credits=None, replace=False):
                     skipped += 1
                     continue
                 (raw,) = db.execute("SELECT data FROM results WHERE x=? AND y=?", (x, y)).fetchone()
-                write_cell(out, x, y, pack(x, y, raw, credit))
+                write_cell(out, x, y, pack(x, y, raw, credit, legacy))
                 written += 1
 
 

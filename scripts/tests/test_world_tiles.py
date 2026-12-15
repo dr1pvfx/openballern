@@ -11,7 +11,7 @@ import unittest
 from unittest.mock import patch
 import zlib
 
-from scripts.world_tiles import build, export, prepare, queue, ride
+from scripts.world_tiles import build, geometry, export, prepare, queue, ride
 from scripts.world_tiles.__main__ import keys, selected
 
 
@@ -59,7 +59,7 @@ class WorldTiles(unittest.TestCase):
         self.assertEqual(ride.install(self.db, folder, credit), (1, 0))
         file = next(folder.glob("*/*.atlas"))
         first = file.read_bytes()
-        tile = json.loads(zlib.decompress(first, -15))
+        tile = json.loads(geometry.expand(zlib.decompress(first, -15), 8 << 20))
         self.assertEqual(tile["look"], ["brick"] * 4)
         self.assertEqual(tile["trees"], [[0.4, 0.6, 8, 4]])
         self.assertEqual(tile["ways"], [["footway", 2, [[0, 0], [1, 1]]]])

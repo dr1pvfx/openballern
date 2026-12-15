@@ -437,6 +437,12 @@ struct EarthSettings: View {
                 Label("Live map · \(online.roomLabel)", systemImage: "person.2.fill")
                     .foregroundStyle(Paint.mint)
                     .help("Online Real Life rides share your virtual position automatically.")
+                if online.room.isEmpty, online.identity?.guest == false, game.source != .demo,
+                   game.preview || online.state?.mapDemand == true {
+                    Toggle("Share tile counts for this ride", isOn: $online.suggestMapImprovements)
+                        .toggleStyle(.switch).font(.system(size: 13, weight: .medium))
+                        .help("Let this server count visited map tiles for scenery improvements. Only tile totals are saved. No route or rider ID is kept.")
+                }
             } else if game.preview {
                 Button { game.open(.online) } label: {
                     Label("Ride online to share your position", systemImage: "person.2.fill").foregroundStyle(Paint.mint)

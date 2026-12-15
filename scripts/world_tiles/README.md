@@ -156,3 +156,26 @@ scripts/heavy -- /bin/sh -c 'cd "$1" && exec ./env/bin/python -B -m scripts.worl
 * From the installation directory use `./env/bin/python -B -m scripts.world_tiles.mac panel` with Tk, or use `status`, `pause` and `resume`. Resume takes effect on the next scheduled run. The Mac skips work on battery or below 80 GiB free. A pause cancels inference and allows outstanding map requests to return.
 * The Mac automatically writes local results into the native game Atlas. A failed route build moves behind remaining routes. A persistent failure leaves the route pending. The worker retries on later runs. The next invocation repairs an interrupted game file installation from the committed result.
 * For host tiles use the private **ride** import above. Optionally place a closed SQLite host backup at `source/host-snapshot.db` with the matching `source/credits`, `source/focus.json` and optional `source/loop.gpx` for the flight panel. The panel total counts Mac results only.
+
+## Compact Atlas storage
+
+The worker result database and native game export now encode geometry before DEFLATE. Existing scenes and game files still decode. Update the coordinator, workers, flight tools and native client together before writing new files. To serve an older game use `ride --legacy` with a separate output directory. Running `ride --replace` regenerates existing files from a trusted source database. Keep a backup of private results first. Public map JSON is unchanged.
+
+Inside the compressed payload, ATG2 starts with four ASCII magic bytes, a little-endian 32-bit body length, a compact JSON body with tuple markers, then zigzag base-128 deltas predicted independently per marker and component. Marker 1 stores grid heights in centimetres, 2 stores UV at 10⁻⁷ tile precision, 3 stores integer survey XYZ, and 4 stores tree UV plus height and crown width in decimetres. Markers 5–7 compress exact matches on vector and canopy source grids. Values that cannot be represented exactly stay in JSON. Metadata, images, face topology, holes, colors and vertex order are preserved. Readers bound both inflation and reconstruction and validate game tiles as before. The HTML viewer expands scenes at export for compatibility.
+
+## Rank map improvements
+
+Use a private [operator snapshot](../../Server/Maps.md#prioritize-scenery-improvements) or generate a separate, local list from tracks. The local reader counts a tile once per usable track including saved routes. It samples between GPS points without adding the surrounding camera margin. These local counts never go to the server.
+
+```sh
+umask 077
+scripts/heavy -- python3 -B -m scripts.world_tiles.routes --demand --out /private/visits.json /private/export.zip
+python3 -B -m scripts.world_tiles.demand /private/visits.json \
+  --atlas "$HOME/Library/Application Support/OpenZwift/Atlas" --out /private/improvements.html
+python3 -B -m scripts.world_tiles seed --db /private/enhancements.db \
+  --snapshot survey-pass-1 --demand /private/visits.json
+```
+
+Open the HTML locally to inspect visit counts, filter missing or installed tiles and export a smaller list for the same seed command. Presence is a filename check on that machine. Other workers may already hold those cells. The dashboard has no network dependencies.
+
+Use a separate coordinator database for a higher-detail pass. Select only cells where better inputs are available. Run with the matching survey sources using the coordinator instructions above. Ranked work precedes ordinary ready jobs and the busiest cells go first. Seeding preserves leases, retry delays and completed work. Use a fresh database and snapshot for a new recipe. This does not change either machine's spiral ownership. Import and review improved tiles before acknowledging operator work.

@@ -88,7 +88,7 @@ final class AtlasTile: Decodable, Sendable {
 
     static func decode(_ data: Data, for id: RealTileID) throws -> AtlasTile {
         guard data.count <= 8 << 20 else { throw RealTileError.malformed }
-        let a = try JSONDecoder().decode(Self.self, from: data)
+        let a = try JSONDecoder().decode(Self.self, from: AtlasGeometry.expand(data))
         guard a.version == 1, a.tile.id == id, a.tile.style == .normal, a.credits.count <= 4,
               a.credits.allSatisfy({ (1...2048).contains($0.utf8.count) &&
                   $0.rangeOfCharacter(from: .controlCharacters.union(.newlines)) == nil }),

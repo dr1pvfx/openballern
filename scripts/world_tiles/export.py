@@ -3,9 +3,11 @@
 import base64
 import json
 import math
+import zlib
 from pathlib import Path
 import xml.etree.ElementTree as ET
 
+from . import geometry
 from .prepare import project
 
 
@@ -16,7 +18,7 @@ def viewer(rows, output, bundle, title, focus=None, route=None, credits=""):
         if len(tiles) >= 9:
             raise ValueError("Select at most nine neighbouring tiles for one viewer")
         coords.append((x, y))
-        tiles.append(base64.b64encode(raw).decode())
+        tiles.append(base64.b64encode(zlib.compress(geometry.scene(raw))).decode())
     if not tiles:
         raise ValueError("No completed tiles")
     if any(max(axis) - min(axis) > 2 for axis in zip(*coords)):

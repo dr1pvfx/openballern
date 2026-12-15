@@ -47,7 +47,7 @@ func openPostgres(dsn string) (*store, error) {
 	if _, err = db.ExecContext(ctx, `SELECT a.id,e.email,s.rowid,r.best,f.confirmed,p.band,i.rsvp,
 		c.rowid,c.gpx_key,c.fit_key,c.csv_key,v.rowid
 		FROM accounts a,account_emails e,sessions s,sprints r,friendships f,planned p,
-		invitations i,companion c,auth_challenges v,calendar_feeds,map_tiles,link_attempts,
+		invitations i,companion c,auth_challenges v,calendar_feeds,map_tiles,map_demand,link_attempts,
         connections,upload_receipts,clubs,club_members,club_invitations,club_links,
         shifting_calibrations,hardware_support_tickets WHERE false`); err != nil {
 		db.Close()
@@ -122,7 +122,7 @@ func (s *store) postgresTransaction(level sql.IsolationLevel, fn func(*sql.Tx) e
 // Match SQLite's bytewise ordering for opaque IDs and the Go min/max
 // ordering of friend pairs. Preserve full-precision times and distances.
 // Explicit identity columns replace SQLite's hidden rowid for tie-breaking.
-const postgresSchema = `
+const postgresSchema = demandSchema + `
 CREATE TABLE IF NOT EXISTS accounts (
  id TEXT COLLATE "C" PRIMARY KEY, username TEXT COLLATE "C" NOT NULL UNIQUE, name TEXT COLLATE "C" NOT NULL,
  salt BYTEA NOT NULL, password_hash BYTEA NOT NULL,

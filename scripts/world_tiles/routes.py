@@ -14,7 +14,7 @@ import zipfile
 from .prepare import project
 
 
-def coverage(points):
+def coverage(points, margin=525):
     """Cover the ride camera, including sparse samples, without bridging GPS gaps."""
     previous = None
     seen = set()
@@ -28,7 +28,7 @@ def coverage(points):
             continue
         x, y = project(lon, lat)
         scale = 40075016.686 * math.cos(math.radians(lat)) / 16384
-        r = min(0.499, 525 / scale)
+        r = min(0.499, margin / scale)
         a, b = previous or (x, y)
         dx, dy = math.remainder(x - a, 16384), y - b
         previous = x, y
@@ -82,7 +82,7 @@ class VirtualRide(Exception):
     pass
 
 
-def read(paths):
+def read(paths, *, demand=False):
     counts, stats = Counter(), Counter()
     limit = 64 << 20
 
@@ -94,7 +94,7 @@ def read(paths):
             data = stream.read(limit + 1)
             if len(data) > limit:
                 raise ValueError("Oversize track")
-            cells = coverage(positions(name, data))
+            cells = coverage(positions(name, data), 0 if demand else 525)
         except VirtualRide:
             stats["virtual"] += 1
         except Exception:
@@ -130,15 +130,19 @@ def read(paths):
                 with archive.open(item) as stream:
                     track(name, stream)
     stats["cells"] = len(counts)
-    return sorted(counts, key=lambda p: (-counts[p], p)), dict(stats)
+    ordered = sorted(counts, key=lambda p: (-counts[p], p))
+    if demand:
+        return [dict(x=x, y=y, visits=counts[x, y], pending=counts[x, y]) for x, y in ordered], dict(stats)
+    return ordered, dict(stats)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("paths", type=Path, nargs="+")
     parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--demand", action="store_true", help="Rank traversed cells once per track without a camera margin")
     args = parser.parse_args()
-    cells, stats = read(args.paths)
+    cells, stats = read(args.paths, demand=args.demand)
     print(json.dumps(stats))
     if not cells or stats.get("unreadable"):
         parser.error("Provide readable GPS tracks and install fitdecode and defusedxml")

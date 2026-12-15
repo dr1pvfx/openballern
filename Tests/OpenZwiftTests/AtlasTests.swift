@@ -79,7 +79,8 @@ final class AtlasTests: XCTestCase {
               MTLCreateSystemDefaultDevice() != nil else { throw XCTSkip("Requires a local Atlas, GPX and Metal") }
         _ = NSApplication.shared
         let track = try await RealTrack.parse(Data(contentsOf:URL(fileURLWithPath:path)),name:"Atlas",online:false)
-        let root = FileManager.default.urls(for:.applicationSupportDirectory,in:.userDomainMask)[0]
+        let root = env["OPENBALLERN_ATLAS_DIRECTORY"].map { URL(fileURLWithPath:$0) }
+            ?? FileManager.default.urls(for:.applicationSupportDirectory,in:.userDomainMask)[0]
             .appendingPathComponent("OpenZwift/Atlas")
         let library = MapLibrary(directory:directory,atlasDirectory:root)
         var count = 0

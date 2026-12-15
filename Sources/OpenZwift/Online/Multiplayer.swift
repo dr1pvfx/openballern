@@ -28,9 +28,11 @@ final class Multiplayer: ObservableObject {
             }
         }
     }
+    @Published var suggestMapImprovements = false
     @Published var shareLocation = false {
         didSet {
             if !shareLocation {
+                suggestMapImprovements = false
                 if !locations.isEmpty { locations = [] }
                 if roaming { allowFriendsToJoin = false }
             }
@@ -464,13 +466,18 @@ final class Multiplayer: ObservableObject {
            (-90...90).contains(point.latitude), (-180...180).contains(point.longitude) {
             tick.latitude = point.latitude
             tick.longitude = point.longitude
+            if suggestMapImprovements, state?.mapDemand == true, liveMap, !paused, ride.source != .demo,
+               mapRoom.isEmpty, identity?.guest == false {
+                tick.mapDemand = true
+            }
             if tick.friends == true, let pose = ride.roam?.pose {
                 let degrees = pose.bearing * 180 / .pi
                 tick.roamBearing = (degrees + 360).truncatingRemainder(dividingBy: 360)
             }
         }
         if roaming && tick.roamBearing == nil && tick.friends == true { tick.friends = false }
-        send(tick, on: channel, tick: true, containsLocation: tick.latitude != nil, sharesRide: tick.friends == true)
+        send(tick, on: channel, tick: true, contributes: tick.mapDemand == true,
+             containsLocation: tick.latitude != nil, sharesRide: tick.friends == true)
     }
 
     func cheer(_ peer: OnlineRider) {
@@ -483,14 +490,15 @@ final class Multiplayer: ObservableObject {
     }
 
     private func send<T: Encodable>(_ value: T, on channel: URLSessionWebSocketTask, tick: Bool = false,
-                                    containsLocation: Bool = false, sharesRide: Bool = false) {
+                                    contributes: Bool = false, containsLocation: Bool = false, sharesRide: Bool = false) {
         guard let data = try? JSONEncoder().encode(value) else {
             if tick { sending = false }
             return
         }
         Task { [weak self] in
             guard self?.socket === channel else { return }
-            if (tick && self?.enabled != true) || (containsLocation && self?.shareLocation != true) || (sharesRide && self?.friendAccess != true) {
+            if (contributes && self?.suggestMapImprovements != true) ||
+                (tick && self?.enabled != true) || (containsLocation && self?.shareLocation != true) || (sharesRide && self?.friendAccess != true) {
                 self?.sending = false
                 return
             }
