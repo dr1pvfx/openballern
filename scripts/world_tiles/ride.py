@@ -70,10 +70,14 @@ def install(path, out, credits=None, replace=False):
                     skipped += 1
                     continue
                 (raw,) = db.execute("SELECT data FROM results WHERE x=? AND y=?", (x, y)).fetchone()
-                data = pack(x, y, raw, credit)
-                folder.mkdir(mode=0o700, exist_ok=True)
-                with tempfile.TemporaryDirectory(dir=folder) as temp:
-                    tmp = Path(temp) / "tile"
-                    tmp.write_bytes(data)
-                    tmp.replace(target)
+                write_cell(out, x, y, pack(x, y, raw, credit))
                 written += 1
+
+
+def write_cell(out, x, y, data):
+    folder = out / str(x)
+    folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=folder) as temp:
+        tmp = Path(temp) / "tile"
+        tmp.write_bytes(data)
+        tmp.replace(folder / f"{y}.atlas")
