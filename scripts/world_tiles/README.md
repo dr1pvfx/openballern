@@ -1,5 +1,7 @@
 # Build an offline world
 
+See [Continuous world mapping](STRATEGY.md) for the proposed multi-site architecture, migration from the fixed pair, update policy and [offline capacity planner](STRATEGY.md#run-the-offline-planner).
+
 A coordinator holds a local SQLite database. Workers claim one zoom-14 tile at a time and send back a compressed scene. The coordinator needs no model or GPU. Workers can run on a single machine, on several machines with the same read-only sources, or alongside a separate Ollama machine. No public tile service is polled.
 
 Choose an output for the completed cells.
