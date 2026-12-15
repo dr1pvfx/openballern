@@ -8,7 +8,7 @@ from pathlib import Path
 import socket
 import sys
 
-from . import queue
+from . import queue, ride
 from .build import BASE, archive, encode
 from .export import viewer
 from .prepare import prepare
@@ -39,7 +39,7 @@ def selected(db, tiles):
 def parser():
     cli = argparse.ArgumentParser(description=__doc__)
     subs = cli.add_subparsers(dest="op", required=True)
-    for op in ("prepare", "seed", "serve", "worker", "run", "status", "retry", "export"):
+    for op in ("prepare", "seed", "serve", "worker", "run", "status", "retry", "export", "ride"):
         p = subs.add_parser(op)
         if op not in ("prepare", "worker"):
             p.add_argument("--db", type=Path, required=True)
@@ -55,6 +55,10 @@ def parser():
         if op in ("prepare", "export"):
             p.add_argument("--tiles", type=Path, required=op == "prepare")
             p.add_argument("--out", type=Path, required=True)
+        if op == "ride":
+            p.add_argument("--out", type=Path, required=True, help="Private Atlas directory")
+            p.add_argument("--credits", type=Path, help="Attribution for local survey layers")
+            p.add_argument("--replace", action="store_true", help="Refresh previously installed tiles")
         if op == "prepare":
             p.add_argument("--osm", type=Path)
             p.add_argument("--lod", type=Path, help="Directory of EPSG:25832 CityGML .gml files")
@@ -94,6 +98,9 @@ def main():
             cli.error("Set ATLAS_TOKEN to a private random alphanumeric value of 32+ characters")
     if a.op == "prepare":
         prepare(BASE["tile_list"](a.tiles), a.out, a.osm, a.lod, a.canopy)
+    elif a.op == "ride":
+        written, skipped = ride.install(a.db, a.out, a.credits, a.replace)
+        print(written, "Atlas tiles installed,", skipped, "already present")
     elif a.op == "seed":
         print(queue.seed(a.db, a.snapshot, keys(a)), "new tiles")
     elif a.op == "serve":

@@ -129,9 +129,10 @@ struct MapTile: Codable, Sendable {
         }
     }
 
-    func features(track: RealTrack) -> [RealMapFeature] {
+    func features(track: RealTrack, excluding: Set<Object.Kind> = []) -> [RealMapFeature] {
         let tile = id
-        return objects.map { object in
+        return objects.compactMap { object in
+            guard !excluding.contains(object.kind) else { return nil }
             var tags = ["class":object.kind.rawValue]
             let layer: String
             switch object.kind {

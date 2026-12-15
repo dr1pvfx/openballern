@@ -5,6 +5,7 @@ import simd
 /// connected ways. Buildings, street furniture and foliage cast shadows.
 enum RealSceneryMesh {
     enum MapSource: String {
+        case atlas = "Atlas"
         case premade = "Premade"
         case downloaded = "Offline"
         case custom = "AI"
@@ -127,7 +128,7 @@ enum RealSceneryMesh {
     }
 
     struct Way {
-        let width: Double
+        private(set) var width: Double
         let cycleway, gravel, paved: Bool
         var water = false
         var path = false
@@ -152,6 +153,9 @@ enum RealSceneryMesh {
             case "service","track": width = 3.6
             case "path","footway","cycleway","pedestrian": width = 2.25; path = true
             default: return nil
+            }
+            if let value = item.tags["atlasWidth"], let meters = Double(value), (0.7...25).contains(meters) {
+                width = meters
             }
         }
 

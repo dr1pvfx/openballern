@@ -70,9 +70,10 @@ enum RealTileError: Error { case malformed, unavailable }
 struct RealMapFeature: Sendable {
     let layer: String
     let kind: Int
-    let tags: [String:String]
+    var tags: [String:String]
     let paths: [[SIMD2<Double>]]
     let lo, hi: SIMD2<Double>
+    var atlas: (RealTileID, AtlasTile.Solid)?
     var surveyRoof: SurveyDetails.Roof?
     var category: String { tags["class"] ?? "" }
     var isMappedTree: Bool {

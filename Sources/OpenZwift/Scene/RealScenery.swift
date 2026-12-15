@@ -343,11 +343,22 @@ actor RealScenerySource {
         unavailable = unavailable.filter { $0.value > Date() }
         var enhancements = [RealTileID:MapTile]()
         var surveys = [SurveyDetails]()
+        var atlasCredits = Set<String>()
+        var hasAtlas = false
         var bundled = 0, downloaded = false, surveyed = false, live = false
         for id in maps {
             guard !Task.isCancelled else { return nil }
             var tile = await library.local(id, style: style ?? .normal)
             if tile == nil && style == nil { tile = await library.local(id, style: .high) }
+            if tile == nil, !track.isRoaming, let (base, atlas) = await library.atlas(id, style: style ?? .normal) {
+                enhancements[id] = base
+                features += atlas.features(track:track, near:point)
+                atlasCredits.formUnion(atlas.credits)
+                hasAtlas = true
+                hasMap = true
+                coverage.insert(id)
+                continue
+            }
             if tile == nil && online { tile = await community.approved(id, style: style, server: server) }
             var measurements: SurveyDetails?
             if tile == nil {
@@ -425,7 +436,9 @@ actor RealScenerySource {
             guard let center = maps.first, coverage.contains(center) else { return nil }
         }
         let source: RealSceneryMesh.MapSource
-        if bundled > 0 && bundled == enhancements.count {
+        if hasAtlas {
+            source = .atlas
+        } else if bundled > 0 && bundled == enhancements.count {
             source = .premade
         } else if downloaded && enhancements.isEmpty && !online {
             source = .downloaded
@@ -436,6 +449,7 @@ actor RealScenerySource {
                                           mapped:hasMap,partial:partial,revision:revision,roam:roam,
                                           coverage:coverage,enhancements:enhancements,mapSource:source,surveys:surveys)
         var credits = Set(enhancements.values.map(\.credit))
+        credits.formUnion(atlasCredits)
         credits.formUnion(surveys.map(\.credit))
         if downloaded || live {
             credits.insert("OpenFreeMap · © OpenMapTiles · © OpenStreetMap contributors (ODbL) · Mapzen terrain on AWS")
