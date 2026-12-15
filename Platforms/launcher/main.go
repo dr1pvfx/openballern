@@ -33,7 +33,7 @@ const policy = "default-src 'none'; style-src 'self'; font-src 'self'; img-src '
 var contentTypes = map[string]string{
 	".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8",
 	".js": "text/javascript", ".json": "application/json",
-	".bin": "application/octet-stream", ".wasm": "application/wasm",
+	".gz": "application/gzip", ".wasm": "application/wasm",
 	".woff2": "font/woff2", ".svg": "image/svg+xml", ".png": "image/png",
 	".jpg": "image/jpeg", ".webp": "image/webp",
 }
@@ -85,7 +85,11 @@ func handler(files fs.FS, host string) http.HandlerFunc {
 
 func checkAssets(base string) error {
 	client := &http.Client{Timeout: 10 * time.Second, Transport: &http.Transport{DisableKeepAlives: true}}
-	for _, name := range []string{"index.html", "scene.bin", "ride.js"} {
+	names := []string{"index.html", "scene.gz", "ride.js", "scene.js", "ride.css", "mark.svg"}
+	for i := 0; i < 80; i++ {
+		names = append(names, fmt.Sprintf("coast-%02d.gz", i))
+	}
+	for _, name := range names {
 		resp, err := client.Get(base + name)
 		if err != nil {
 			return err

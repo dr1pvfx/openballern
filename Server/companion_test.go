@@ -65,6 +65,41 @@ func TestCompanionGarageRenamedParts(t *testing.T) {
 	}
 }
 
+func TestCompanionRideSettings(t *testing.T) {
+	f := local(t)
+	who := f.member(t, "Calibrated")
+	ghost, mass, drag, rolling := true, 10.1, 0.32, 0.005
+	speed := speedSettings{Position: "Drops", Surface: "loose", Meter: "Pedals / crank", BikeKg: &mass, CdA: &drag, Crr: &rolling}
+	p := riderProfile{Name: "Test", FTP: 220, Height: 178, Weight: 75, WeeklyMinutes: 90, PreferredWorld: "azure", SpeedSettings: &speed, ShowGhost: &ghost}
+	const path = companionPath + "/profile"
+	for _, entry := range []*float64{&mass, &drag, &rolling} {
+		original := *entry
+		*entry = 0
+		f.api(t, path, p, who.Token, 400, nil)
+		*entry = original
+	}
+	speed.Position = "unknown"
+	f.api(t, path, p, who.Token, 400, nil)
+	speed.Position = "Aero"
+	f.api(t, path, p, who.Token, 200, nil)
+	p.SpeedSettings, p.ShowGhost = nil, nil
+	p.FTP = 240
+	var saved riderProfile
+	f.api(t, path+"?version="+f.library(t, who).Versions["profile"], p, who.Token, 200, &saved)
+	if saved.FTP != 240 || saved.ShowGhost == nil || !*saved.ShowGhost || saved.SpeedSettings == nil ||
+		saved.SpeedSettings.CdA == nil || *saved.SpeedSettings.CdA != drag {
+		t.Fatal("legacy edit lost settings")
+	}
+	speed.CdA, ghost = nil, false
+	p.SpeedSettings, p.ShowGhost = &speed, &ghost
+	f.api(t, path+"?version="+f.library(t, who).Versions["profile"], p, who.Token, 200, nil)
+	var cleared riderProfile
+	if err := json.Unmarshal(f.library(t, who).Profile, &cleared); err != nil || cleared.ShowGhost == nil || *cleared.ShowGhost ||
+		cleared.SpeedSettings == nil || cleared.SpeedSettings.CdA != nil {
+		t.Fatal("explicit reset lost")
+	}
+}
+
 func TestCompanionProfileAndGarage(t *testing.T) {
 	f := local(t)
 	a, b := f.member(t, "Rider1"), f.member(t, "Rider2")

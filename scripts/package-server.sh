@@ -12,6 +12,17 @@ mkdir -p dist
 stage=$(mktemp -d)
 trap 'rm -rf "$stage"' EXIT
 (cd Server && CGO_ENABLED=0 GOOS=linux GOARCH="$arch" go build -trimpath -buildvcs=false -ldflags="-s -w" -o "$stage/openballernd" .)
+# For Linux packaging supply the pre-exported portable bundle from macOS.
+ride=${OPENBALLERN_RIDE_BUNDLE:-}
+if [[ -z $ride ]]; then
+    scripts/ride-lab.sh web
+    ride="$PWD/dist/ride-lab/web"
+fi
+install -d "$stage/Website/ride"
+install -m 644 "$ride"/{index.html,ride.css,ride.js,scene.js,mark.svg,scene.gz,coast-{0..7}{0..9}.gz} "$stage/Website/ride/"
+if grep -q 'data-physics' "$ride/index.html"; then
+    install -m 644 "$ride/physics.wasm" "$stage/Website/ride/"
+fi
 install -d "$stage/Website/assets"
 install -m 644 Website/{index.html,atlas.html,connections.html,companion.html,style.css,ride.js} "$stage/Website/"
 install -m 644 Website/assets/* "$stage/Website/assets/"

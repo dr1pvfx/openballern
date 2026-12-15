@@ -1,90 +1,1417 @@
 {
   "bikes" : [
     {
+      "crank" : [
+        0,
+        0.2800000011920929,
+        0.054999999701976776
+      ],
+      "crankLength" : 0.17200000584125519,
+      "crown" : [
+        0,
+        0.7279999852180481,
+        -0.42800000309944153
+      ],
       "detail" : "Carbon gravel race",
+      "discBrakes" : true,
+      "flatBar" : false,
+      "front" : [
+        0,
+        0.35099998116493225,
+        -0.5559999942779541
+      ],
+      "grip" : [
+        0.21400000154972076,
+        0.89499998092651367,
+        -0.58099997043609619
+      ],
+      "head" : [
+        0,
+        0.81499999761581421,
+        -0.38499999046325684
+      ],
       "id" : "terraRace",
       "name" : "Veldmark Grit",
-      "paint" : "#8246BF"
+      "paint" : "#8246BF",
+      "rear" : [
+        0,
+        0.35099998116493225,
+        0.4830000102519989
+      ],
+      "rimDepth" : 0.043999999761581421,
+      "saddle" : [
+        0,
+        0.97500002384185791,
+        0.21500000357627869
+      ],
+      "seat" : [
+        0,
+        0.72500002384185791,
+        0.15744604170322418
+      ],
+      "singleSpeed" : false,
+      "steel" : false,
+      "tanWall" : false,
+      "tyre" : 0.039999999105930328,
+      "wordmark" : "VELDMARK"
     },
     {
+      "crank" : [
+        0,
+        0.2800000011920929,
+        0.054999999701976776
+      ],
+      "crankLength" : 0.17200000584125519,
+      "crown" : [
+        0,
+        0.70399999618530273,
+        -0.40800002217292786
+      ],
       "detail" : "Steel road and utility",
+      "discBrakes" : true,
+      "flatBar" : false,
+      "front" : [
+        0,
+        0.33899998664855957,
+        -0.53600001335144043
+      ],
+      "grip" : [
+        0.20299999415874481,
+        0.91600000858306885,
+        -0.56099998950958252
+      ],
+      "head" : [
+        0,
+        0.82499998807907104,
+        -0.36500000953674316
+      ],
       "id" : "stahlmaschine",
       "name" : "Stahlspur",
-      "paint" : "#343B47"
+      "paint" : "#343B47",
+      "rear" : [
+        0,
+        0.33899998664855957,
+        0.47100001573562622
+      ],
+      "rimDepth" : 0.023000000044703484,
+      "saddle" : [
+        0,
+        0.97500002384185791,
+        0.21500000357627869
+      ],
+      "seat" : [
+        0,
+        0.80299997329711914,
+        0.17540286481380463
+      ],
+      "singleSpeed" : false,
+      "steel" : true,
+      "tanWall" : false,
+      "tyre" : 0.028000000864267349,
+      "wordmark" : "STAHLSPUR"
     },
     {
+      "crank" : [
+        0,
+        0.2800000011920929,
+        0.054999999701976776
+      ],
+      "crankLength" : 0.17200000584125519,
+      "crown" : [
+        0,
+        0.7279999852180481,
+        -0.43200001120567322
+      ],
       "detail" : "Aero gravel",
+      "discBrakes" : true,
+      "flatBar" : false,
+      "front" : [
+        0,
+        0.35099998116493225,
+        -0.56000000238418579
+      ],
+      "grip" : [
+        0.20200000703334808,
+        0.88200002908706665,
+        -0.58499997854232788
+      ],
+      "head" : [
+        0,
+        0.81000000238418579,
+        -0.38899999856948853
+      ],
       "id" : "brff",
       "name" : "Dunefoil",
-      "paint" : "#F9ECC3"
+      "paint" : "#F9ECC3",
+      "rear" : [
+        0,
+        0.35099998116493225,
+        0.47800001502037048
+      ],
+      "rimDepth" : 0.057999998331069946,
+      "saddle" : [
+        0,
+        0.97500002384185791,
+        0.21500000357627869
+      ],
+      "seat" : [
+        0,
+        0.74199998378753662,
+        0.16135969758033752
+      ],
+      "singleSpeed" : false,
+      "steel" : false,
+      "tanWall" : false,
+      "tyre" : 0.039999999105930328,
+      "wordmark" : "DUNEFOIL"
     },
     {
+      "crank" : [
+        0,
+        0.2800000011920929,
+        0.054999999701976776
+      ],
+      "crankLength" : 0.17200000584125519,
+      "crown" : [
+        0,
+        0.73199999332427979,
+        -0.43399998545646667
+      ],
       "detail" : "Alloy all-road",
+      "discBrakes" : true,
+      "flatBar" : false,
+      "front" : [
+        0,
+        0.3529999852180481,
+        -0.56199997663497925
+      ],
+      "grip" : [
+        0.21799999475479126,
+        0.91200000047683716,
+        -0.58699995279312134
+      ],
+      "head" : [
+        0,
+        0.83300000429153442,
+        -0.39099997282028198
+      ],
       "id" : "backroadAL",
       "name" : "Meadowline AL",
-      "paint" : "#B5C687"
+      "paint" : "#B5C687",
+      "rear" : [
+        0,
+        0.3529999852180481,
+        0.49099999666213989
+      ],
+      "rimDepth" : 0.028999999165534973,
+      "saddle" : [
+        0,
+        0.97500002384185791,
+        0.21500000357627869
+      ],
+      "seat" : [
+        0,
+        0.70399999618530273,
+        0.15261149406433105
+      ],
+      "singleSpeed" : false,
+      "steel" : false,
+      "tanWall" : true,
+      "tyre" : 0.041999999433755875,
+      "wordmark" : "MEADOWLINE"
     },
     {
+      "crank" : [
+        0,
+        0.2800000011920929,
+        0.054999999701976776
+      ],
+      "crankLength" : 0.17000000178813934,
+      "crown" : [
+        0,
+        0.69800001382827759,
+        -0.40699997544288635
+      ],
       "detail" : "Classic steel road",
+      "discBrakes" : false,
+      "flatBar" : false,
+      "front" : [
+        0,
+        0.335999995470047,
+        -0.53499996662139893
+      ],
+      "grip" : [
+        0.19499999284744263,
+        0.92500001192092896,
+        -0.55999994277954102
+      ],
+      "head" : [
+        0,
+        0.82599997520446777,
+        -0.36399996280670166
+      ],
       "id" : "retro",
       "name" : "Retro Renner",
-      "paint" : "#191824"
+      "paint" : "#191824",
+      "rear" : [
+        0,
+        0.335999995470047,
+        0.4699999988079071
+      ],
+      "rimDepth" : 0.023000000044703484,
+      "saddle" : [
+        0,
+        0.97500002384185791,
+        0.21500000357627869
+      ],
+      "seat" : [
+        0,
+        0.82299995422363281,
+        0.18000718951225281
+      ],
+      "singleSpeed" : false,
+      "steel" : true,
+      "tanWall" : false,
+      "tyre" : 0.02500000037252903,
+      "wordmark" : "RENNER"
     },
     {
+      "crank" : [
+        0,
+        0.2800000011920929,
+        0.054999999701976776
+      ],
+      "crankLength" : 0.17200000584125519,
+      "crown" : [
+        0,
+        0.71200001239776611,
+        -0.42200002074241638
+      ],
       "detail" : "Custom steel all-road",
+      "discBrakes" : true,
+      "flatBar" : false,
+      "front" : [
+        0,
+        0.34299999475479126,
+        -0.55000001192092896
+      ],
+      "grip" : [
+        0.20200000703334808,
+        0.89600002765655518,
+        -0.57499998807907104
+      ],
+      "head" : [
+        0,
+        0.81499999761581421,
+        -0.37900000810623169
+      ],
       "id" : "wechsel",
       "name" : "Wendewerk Allroad",
-      "paint" : "#BCC4C4"
+      "paint" : "#BCC4C4",
+      "rear" : [
+        0,
+        0.34299999475479126,
+        0.47800001502037048
+      ],
+      "rimDepth" : 0.052000001072883606,
+      "saddle" : [
+        0,
+        0.97500002384185791,
+        0.21500000357627869
+      ],
+      "seat" : [
+        0,
+        0.77399998903274536,
+        0.1687265932559967
+      ],
+      "singleSpeed" : false,
+      "steel" : true,
+      "tanWall" : true,
+      "tyre" : 0.032000001519918442,
+      "wordmark" : "WENDEWERK"
     },
     {
+      "crank" : [
+        0,
+        0.2800000011920929,
+        0.054999999701976776
+      ],
+      "crankLength" : 0.17200000584125519,
+      "crown" : [
+        0,
+        0.74000000953674316,
+        -0.43299999833106995
+      ],
       "detail" : "Steel adventure",
+      "discBrakes" : true,
+      "flatBar" : false,
+      "front" : [
+        0,
+        0.35699999332427979,
+        -0.56099998950958252
+      ],
+      "grip" : [
+        0.22800000011920929,
+        0.93500000238418579,
+        -0.58599996566772461
+      ],
+      "head" : [
+        0,
+        0.84399998188018799,
+        -0.38999998569488525
+      ],
       "id" : "lavender",
       "name" : "Lavender Haze",
-      "paint" : "#C5B6D2"
+      "paint" : "#C5B6D2",
+      "rear" : [
+        0,
+        0.35699999332427979,
+        0.4960000216960907
+      ],
+      "rimDepth" : 0.019999999552965164,
+      "saddle" : [
+        0,
+        0.97500002384185791,
+        0.21500000357627869
+      ],
+      "seat" : [
+        0,
+        0.75199997425079346,
+        0.16366185247898102
+      ],
+      "singleSpeed" : false,
+      "steel" : true,
+      "tanWall" : false,
+      "tyre" : 0.046000000089406967,
+      "wordmark" : "LAVENDER"
     },
     {
+      "crank" : [
+        0,
+        0.2800000011920929,
+        0.054999999701976776
+      ],
+      "crankLength" : 0.17200000584125519,
+      "crown" : [
+        0,
+        0.74000000953674316,
+        -0.43299999833106995
+      ],
       "detail" : "Steel city single-speed",
+      "discBrakes" : true,
+      "flatBar" : true,
+      "front" : [
+        0,
+        0.35699999332427979,
+        -0.56099998950958252
+      ],
+      "grip" : [
+        0.30000001192092896,
+        1.0099999904632568,
+        -0.45199999213218689
+      ],
+      "head" : [
+        0,
+        0.84700000286102295,
+        -0.38999998569488525
+      ],
       "id" : "muellrad",
       "name" : "Müllrad",
-      "paint" : "#22584C"
+      "paint" : "#22584C",
+      "rear" : [
+        0,
+        0.35699999332427979,
+        0.50800001621246338
+      ],
+      "rimDepth" : 0.019999999552965164,
+      "saddle" : [
+        0,
+        0.97500002384185791,
+        0.21500000357627869
+      ],
+      "seat" : [
+        0,
+        0.78600001335144043,
+        0.17148920893669128
+      ],
+      "singleSpeed" : true,
+      "steel" : true,
+      "tanWall" : false,
+      "tyre" : 0.046000000089406967,
+      "wordmark" : "MUELLRAD"
     },
     {
+      "crank" : [
+        0,
+        0.2800000011920929,
+        0.054999999701976776
+      ],
+      "crankLength" : 0.17200000584125519,
+      "crown" : [
+        0,
+        0.70399999618530273,
+        -0.414000004529953
+      ],
       "detail" : "Steel club road",
+      "discBrakes" : true,
+      "flatBar" : false,
+      "front" : [
+        0,
+        0.33899998664855957,
+        -0.54199999570846558
+      ],
+      "grip" : [
+        0.20100000500679016,
+        0.89200001955032349,
+        -0.56699997186660767
+      ],
+      "head" : [
+        0,
+        0.81099998950958252,
+        -0.37099999189376831
+      ],
       "id" : "ajcpt3",
       "name" : "Dockline 3",
-      "paint" : "#183A68"
+      "paint" : "#183A68",
+      "rear" : [
+        0,
+        0.33899998664855957,
+        0.46500000357627869
+      ],
+      "rimDepth" : 0.043999999761581421,
+      "saddle" : [
+        0,
+        0.97500002384185791,
+        0.21500000357627869
+      ],
+      "seat" : [
+        0,
+        0.79100000858306885,
+        0.17264027893543243
+      ],
+      "singleSpeed" : false,
+      "steel" : true,
+      "tanWall" : true,
+      "tyre" : 0.028000000864267349,
+      "wordmark" : "DOCKLINE"
     },
     {
+      "crank" : [
+        0,
+        0.2800000011920929,
+        0.054999999701976776
+      ],
+      "crankLength" : 0.17200000584125519,
+      "crown" : [
+        0,
+        0.70399999618530273,
+        -0.41499999165534973
+      ],
       "detail" : "Endurance road",
+      "discBrakes" : true,
+      "flatBar" : false,
+      "front" : [
+        0,
+        0.33899998664855957,
+        -0.5429999828338623
+      ],
+      "grip" : [
+        0.2070000022649765,
+        0.9089999794960022,
+        -0.56799995899200439
+      ],
+      "head" : [
+        0,
+        0.82200002670288086,
+        -0.37199997901916504
+      ],
       "id" : "vanyon",
       "name" : "Gorgecraft Enduro",
-      "paint" : "#20232B"
+      "paint" : "#20232B",
+      "rear" : [
+        0,
+        0.33899998664855957,
+        0.47100001573562622
+      ],
+      "rimDepth" : 0.028999999165534973,
+      "saddle" : [
+        0,
+        0.97500002384185791,
+        0.21500000357627869
+      ],
+      "seat" : [
+        0,
+        0.7369999885559082,
+        0.16020861268043518
+      ],
+      "singleSpeed" : false,
+      "steel" : false,
+      "tanWall" : false,
+      "tyre" : 0.028000000864267349,
+      "wordmark" : "GORGECRAFT"
     },
     {
+      "crank" : [
+        0,
+        0.2800000011920929,
+        0.054999999701976776
+      ],
+      "crankLength" : 0.17200000584125519,
+      "crown" : [
+        0,
+        0.71200001239776611,
+        -0.40599998831748962
+      ],
       "detail" : "Light road",
+      "discBrakes" : false,
+      "flatBar" : false,
+      "front" : [
+        0,
+        0.34299999475479126,
+        -0.5339999794960022
+      ],
+      "grip" : [
+        0.2070000022649765,
+        0.89499998092651367,
+        -0.55899995565414429
+      ],
+      "head" : [
+        0,
+        0.8059999942779541,
+        -0.36299997568130493
+      ],
       "id" : "huso",
       "name" : "Huso Road One",
-      "paint" : "#E7EDF6"
+      "paint" : "#E7EDF6",
+      "rear" : [
+        0,
+        0.34299999475479126,
+        0.46500000357627869
+      ],
+      "rimDepth" : 0.019999999552965164,
+      "saddle" : [
+        0,
+        0.97500002384185791,
+        0.21500000357627869
+      ],
+      "seat" : [
+        0,
+        0.73400002717971802,
+        0.15951797366142273
+      ],
+      "singleSpeed" : false,
+      "steel" : false,
+      "tanWall" : false,
+      "tyre" : 0.032000001519918442,
+      "wordmark" : "HUSO"
     },
     {
+      "crank" : [
+        0,
+        0.2460000067949295,
+        0.054999999701976776
+      ],
+      "crankLength" : 0.13600000739097595,
+      "crown" : [
+        0,
+        0.57499998807907104,
+        -0.37500002980232239
+      ],
       "detail" : "Compact balance-bike build",
+      "discBrakes" : false,
+      "flatBar" : true,
+      "front" : [
+        0,
+        0.25099998712539673,
+        -0.50300002098083496
+      ],
+      "grip" : [
+        0.25799998641014099,
+        0.98400002717971802,
+        -0.39400002360343933
+      ],
+      "head" : [
+        0,
+        0.78100001811981201,
+        -0.3320000171661377
+      ],
       "id" : "kubikes",
       "name" : "Pocket Riot",
-      "paint" : "#26A6A4"
+      "paint" : "#26A6A4",
+      "rear" : [
+        0,
+        0.25099998712539673,
+        0.43999999761581421
+      ],
+      "rimDepth" : 0.019999999552965164,
+      "saddle" : [
+        0,
+        0.92299997806549072,
+        0.21500000357627869
+      ],
+      "seat" : [
+        0,
+        0.55199998617172241,
+        0.12731905281543732
+      ],
+      "singleSpeed" : true,
+      "steel" : false,
+      "tanWall" : false,
+      "tyre" : 0.065999999642372131,
+      "wordmark" : "POCKET RIOT"
     },
     {
+      "crank" : [
+        0,
+        0.2800000011920929,
+        0.054999999701976776
+      ],
+      "crankLength" : 0.17200000584125519,
+      "crown" : [
+        0,
+        0.70399999618530273,
+        -0.42499998211860657
+      ],
       "detail" : "Indoor-frame build",
+      "discBrakes" : false,
+      "flatBar" : false,
+      "front" : [
+        0,
+        0.33899998664855957,
+        -0.55299997329711914
+      ],
+      "grip" : [
+        0.20800000429153442,
+        0.9179999828338623,
+        -0.57799994945526123
+      ],
+      "head" : [
+        0,
+        0.77999997138977051,
+        -0.38199996948242188
+      ],
       "id" : "zwiftRide",
       "name" : "Stillstride",
-      "paint" : "#FFFCF0"
+      "paint" : "#FFFCF0",
+      "rear" : [
+        0,
+        0.33899998664855957,
+        0.47900000214576721
+      ],
+      "rimDepth" : 0.068000003695487976,
+      "saddle" : [
+        0,
+        0.97500002384185791,
+        0.1809999942779541
+      ],
+      "seat" : [
+        0,
+        0.7279999852180481,
+        0.13622012734413147
+      ],
+      "singleSpeed" : true,
+      "steel" : false,
+      "tanWall" : false,
+      "tyre" : 0.028000000864267349,
+      "wordmark" : "STILLSTRIDE"
     },
     {
+      "crank" : [
+        0,
+        0.2800000011920929,
+        0.054999999701976776
+      ],
+      "crankLength" : 0.17200000584125519,
+      "crown" : [
+        0,
+        0.72000002861022949,
+        -0.43200001120567322
+      ],
       "detail" : "Steel randonneur",
+      "discBrakes" : true,
+      "flatBar" : false,
+      "front" : [
+        0,
+        0.34700000286102295,
+        -0.56000000238418579
+      ],
+      "grip" : [
+        0.20999999344348907,
+        0.9649999737739563,
+        -0.58499997854232788
+      ],
+      "head" : [
+        0,
+        0.83799999952316284,
+        -0.38899999856948853
+      ],
       "id" : "intec",
       "name" : "Milepost Rando",
-      "paint" : "#B71668"
+      "paint" : "#B71668",
+      "rear" : [
+        0,
+        0.34700000286102295,
+        0.50699996948242188
+      ],
+      "rimDepth" : 0.019999999552965164,
+      "saddle" : [
+        0,
+        0.97500002384185791,
+        0.21500000357627869
+      ],
+      "seat" : [
+        0,
+        0.78899991512298584,
+        0.17217983305454254
+      ],
+      "singleSpeed" : false,
+      "steel" : true,
+      "tanWall" : true,
+      "tyre" : 0.035999998450279236,
+      "wordmark" : "MILEPOST"
     }
   ],
+  "builds" : [
+    {
+      "base" : "retro",
+      "detail" : "Steel team road · MiniShift 8 · rim brakes",
+      "id" : "ballern67",
+      "name" : "ballern67",
+      "paint" : "#282731",
+      "parts" : {
+        "bag" : "None",
+        "bottles" : "None",
+        "brakes" : "Rim caliper",
+        "computer" : "None",
+        "fork" : "Curved steel",
+        "frameAccent" : "#E83982",
+        "frameName" : "ballern67",
+        "framePattern" : "Split",
+        "groupset" : "MiniShift 8",
+        "guards" : "None",
+        "rimGraphics" : "Blank",
+        "stem" : "Classic quill"
+      }
+    },
+    {
+      "base" : "huso",
+      "detail" : "Carbon road · Tempo 105 mechanical · 28 mm",
+      "id" : "ballecernC420",
+      "name" : "ballecern-c420",
+      "paint" : "#324565",
+      "parts" : {
+        "bag" : "None",
+        "bottles" : "None",
+        "brakes" : "Disc 160",
+        "computer" : "None",
+        "frameAccent" : "#B9C7D7",
+        "frameName" : "ballecern-c420",
+        "framePattern" : "Dash",
+        "groupset" : "Baniyes Tempo 11",
+        "guards" : "None",
+        "rimGraphics" : "Blank",
+        "tyres" : "Veldran Road 28"
+      }
+    },
+    {
+      "base" : "vanyon",
+      "detail" : "Alloy endurance · tall front end",
+      "id" : "kubeAttain",
+      "name" : "Kube Attayne AL",
+      "paint" : "#3C4651",
+      "parts" : {
+        "bag" : "None",
+        "bottles" : "None",
+        "brakes" : "Disc 160",
+        "computer" : "None",
+        "frameAccent" : "#DB713D",
+        "frameName" : "Kube Attayne AL",
+        "framePattern" : "Split",
+        "groupset" : "Baniyes Tempo 11",
+        "guards" : "None",
+        "rimGraphics" : "Blank"
+      }
+    },
+    {
+      "base" : "muellrad",
+      "detail" : "2.5 kg · banana seat · sails uphill slowly",
+      "id" : "karkadiaBonanza",
+      "name" : "Karkadia Bonanza",
+      "paint" : "#BD4730",
+      "parts" : {
+        "bag" : "None",
+        "bars" : "Flat",
+        "bottles" : "None",
+        "computer" : "None",
+        "frameAccent" : "#F3CB72",
+        "frameName" : "Karkadia Bonanza",
+        "framePattern" : "Rings",
+        "guards" : "None",
+        "rimGraphics" : "Blank"
+      }
+    },
+    {
+      "base" : "vanyon",
+      "detail" : "Carbon endurance · shallow all-road wheels",
+      "id" : "vanyonEndurance",
+      "name" : "Vanyon Endurans CF",
+      "paint" : "#31343B",
+      "parts" : {
+        "bag" : "None",
+        "bottles" : "None",
+        "brakes" : "Disc 160",
+        "computer" : "None",
+        "frameAccent" : "#79ADB6",
+        "frameName" : "Vanyon Endurans CF",
+        "framePattern" : "Split",
+        "frontWheel" : "Brinken Road 48",
+        "groupset" : "Baniyes Tempo 11",
+        "guards" : "None",
+        "rearWheel" : "Brinken Road 48",
+        "rimGraphics" : "Blank",
+        "tyres" : "Torven Road 32"
+      }
+    },
+    {
+      "base" : "terraRace",
+      "detail" : "Carbon gravel · flared bar · 42 mm",
+      "id" : "orbezaTerra",
+      "name" : "Orbeza Terral",
+      "paint" : "#A59564",
+      "parts" : {
+        "bag" : "None",
+        "bars" : "Gravel flare",
+        "bottles" : "None",
+        "brakes" : "Disc 160",
+        "computer" : "None",
+        "frameAccent" : "#404C37",
+        "frameName" : "Orbeza Terral",
+        "framePattern" : "Split",
+        "frontWheel" : "Kivaro D40",
+        "groupset" : "Baniyes Gravel 12",
+        "guards" : "None",
+        "rearWheel" : "Kivaro D40",
+        "rimGraphics" : "Blank",
+        "tyres" : "Torven Gravel 42"
+      }
+    },
+    {
+      "base" : "vanyon",
+      "detail" : "Celeste endurance · curved stays",
+      "id" : "bianziaInfinita",
+      "name" : "Bianzia Infinita",
+      "paint" : "#69C8B0",
+      "parts" : {
+        "bag" : "None",
+        "bottles" : "None",
+        "brakes" : "Disc 160",
+        "computer" : "None",
+        "frameAccent" : "#24282C",
+        "frameName" : "Bianzia Infinita",
+        "framePattern" : "Split",
+        "frontWheel" : "Velune Arc 39\/43",
+        "groupset" : "Larm Current",
+        "guards" : "None",
+        "rearWheel" : "Velune Arc 39\/43",
+        "rimGraphics" : "Blank",
+        "tyres" : "Veldran Road 28"
+      }
+    },
+    {
+      "base" : "backroadAL",
+      "detail" : "Cyclocross · high clearance · 38 mm",
+      "id" : "kubeCross",
+      "name" : "Kube Crossrace",
+      "paint" : "#D7D8D1",
+      "parts" : {
+        "bag" : "None",
+        "bars" : "Gravel flare",
+        "bottles" : "None",
+        "brakes" : "Disc 160",
+        "computer" : "None",
+        "frameAccent" : "#3B5277",
+        "frameName" : "Kube Crossrace",
+        "framePattern" : "Split",
+        "frontWheel" : "Auvren Orbit 45",
+        "groupset" : "Baniyes Gravel 12",
+        "guards" : "None",
+        "rearWheel" : "Auvren Orbit 45",
+        "rimGraphics" : "Blank",
+        "tyres" : "Ravelle Gravel 38"
+      }
+    },
+    {
+      "base" : "brff",
+      "detail" : "Race gravel · deep down tube",
+      "id" : "vayonGravelle",
+      "name" : "Vanyon Gravelle CFR",
+      "paint" : "#343B32",
+      "parts" : {
+        "bag" : "None",
+        "bars" : "Gravel flare",
+        "bottles" : "None",
+        "brakes" : "Disc 160",
+        "computer" : "None",
+        "frameAccent" : "#B7D77F",
+        "frameName" : "Vanyon Gravelle CFR",
+        "framePattern" : "Split",
+        "frontWheel" : "Velune Arc 39\/43",
+        "groupset" : "Larm Range",
+        "guards" : "None",
+        "rearWheel" : "Velune Arc 39\/43",
+        "rimGraphics" : "Blank",
+        "tyres" : "Durvek Ridge 45"
+      }
+    },
+    {
+      "base" : "ajcpt3",
+      "detail" : "Lugged carbon · classic Italian silhouette",
+      "id" : "colnavaC64",
+      "name" : "Colnava C64R",
+      "paint" : "#7D2637",
+      "parts" : {
+        "bag" : "None",
+        "bottles" : "None",
+        "brakes" : "Rim caliper",
+        "computer" : "None",
+        "fork" : "Curved steel",
+        "frameAccent" : "#D9CDAE",
+        "frameName" : "Colnava C64R",
+        "framePattern" : "Split",
+        "frontWheel" : "Montelume Drift 35\/40",
+        "groupset" : "Montelume Aria",
+        "guards" : "None",
+        "rearWheel" : "Montelume Drift 35\/40",
+        "rimGraphics" : "Blank",
+        "stem" : "Classic quill",
+        "tyres" : "Pavero Sprint 26"
+      }
+    },
+    {
+      "base" : "huso",
+      "detail" : "Round carbon tubes · climbing build",
+      "id" : "sWerksAethos",
+      "name" : "S-Werks Aither",
+      "paint" : "#655B55",
+      "parts" : {
+        "bag" : "None",
+        "bottles" : "None",
+        "brakes" : "Disc 160",
+        "computer" : "None",
+        "frameAccent" : "#D7BBA3",
+        "frameName" : "S-Werks Aither",
+        "framePattern" : "Split",
+        "frontWheel" : "Orivane Ascent 34",
+        "groupset" : "Baniyes Strata",
+        "guards" : "None",
+        "rearWheel" : "Orivane Ascent 34",
+        "rimGraphics" : "Blank",
+        "tyres" : "Cervelle Race 30"
+      }
+    },
+    {
+      "base" : "brff",
+      "detail" : "Carbon aero · deep fork and stays",
+      "id" : "kubeLitening",
+      "name" : "Kube Lytning AX",
+      "paint" : "#252F35",
+      "parts" : {
+        "bag" : "None",
+        "bars" : "Aero",
+        "bottles" : "None",
+        "brakes" : "Disc 160",
+        "computer" : "None",
+        "fork" : "Aero blade",
+        "frameAccent" : "#D8DF68",
+        "frameName" : "Kube Lytning AX",
+        "framePattern" : "Split",
+        "frontWheel" : "Solvane Pace 60",
+        "groupset" : "Baniyes Strata",
+        "guards" : "None",
+        "rearWheel" : "Solvane Pace 60",
+        "rimGraphics" : "Blank",
+        "seatpost" : "Aero",
+        "stem" : "Integrated",
+        "tyres" : "Veldran Road 28"
+      }
+    },
+    {
+      "base" : "huso",
+      "detail" : "Low-stack climbing road · 30 mm",
+      "id" : "vanyonUltima",
+      "name" : "Vanyon Ultima CFR",
+      "paint" : "#3D474E",
+      "parts" : {
+        "bag" : "None",
+        "bottles" : "None",
+        "brakes" : "Disc 160",
+        "computer" : "None",
+        "frameAccent" : "#C3DEED",
+        "frameName" : "Vanyon Ultima CFR",
+        "framePattern" : "Split",
+        "frontWheel" : "Velune Arc 39\/43",
+        "groupset" : "Larm Pulse",
+        "guards" : "None",
+        "rearWheel" : "Velune Arc 39\/43",
+        "rimGraphics" : "Blank",
+        "tyres" : "Cervelle Race 30"
+      }
+    },
+    {
+      "base" : "huso",
+      "detail" : "Compact climbing frame · slender stays",
+      "id" : "orbezaOrka",
+      "name" : "Orbeza Orka OMX",
+      "paint" : "#554160",
+      "parts" : {
+        "bag" : "None",
+        "bottles" : "None",
+        "brakes" : "Disc 160",
+        "computer" : "None",
+        "frameAccent" : "#CAA7D8",
+        "frameName" : "Orbeza Orka OMX",
+        "framePattern" : "Split",
+        "frontWheel" : "Orivane Ascent 34",
+        "groupset" : "Baniyes Pura-Base",
+        "guards" : "None",
+        "rearWheel" : "Orivane Ascent 34",
+        "rimGraphics" : "Blank",
+        "tyres" : "Cervelle Race 30"
+      }
+    },
+    {
+      "base" : "brff",
+      "detail" : "Deep head tube · sculpted aero road",
+      "id" : "bianziaOltre",
+      "name" : "Bianzia Oltrex",
+      "paint" : "#80CFBF",
+      "parts" : {
+        "bag" : "None",
+        "bars" : "Aero",
+        "bottles" : "None",
+        "brakes" : "Disc 160",
+        "computer" : "None",
+        "fork" : "Aero blade",
+        "frameAccent" : "#293F47",
+        "frameName" : "Bianzia Oltrex",
+        "framePattern" : "Split",
+        "frontWheel" : "Montelume Gale 55",
+        "groupset" : "Montelume Aria",
+        "guards" : "None",
+        "rearWheel" : "Montelume Gale 55",
+        "rimGraphics" : "Blank",
+        "seatpost" : "Aero",
+        "stem" : "Integrated",
+        "tyres" : "Veldran Road 28"
+      }
+    },
+    {
+      "base" : "kubikes",
+      "detail" : "Folding ironing board · upright drag",
+      "id" : "ironingBoard",
+      "name" : "Laundry Day Special",
+      "paint" : "#E5A25E",
+      "parts" : {
+        "bag" : "None",
+        "bars" : "Flat",
+        "bottles" : "None",
+        "computer" : "None",
+        "frameAccent" : "#804D3B",
+        "frameName" : "Laundry Day Special",
+        "framePattern" : "Stripes",
+        "guards" : "None",
+        "rimGraphics" : "Blank"
+      }
+    },
+    {
+      "base" : "huso",
+      "detail" : "Dropped stays · tapered race front",
+      "id" : "sWerksTarmac",
+      "name" : "S-Werks Tarmak S8",
+      "paint" : "#AB3730",
+      "parts" : {
+        "bag" : "None",
+        "bars" : "Aero",
+        "bottles" : "None",
+        "brakes" : "Disc 160",
+        "computer" : "None",
+        "fork" : "Aero blade",
+        "frameAccent" : "#25272A",
+        "frameName" : "S-Werks Tarmak S8",
+        "framePattern" : "Split",
+        "frontWheel" : "Orivane Sprint 51\/60",
+        "groupset" : "Larm Blue",
+        "guards" : "None",
+        "rearWheel" : "Orivane Sprint 51\/60",
+        "rimGraphics" : "Blank",
+        "seatpost" : "Aero",
+        "stem" : "Integrated",
+        "tyres" : "Serevik Speed 30"
+      }
+    },
+    {
+      "base" : "brff",
+      "detail" : "Wide fork stance · deep carbon wheels",
+      "id" : "kubeAerium",
+      "name" : "Kube Aerion TT",
+      "paint" : "#44567B",
+      "parts" : {
+        "bag" : "None",
+        "bars" : "TT extensions",
+        "bottles" : "None",
+        "brakes" : "Disc 160",
+        "computer" : "None",
+        "fork" : "Aero blade",
+        "frameAccent" : "#93D2DE",
+        "frameName" : "Kube Aerion TT",
+        "framePattern" : "Split",
+        "frontWheel" : "Halvik Tri 55",
+        "groupset" : "Baniyes Strata",
+        "guards" : "None",
+        "rearWheel" : "Halvik Deep 60\/90",
+        "rimGraphics" : "Blank",
+        "seatpost" : "Aero",
+        "stem" : "Integrated",
+        "tyres" : "Pavero Sprint 26"
+      }
+    },
+    {
+      "base" : "brff",
+      "detail" : "Special edition · Halvik tri-spoke · Larm Blue",
+      "id" : "cycling1991",
+      "name" : "1991 Cycling",
+      "paint" : "#202126",
+      "parts" : {
+        "bag" : "None",
+        "bars" : "Aero",
+        "bottles" : "None",
+        "brakes" : "Disc 160",
+        "chainColor" : "#CED2D9",
+        "computer" : "None",
+        "crankColor" : "#191A20",
+        "decalColor" : "#39FF14",
+        "decalStyle" : "Italic",
+        "fork" : "Aero blade",
+        "frameAccent" : "#39FF14",
+        "frameName" : "1991 CYCLING",
+        "framePattern" : "Solid",
+        "frontWheel" : "Halvik Tri 55",
+        "groupset" : "Larm Blue",
+        "guards" : "None",
+        "hubColor" : "#39FF14",
+        "hubs" : "Nightglass Silent",
+        "leverColor" : "#CED2D9",
+        "pedalColor" : "#39FF14",
+        "pedals" : "Nimvale Round Clip",
+        "rearWheel" : "Halvik Deep 60\/90",
+        "rimColor" : "#191A20",
+        "rimDecalColor" : "#D6DAE1",
+        "rimGraphics" : "Bold",
+        "rimName" : "1991",
+        "saddle" : "Cervelle Slim",
+        "seatpost" : "Aero",
+        "sidewallColor" : "#111216",
+        "spokes" : "Carbon 16",
+        "stem" : "Integrated",
+        "tape" : "Chevron",
+        "tapeColor" : "#191A20",
+        "topTubeColor" : "#F4F6FA",
+        "topTubeName" : "023",
+        "tyres" : "Serevik Speed 30",
+        "valveColor" : "#39FF14"
+      }
+    },
+    {
+      "base" : "brff",
+      "detail" : "Broad tubes · integrated sprint cockpit",
+      "id" : "vanyonAeroroad",
+      "name" : "Vanyon Aeroroad CFR",
+      "paint" : "#303641",
+      "parts" : {
+        "bag" : "None",
+        "bars" : "Aero",
+        "bottles" : "None",
+        "brakes" : "Disc 160",
+        "computer" : "None",
+        "fork" : "Aero blade",
+        "frameAccent" : "#D7DBE3",
+        "frameName" : "Vanyon Aeroroad CFR",
+        "framePattern" : "Split",
+        "frontWheel" : "Tervik Aero 62\/80",
+        "groupset" : "Baniyes Pura-Base",
+        "guards" : "None",
+        "rearWheel" : "Tervik Aero 62\/80",
+        "rimGraphics" : "Blank",
+        "seatpost" : "Aero",
+        "stem" : "Integrated",
+        "tyres" : "Veldran Road 28"
+      }
+    },
+    {
+      "base" : "brff",
+      "detail" : "Kamm-tail carbon · deep fork",
+      "id" : "orbezaOrkaAero",
+      "name" : "Orbeza Orka Air",
+      "paint" : "#813969",
+      "parts" : {
+        "bag" : "None",
+        "bars" : "Aero",
+        "bottles" : "None",
+        "brakes" : "Disc 160",
+        "computer" : "None",
+        "fork" : "Aero blade",
+        "frameAccent" : "#FAB29B",
+        "frameName" : "Orbeza Orka Air",
+        "framePattern" : "Split",
+        "frontWheel" : "Islemere Tide 58\/64",
+        "groupset" : "Larm Blue",
+        "guards" : "None",
+        "rearWheel" : "Islemere Tide 58\/64",
+        "rimGraphics" : "Blank",
+        "seatpost" : "Aero",
+        "stem" : "Integrated",
+        "tyres" : "Serevik Speed 30"
+      }
+    },
+    {
+      "base" : "brff",
+      "detail" : "Seat-tube cutout · front tri-spoke",
+      "id" : "bianziaAquila",
+      "name" : "Bianzia Aquilone TT",
+      "paint" : "#70CBB6",
+      "parts" : {
+        "bag" : "None",
+        "bars" : "TT extensions",
+        "bottles" : "None",
+        "brakes" : "Disc 160",
+        "computer" : "None",
+        "fork" : "Aero blade",
+        "frameAccent" : "#172B32",
+        "frameName" : "Bianzia Aquilone TT",
+        "framePattern" : "Split",
+        "frontWheel" : "Halvik Tri 55",
+        "groupset" : "Montelume Canto E",
+        "guards" : "None",
+        "rearWheel" : "Halvik Solid 77",
+        "rimGraphics" : "Blank",
+        "seatpost" : "Aero",
+        "stem" : "Integrated",
+        "tyres" : "Pavero Sprint 26"
+      }
+    },
+    {
+      "base" : "brff",
+      "detail" : "Long reach · scalloped front · solid rear",
+      "id" : "vanyonSpeedmax",
+      "name" : "Vanyon Speedmox TT",
+      "paint" : "#353C47",
+      "parts" : {
+        "bag" : "None",
+        "bars" : "TT extensions",
+        "bottles" : "None",
+        "brakes" : "Disc 160",
+        "computer" : "None",
+        "fork" : "Aero blade",
+        "frameAccent" : "#EF9242",
+        "frameName" : "Vanyon Speedmox TT",
+        "framePattern" : "Split",
+        "frontWheel" : "Kivaro Wave 85",
+        "groupset" : "Larm Blue",
+        "guards" : "None",
+        "rearWheel" : "Kivaro Solid",
+        "rimGraphics" : "Blank",
+        "seatpost" : "Aero",
+        "stem" : "Integrated",
+        "tyres" : "Pavero Sprint 26"
+      }
+    },
+    {
+      "base" : "brff",
+      "detail" : "Deep beam · five-spoke front · solid rear",
+      "id" : "sWerksShivver",
+      "name" : "S-Werks Shivver TT",
+      "paint" : "#9A3449",
+      "parts" : {
+        "bag" : "None",
+        "bars" : "TT extensions",
+        "bottles" : "None",
+        "brakes" : "Disc 160",
+        "computer" : "None",
+        "fork" : "Aero blade",
+        "frameAccent" : "#F0C4A5",
+        "frameName" : "S-Werks Shivver TT",
+        "framePattern" : "Split",
+        "frontWheel" : "Veyrik Five 60",
+        "groupset" : "Larm Blue",
+        "guards" : "None",
+        "rearWheel" : "Kivaro Solid",
+        "rimGraphics" : "Blank",
+        "seatpost" : "Aero",
+        "stem" : "Integrated",
+        "tyres" : "Serevik Speed 30"
+      }
+    },
+    {
+      "base" : "huso",
+      "detail" : "Light carbon race · slim drops",
+      "id" : "colnavaV5",
+      "name" : "Colnava V5R",
+      "paint" : "#F0E9D8",
+      "parts" : {
+        "bag" : "None",
+        "bottles" : "None",
+        "brakes" : "Disc 160",
+        "computer" : "None",
+        "frameAccent" : "#B5394E",
+        "frameName" : "Colnava V5R",
+        "framePattern" : "Split",
+        "frontWheel" : "Neralith Carbon 48",
+        "groupset" : "Montelume Canto E",
+        "guards" : "None",
+        "rearWheel" : "Neralith Carbon 48",
+        "rimGraphics" : "Blank",
+        "tyres" : "Cervelle Race 30"
+      }
+    },
+    {
+      "base" : "brff",
+      "detail" : "Flagship aero · split cockpit · dropped stays",
+      "id" : "colnavaJ1RS",
+      "name" : "Colnava J1RS",
+      "paint" : "#663760",
+      "parts" : {
+        "bag" : "None",
+        "bars" : "Aero",
+        "bottles" : "None",
+        "brakes" : "Disc 160",
+        "computer" : "None",
+        "fork" : "Aero blade",
+        "frameAccent" : "#E5BD73",
+        "frameName" : "Colnava J1RS",
+        "framePattern" : "Split",
+        "frontWheel" : "Islemere Tide 58\/64",
+        "groupset" : "Montelume Canto E",
+        "guards" : "None",
+        "rearWheel" : "Islemere Tide 58\/64",
+        "rimGraphics" : "Blank",
+        "seatpost" : "Aero",
+        "stem" : "Integrated",
+        "tyres" : "Serevik Speed 30"
+      }
+    }
+  ],
+  "cyclingJersey" : {
+    "accentColor" : "#E7EAF0",
+    "collarColor" : "#15161A",
+    "cuffColor" : "#202126",
+    "cuffStyle" : "Plain",
+    "graphicColor" : "#39FF14",
+    "hemColor" : "#15161A",
+    "jerseyColor" : "#202126",
+    "pocketStyle" : "None",
+    "sleeveLength" : "Race",
+    "zipColor" : "#37383D"
+  },
   "defaults" : {
     "bike" : "road",
     "build" : "regular",
@@ -98,6 +1425,23 @@
     "skin" : "tan",
     "socks" : "pearl",
     "wheels" : ""
+  },
+  "effects" : {
+    "bag" : "Luggage adds to your loaded bike weight. Panniers carry the heaviest load.",
+    "bars" : "Auto position uses Upright for flat bars, Aero for TT extensions and Hoods otherwise. Select a fixed position under Speed.",
+    "bottles" : "Single and Double include filled bottles. Empty cages add no weight in the model.",
+    "build" : "Build changes your silhouette and estimated drag. Set your weight separately in Body.",
+    "cigarette" : "The joint adds 10 virtual watts while pedalling outside tests and sprint zones. Recorded power stays unchanged.",
+    "computer" : "Fitting this accessory adds to the loaded bike weight. Choose None to remove it.",
+    "fork" : "Suspension adds weight to the loaded bike. The other fork styles change the appearance.",
+    "frontWheel" : "Rim depth and wheel design affect weight, acceleration and estimated drag. Deeper rims usually add weight and reduce drag.",
+    "guards" : "Full guards add more weight than clip-ons. Use Cosmetics to change only the look.",
+    "lights" : "Fitting this accessory adds to the loaded bike weight. Choose None to remove it.",
+    "physique" : "Build changes your silhouette and estimated drag. Set your weight separately in Body.",
+    "rearWheel" : "Rim depth and wheel design affect weight, acceleration and estimated drag. Deeper rims usually add weight and reduce drag.",
+    "spokes" : "Spoke count changes the mass and rotational inertia of spoked wheels. Solid and bladed wheels use their own construction.",
+    "tyres" : "Tyre width and tread affect weight and rolling resistance. Compare Crr on your chosen road surface.",
+    "wheels" : "Rim depth and wheel design affect weight, acceleration and estimated drag. Deeper rims usually add weight and reduce drag."
   },
   "fields" : [
     {
@@ -2061,6 +3405,20 @@
       "section" : "bike"
     }
   ],
+  "finishes" : {
+    "cobalt" : "#3175FF",
+    "crimson" : "#E82048",
+    "ember" : "#FF5322",
+    "glacier" : "#77DFFF",
+    "gold" : "#FFAE28",
+    "ink" : "#152039",
+    "lemon" : "#FFEA46",
+    "lime" : "#B5E737",
+    "mint" : "#4EEDCF",
+    "pearl" : "#FFF8EA",
+    "raspberry" : "#FF509E",
+    "violet" : "#9D68FF"
+  },
   "logos" : {
     "Chain" : "mask:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD\/D\/AB\/5\/4A\/\/\/\/Af\/\/\/4PgfgfDwDwDw8A8A8PAPAPDwDwDw8A8A8PAPAPD4H4Hwf\/\/\/4D\/\/\/8Af+f+AD\/D\/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
     "Chevron" : "mask:AAAAAAAAAAAAAYAAAAPAAAAH4AAAH\/gAAD\/8AAB\/\/gAB\/n+AA\/w\/wAf4H+Af4Af4P8AD\/D+AAfw+AYB8PAPAPDgH4BwgH\/gEAD\/8AAB\/\/gAB\/n+AA\/w\/wAf4H+Af4Af4P8AD\/D+AAfw+AAB8PAAAPDgAABwgAAAEAAAAAAAAAAA=",
@@ -2139,6 +3497,242 @@
       "sleeveColor" : "#862644"
     }
   },
+  "rims" : [
+    {
+      "blades" : 0,
+      "disc" : false,
+      "front" : 0.039999999105930328,
+      "name" : "Kivaro D40",
+      "rear" : 0.039999999105930328,
+      "tint" : "#202735",
+      "word" : "KIVARO"
+    },
+    {
+      "blades" : 0,
+      "disc" : false,
+      "front" : 0.057999998331069946,
+      "name" : "Kivaro D58",
+      "rear" : 0.057999998331069946,
+      "tint" : "#202735",
+      "word" : "KIVARO"
+    },
+    {
+      "blades" : 0,
+      "disc" : false,
+      "front" : 0.082000002264976501,
+      "name" : "Kivaro Wave 85",
+      "rear" : 0.085000000894069672,
+      "tint" : "#202735",
+      "word" : "KIVARO"
+    },
+    {
+      "blades" : 0,
+      "disc" : true,
+      "front" : 0.074000000953674316,
+      "name" : "Kivaro Solid",
+      "rear" : 0.074000000953674316,
+      "tint" : "#202735",
+      "word" : "KIVARO"
+    },
+    {
+      "blades" : 0,
+      "disc" : false,
+      "front" : 0.039000000804662704,
+      "name" : "Velune Arc 39\/43",
+      "rear" : 0.043000001460313797,
+      "tint" : "#202735",
+      "word" : "VELUNE"
+    },
+    {
+      "blades" : 0,
+      "disc" : false,
+      "front" : 0.05000000074505806,
+      "name" : "Velune Arc 50\/56",
+      "rear" : 0.056000001728534698,
+      "tint" : "#202735",
+      "word" : "VELUNE"
+    },
+    {
+      "blades" : 0,
+      "disc" : false,
+      "front" : 0.059999998658895493,
+      "name" : "Velune Arc 60\/67",
+      "rear" : 0.067000001668930054,
+      "tint" : "#202735",
+      "word" : "VELUNE"
+    },
+    {
+      "blades" : 0,
+      "disc" : false,
+      "front" : 0.050999999046325684,
+      "name" : "Orivane Sprint 51\/60",
+      "rear" : 0.059999998658895493,
+      "tint" : "#202735",
+      "word" : "ORIVANE"
+    },
+    {
+      "blades" : 0,
+      "disc" : false,
+      "front" : 0.034000001847743988,
+      "name" : "Orivane Ascent 34",
+      "rear" : 0.035000000149011612,
+      "tint" : "#202735",
+      "word" : "ORIVANE"
+    },
+    {
+      "blades" : 0,
+      "disc" : false,
+      "front" : 0.061999998986721039,
+      "name" : "Tervik Aero 62\/80",
+      "rear" : 0.079999998211860657,
+      "tint" : "#202735",
+      "word" : "TERVIK"
+    },
+    {
+      "blades" : 0,
+      "disc" : false,
+      "front" : 0.045000001788139343,
+      "name" : "Tervik Enduro 45",
+      "rear" : 0.045000001788139343,
+      "tint" : "#202735",
+      "word" : "TERVIK"
+    },
+    {
+      "blades" : 0,
+      "disc" : false,
+      "front" : 0.054999999701976776,
+      "name" : "Montelume Gale 55",
+      "rear" : 0.054999999701976776,
+      "tint" : "#202735",
+      "word" : "MONTELUME"
+    },
+    {
+      "blades" : 0,
+      "disc" : false,
+      "front" : 0.035000000149011612,
+      "name" : "Montelume Drift 35\/40",
+      "rear" : 0.039999999105930328,
+      "tint" : "#202735",
+      "word" : "MONTELUME"
+    },
+    {
+      "blades" : 0,
+      "disc" : false,
+      "front" : 0.059999998658895493,
+      "name" : "Halvik Deep 60\/90",
+      "rear" : 0.090000003576278687,
+      "tint" : "#202735",
+      "word" : "HALVIK"
+    },
+    {
+      "blades" : 3,
+      "disc" : false,
+      "front" : 0.054999999701976776,
+      "name" : "Halvik Tri 55",
+      "rear" : 0.054999999701976776,
+      "tint" : "#202735",
+      "word" : "HALVIK"
+    },
+    {
+      "blades" : 0,
+      "disc" : true,
+      "front" : 0.076999999582767487,
+      "name" : "Halvik Solid 77",
+      "rear" : 0.076999999582767487,
+      "tint" : "#202735",
+      "word" : "HALVIK"
+    },
+    {
+      "blades" : 0,
+      "disc" : false,
+      "front" : 0.05000000074505806,
+      "name" : "Baniyes Aero 50",
+      "rear" : 0.05000000074505806,
+      "tint" : "#202735",
+      "word" : "BANIYES"
+    },
+    {
+      "blades" : 0,
+      "disc" : false,
+      "front" : 0.059999998658895493,
+      "name" : "Solvane Pace 60",
+      "rear" : 0.059999998658895493,
+      "tint" : "#202735",
+      "word" : "SOLVANE"
+    },
+    {
+      "blades" : 0,
+      "disc" : false,
+      "front" : 0.045000001788139343,
+      "name" : "Auvren Orbit 45",
+      "rear" : 0.045000001788139343,
+      "tint" : "#202735",
+      "word" : "AUVREN"
+    },
+    {
+      "blades" : 0,
+      "disc" : false,
+      "front" : 0.029999999329447746,
+      "name" : "Auvren Track 30",
+      "rear" : 0.029999999329447746,
+      "tint" : "#9CA5AF",
+      "word" : "AUVREN"
+    },
+    {
+      "blades" : 0,
+      "disc" : false,
+      "front" : 0.048000000417232513,
+      "name" : "Neralith Carbon 48",
+      "rear" : 0.048000000417232513,
+      "tint" : "#202735",
+      "word" : "NERALITH"
+    },
+    {
+      "blades" : 0,
+      "disc" : false,
+      "front" : 0.064999997615814209,
+      "name" : "Cerivon Aero 65",
+      "rear" : 0.064999997615814209,
+      "tint" : "#202735",
+      "word" : "CERIVON"
+    },
+    {
+      "blades" : 5,
+      "disc" : false,
+      "front" : 0.059999998658895493,
+      "name" : "Veyrik Five 60",
+      "rear" : 0.059999998658895493,
+      "tint" : "#202735",
+      "word" : "VEYRIK"
+    },
+    {
+      "blades" : 0,
+      "disc" : false,
+      "front" : 0.057999998331069946,
+      "name" : "Islemere Tide 58\/64",
+      "rear" : 0.064000003039836884,
+      "tint" : "#202735",
+      "word" : "ISLEMERE"
+    },
+    {
+      "blades" : 0,
+      "disc" : false,
+      "front" : 0.052000001072883606,
+      "name" : "Talvero Flux 52\/63",
+      "rear" : 0.063000001013278961,
+      "tint" : "#202735",
+      "word" : "TALVERO"
+    },
+    {
+      "blades" : 0,
+      "disc" : false,
+      "front" : 0.048000000417232513,
+      "name" : "Brinken Road 48",
+      "rear" : 0.048000000417232513,
+      "tint" : "#202735",
+      "word" : "BRINKEN"
+    }
+  ],
   "samples" : {
     "accentColor" : "#4EEDCF",
     "bagColor" : "#374555",
@@ -2195,6 +3789,29 @@
     "rider",
     "bike"
   ],
+  "skin" : {
+    "bronze" : "#AC643D",
+    "deep" : "#542E26",
+    "fair" : "#FFD5BA",
+    "sand" : "#EEB687",
+    "tan" : "#D88755",
+    "umber" : "#7D432F"
+  },
+  "starter" : {
+    "bike" : "road",
+    "build" : "regular",
+    "catalogueBike" : "ballern67",
+    "clubBike" : "retro",
+    "frame" : "",
+    "helmet" : "ember",
+    "jersey" : "ember",
+    "pattern" : "ascent",
+    "shell" : "vented",
+    "shorts" : "ink",
+    "skin" : "tan",
+    "socks" : "pearl",
+    "wheels" : ""
+  },
   "workouts" : [
     {
       "blocks" : [

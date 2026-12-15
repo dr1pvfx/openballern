@@ -109,7 +109,7 @@ struct CompanionPane: View {
             VStack(alignment:.leading, spacing: 4) {
                 Text("Website setup").font(.headline)
                 Text(data.profile?.description ?? "No profile saved online").lineLimit(1)
-                Text((websiteBike?.model.name ?? "No bike saved online") + " · \(newCount) new workouts")
+                Text((websiteBike?.bikeName ?? "No bike saved online") + " · \(newCount) new workouts")
                     .foregroundStyle(Paint.dim).lineLimit(1)
             }
             Spacer()
@@ -127,19 +127,19 @@ struct CompanionPane: View {
             VStack(alignment:.leading, spacing:3) {
                 Text("On this device").font(.headline)
                 Text(local.description).lineLimit(1)
-                Text((rider.kit ?? .standard).model.name).foregroundStyle(Paint.dim)
+                Text((rider.kit ?? .standard).bikeName).foregroundStyle(Paint.dim)
             }
             Spacer()
             VStack(alignment:.trailing, spacing:7) {
                 HStack {
                     Button("Use web profile") {
-                        confirm("Replace \(rider.name)’s measurements, FTP, display name, goal, world and traffic settings on this device?") {
+                        confirm("Replace \(rider.name)’s measurements, FTP, display name, goal, world, traffic, ghost and speed settings (including calibration) on this device?") {
                             apply(data, profile:true, garage:false)
                         }
                     }.disabled(data.profile == nil)
                     Button("Send profile") {
                         let current = rider
-                        confirm("Replace your website profile with \(local.description), traffic preferences and preferred world? The display name is public.") {
+                        confirm("Replace your website profile with \(local.description), traffic, preferred world, ghost and speed settings (including calibration)? The display name is public.") {
                             run(success:"Profile saved online.") { try await $0.saveProfile(current, library:data) }
                         }
                     }

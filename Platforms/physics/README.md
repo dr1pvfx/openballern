@@ -16,6 +16,8 @@ tar -xzf "$stage/sdk.tar.gz" -C "$stage"
 Platforms/physics/build.sh
 ```
 
+Use the Swift.org compiler for this target. Apple Swift bundled with Xcode may lack the WebAssembly backend. Swift.org 6.2.3 also works with the matching 6.2.3 SDK.
+
 Set `WASM_SDK` to an existing SDK's `wasm32-unknown-wasip1` directory to skip the download. Set `WASM_SWIFTC` and `WASM_LD` to override the compiler and linker on PATH. The script runs under `scripts/heavy` and writes `.build/portable-physics/physics.wasm` only after Node checks the import list, reference speeds, coasting and a partial-step stop.
 
 ## Calling convention

@@ -161,15 +161,36 @@ func (f designField) valid(value string) bool {
 	return false
 }
 
+type speedSettings struct {
+	Position string   `json:"position"`
+	Surface  string   `json:"surface"`
+	Meter    string   `json:"meter"`
+	BikeKg   *float64 `json:"bikeKg,omitempty"`
+	CdA      *float64 `json:"cda,omitempty"`
+	Crr      *float64 `json:"crr,omitempty"`
+}
+
+func (s speedSettings) valid() bool {
+	within := func(n *float64, low, high float64) bool {
+		return n == nil || (*n >= low && *n <= high)
+	}
+	return slices.Contains([]string{"Auto", "Upright", "Hoods", "Drops", "Aero"}, s.Position) &&
+		slices.Contains([]string{"paved", "hardpack", "loose"}, s.Surface) &&
+		(s.Meter == "Trainer / hub" || s.Meter == "Pedals / crank") &&
+		within(s.BikeKg, 4, 60) && within(s.CdA, 0.12, 1.20) && within(s.Crr, 0.001, 0.080)
+}
+
 type riderProfile struct {
-	Name           string  `json:"name"`
-	Weight         float64 `json:"weight"`
-	Height         int     `json:"height"`
-	FTP            int     `json:"ftp"`
-	WeeklyMinutes  int     `json:"weeklyMinutes"`
-	TrafficEnabled bool    `json:"trafficEnabled"`
-	HornMuted      bool    `json:"hornMuted"`
-	PreferredWorld string  `json:"preferredWorld"`
+	SpeedSettings  *speedSettings `json:"speedSettings,omitempty"`
+	ShowGhost      *bool          `json:"showGhost,omitempty"`
+	Name           string         `json:"name"`
+	Weight         float64        `json:"weight"`
+	Height         int            `json:"height"`
+	FTP            int            `json:"ftp"`
+	WeeklyMinutes  int            `json:"weeklyMinutes"`
+	TrafficEnabled bool           `json:"trafficEnabled"`
+	HornMuted      bool           `json:"hornMuted"`
+	PreferredWorld string         `json:"preferredWorld"`
 }
 
 type intervalBlock struct {
@@ -305,6 +326,9 @@ func readItem(kind string, decoder *json.Decoder) (libraryItem, error) {
 		if p.Weight < 25 || p.Weight > 250 || p.Height < 120 || p.Height > 225 || p.FTP < 40 || p.FTP > 600 ||
 			p.WeeklyMinutes < 5 || p.WeeklyMinutes > 10080 || laps[p.PreferredWorld] == 0 {
 			return item, problem{400, "Check your weight, height, FTP, weekly goal and preferred world."}
+		}
+		if p.SpeedSettings != nil && !p.SpeedSettings.valid() {
+			return item, problem{400, "Check the riding position, surface, power meter and calibration values."}
 		}
 		item.record = p
 	case "garage":

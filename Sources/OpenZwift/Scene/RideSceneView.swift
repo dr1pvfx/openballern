@@ -79,7 +79,7 @@ final class RideSceneView: MTKView, MTKViewDelegate {
         guard !frameState.isRoaming, !pack.isEmpty, size.width >= 620, size.height >= 400 else {
             return RiderOverlay()
         }
-        let projection = frameState.transforms(Float(size.width / size.height)).0.projection
+        let projection = frameState.transforms(Float(size.width / size.height), projectionOnly: true).0.projection
         return RiderOverlay(pack: pack, world: world, meters: frameState.meters, projection: projection,
                             size: size, workout: workout, showNames: cameraMode != 4, videoIDs: videoIDs)
     }
@@ -377,7 +377,7 @@ private struct RideCamera {
         return (frame,joints)
     }
 
-    func transforms(_ aspect: Float) -> (SceneFrame, [simd_float4x4]) {
+    func transforms(_ aspect: Float, projectionOnly: Bool = false) -> (SceneFrame, [simd_float4x4]) {
         if mode == 3 { return showroom(aspect) }
         let steering = isRoaming ? roam : nil
         let r = steering?.roadPoint ?? world.sample(meters)
@@ -459,6 +459,8 @@ private struct RideCamera {
                                eye: .init(eye,1), sun: .init(sun,time),
                                across: .init(right*(tangent*aspect),0), above: .init(above*tangent,RiderMotion.blink(at: time)),
                                forward: .init(look,0), underglow: underglow)
+        // Name labels only need the camera, so skip the second skeleton per frame.
+        if projectionOnly { return (frame, []) }
         // The GPX horizon is 55 m below the route. An anchor has no minimum
         // elevation. Keep the floor under the wheels until the first map
         // arrives, then below even a steep valley or a below-sea-level ride.
@@ -847,8 +849,10 @@ private final class RideRenderer {
             // Bound draw calls independently of the number of online users.
             // Discard departed riders and spread new custom mesh work across
             // frames. The first sight of a large pack still has a bounded cost.
-            designs = designs.filter { id, design in
-                state.pack.contains { $0.id == id && $0.kit == design.0 }
+            if !designs.isEmpty {
+                var visibleDesigns = [String:RiderKit]()
+                for rider in state.pack { visibleDesigns[rider.id] = rider.kit }
+                designs = designs.filter { visibleDesigns[$0.key] == $0.value.0 }
             }
             var builtDesign = false
             var peerFrame = frame
