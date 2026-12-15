@@ -93,7 +93,9 @@ def layers(data):
                 layer, props = "building", {"render_height": p.get("height") or 5}
             elif name == "roads":
                 road = (p.get("kind_detail") or "").removesuffix("_link")
-                layer, props = "transportation", {"class": "path" if road == "steps" else road}
+                # Closed circuits are visible road surfaces in virtual scenery.
+                road = {"steps": "path", "raceway": "minor"}.get(road, road)
+                layer, props = "transportation", {"class": road}
             elif name == "water":
                 line = feature["geometry"]["type"].endswith("LineString")
                 layer, props = ("waterway" if line else "water"), {}
@@ -259,7 +261,11 @@ def vegetation(tile):
             masked=True,
             resampling=rasterio.enums.Resampling.bilinear,
         ).filled(0)
-    trees = crowns(data, x * 16384 + y)
+    return place_trees(tile, crowns(data, x * 16384 + y))
+
+
+def place_trees(tile, trees):
+    """Combine the canopy peaks with mapped trees and clear road and building footprints."""
     if not trees:
         return {}
     widths = dict(road=5.7, path=2, cycleway=2, river=2)
