@@ -276,6 +276,7 @@ func (p workoutPlan) checkReferences(tx *sql.Tx, account string) error {
 }
 
 type savedRoute struct {
+	Atlas    string  `json:"atlas,omitempty"`
 	ID       string  `json:"id"`
 	Name     string  `json:"name"`
 	Distance float64 `json:"distance"`
@@ -365,7 +366,10 @@ func readItem(kind string, decoder *json.Decoder) (libraryItem, error) {
 		}
 		item.id, item.record = plan.ID, plan
 	case "routes":
-		var upload struct{ Name, GPX string }
+		var upload struct {
+			Name, GPX string
+			Map       bool
+		}
 		if err := decoder.Decode(&upload); err != nil {
 			return item, err
 		}
@@ -376,7 +380,7 @@ func readItem(kind string, decoder *json.Decoder) (libraryItem, error) {
 		if len(upload.GPX) > maxFileBytes {
 			return item, problem{413, "Choose a GPX file up to 8 MiB."}
 		}
-		route, clean, err := importGPX(name, upload.GPX)
+		route, clean, err := importMappedGPX(name, upload.GPX, upload.Map)
 		if err != nil {
 			return item, err
 		}

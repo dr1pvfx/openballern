@@ -20,14 +20,20 @@ function select(place) {
     scale = Math.min(95, (width-64)/(right-left), (height-185)/(bottom-top));
     cx = (left+right)/2;
     cy = (top+bottom)/2 + 34/scale;
-    $('#focus').textContent = place.name;
-    $('#detail').textContent = place.info + ' · ' + number(place.cells.length) + ' tiles';
+    describe(place);
   }
   report.hidden = !place;
   for (const button of $('#places').querySelectorAll('button')) {
     button.setAttribute('aria-pressed', button.dataset.id === place?.name ? 'true' : 'false');
   }
   draw();
+}
+
+function describe(place) {
+    $('#focus').textContent = place.name;
+    $('#detail').textContent = place.info + (place.classic ? '' : ' · ' + number(place.cells.length) + ' tiles');
+    $('#classic').hidden = !place.classic;
+    if (place.classic) $('#classic').href = '/v1/atlas-classics/' + encodeURIComponent(place.classic);
 }
 
 function list() {
@@ -66,8 +72,8 @@ function list() {
 }
 $('input').oninput = list;
 
-function update(base, pack, community, mapped = []) {
-  const state = JSON.stringify([base,pack,community,mapped]);
+function update(base, pack, community, mapped = [], classics = []) {
+  const state = JSON.stringify([base,pack,community,mapped,classics]);
   if (current === state) return;
   const {bundled} = base, {routes,tiles} = pack;
   const index = new Map();
@@ -104,6 +110,11 @@ function update(base, pack, community, mapped = []) {
     const lat = Math.atan(Math.sinh(Math.PI*(1-(y+.5)/8192)))*180/Math.PI;
     places.push({group:'In game',name:lat.toFixed(2)+'°, '+lon.toFixed(2)+'°',info:'Community scenery',cells:rows});
   }
+  for (const route of classics) {
+    const done = route.cells.filter(row => cells.get(key(row))?.mapped).length;
+    places.push({group:'Featured routes',name:route.name,preview:true,cells:route.cells,classic:route.id,
+      info:route.country+' · '+(route.metres/1000).toFixed(1)+' km · '+done+'/'+route.cells.length+' mapped'});
+  }
   for (const route of routes) {
     places.push({group:'Atlas previews',name:route.name,preview:true,cells:route.cells,
       info:route.country+' · '+route.category+' · '+(route.metres/1000).toFixed(1)+' km'});
@@ -126,6 +137,7 @@ function update(base, pack, community, mapped = []) {
   $('#counts').textContent = [bundled.length+' bundled',community.length+' community',tiles.length+' route tiles',number(mapped.length)+' live tiles'].join(' · ');
   selected = places.find(p => p.name === selected?.name);
   if (!selected) report.hidden = true;
+  else if (selected.classic && !$('#classic').hidden) describe(selected);
   list();
   draw();
   current = state;
@@ -142,7 +154,7 @@ async function refresh() {
   checking = true;
   const status = $('#status');
   try {
-    update(...await Promise.all([read('/assets/atlas.json'),read('/assets/previews.json',true),read('/v1/coverage'),read('/v1/atlas-coverage',true).then(data => Array.isArray(data) ? data : [])]));
+    update(...await Promise.all([read('/assets/atlas.json'),read('/assets/previews.json',true),read('/v1/coverage'),...['atlas-coverage','atlas-classics'].map(path => read('/v1/'+path,true).then(data => Array.isArray(data) ? data : []))]));
     status.textContent = 'Checked '+new Date().toLocaleTimeString()+' · Refreshes every minute';
     status.className = 'ok';
   } catch {
@@ -201,6 +213,13 @@ function draw() {
 
   const focus = selected && new Set(selected.cells.map(key));
   const size = Math.max(2,scale-1);
+  if (selected?.classic) {
+    ctx.strokeStyle = '#ffae81';
+    ctx.lineWidth = 1;
+    for (const row of selected.cells) {
+      if (!cells.get(key(row))?.mapped) ctx.strokeRect(sx(row[0]),sy(row[1]),size,size);
+    }
+  }
   for (const [id,c] of cells) {
     const x = sx(c.x), y = sy(c.y);
     if (x < -size || y < -size || x > width || y > height) continue;
@@ -245,6 +264,7 @@ function pick(x,y) {
   const c = cells.get(key([i,j]));
   if (!c) return zoom(2,x,y);
   const sources = [c.bundled && 'Bundled',c.approved && 'Community',c.preview && 'Atlas preview',c.mapped && 'Live mapping'].filter(Boolean);
+  $('#classic').hidden = true;
   $('#focus').textContent = sources.join(' + ');
   $('#detail').textContent = '14 / '+i+' / '+j+(c.preview?' · '+number(c.preview[2])+' tree crowns · '+number(c.preview[3])+' building parts':'');
   report.hidden = false;

@@ -60,12 +60,12 @@ def init(db, origin):
             raise ValueError("This database belongs to another origin")
 
 
-def save(db, cell, raw, classified):
+def save(db, cell, raw, classified, requested=False):
     index, x, y = cell
     with db:
         db.execute("INSERT INTO results VALUES(?,?,?)", (x, y, raw))
         if index is None:
-            if not db.execute("DELETE FROM reserved WHERE x=? AND y=?", (x, y)).rowcount:
+            if not db.execute("DELETE FROM reserved WHERE x=? AND y=?", (x, y)).rowcount and not requested:
                 raise ValueError("Unexpected route cell")
         db.execute(
             "UPDATE progress SET cursor=coalesce(?,cursor),total=total+1,classified=classified+?,x=?,y=?",
@@ -174,6 +174,7 @@ def unload():
 
 
 def supervise(db, origin):
+    from . import dispatch
     from .pair import next_job
 
     if db.execute("SELECT 1 FROM sqlite_master WHERE name='pairing'").fetchone():
@@ -187,6 +188,7 @@ def supervise(db, origin):
         def active():
             return False
 
+    remote_queue = solo and (ROOT / "writer.json").exists()
     workers = []
     failures = 0
     due = 0
@@ -211,7 +213,8 @@ def supervise(db, origin):
     try:
         while True:
             cursor = db.execute("SELECT cursor FROM progress").fetchone()[0]
-            cell = next_job(db, origin, cursor)
+            requested = dispatch.batch(db) if remote_queue else []
+            cell = requested[0] if requested else next_job(db, origin, cursor)
             reason = None
             if PAUSE.exists():
                 reason = "Paused for gaming"
@@ -240,8 +243,8 @@ def supervise(db, origin):
                 report(previous)
                 time.sleep(0.5)
                 continue
-            batch = [cell]
-            if solo:
+            batch = requested or [cell]
+            if solo and not requested:
                 from .solo import batch_for
                 batch = batch_for(db, origin, cell)
             try:
@@ -276,13 +279,15 @@ def supervise(db, origin):
                     raw, used, error = packet
                     if error:
                         raise RuntimeError(error)
-                    save(db, cell, raw, used)
+                    save(db, cell, raw, used, requested=bool(requested))
                     failures = 0
                 if not workers:
                     continue
             except (RuntimeError, OSError, EOFError, sqlite3.Error) as exc:
                 stop()
-                if solo and cell[0] is None:
+                if requested:
+                    dispatch.retry(db, cell)
+                elif solo and cell[0] is None:
                     with db:
                         db.execute("UPDATE reserved SET seq=(SELECT max(seq)+1 FROM reserved) WHERE x=? AND y=?",
                                    cell[1:])
