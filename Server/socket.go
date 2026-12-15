@@ -5,10 +5,41 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/url"
+	"strings"
 	"time"
 
 	"github.com/coder/websocket"
 )
+
+const webRideProtocol = "openballern.demo."
+
+// A browser cannot send Authorization on a WebSocket. Use its existing
+// HttpOnly session only for same-origin, unranked rides. The public rider ID
+// pins the account shown in the join dialog even if another tab logs in.
+func (a *app) rideHandler() http.HandlerFunc {
+	authorized := a.auth(a.ride)
+	return func(w http.ResponseWriter, r *http.Request) {
+		if len(r.Header.Values("Authorization")) > 0 {
+			authorized(w, r)
+			return
+		}
+		scheme := "https://"
+		if r.TLS == nil && localAddress(r) {
+			scheme = "http://"
+		}
+		protocol := r.Header.Get("Sec-WebSocket-Protocol")
+		id, ok := strings.CutPrefix(protocol, webRideProtocol)
+		if len(r.Header.Values("Origin")) != 1 || r.Header.Get("Origin") != scheme+r.Host ||
+			len(r.Header.Values("Sec-WebSocket-Protocol")) != 1 || !ok || id == "" ||
+			len(id) > 32 || strings.ContainsAny(id, ", ") {
+			fail(w, http.StatusForbidden, "Use a same-origin ride session.")
+			return
+		}
+		r.Header.Set("X-Companion", "web")
+		r.Header.Set("X-Rider-ID", id)
+		authorized(w, r)
+	}
+}
 
 func (a *app) ride(w http.ResponseWriter, r *http.Request, s session) {
 	// URL.Query silently drops malformed parameters. A malformed private
@@ -56,7 +87,15 @@ func (a *app) ride(w http.ResponseWriter, r *http.Request, s session) {
 			s.expires = end
 		}
 	}
-	c, err := websocket.Accept(w, r, nil)
+	var options *websocket.AcceptOptions
+	if webClient(r) {
+		if q.Get("demo") != "1" || laps[world] == 0 || s.Guest {
+			fail(w, http.StatusForbidden, "Browser sessions require a signed-in demo ride on a built-in world.")
+			return
+		}
+		options = &websocket.AcceptOptions{Subprotocols: []string{webRideProtocol + s.ID}}
+	}
+	c, err := websocket.Accept(w, r, options)
 	if err != nil {
 		return
 	}

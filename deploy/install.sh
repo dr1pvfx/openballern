@@ -55,11 +55,7 @@ if [[ -e /etc/openballern/mail.identity.cred || -e /etc/openballern/mail.age || 
     done
     install -m 644 mail.conf "$release/"
 fi
-install -d -m 755 "$release/Website/ride"
-install -m 644 Website/ride/{index.html,ride.css,ride.js,scene.js,mark.svg,scene.gz,coast-{0..7}{0..9}.gz} "$release/Website/ride/"
-if grep -q 'data-physics' Website/ride/index.html; then
-    install -m 644 Website/ride/physics.wasm "$release/Website/ride/"
-fi
+./stage-ride.sh Website/ride "$release/Website/ride"
 install -d -m 755 "$release/Website/assets"
 install -m 644 Website/{index.html,atlas.html,connections.html,companion.html,style.css,ride.js} "$release/Website/"
 install -m 644 Website/assets/* "$release/Website/assets/"

@@ -35,8 +35,8 @@ if [[ $target != desktop ]]; then
         -Xlinker "$bin/openballern.product/Objects.LinkFileList" -o "$stage/export"
     mkdir "$stage/web"
     "$stage/export" "$stage/web"
-    gzip -n -6 "$stage"/web/{scene,coast-??}
-    cp Platforms/web/{ride.css,ride.js,scene.js} Website/assets/mark.svg "$stage/web/"
+    gzip -n -6 "$stage"/web/{world-?,bike-??,road-???}
+    cp Platforms/web/{ride.css,ride.js,scene.js,session.js,setup.js,bike.js,room.js,activity.js} Website/assets/mark.svg "$stage/web/"
     if [[ -n ${OPENBALLERN_PHYSICS_WASM:-} ]]; then
         node Platforms/physics/check.cjs "$OPENBALLERN_PHYSICS_WASM"
         cp "$OPENBALLERN_PHYSICS_WASM" "$stage/web/physics.wasm"
@@ -58,10 +58,7 @@ if [[ $target == web ]]; then exit 0; fi
 # from an existing scene on a non-Mac host.
 mkdir -p "$stage/launcher/web"
 cp Platforms/launcher/{go.mod,main.go,main_test.go} "$stage/launcher/"
-cp "$out"/web/{index.html,ride.css,ride.js,scene.js,mark.svg,scene.gz,coast-{0..7}{0..9}.gz} "$stage/launcher/web/"
-if grep -q 'data-physics' "$out/web/index.html"; then
-    cp "$out/web/physics.wasm" "$stage/launcher/web/"
-fi
+deploy/stage-ride.sh "$out/web" "$stage/launcher/web"
 cd "$stage/launcher"
 export CGO_ENABLED=0
 go test ./...

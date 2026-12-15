@@ -50,10 +50,17 @@ var rideFiles = func() map[string]string {
 		"index.html": "text/html; charset=utf-8", "ride.css": "text/css",
 		"ride.js": "text/javascript", "scene.js": "text/javascript",
 		"mark.svg": "image/svg+xml", "physics.wasm": "application/wasm",
-		"scene.gz": "application/gzip",
+		"session.js": "text/javascript", "setup.js": "text/javascript", "bike.js": "text/javascript",
+		"room.js": "text/javascript", "activity.js": "text/javascript", "rides.json": "application/json",
 	}
-	for i := 0; i < 80; i++ {
-		files[fmt.Sprintf("coast-%02d.gz", i)] = "application/gzip"
+	for i := range 14 {
+		files[fmt.Sprintf("bike-%02d.gz", i)] = "application/gzip"
+	}
+	for i := range 8 {
+		files[fmt.Sprintf("world-%d.gz", i)] = "application/gzip"
+	}
+	for i := range 1000 {
+		files[fmt.Sprintf("road-%03d.gz", i)] = "application/gzip"
 	}
 	return files
 }()

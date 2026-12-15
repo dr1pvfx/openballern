@@ -34,7 +34,8 @@ async function smoke(browser, url) {
   assert.equal(await page.textContent("#length"), "8000");
   assert.equal(await page.textContent("#lap"), "1");
   const live = await page.isVisible("#power");
-  if (process.env.RIDE_REQUIRE_PHYSICS) assert.ok(live, "Power slider missing");
+  if (process.env.RIDE_REQUIRE_PHYSICS) assert.ok(await page.locator("body[data-physics]").count(), "Missing Swift physics");
+  assert.ok(live, "Power slider missing");
   if (live) {
     await page.locator("#effort").press("ArrowRight");
     assert.equal(await page.textContent("#watts"), "210");
@@ -55,7 +56,7 @@ async function smoke(browser, url) {
       return {
         medianFrameMs: ms[60].toFixed(1), p95FrameMs: ms[113].toFixed(1),
         resourceBytes: assets.reduce((sum, item) => sum + item.encodedBodySize, 0),
-        blocks: assets.filter(item => item.name.includes("coast-")).length
+        blocks: assets.filter(item => item.name.includes("road-")).length
       };
     });
     assert.equal(metrics.blocks, 5);
@@ -64,7 +65,7 @@ async function smoke(browser, url) {
   await page.click("#play");
   const paused = await page.textContent("#distance");
   if (process.env.RIDE_CAPTURE) await page.screenshot({path: process.env.RIDE_CAPTURE});
-  for (const camera of ["Wide", "Side", "Chase"]) {
+  for (const camera of ["Wide", "First person", "Drive side", "Chase"]) {
     const result = await page.evaluate(() => {
       // Read pixels in the same task as the draw. WebGL can discard afterwards.
       document.querySelector("#camera").click();
@@ -112,11 +113,68 @@ async function smoke(browser, url) {
     assert.equal(await page.textContent("#play"), "Play");
   }
   assert.deepEqual(errors, []);
+  await page.setViewportSize({width: 1280, height: 720});
+  await page.click("#erg");
+  assert.equal(await page.textContent("#watts"), "130");
+  await page.click("#up");
+  assert.equal(await page.textContent("#watts"), "135");
+  await page.keyboard.press("e");
+  await page.click("#up");
+  assert.equal(await page.textContent("#watts"), "210");
+
+  await page.click("#menu");
+  assert.equal(await page.locator("#worlds button").count(), 8);
+  await page.click('[data-id="alpine"]');
+  await page.fill("#ftp", "240");
+  await page.click("summary");
+  assert.equal(await page.locator("#model option").count(),14);
+  await page.selectOption("#model","12");
+  await page.click("summary");
+  await page.selectOption("#plan", "0");
+  if (process.env.RIDE_MENU_CAPTURE) await page.screenshot({path:process.env.RIDE_MENU_CAPTURE});
+  await page.click("#start");
+  await page.waitForFunction(() => document.getElementById("length").textContent === "24000" &&
+    document.getElementById("elapsed").textContent === "00:01");
+  await page.click("#play");
+  assert.equal(await page.textContent("#watts"), "132");
+  await page.click("#up");
+  assert.equal(await page.textContent("#watts"), "139");
+  await page.click("#skip");
+  assert.equal(await page.textContent("#watts"), "189");
+  assert.match(await page.textContent("#step"), /Build/);
+  await page.click("#finish");
+  await page.locator("#summary").waitFor();
+  assert.match(await page.textContent("#description"), /Skipped/);
+  const download = page.waitForEvent("download");
+  await page.click("#csv");
+  const csv = await download;
+  assert.match(csv.suggestedFilename(), /demo-alpine\.csv/);
+  const contents = await require("node:fs/promises").readFile(await csv.path(), "utf8");
+  assert.match(contents, /\n1,132,\d+,,[\d.]+,[\d.]+,-?[\d.]+,,132\n/);
+  await page.click("#again");
+  await page.click('[data-id="midnight"]');
+  await page.selectOption("#plan", "custom");
+  await page.click("#repeat");
+  assert.equal(await page.locator("#blocks > div").count(), 4);
+  await page.locator("#blocks select").first().selectOption("W");
+  await page.locator("#blocks input").nth(1).fill("168");
+  await page.click("#start");
+  await page.waitForFunction(() => document.getElementById("watts").textContent === "168");
+  await page.click("#play");
+  for (let i=0; i<4; i++) await page.click("#skip");
+  await page.locator("#summary").waitFor();
+  await page.click("#again");
+  await page.selectOption("#plan", "replay");
+  await page.click("#start");
+  await page.waitForFunction(() => document.getElementById("mode").textContent === "Demo replay");
+  assert.equal(await page.isVisible("#power"), false);
+  await page.click("#play");
+  console.log("Gears, ERG, worlds, workouts, summary, CSV and replay passed.");
   if (process.env.RIDE_FULL_LAP) {
     // Exercise every block and both sides of the lap seam with the real
     // renderer. A second canvas avoids touching the running ride's state.
     const metrics = await page.evaluate(async () => {
-      const {load, readScene, renderer} = await import("./scene.js");
+      const {load, readScene, readBike, renderer} = await import("./scene.js");
       const canvas = document.createElement("canvas");
       canvas.style.width = "320px";
       canvas.style.height = "180px";
@@ -125,26 +183,35 @@ async function smoke(browser, url) {
       let buffers = 0;
       const create = gl.createBuffer.bind(gl);
       gl.createBuffer = () => { buffers++; return create(); };
-      const draw = renderer(gl, readScene(await load("scene.gz")));
+      const {worlds, bikes} = await (await fetch("rides.json")).json();
+      const model = await load("bike-00.gz").then(readBike);
       const samples = [];
-      for (let d = 0; d <= 8100; d += 100) {
-        const deadline = performance.now() + 10000;
-        while (!draw(d, d / 500, 0)) {
-          if (performance.now() > deadline) throw Error("Road unavailable at " + d);
-          await new Promise(resolve => setTimeout(resolve, 10));
+      let sections = 0;
+      for (const [index,world] of worlds.entries()) {
+        const draw = renderer(gl, readScene(await load("world-" + index + ".gz"), world), model);
+        for (let d = 0; d <= world.length + 100; d += 100) {
+          const deadline = performance.now() + 10000;
+          while (!draw(d, d / 500, 0, [{gap:5, distance:d+5, turns:.5}])) {
+            if (performance.now() > deadline) throw Error("Road unavailable at " + d);
+            await new Promise(resolve => setTimeout(resolve, 10));
+          }
+          if (d === 0 || d === world.length) {
+            const pixels = new Uint8Array(64 * 64 * 4);
+            gl.readPixels(128, 58, 64, 64, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+            samples.push(new Set(new Uint32Array(pixels.buffer)).size);
+          }
+          if (gl.getError()) throw Error("WebGL error at " + d);
+          if (d < world.length) sections++;
         }
-        if (d === 0 || d === 8000) {
-          const pixels = new Uint8Array(64 * 64 * 4);
-          gl.readPixels(128, 58, 64, 64, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
-          samples.push(new Set(new Uint32Array(pixels.buffer)).size);
-        }
-        if (gl.getError()) throw Error("WebGL error at " + d);
+        draw.dispose();
       }
-      return {buffers, samples};
+      return {buffers, samples, sections};
     });
-    assert.equal(metrics.buffers, 6);
+    assert.equal(metrics.buffers, 6*8);
+    assert.equal(metrics.sections, 1000);
+    assert.equal(metrics.samples.length, 16);
     assert.ok(metrics.samples.every(n => n > 4));
-    console.log("Full Azure Coast lap and seam passed with six GPU buffers.");
+    console.log("All 1000 blocks and eight lap seams passed with six GPU buffers per world.");
   }
   assert.deepEqual(errors, []);
   await page.close();

@@ -5,21 +5,72 @@ import simd
 
 @main
 enum RideAssets {
+    struct Course: Encodable {
+        let id, name: String
+        let length, ascent, first: Int
+        let sprintStart, sprintEnd: Double
+    }
+
+    struct Step: Encodable {
+        let name: String
+        let seconds, percent: Int
+        let absolute: Bool
+    }
+
+    struct Plan: Encodable {
+        let name: String
+        let blocks: [Step]
+        let test: Bool
+
+        init(_ name: String, _ steps: [Interval], test: Bool = false) {
+            self.name = name
+            self.test = test
+            self.blocks = steps.map { Step(name: $0.name, seconds: $0.seconds, percent: $0.percent, absolute: $0.absolute) }
+        }
+    }
+
+    struct Catalog: Encodable {
+        var worlds = [Course]()
+        let bikes = ClubBike.allCases.map { ["id": $0.id, "name": $0.name] }
+        var plans = Workout.presets.map { Plan($0.name, $0.blocks) }
+    }
+
     static func main() throws {
-        let world = RideWorld.azure
-        let length = Int(world.length)
         let output = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
-        let phases = 96
-        let kit = RiderKit()
-        // Keep the rider and horizon resident. Road blocks can be fetched
-        // independently and drawn again with a translation on later laps.
-        let vertices = Coast.horizon(world: world).vertices + Cyclist.mesh(kit: kit).vertices
-        precondition(length == 8000 && Coast.block == 100)
-        for i in 0..<Coast.lap {
+        var catalog = Catalog()
+        for ramp in RampProtocol.allCases {
+            catalog.plans.append(Plan("Ramp test · " + ramp.rawValue, ramp.blocks, test: true))
+        }
+        catalog.plans.append(Plan(Mode.twenty.rawValue, Mode.twenty.plan(.sweetSpot), test: true))
+        precondition(ClubBike.allCases.count == 14)
+        for (index, bike) in ClubBike.allCases.enumerated() {
+            try export(bike, index: index, to: output)
+        }
+        var first = 0
+        for (index, world) in RideWorld.allCases.enumerated() {
+            let course = Course(id: world.id, name: world.name, length: Int(world.length),
+                                ascent: world.ascent, first: first,
+                                sprintStart: world.sprintStart, sprintEnd: world.sprintEnd)
+            catalog.worlds.append(course)
+            try export(world, index: index, first: first, to: output)
+            first += course.length / Coast.block
+        }
+        // The website and offline packagers allow exactly these asset ranges.
+        precondition(first == 1000 && catalog.worlds.count == 8)
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .sortedKeys
+        try encoder.encode(catalog).write(to: output.appendingPathComponent("rides.json"))
+    }
+
+    private static func export(_ world: RideWorld, index: Int, first: Int, to output: URL) throws {
+        let length = Int(world.length)
+        let vertices = Coast.horizon(world: world).vertices
+        precondition(length % Coast.block == 0 && Coast.block == 100)
+        for i in 0..<(length / Coast.block) {
             let block = Coast.segment(i, world: world).0.vertices
             var bytes = Data()
             append(block, to: &bytes)
-            try bytes.write(to: output.appendingPathComponent(String(format: "coast-%02d", i)))
+            try bytes.write(to: output.appendingPathComponent(String(format: "road-%03d", first + i)))
         }
 
         // One sample per metre. The renderer interpolates between samples.
@@ -31,13 +82,37 @@ enum RideAssets {
                       Float(world.grade(at: Double(meter)))]
         }
 
+        // A deterministic, offline replay is selectable on every platform.
+        // Use the actual macOS ride loop.
+        var ride = Ride(rider: Rider(), source: .demo, mode: .free, world: world)
+        ride.speed = 8
+        var trace = [Float]()
+        repeat {
+            trace += [Float(ride.distance), Float(ride.speed), Float(ride.watts), Float(ride.rpm ?? 0)]
+            ride.advance(seconds: 0.1, sample: SensorSample(), trafficVisible: false)
+        } while ride.distance < Double(length) && ride.elapsed < 10800
+        precondition(ride.distance >= Double(length))
+        trace += [Float(ride.distance), Float(ride.speed), Float(ride.watts), Float(ride.rpm ?? 0)]
+
+        try write("OB03", length, UInt32(trace.count / 4), [route, trace], vertices,
+                  to: output.appendingPathComponent("world-\(index)"))
+        print("\(world.name) · \(length) m · \(length / Coast.block) road blocks · \(vertices.count / 3) resident triangles")
+    }
+
+    private static func export(_ bike: ClubBike, index: Int, to output: URL) throws {
+        var kit = RiderKit()
+        kit.select(bike)
+        let phases = 96
         // Export one pedal cycle in bike space. Roll the wheels independently
         // at runtime based on actual distance travelled.
         var matrices = [Float]()
         for i in 0..<phases {
             let angle = Float(i) * 2 * .pi / Float(phases)
-            let joints = Cyclist.skeleton(matrix_identity_float4x4, phase: angle, roll: 0,
+            var joints = Cyclist.skeleton(matrix_identity_float4x4, phase: angle, roll: 0,
                                           activity: 1, model: kit.model)
+            // Enclosed drivetrains omit nine chain links. Keep the shader's
+            // fixed pose stride without indexing past the native skeleton.
+            if joints.count == 23 { joints += Array(repeating: joints[0], count: 9) }
             precondition(joints.count == 32)
             for joint in joints {
                 for column in 0..<4 {
@@ -47,32 +122,25 @@ enum RideAssets {
             }
         }
 
-        // A deterministic, offline replay doubles as the fallback for a build
-        // without the optional physics module. Use the actual macOS ride loop.
-        var ride = Ride(rider: Rider(), source: .demo, mode: .free, world: world)
-        ride.speed = 8
-        var trace = [Float]()
-        repeat {
-            trace += [Float(ride.distance), Float(ride.speed), Float(ride.watts), Float(ride.rpm ?? 0)]
-            ride.advance(seconds: 0.1, sample: SensorSample(), trafficVisible: false)
-        } while ride.distance < Double(length) && ride.elapsed < 3600
-        precondition(ride.distance >= Double(length))
-        trace += [Float(ride.distance), Float(ride.speed), Float(ride.watts), Float(ride.rpm ?? 0)]
+        try write("OBK1", phases, bike.fit.wheelRadius.bitPattern, [matrices], Cyclist.mesh(kit: kit).vertices,
+                  to: output.appendingPathComponent(String(format: "bike-%02d", index)))
+    }
 
-        // OB02 is little endian. Write each field explicitly so Swift struct
-        // padding and SIMD alignment never become part of the wire format.
-        var data = Data("OB02".utf8)
+    // Explicit little-endian fields keep Swift padding out of the wire format.
+    private static func write(_ magic: String, _ count: Int, _ extra: UInt32, _ arrays: [[Float]],
+                              _ vertices: [WorldVertex], to url: URL) throws {
+        var data = Data(magic.utf8)
         func word(_ value: UInt32) {
             withUnsafeBytes(of: value.littleEndian) { data.append(contentsOf: $0) }
         }
-        for count in [vertices.count, length, phases, trace.count / 4] { word(UInt32(count)) }
-        word(kit.model.fit.wheelRadius.bitPattern)
-        for values in [route, matrices, trace] {
+        word(UInt32(vertices.count))
+        word(UInt32(count))
+        word(extra)
+        for values in arrays {
             for value in values { word(value.bitPattern) }
         }
         append(vertices, to: &data)
-        try data.write(to: output.appendingPathComponent("scene"))
-        print("\(world.name) · \(length) m · \(Coast.lap) road blocks · \(vertices.count / 3) resident triangles")
+        try data.write(to: url)
     }
 
     private static func append(_ vertices: [WorldVertex], to data: inout Data) {
