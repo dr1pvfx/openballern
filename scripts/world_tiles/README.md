@@ -221,3 +221,27 @@ For example, [Hamburg DB Rad+](https://suche.transparenz.hamburg.de/dataset/radv
 The planner splits road edges at tile boundaries and weights each piece by approximate ground length times recorded trips. This avoids favoring roads split into many short records. It ranks complete camera neighborhoods by estimated rider-km (minimum 1, adjustable with `--min-rider-km`). A city commute may be a weak predictor of game interest. Keep actual game demand first and never feed public scores into visit counts or acknowledgments.
 
 Compare `pinned_rider_km` and `covered_rider_km` in the report to see how much of this dataset the extension adds. Seed **only a nonempty additional.json** for supplemental work. It excludes pins and existing files. The full active list includes pins. Replan from the current real-demand list for each refresh so yesterday's estimate can give way to new rides. No workers or hosted tiles change automatically.
+
+## Build an offline ride atlas
+
+Create an interactive world index with profiles, downloadable GPX files, native compact scenery and a flyable viewer per course. This is a local data build. It never writes to the game, claims live jobs or contacts a tile server. Use the geodata environment above with `defusedxml` installed. Rebuild the viewer bundle from this revision as described under **Try a bundled tile**.
+
+Prepare a private input directory with `Credits.txt`, a `Routes` folder and `courses.json`. Each catalog key names a GPX file without its extension. The values give country, filter category and the short description. For example, this entry reads `Routes/Pass climb.gpx`.
+
+```json
+{"Pass climb": ["France", "Climbs", "West approach"]}
+```
+
+Use one continuous track segment with elevations in metres per course. The builder includes a 525 m camera margin and deduplicates common cells. Split tracks with gaps above 2 km, antimeridian crossings or corridors larger than 128 cells. Route data is included in the output, so remove private positions and metadata first.
+
+* Supply a local source directory with gzipped Protomaps vector tiles named `15-x-y.pbf`, plus zoom-12 Terrarium files named `x-y.png`. Include all four vector children of each zoom-14 cell and every DEM neighbor returned by `terrain_keys`. Use a consistent edition of each source and put attribution, license, derivation and edition in the credits.
+* Optionally add `x-y.crowns` per zoom-14 cell, JSON tuples of normalized u, v, height and width in metres from `planet.crowns` on the Meta/WRI canopy product. These files carry that product's attribution in the native export. Peaks inside mapped roads or buildings are filtered. Without canopy, the viewer uses mapped trees and estimates forest fill.
+* The 3D viewer embeds compressed scenery. It keeps at most a 3 × 3 neighborhood decoded as the rider moves or seeks, releasing GPU resources when a tile leaves. Each course is independently usable offline. The native Atlas stores shared tiles once. Terrain, vegetation, crossings and building heights are approximate. These virtual tracks do not indicate real-world cycling access.
+
+```sh
+scripts/heavy -- python3 -B -m scripts.world_tiles.hotspots \
+  --pack /private/courses --source /private/tiles \
+  --bundle .build/atlas/web/bundle.js --out /private/rides
+```
+
+Open `Atlas.html` in a WebGL 2 browser. Keep the output folders together. Use **Explore in 3D** to fly and **Ride** to follow a course, or import a GPX in Real Life. The Atlas folder requires a game build with ATG2 support. Use `tiles.json` as a pin set in a heat plan. Check its overlap against running jobs before assigning any additional work.

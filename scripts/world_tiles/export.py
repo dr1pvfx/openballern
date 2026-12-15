@@ -11,17 +11,19 @@ from . import geometry
 from .prepare import project
 
 
-def viewer(rows, output, bundle, title, focus=None, route=None, credits=""):
+def viewer(rows, output, bundle, title, focus=None, route=None, credits="", *, corridor=False):
     folder = Path(__file__).parent
     tiles, coords = [], []
     for x, y, raw in rows:
-        if len(tiles) >= 9:
+        if corridor and len(tiles) >= 128:
+            raise ValueError("Split long corridors into packs of at most 128 tiles")
+        if not corridor and len(tiles) >= 9:
             raise ValueError("Select at most nine neighbouring tiles for one viewer")
         coords.append((x, y))
         tiles.append(base64.b64encode(zlib.compress(geometry.scene(raw))).decode())
     if not tiles:
         raise ValueError("No completed tiles")
-    if any(max(axis) - min(axis) > 2 for axis in zip(*coords)):
+    if not corridor and any(max(axis) - min(axis) > 2 for axis in zip(*coords)):
         raise ValueError("Select a neighbourhood within a 3 by 3 tile window")
     if not focus:
         focus = [v + 0.5 for v in coords[0]]
@@ -41,6 +43,10 @@ def viewer(rows, output, bundle, title, focus=None, route=None, credits=""):
         if len(line) < 2:
             raise ValueError("Need a rideable track")
     data = dict(tiles=tiles, title=title, focus=focus, line=line, credits=credits)
+    if corridor:
+        if not line or len(set(coords)) != len(coords):
+            raise ValueError("A corridor requires a route and unique tiles")
+        data["cells"] = coords
     license_text = (bundle.parent / "node_modules/three/LICENSE").read_text(encoding="utf8")
     script = "/*\n" + license_text + "*/\n" + bundle.read_text(encoding="utf8")
     html = (folder / "view.html").read_text(encoding="utf8").replace("__CODE__", script)

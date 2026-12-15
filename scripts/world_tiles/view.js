@@ -26,6 +26,7 @@ let dirty = true,
   drag
 const path = line.map(([u, v]) => new T.Vector3((u - focus[0]) * size, 0, (v - focus[1]) * size))
 const track = path.length ? new T.CatmullRomCurve3(path) : null
+if (track && data.cells) track.arcLengthDivisions = Math.max(400, path.length * 2)
 const length = track?.getLength()
 const pos = camera.position
 const find = (x, z) => tiles.find((t) => x >= t.X && x < t.X + size && z >= t.Z && z < t.Z + size)
@@ -256,21 +257,57 @@ async function start() {
   el('title').textContent = data.title
   document.title = data.title + ' · openballern'
   const credits = new Set()
-  for (const raw of data.tiles) {
+  async function load(index) {
+    const raw = data.tiles[index]
     const stream = new Blob([Uint8Array.from(atob(raw), (c) => c.charCodeAt(0))])
       .stream()
       .pipeThrough(new DecompressionStream('deflate'))
     const record = await new Response(stream).json()
     credits.add(record.tile.credit)
-    tiles.push(await landscape(scene, record, focus, size))
+    const group = new T.Group()
+    const tile = await landscape(group, record, focus, size)
+    const meshes = group.children.slice()
+    scene.add(...meshes)
+    tiles.push({ ...tile, meshes, index })
   }
+  // Keep the compressed corridor in the file. Only the current neighborhood
+  // needs decoded canvases, meshes and GPU buffers, even after a long seek.
+  let center
+  async function around(x, z) {
+    const a = Math.floor(focus[0] + x / size)
+    const b = Math.floor(focus[1] + z / size)
+    if (center === a + ',' + b) return
+    const wanted = new Set()
+    data.cells.forEach(([u, v], i) => {
+      if (Math.abs(u - a) <= 1 && Math.abs(v - b) <= 1) wanted.add(i)
+    })
+    for (let i = tiles.length - 1; i >= 0; i--) {
+      const t = tiles[i]
+      if (wanted.delete(t.index)) continue
+      const materials = new Set()
+      for (const mesh of t.meshes) {
+        scene.remove(mesh)
+        mesh.geometry.dispose()
+        materials.add(mesh.material)
+      }
+      for (const mat of materials) {
+        mat.map?.dispose()
+        mat.dispose()
+      }
+      tiles.splice(i, 1)
+    }
+    for (const i of wanted) await load(i)
+    center = a + ',' + b
+  }
+  if (data.cells) await around(0, 0)
+  else for (let i = 0; i < data.tiles.length; i++) await load(i)
   el('credits').textContent = [...credits, data.credits].join('\n')
   controls()
   reset()
   light()
   let previous = 0,
     last = ''
-  function frame(now) {
+  async function frame(now) {
     const dt = Math.min(0.1, (now - previous) / 1000)
     previous = now
     if (!el('info').open) {
@@ -278,16 +315,28 @@ async function start() {
       if (dirty || state !== last || keys.size || (ride && !paused)) {
         dirty = false
         last = state
+        if (data.cells) {
+          const target = ride ? track.getPointAt(distance / length) : pos
+          await around(target.x, target.z)
+          // A slider drag or reset can change the target while decoding.
+          if (dirty) {
+            requestAnimationFrame(tick)
+            return
+          }
+        }
         update(dt)
         renderer.render(scene, camera)
       }
     }
-    requestAnimationFrame(frame)
+    requestAnimationFrame(tick)
   }
-  requestAnimationFrame(frame)
-  el('loading').remove()
+  const tick = (now) => frame(now).catch(failed)
+  requestAnimationFrame(tick)
+  el('loading').style.display = 'none'
 }
-start().catch((e) => {
+function failed(e) {
+  el('loading').style.display = 'grid'
   el('loading').textContent = 'Could not open this map. Use a current WebGL 2 browser. ' + e.message
   console.error(e)
-})
+}
+start().catch(failed)
