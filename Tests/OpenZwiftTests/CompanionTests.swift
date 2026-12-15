@@ -277,7 +277,10 @@ final class CompanionTests: XCTestCase {
             try data.write(to:URL(fileURLWithPath:path), options:.atomic)
         } else if FileManager.default.fileExists(atPath:current.path) {
             let stored = try JSONSerialization.jsonObject(with:Data(contentsOf:current))
-            XCTAssertTrue((catalog as NSDictionary).isEqual(stored), "Regenerate Server/catalog.json with OPENBALLERN_CATALOG_PATH")
+            // BikeFit uses Float. Compare the JSON representations so both
+            // sets of dimensions go through the same number conversion.
+            let exported = try XCTUnwrap(JSONSerialization.jsonObject(with:data) as? NSDictionary)
+            XCTAssertTrue(exported.isEqual(stored), "Regenerate Server/catalog.json with OPENBALLERN_CATALOG_PATH")
         }
     }
 
