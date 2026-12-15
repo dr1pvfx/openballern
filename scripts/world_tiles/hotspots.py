@@ -76,6 +76,37 @@ def summary(points):
     return [[round(x, 6), round(y, 6), round(h, 1), round(d, 1)] for x, y, h, d in samples]
 
 
+def read_regions(pack, catalog):
+    """Regional overlays are optional. Coordinates are always longitude, latitude."""
+    path = pack / "regions.json"
+    if not path.exists():
+        return []
+    regions = json.loads(path.read_bytes())
+    if not isinstance(regions, list):
+        raise ValueError("Expected a list of regions")
+    names = {"World", "Europe"}
+
+    def valid(x, y):
+        return (type(x) in (float, int) and type(y) in (float, int)
+                and -180 <= x <= 180 and -85.051128 <= y <= 85.051128)
+
+    for region in regions:
+        name, courses = region["name"], region["courses"]
+        if not isinstance(name, str) or not name.strip() or name in names:
+            raise ValueError("Expected a unique region name")
+        names.add(name)
+        if (not isinstance(courses, list) or not courses or len(set(courses)) != len(courses)
+                or not set(courses).issubset(catalog)):
+            raise ValueError(f"Unknown, missing or duplicate course in {name}")
+        if not region["land"] or any(len(ring) < 3 or not all(valid(*p) for p in ring)
+                                     for ring in region["land"]):
+            raise ValueError(f"Invalid outline in {name}")
+        for x, y, label, side in region.get("places", []):
+            if not valid(x, y) or not isinstance(label, str) or side not in ("left", "right"):
+                raise ValueError(f"Invalid place in {name}")
+    return regions
+
+
 def generate(pack, source, bundle, output):
     if output.exists():
         raise FileExistsError(output)
@@ -90,6 +121,7 @@ def assemble(pack, source, bundle, output):
     credits = (pack / "Credits.txt").read_text(encoding="utf8").strip()
     if not catalog or not credits:
         raise ValueError("Provide course metadata and source credits")
+    regions = read_regions(pack, catalog)
     entries, cells = [], set()
     output.mkdir(mode=0o700)
     for folder in ("Routes", "Fly", "Atlas"):
@@ -121,7 +153,7 @@ def assemble(pack, source, bundle, output):
     (output / "Credits.txt").write_text(credits, encoding="utf8")
     template = Path(__file__).with_name("hotspots.html").read_text(encoding="utf8")
     land = json.loads((Path(__file__).parents[2] / "Resources/Land.json").read_bytes())
-    data = json.dumps(dict(entries=entries, land=land, tiles=len(cells)), allow_nan=False)
+    data = json.dumps(dict(entries=entries, land=land, tiles=len(cells), regions=regions), allow_nan=False)
     (output / "Atlas.html").write_text(template.replace("__DATA__", data.replace("<", r"\u003c")), encoding="utf8")
 
 
