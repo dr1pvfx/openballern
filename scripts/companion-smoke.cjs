@@ -67,8 +67,46 @@ async function commit(page, selector, path, method = "POST") {
   return data;
 }
 
+async function catalogControls(page) {
+  const catalog = await (await page.request.get(origin+"/assets/catalog.json")).json();
+  for (const section of catalog.sections) {
+    await page.locator(`[data-section=${section}]`).click();
+    const actual = await page.locator("#fields [name], #frame").evaluateAll(controls =>
+      Object.fromEntries(controls.map(el => [el.name || "clubBike",
+        el.options ? [...el.options].map(o=>o.value).filter(Boolean) : el.type])));
+    for (const field of catalog.fields.filter(f => f.section === section)) {
+      assert.deepEqual(actual[field.key],field.options || field.kind,field.key);
+    }
+    await fit(page);
+  }
+}
+
 async function garage(page) {
   await tab(page, "garage");
+  await catalogControls(page);
+  const model = page.locator("#model");
+  await model.waitFor();
+  await fit(page);
+  const image = async () => model.screenshot({ animations:"disabled" });
+  const first = await image();
+  await page.locator("#right").click();
+  assert(!(await image()).equals(first),"The preview must rotate");
+  await page.locator("#home").click();
+  const box = await model.boundingBox();
+  await page.mouse.move(box.x+50,box.y+box.height/2);
+  await page.mouse.down();
+  await page.mouse.move(box.x+115,box.y+box.height/2,{steps:4});
+  await page.mouse.up();
+  assert(!(await image()).equals(first),"The preview must rotate");
+  await model.press("ArrowRight");
+  await page.locator("#toggle-rider").click();
+  await page.locator("#focus").selectOption("Head");
+  await page.locator("#cadence").selectOption("60");
+  await page.locator("#play").click();
+  assert.equal(await page.locator("#play").getAttribute("aria-pressed"),"true");
+  await page.locator("#play").click();
+  await page.locator("#toggle-rider").click();
+  await page.locator("#reference").click();
   await page.locator("#frame").selectOption("brff");
   await page.locator("#kit-frameColor").fill("#ff1020");
   await page.waitForFunction(() => {
@@ -77,6 +115,11 @@ async function garage(page) {
     for (let i=0; i<data.length; i+=4) if (data[i]>145 && data[i+1]<65 && data[i+2]<65) painted++;
     return painted > 5000;
   });
+  await page.locator("#reference").click();
+  await page.locator("#undo").click();
+  assert.equal(await page.locator("#kit-frameColor").inputValue(), "#f9ecc3");
+  await page.locator("#redo").click();
+  assert.equal(await page.locator("#kit-frameColor").inputValue(), "#ff1020");
   const group = name => page.locator("#fields summary").getByText(name, { exact:true }).click();
   await group("Frames");
   await page.locator("#kit-catalogueBike").selectOption("ballern67");
@@ -84,6 +127,9 @@ async function garage(page) {
   assert.equal(await page.locator("#kit-catalogueBike").inputValue(), "");
   await page.locator("#kit-catalogueBike").selectOption("ballern67");
   assert.equal(await page.locator("#kit-bonusBike").inputValue(), "");
+  assert.equal(await page.locator("#bike-name").textContent(),"ballern67");
+  assert.equal(await page.locator("#kit-frameColor").inputValue(), "#282731");
+  await page.locator("#kit-frameColor").fill("#ff1020");
   await group("Drive");
   await page.locator("#kit-groupset").selectOption("Baniyes Strata");
   await page.locator("#kit-crankset").selectOption("Larm Blue");
@@ -116,7 +162,7 @@ async function garage(page) {
   await fit(page);
   const kit = await commit(page, "#garage-form button.hot", "companion/garage");
   assert.equal(kit.jerseyLogo, drawn);
-  assert.equal(kit.clubBike, "brff");
+  assert.equal(kit.clubBike, "retro");
   assert.equal(kit.catalogueBike, "ballern67");
   assert(!kit.bonusBike);
   assert.equal(kit.crankName, "Fast Club");
@@ -133,7 +179,20 @@ async function garage(page) {
   await page.locator("[data-section=jersey]").click();
   assert.equal(await logo.inputValue(), drawn);
   assert.equal(await page.locator("#kit-jerseyName").inputValue(), "Test & team");
-  console.log("Passed garage · painted frame · components · imported and hand-edited logo · reload");
+  await page.locator("[data-section=bike]").click();
+  await page.locator("#stock").click();
+  assert.equal(await page.locator("#kit-frontWheel").inputValue(), "");
+  assert.equal(await page.locator("#kit-catalogueBike").inputValue(), kit.catalogueBike);
+  await page.locator("[data-section=jersey]").click();
+  assert.equal(await logo.inputValue(), drawn);
+  await page.locator("[data-hex=jerseyColor]").fill("aabbcc");
+  assert.equal(await page.locator("#kit-jerseyColor").inputValue(), "#aabbcc");
+  await group("Originals");
+  await page.locator("#kit-jersey").selectOption("gold");
+  assert.equal(await page.locator("#kit-jerseyColor").inputValue(), "#ffae28");
+  await page.locator("#revert").click();
+  assert(await page.locator("#revert").isDisabled());
+  console.log("Passed garage · catalogue parity · rotation · paint · components · logo · reload · stock reset");
 }
 
 async function training(page) {
