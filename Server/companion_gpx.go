@@ -62,6 +62,9 @@ var (
 )
 
 func importGPX(name, source string) (savedRoute, string, error) {
+	return importMappedGPX(name, source, false)
+}
+func importMappedGPX(name, source string, mapping bool) (savedRoute, string, error) {
 	var empty savedRoute
 	var stack []string
 	var namespace string
@@ -167,7 +170,11 @@ func importGPX(name, source string) (savedRoute, string, error) {
 	if best.meters < 20 || best.meters > 500000 {
 		return empty, "", problem{400, "Choose a continuous GPX track or route between 20 m and 500 km."}
 	}
-	return best.export(name, isRoute)
+	saved, clean, err := best.export(name, isRoute)
+	if err == nil && mapping {
+		saved.Atlas, err = atlasFootprint(best.points)
+	}
+	return saved, clean, err
 }
 
 // Rebuild an entirely new GPX from the selected geometry. Never store the

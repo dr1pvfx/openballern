@@ -75,23 +75,26 @@ func (a *app) companion() {
 			}))
 		}
 	}
+	a.HandleFunc("POST "+companionPath+"/routes/{id}/map", transfer(a.mapRoute))
 	a.HandleFunc("GET "+companionPath+"/routes/{id}", transfer(a.routeFile))
 	a.HandleFunc("GET "+companionPath+"/rides/{id}/{file}", transfer(a.rideFile))
 }
 
 type libraryView struct {
-	Profile  json.RawMessage   `json:"profile"`
-	Garage   json.RawMessage   `json:"garage"`
-	Workouts []json.RawMessage `json:"workouts"`
-	Plans    []json.RawMessage `json:"plans"`
-	Routes   []json.RawMessage `json:"routes"`
-	Rides    []json.RawMessage `json:"rides"`
-	Versions map[string]string `json:"versions"`
+	AtlasEnabled bool              `json:"atlasEnabled,omitempty"`
+	Profile      json.RawMessage   `json:"profile"`
+	Garage       json.RawMessage   `json:"garage"`
+	Workouts     []json.RawMessage `json:"workouts"`
+	Plans        []json.RawMessage `json:"plans"`
+	Routes       []json.RawMessage `json:"routes"`
+	Rides        []json.RawMessage `json:"rides"`
+	Versions     map[string]string `json:"versions"`
 }
 
 func (a *app) library(w http.ResponseWriter, r *http.Request, s session) {
 	v := libraryView{
-		Workouts: []json.RawMessage{}, Plans: []json.RawMessage{},
+		AtlasEnabled: a.atlasEnabled,
+		Workouts:     []json.RawMessage{}, Plans: []json.RawMessage{},
 		Routes: []json.RawMessage{}, Rides: []json.RawMessage{},
 		Versions: make(map[string]string),
 	}
@@ -171,6 +174,10 @@ func (a *app) saveItem(w http.ResponseWriter, r *http.Request, s session, kind s
 		default:
 			fail(w, 400, "Invalid JSON request.")
 		}
+		return
+	}
+	if route, ok := item.record.(savedRoute); ok && route.Atlas != "" && !a.atlasEnabled {
+		fail(w, 503, "Mapping unavailable. Import privately instead.")
 		return
 	}
 	revision := randomID(12)
@@ -326,12 +333,18 @@ func (a *app) removeItem(w http.ResponseWriter, r *http.Request, s session, kind
 }
 
 func (a *app) routeFile(w http.ResponseWriter, r *http.Request, s session) {
+	route, _, err := a.readRoute(r, s)
+	socialReply(w, route, err)
+}
+
+func (a *app) readRoute(r *http.Request, s session) (savedRoute, string, error) {
+	var version string
 	var record, inline []byte
 	var route savedRoute
 	var key string
 	id := r.PathValue("id")
-	err := a.db.QueryRowContext(r.Context(), `SELECT record,gpx,coalesce(gpx_key,'') FROM companion
-		WHERE account=$1 AND kind='routes' AND lower(id)=lower($2)`, s.ID, id).Scan(&record, &inline, &key)
+	err := a.db.QueryRowContext(r.Context(), `SELECT version,record,gpx,coalesce(gpx_key,'') FROM companion
+		WHERE account=$1 AND kind='routes' AND lower(id)=lower($2)`, s.ID, id).Scan(&version, &record, &inline, &key)
 	if errors.Is(err, sql.ErrNoRows) {
 		err = missingItem
 	}
@@ -346,7 +359,7 @@ func (a *app) routeFile(w http.ResponseWriter, r *http.Request, s session) {
 		}
 		route.GPX = string(data)
 	}
-	socialReply(w, route, err)
+	return route, version, err
 }
 
 func (a *app) rideFile(w http.ResponseWriter, r *http.Request, s session) {

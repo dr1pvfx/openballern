@@ -10,7 +10,7 @@ import threading
 import time
 from urllib.parse import urlsplit
 
-from . import ride, spiral
+from . import dispatch, ride, spiral
 
 
 def setup(db, origin):
@@ -40,6 +40,14 @@ class Publisher:
                 or url.path or url.query or url.fragment or not re.fullmatch("[a-f0-9]{64}", self.token)):
             raise ValueError("Expected HTTPS origin and dedicated writer token")
         self.conn = http.client.HTTPSConnection(url.hostname, url.port, timeout=30)
+
+    def jobs(self):
+        self.conn.request("GET", "/v1/atlas-jobs", headers={"Authorization": "Bearer " + self.token})
+        response = self.conn.getresponse()
+        data = response.read(32769)
+        if response.status != 200 or len(data) > 32768:
+            raise RuntimeError(f"Queue HTTP {response.status}")
+        return json.loads(data)
 
     def send(self, x, y, tile):
         checksum = hashlib.sha256(tile).hexdigest()
@@ -82,10 +90,20 @@ def run(config):
     with closing(sqlite3.connect(spiral.DB, timeout=30)) as db:
         publisher = Publisher(config)
         failures = 0
+        solo = db.execute("SELECT 1 FROM sqlite_master WHERE name='solo'").fetchone()
+        poll = 0
         while True:
             if spiral.PAUSE.exists():
                 time.sleep(2)
                 continue
+            if solo and time.monotonic() >= poll:
+                try:
+                    dispatch.refresh(db, publisher.jobs())
+                    poll = time.monotonic() + 30
+                except (OSError, http.client.HTTPException, ValueError, sqlite3.Error):
+                    # An unavailable queue must never stop tile delivery.
+                    publisher.conn.close()
+                    poll = time.monotonic() + 120
             try:
                 result = deliver(db, publisher, credit)
             except sqlite3.Error:
@@ -107,4 +125,5 @@ def start(db):
         if not (spiral.SOURCE / "ride-credits.txt").is_file():
             raise ValueError("Missing survey credits")
         setup(db, config["origin"])
+        dispatch.setup(db)
         threading.Thread(target=run, args=(config,), daemon=True).start()

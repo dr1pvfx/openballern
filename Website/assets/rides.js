@@ -66,6 +66,7 @@ function trace(canvas, gpx) {
 }
 export function routes() {
   const library = state.data.routes;
+  const mapping = state.data.atlasEnabled;
   page.innerHTML =
     title(
       "GPX routes",
@@ -75,6 +76,8 @@ export function routes() {
       <div class="pair"><label>GPX file<input type="file" id="track" accept=".gpx,application/gpx+xml" required></label>
         <label>Route name<input name="name" maxlength="80" required placeholder="Sunday loop"></label></div>
       <small>Up to 8 MiB, 20 m to 500 km. The server keeps the longest continuous route and elevations. It removes timestamps and device metadata.</small>
+      ${mapping ? `<label class="check"><input type="checkbox" name="map" checked>Request scenery for this route</label>
+      <small>Mapped squares appear on the <a href="/atlas">public Atlas</a> and can reveal where you ride, even after deletion. Your file and identity stay private. Uncheck for a private import.</small>` : ""}
       <button class="btn hot">Import GPX</button>
     </form>
     <div class="stack shelf"><h2>My routes</h2>
@@ -84,8 +87,10 @@ export function routes() {
             (
               r,
               i
-            ) => `<article class="item"><div><strong>${esc(r.name)}</strong><p>${distance(r.distance)} · ${r.ascent} m ascent</p></div>
-        <div class="tools"><button class="chip" data-trace="${i}">View route</button>
+            ) => `<article class="item"><div><strong>${esc(r.name)}</strong><p>${distance(r.distance)} · ${r.ascent} m ascent</p>
+          ${mapping && r.atlas ? `<small data-progress="${i}">Mapping requested</small>` : ""}</div>
+        <div class="tools">${!mapping || r.atlas ? "" : `<button class="chip" data-map="${i}">Map route</button>`}
+          <button class="chip" data-trace="${i}">View route</button>
           <a class="chip" href="#calendar" data-schedule="${r.id}">Plan ride</a>
           <button class="chip" data-gpx="${i}">Export GPX</button>${remove(r.id)}</div>
           <canvas class="trace" width="1000" height="420" aria-label="Route outline from above. White dot marks the start." hidden></canvas></article>`
@@ -106,9 +111,35 @@ export function routes() {
   submit("#route", async () => {
     const file = $("#track").files[0];
     if (file.size > 8 * 1024 * 1024) throw new Error("Choose a GPX file up to 8 MiB.");
-    await save("routes", { gpx: await file.text(), name: name.value.trim() });
+    await save("routes", { gpx: await file.text(), name: name.value.trim(), map: $("#route [name=map]")?.checked });
     notice("Route imported.");
   });
+  bind("[data-map]", async (button) => {
+    if (!confirm("Request mapping? Public Atlas squares can reveal where you ride and remain after deletion.")) return;
+    await api("companion/routes/" + library[button.dataset.map].id + "/map", {});
+    await state.refresh();
+    notice("Mapping requested.");
+  });
+  const progress = document.querySelectorAll("[data-progress]");
+  if (progress.length) {
+    const update = async () => {
+      if (!progress[0].isConnected) return;
+      if (!document.hidden) {
+        try {
+          const covered = new Set((await api("atlas-coverage")).map(([x, y]) => x * 16384 + y));
+          for (const el of progress) {
+            const keys = library[el.dataset.progress].atlas.split(".");
+            const count = keys.filter((id) => covered.has(Number(id))).length;
+            el.textContent = `Atlas · ${count} / ${keys.length} tiles mapped`;
+          }
+        } catch {
+          for (const el of progress) el.textContent = "Mapping requested · Progress unavailable";
+        }
+      }
+      if (progress[0].isConnected) setTimeout(update, 60000);
+    };
+    update();
+  }
   bind("[data-schedule]", (button) => {
     state.nextWorld = "gpx-" + button.dataset.schedule;
     location.hash = "calendar";

@@ -26,6 +26,7 @@ var (
 
 type app struct {
 	*http.ServeMux
+	atlasEnabled        bool
 	trustProxy          bool
 	maxRiders, maxPerIP int
 	connections         int

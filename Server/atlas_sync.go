@@ -79,6 +79,13 @@ func (a *app) atlasRoutes() {
 		log.Print("Atlas directory unavailable")
 		return
 	}
+	routes, err := loadClassics(root)
+	if err != nil {
+		log.Print("Atlas classics unavailable")
+		routes = []classic{}
+	}
+	a.atlasEnabled = true
+	a.atlasQueue(s, routes)
 	a.HandleFunc("GET /v1/atlas-coverage", s.coverage)
 	a.HandleFunc("POST /v1/atlas-sync", s.receive)
 }
@@ -128,10 +135,13 @@ func atlasAddress(data []byte) ([2]int, bool) {
 	return [2]int{*t.X, *t.Y}, true
 }
 
-func (s *atlasArchive) receive(w http.ResponseWriter, r *http.Request) {
+func (s *atlasArchive) authorized(r *http.Request) bool {
 	auth := r.Header.Get("Authorization")
 	key := sha256.Sum256([]byte(strings.TrimPrefix(auth, "Bearer ")))
-	if !strings.HasPrefix(auth, "Bearer ") || len(auth) != 71 || subtle.ConstantTimeCompare(key[:], s.key[:]) != 1 {
+	return strings.HasPrefix(auth, "Bearer ") && len(auth) == 71 && subtle.ConstantTimeCompare(key[:], s.key[:]) == 1
+}
+func (s *atlasArchive) receive(w http.ResponseWriter, r *http.Request) {
+	if !s.authorized(r) {
 		fail(w, 401, "Writer required")
 		return
 	}
