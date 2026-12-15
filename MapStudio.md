@@ -44,7 +44,9 @@ The builder reads both files locally. The output covers whole map tiles, so choo
 
 ## Build a region on several machines
 
-The [offline world builder](scripts/world_tiles/README.md) queues zoom-14 tiles from a GPX, tile list or local vector archive. Workers can add aerial colours, surveyed building shapes, tree crowns and optional local Qwen material estimates. Export **Game → Normal** JSON for the app or open a standalone HTML neighbourhood to fly around and follow a GPX at eye height. The viewer keeps the detailed survey layer and route local.
+The [offline world builder](scripts/world_tiles/README.md) queues zoom-14 tiles from a GPX, tile list or local vector archive. Workers can add aerial colours, surveyed building shapes, tree crowns and optional local Qwen material estimates. Use [Ride a private Atlas](scripts/world_tiles/README.md#ride-a-private-atlas) to install completed cells in `~/Library/Application Support/OpenZwift/Atlas`. Repeating the export adds new areas. Choose **Game → Auto** or **Normal** to use the local survey on any overlapping GPX, or **High** for aerial colours where available. Open **3D** for an offline preview. The app reads nearby cells as you ride. Removing this folder restores the usual fallback scenery. Atlas files are separate from shareable imports.
+
+The builder can also export **Game → Normal** JSON for manual import or a standalone HTML neighbourhood to fly around and follow a GPX at eye height.
 
 ## Generate with your own assistant
 
@@ -57,7 +59,7 @@ Local imports live in `~/Library/Application Support/OpenZwift/MapTiles` and wor
 
 ## Community maps
 
-In Game mode, GPX rides check custom imports first, then approved community maps when live scenery is enabled, then premade maps, downloaded scenery and finally live tiles if enabled. A missing area falls back to the GPX road. Free roam uses improved terrain and imagery with live streets, buildings and collision boundaries. Map credits are available through the info button beneath the minimap.
+In Game mode, GPX rides check custom imports first, then private Atlas tiles, approved community maps when live scenery is enabled, then premade maps, downloaded scenery and finally live tiles if enabled. A missing area falls back to the GPX road. Free roam uses improved terrain and imagery with live streets, buildings and collision boundaries. Map credits are available through the info button beneath the minimap.
 
 Live map lookups send nearby zoom-14 tile numbers to the game server without account credentials. Sequences of requests can identify the approximate route. The client keeps recent responses in memory for up to five minutes. It never submits imports automatically.
 

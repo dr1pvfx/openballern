@@ -54,6 +54,11 @@ def check_snapshot(db, name):
 
 
 def valid_result(data, x, y):
+    return decode_result(data, x, y)["tile"]
+
+
+def decode_result(data, x, y):
+    """Validate the shareable base. Private details are decoded by each renderer."""
     result = json.loads(inflate(data, 64 << 20))
     tile = result["tile"]
     credit = tile["credit"]
@@ -108,7 +113,7 @@ def valid_result(data, x, y):
                 raise ValueError("Invalid building")
         elif set(obj) != {"kind", "points"}:
             raise ValueError("Unexpected fields")
-    return tile
+    return result
 
 
 def dispatch(path, op, msg, data=b""):

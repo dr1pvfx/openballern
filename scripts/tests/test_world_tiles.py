@@ -11,7 +11,7 @@ import unittest
 from unittest.mock import patch
 import zlib
 
-from scripts.world_tiles import build, export, prepare, queue
+from scripts.world_tiles import build, export, prepare, queue, ride
 from scripts.world_tiles.__main__ import keys, selected
 
 
@@ -41,6 +41,39 @@ class WorldTiles(unittest.TestCase):
         self.root = Path(temp.name)
         self.db = self.root / "world.db"
         self.claim = dict(worker="north", snapshot="v1")
+
+    def test_ride_export_incremental_private_and_atomic(self):
+        folder = self.root / "Atlas"
+        queue.seed(self.db, "v1", [(5, 6), (7, 8)])
+        job = queue.dispatch(self.db, "claim", self.claim)
+        data = json.loads(zlib.decompress(result(job)))
+        data["details"] = dict(look=["brick"] * 4, trees=[[0.4, 0.6, 8, 4]],
+                               ways=[["steps", 2, [[0, 0], [1, 1]], "both"]],
+                               points=[["street_lamp", 0.1, 0.5]], private="omit")
+        raw = zlib.compress(build.encode(data))
+        queue.dispatch(self.db, "finish", job, raw)
+        with self.assertRaisesRegex(ValueError, "attribution"):
+            ride.install(self.db, folder)
+        credit = self.root / "credits"
+        credit.write_text("Survey\nCC BY")
+        self.assertEqual(ride.install(self.db, folder, credit), (1, 0))
+        file = next(folder.glob("*/*.atlas"))
+        first = file.read_bytes()
+        tile = json.loads(zlib.decompress(first, -15))
+        self.assertEqual(tile["look"], ["brick"] * 4)
+        self.assertEqual(tile["trees"], [[0.4, 0.6, 8, 4]])
+        self.assertEqual(tile["ways"], [["footway", 2, [[0, 0], [1, 1]]]])
+        self.assertEqual(tile["lamps"], [[0.1, 0.5]])
+        self.assertIn("Survey CC BY", tile["credits"])
+        self.assertNotIn("private", tile)
+        job = queue.dispatch(self.db, "claim", self.claim)
+        queue.dispatch(self.db, "finish", job, result(job))
+        self.assertEqual(ride.install(self.db, folder, credit), (1, 1))
+        with closing(sqlite3.connect(self.db)) as db, db:
+            db.execute("UPDATE results SET data=?", (b"broken",))
+        with self.assertRaises(zlib.error):
+            ride.install(self.db, folder, credit, replace=True)
+        self.assertEqual(file.read_bytes(), first)
 
     def test_leases_survive_restart_and_late_results_never_replace_winner(self):
         self.assertEqual(queue.seed(self.db, "v1", [(5, 6), (5, 6)]), 1)

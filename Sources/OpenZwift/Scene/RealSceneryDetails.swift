@@ -166,7 +166,39 @@ struct RealSceneryDetails {
         }
         signs(local,into:&m)
         var used = [SceneryPoint]()
-        for (p,side) in lamps.sorted(by:{ length_squared($0.0-rider) < length_squared($1.0-rider) }) {
+        for item in local where item.layer == "vegetation" && ["fence","wall"].contains(item.category) {
+            for path in item.paths {
+                for (a,b) in zip(path,path.dropFirst()) {
+                    let delta = b-a
+                    guard length_squared(delta) > 0.01,
+                          length_squared(simd_clamp(rider,simd_min(a,b),simd_max(a,b))-rider) < 120*120 else { continue }
+                    let n = min(256,Int(ceil(length(delta)/3)))
+                    for i in 0..<n {
+                        if m.vertices.count >= limit { break }
+                        let p = a+delta*(Double(i)/Double(n)), q = a+delta*(Double(i+1)/Double(n))
+                        guard clear(p,0.1), clear(q,0.1) else { continue }
+                        let start = land.point(p), end = land.point(q)
+                        if item.category == "fence" {
+                            Self.railing(start,end,into:&m)
+                        } else {
+                            m.quad(start,end,end+up*1.35,start+up*1.35,0x9b715d,cross(up,end-start))
+                        }
+                    }
+                }
+            }
+        }
+        let mapped = local.filter { $0.category == "street_lamp" }.map { item in
+            let p = item.lo
+            let edge = bins[key(p)]?.min { $0.clearance(p) < $1.clearance(p) }
+            var side = SceneryPoint(1,0)
+            if let edge, length_squared(edge.line) > 0.01 {
+                side = normalize(SceneryPoint(edge.line.y,-edge.line.x))
+                if dot(p-edge.start,side) < 0 { side = -side }
+            }
+            return (p,side)
+        }
+        let lights = mapped.isEmpty ? lamps : mapped
+        for (p,side) in lights.sorted(by:{ length_squared($0.0-rider) < length_squared($1.0-rider) }) {
             if used.count >= 38 || m.vertices.count >= limit { break }
             guard clear(p,0.25), !used.contains(where:{ length_squared($0-p)<16*16 }) else { continue }
             used.append(p)

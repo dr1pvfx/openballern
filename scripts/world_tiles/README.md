@@ -2,10 +2,30 @@
 
 A coordinator holds a local SQLite database. Workers claim one zoom-14 tile at a time and send back a compressed scene. The coordinator needs no model or GPU. Workers can run on a single machine, on several machines with the same read-only sources, or alongside a separate Ollama machine. No public tile service is polled.
 
-There are two outputs.
+Choose an output for the completed cells.
 
+* Use **ride** for private, detailed native game scenery. See [Ride a private Atlas](#ride-a-private-atlas).
 * Import the **Game → Normal** JSON using [Map Studio](../../MapStudio.md#generate-with-your-own-assistant). It contains terrain, simplified mapped features, building heights and available roof colours. A ride's GPX still controls its gradient.
-* Open the **HTML** in a current WebGL 2 browser. It embeds Three.js, the scene and any supplied GPX. The browser builds indexed meshes in 180 m blocks, skips distant blocks and stops drawing while stationary. Survey faces, additional vegetation, aerial texture, individual road widths and model-assisted facade choices stay in this viewer. No server, model or internet connection is needed to explore.
+* Open the **HTML** in a current WebGL 2 browser. It embeds Three.js, the scene and any supplied GPX. The browser builds indexed meshes in 180 m blocks, skips distant blocks and stops drawing while stationary. The viewer includes the survey faces, additional vegetation, aerial texture, individual road widths and model-assisted facade choices. No server, model or internet connection is needed to explore.
+
+## Ride a private Atlas
+
+Run this from the source checkout on your Mac with Python 3.9 or later. Use a private SQLite backup from the spiral worker or the queue coordinator. For example, on Windows use the following from the installation directory to make a consistent backup while mapping continues. Choose a fresh file for each snapshot.
+
+```powershell
+.\env\Scripts\python.exe -B -c "import sqlite3; src=sqlite3.connect('file:atlas.db?mode=ro', uri=True); dst=sqlite3.connect('ride.db'); src.backup(dst); dst.close(); src.close()"
+```
+
+Transfer the closed backup and the survey credits to the Mac privately. A live database may have uncheckpointed changes in its WAL. Treat the backup as sensitive since it includes the start location. For a large atlas, run the **ride** export next to the worker instead and sync only new `.atlas` files, preserving the numbered subdirectories. Keep live SQLite storage local to the worker.
+
+```sh
+scripts/heavy -- python3 -B -m scripts.world_tiles ride --db /private/path/ride.db \
+  --credits /private/path/credits --out "$HOME/Library/Application Support/OpenZwift/Atlas"
+```
+
+The exporter reads completed results in batches and writes one compressed file per cell. It skips existing files. Use `--replace` for corrected surveys or credits. Include attribution for the local data, including derived tree crowns and imagery, in a UTF-8 text file of up to 2048 bytes. Global spiral sources include their own attribution. The exporter omits worker state, origin and route. The filenames still identify areas. Keep the output outside Git.
+
+Open **Ride setup → Real Life → GPX route** and select an overlapping GPX. Reopen **3D** after adding tiles. Look for **Atlas** on the scenery status. **Game → Auto** and **Normal** show the low-poly scene. **High** uses the Atlas aerial mosaic where available. GPX elevation and road clearance still apply. The game uses the detailed survey buildings and streets when present, otherwise the simplified mapped objects. It draws nearby crowns and street lamps within the normal scenery budgets. Facade materials, windows and vegetation are estimates. Free roam retains its live street and collision layer.
 
 ## Try a bundled tile
 
