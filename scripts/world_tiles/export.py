@@ -39,8 +39,8 @@ def viewer(rows, output, bundle, title, focus=None, route=None, credits=""):
         if len(line) < 2:
             raise ValueError("Need a rideable track")
     data = dict(tiles=tiles, title=title, focus=focus, line=line, credits=credits)
-    license_text = (bundle.parent / "node_modules/three/LICENSE").read_text()
-    script = "/*\n" + license_text + "*/\n" + bundle.read_text()
-    html = (folder / "view.html").read_text().replace("__CODE__", script)
+    license_text = (bundle.parent / "node_modules/three/LICENSE").read_text(encoding="utf8")
+    script = "/*\n" + license_text + "*/\n" + bundle.read_text(encoding="utf8")
+    html = (folder / "view.html").read_text(encoding="utf8").replace("__CODE__", script)
     html = html.replace("__DATA__", json.dumps(data, allow_nan=False).replace("<", r"\u003c"))
     output.write_text(html, encoding="utf8")
