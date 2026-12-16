@@ -399,7 +399,7 @@ void AUltraGameMode::MoveCamera(double Along)
 #endif
     Stage->Animate(FTransform(Orientation, Rider), PoseTime);
     // Keep a useful view of the road ahead while framing both contact patches.
-    FVector Eye = Rider - 398.*Forward - 92.*Right + 165.*Up;
+    FVector Eye = Rider - 398.*Forward + 165.*Up;
     FVector Look = Rider + 83.*Up + 100.*Forward;
     float Fov = 69;
     if (bPortrait)

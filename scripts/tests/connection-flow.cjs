@@ -58,6 +58,15 @@ async function flow(browser) {
   await page.bringToFront();
   await page.click("#refresh");
   await page.waitForSelector('[aria-label="Disconnect Strava"]');
+  const toggle = page.getByRole("switch", {name: "Auto-upload to Strava"});
+  assert.equal(await toggle.getAttribute("aria-checked"), "false");
+  await toggle.click();
+  await page.getByText("Automatic uploads are on for new trainer rides.").waitFor();
+  await page.click("#refresh");
+  await page.locator('[role="switch"][aria-checked="true"]').waitFor();
+  await toggle.click();
+  await page.getByText("Automatic uploads are off.").waitFor();
+  assert.equal(await toggle.getAttribute("aria-checked"), "false");
   await page.click("#browse-rides");
   await page.click("#older-rides");
   await page.waitForSelector("#older-rides", {state: "hidden"});

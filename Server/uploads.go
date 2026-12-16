@@ -126,6 +126,11 @@ func (a *app) sendRide(w http.ResponseWriter, r *http.Request, s session, p prov
 		socialReply(w, nil, err)
 		return
 	}
+	// Consent may have changed since the app fetched the connection.
+	if r.Header.Get("X-Openballern-Auto-Upload") != "" && (p.id != "strava" || !t.AutoUpload) {
+		fail(w, 403, "Automatic uploads are off.")
+		return
+	}
 	if t.ImportOnly {
 		fail(w, 403, "Strava is connected for ride import only. Reconnect with upload access to share.")
 		return

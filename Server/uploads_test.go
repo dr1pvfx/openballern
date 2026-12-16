@@ -19,7 +19,7 @@ func sampleFIT() []byte {
 	return b
 }
 
-func postFIT(t *testing.T, f *fixture, m ticket, dest, account string, data []byte, want int) uploadResult {
+func postFIT(t *testing.T, f *fixture, m ticket, dest, account string, data []byte, want int, automatic ...bool) uploadResult {
 	t.Helper()
 	var body bytes.Buffer
 	form := multipart.NewWriter(&body)
@@ -34,6 +34,9 @@ func postFIT(t *testing.T, f *fixture, m ticket, dest, account string, data []by
 	r := httptest.NewRequest("POST", "/v1/connections/"+dest+"/uploads", &body)
 	r.Header.Set("Authorization", "Bearer "+m.Token)
 	r.Header.Set("Content-Type", form.FormDataContentType())
+	if len(automatic) > 0 && automatic[0] {
+		r.Header.Set("X-Openballern-Auto-Upload", "1")
+	}
 	w := httptest.NewRecorder()
 	f.app.ServeHTTP(w, r)
 	if w.Code != want || strings.Contains(w.Body.String(), "private-") || w.Header().Get("Cache-Control") != "no-store" {

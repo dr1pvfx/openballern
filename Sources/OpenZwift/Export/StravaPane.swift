@@ -6,15 +6,15 @@ struct UploadReceipt: Codable {
     // Older receipts always refer to a map-free trainer upload.
     var kind: RideExportKind? = nil
 
-    static func url(_ id: UUID) -> URL {
-        Library.folder.appendingPathComponent(id.uuidString + ".strava.json")
+    static func url(_ id: UUID, directory: URL = Library.folder) -> URL {
+        directory.appendingPathComponent(id.uuidString + ".strava.json")
     }
-    static func load(_ id: UUID) -> Self? {
-        guard let data = try? Data(contentsOf: url(id)) else { return nil }
+    static func load(_ id: UUID, directory: URL = Library.folder) -> Self? {
+        guard let data = try? Data(contentsOf: url(id, directory: directory)) else { return nil }
         return try? JSONDecoder().decode(Self.self, from: data)
     }
-    func save(_ id: UUID) throws {
-        try JSONEncoder().encode(self).write(to: Self.url(id), options: .atomic)
+    func save(_ id: UUID, directory: URL = Library.folder) throws {
+        try JSONEncoder().encode(self).write(to: Self.url(id, directory: directory), options: .atomic)
     }
 }
 

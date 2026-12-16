@@ -75,11 +75,15 @@ final class RideSceneView: MTKView, MTKViewDelegate {
         }
     }
 
+    func rideProjection(aspect: Float) -> simd_float4x4 {
+        frameState.transforms(aspect, projectionOnly: true).0.projection
+    }
+
     func riderOverlay(in size: CGSize, workout: Bool, videoIDs: Set<String>) -> RiderOverlay {
         guard !frameState.isRoaming, !pack.isEmpty, size.width >= 620, size.height >= 400 else {
             return RiderOverlay()
         }
-        let projection = frameState.transforms(Float(size.width / size.height), projectionOnly: true).0.projection
+        let projection = rideProjection(aspect: Float(size.width / size.height))
         return RiderOverlay(pack: pack, world: world, meters: frameState.meters, projection: projection,
                             size: size, workout: workout, showNames: cameraMode != 4, videoIDs: videoIDs)
     }
@@ -395,8 +399,6 @@ private struct RideCamera {
         let wide = mode == 1, cockpit = mode == 2, profile = mode == 4
         let back: Float = cockpit ? -0.61 : (wide ? 7.6 : 5.32)
         let height: Float = cockpit ? 1.56 : (wide ? 3.24 : 2.13)
-        let side: Float = wide ? -2.35 : (cockpit ? 0 : -0.72)
-        // Stay just inside the road edge, away from guardrails and trees.
         var eye: V3, look: V3
         if aerialPreview {
             // Look along the route from above the roofs. Keep the horizon
@@ -415,19 +417,23 @@ private struct RideCamera {
             let target = rider + terrainUp * Float(0.94) + fwd * Float(0.12)
             look = normalize(target - eye)
         } else {
+            // Chase follows the bike's smoothed heading. Turning the lens
+            // farther into a bend would push the player off the centreline.
+            let side: Float = wide ? -2.35 : 0
             eye = rider - fwd*back + r.right*side + terrainUp*height
             let h = normalize(cross(up,r.right))
             let pitch: Float = cockpit ? 0.044 : (wide ? 0.153 : 0.105)
             let incline = steering.map { Float($0.grade/100) } ?? slope
             let turn = isRoaming ? min(0.16,max(-0.16,bend*1.6)) : bend*1.6
-            look = normalize(h + up*(incline - pitch) + r.right*(turn-side/(wide ? 9 : 5.5)))
+            let yaw: Float = wide ? turn - side / 9 : (cockpit ? turn : 0)
+            look = normalize(h + up*(incline - pitch) + r.right*yaw)
             if !cockpit, let gate = world.track?.outbound?.length {
                 // Keep the chase camera inside the goalposts as it swings
                 // through 180 degrees. Ease in and out over the last 8 m.
                 let gap = max(gate - distance, distance - gate - RealTrack.turnLength)
                 let t = Float(max(0, min(1, 1 - gap / 8)))
                 let blend = t*t*(3 - 2*t)
-                let offset = h * Float(2.85) + r.right * Float(0.56)
+                let offset = h * Float(2.85) + r.right * (wide ? Float(0.56) : 0)
                 let close = rider - offset + up * Float(2.2)
                 eye += (close - eye) * blend
                 let focus = normalize(offset - up * Float(1.16))
