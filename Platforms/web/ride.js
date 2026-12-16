@@ -362,7 +362,19 @@ async function start() {
   const input = () => ride?.sensor ? bike.sample() : +effort.value;
 
   const group = room(() => ({ride, paused: paused || buffering || loading, input: input()}),
-    (reply,valid)=>openSetup.friend(reply,valid),catalog.colors);
+    async (reply,valid)=>{
+      if (!await openSetup.friend(reply,valid)) return false;
+      resetInput();
+      paused=true;
+      group.mute();
+      ride.interrupt();
+      resume();
+      return true;
+    },catalog.colors,()=>{
+      if (!paused || loading || !scene || document.hidden) return;
+      group.nearby(ride,performance.now());
+      profile(ride.position);
+    });
 
   const click=clickController(bike,{
     active:()=>ride && !ride.done && !paused && !loading && !buffering && !document.hidden &&
@@ -374,10 +386,10 @@ async function start() {
     const hex=catalog.bikes[config.model].paint;
     return renderer(gl,scene,model,config.jersey,hex ? parseInt(hex.slice(1),16) : null,config.paint,printSheet(config.print,config.art),catalog.bikes);
   }
-  function reset() {
+  function reset(offset=0) {
     trial.reset();
     measuredShift=null;
-    ride = new Ride(scene, physics, options);
+    ride = new Ride(scene, physics, options, offset);
     if (scene.world.roam) profile=elevation(scene);
     ride.bike = catalog.bikes[options.model].id;
     ride.color = options.jersey;
@@ -387,7 +399,7 @@ async function start() {
     nextHUD = 0;
   }
 
-  async function begin(index, config, record = null) {
+  async function begin(index, config, record = null, invite = null) {
     if (record && !bike.sample()) {update("notice","Reconnect a bike with fresh power and cadence to resume.");return;}
     if (loading || !canStart(config.replay)) return;
     if (config.replay && (config.extra || config.plan || record)) return;
@@ -423,7 +435,7 @@ async function start() {
       if (!record) applyLoads(catalog,config,model.loads);
       options = config;
       paused = !!record || (!ride && !config.sensor && matchMedia("(prefers-reduced-motion: reduce)").matches);
-      reset();
+      reset(invite?.offset);
       if (record) restore(ride,record);
       document.body.dataset.world = world.id;
       canvas.setAttribute("aria-label", "Animated 3D ride through " + world.name);
@@ -444,6 +456,7 @@ async function start() {
       return;
     }
     loading = menu.disabled = false;
+    group.start(invite);
     resume();
   }
 
@@ -524,9 +537,9 @@ async function start() {
     const toGate = Math.ceil(ride.world.sprintStart - ride.position);
     update("split", ride.world.roam ? scene.warning || (ride.obstructed ? "Turn toward the street" :
       (ride.distance/1000).toFixed(2)+" km · Heading "+((Math.round(ride.heading*180/Math.PI)%360+360)%360)+"°") :
-      scene.turnAt && ride.distance<scene.turnAt+5 ? (ride.distance>=scene.turnAt ? "Turning around" :
-        Math.ceil(scene.turnAt-ride.distance)+" m to turn") :
-      ride.world.track ? Math.ceil(scene.length-ride.distance)+" m to finish" : ride.sprint !== null ? "Sprint · " + (ride.time - ride.sprint).toFixed(1) + " s"
+      scene.turnAt && ride.courseDistance<scene.turnAt+5 ? (ride.courseDistance>=scene.turnAt ? "Turning around" :
+        Math.ceil(scene.turnAt-ride.courseDistance)+" m to turn") :
+      ride.world.track ? Math.ceil(scene.length-ride.courseDistance)+" m to finish" : ride.sprint !== null ? "Sprint · " + (ride.time - ride.sprint).toFixed(1) + " s"
       : toGate > 0 ? "Sprint in " + toGate + " m"
       : ride.best ? "Best sprint · " + ride.best.toFixed(2) + " s" : "Lap time · " + clock(ride.time - ride.lapStart));
     get("power").hidden = (ride.sensor && !ride.target && !ride.control) || ride.replay || ride.done || (!!ride.target && !!ride.plan?.test);
@@ -606,7 +619,7 @@ async function start() {
     ride.advance(dt, value);
     if (!ride.done && previous!==Math.floor(ride.time/15)) checkpoint(ride);
     try {
-      buffering = !draw(ride.distance, ride.turns, view, others, ride.weather, ride.time, ride.speed);
+      buffering = !draw(ride.courseDistance, ride.turns, view, others, ride.weather, ride.time, ride.speed);
     } catch (error) {
       console.error(error);
       paused = true;
@@ -698,7 +711,7 @@ async function start() {
   get("finish").onclick = finish;
   play.onclick = () => {
     if (ride.done && ride.sensor) { menu.click(); return; }
-    if (ride.done) { group.leave(); reset(); }
+    if (ride.done) { group.leave(); reset(); group.start(); }
     paused = !paused;
     if (paused) {resetInput();group.mute();ride.interrupt();checkpoint(ride);}
     resume();
@@ -709,6 +722,7 @@ async function start() {
     release();
     group.leave();
     reset();
+    group.start();
     resume();
   };
   get("camera").onclick = () => {

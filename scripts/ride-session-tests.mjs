@@ -94,6 +94,18 @@ const scenes = worlds.map((world, i) => {
 });
 assert.equal(offset,1000);
 const scene = scenes[0];
+const joiner = new Ride(scene,null,{},scene.length-2);
+assert.equal(joiner.distance,0);
+assert.equal(joiner.position,scene.length-2);
+joiner.advance(1,180);
+assert.ok(joiner.position<10 && joiner.distance>joiner.position);
+assert.deepEqual(joiner.laps,[],"Crossing the line after a partial lap earns no lap");
+const finish = new Ride({...scene,world:{...scene.world,track:true}},null,{},scene.length-2);
+finish.advance(1,180);
+assert.equal(finish.position,scene.length);
+assert.equal(finish.distance,2);
+assert.ok(finish.done);
+
 assert.equal(workoutCallout(new Ride(scene,null)),null);
 const repeated = new Ride(scene,null,{plan:plans[2],ftp:200});
 repeated.skip();
