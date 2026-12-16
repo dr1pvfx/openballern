@@ -2,7 +2,7 @@
 // XML metadata and coordinates are not sent to multiplayer.
 export async function readTrack(text, name) {
   const invalid = () => { throw Error("Choose a continuous GPX track or route between 20 m and 500 km."); };
-  if (text.length > 8*1024*1024 || /<!DOCTYPE/i.test(text)) invalid();
+  if (text.length > 32*1024*1024 || /<!DOCTYPE/i.test(text)) invalid();
   const root = new DOMParser().parseFromString(text,"application/xml").documentElement;
   if (root.localName !== "gpx") invalid();
   const children = (node,key) => Array.from(node.children).filter(c => c.localName === key);
@@ -48,9 +48,19 @@ export async function readTrack(text, name) {
     data.setInt32(12*i+4,round(lon*1e7),true);
     data.setInt32(12*i+8,ele===null ? -2147483648 : round(ele*1000),true);
   });
-  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256",data));
-  const id = "gpx-"+Array.from(digest.slice(0,16), n=>n.toString(16).padStart(2,"0")).join("");
-  return buildTrack(best,Math.round(meters),id,name.slice(0,80) || "GPX ride");
+  async function fingerprint(input) {
+    const digest=new Uint8Array(await crypto.subtle.digest("SHA-256",input));
+    return "gpx-"+Array.from(digest.slice(0,16),n=>n.toString(16).padStart(2,"0")).join("");
+  }
+  // Reverse the original fixes before interpolation, including missing elevation sentinels.
+  const forward=await fingerprint(data);
+  const bytes=new Uint8Array(data.buffer), reverse=new Uint8Array(bytes.length);
+  for (let i=0;i<bytes.length;i+=12) reverse.set(bytes.subarray(i,i+12),bytes.length-i-12);
+  const backward=await fingerprint(reverse);
+  const roundTrip=id=>fingerprint(new TextEncoder().encode("return-v1/"+id.slice(4)));
+  const scene=buildTrack(best,Math.round(meters),forward,name.slice(0,80) || "GPX ride");
+  scene.ids=[forward,backward,await roundTrip(forward),await roundTrip(backward)];
+  return scene;
 }
 
 // Metre samples use the same seven floats as the Swift world exporter.
@@ -90,7 +100,46 @@ export function buildTrack(points,length,id,name) {
   }
   const world = {id,name,length,ascent:Math.round(climb),track:true};
   const coordinates=(x,z)=>({latitude:anchor.lat-z/north,longitude:((anchor.lon+x/east+180)%360+360)%360-180});
-  return {world,route,length,anchor,coordinates,vertices:new Uint8Array(),block:(index,covered)=>roadBlock(route,length,index,covered)};
+  const project=(lat,lon)=>({x:((lon-anchor.lon+540)%360-180)*east,z:(anchor.lat-lat)*north});
+  const loop=Math.hypot(route[7*length],route[7*length+2])<=Math.min(50,length*.1);
+  const descent=Math.max(0,climb-height+anchor.ele);
+  return {world,route,length,anchor,coordinates,project,loop,descent,climb,vertices:new Uint8Array(),
+    block:(index,covered)=>roadBlock(route,length,index,covered)};
+}
+
+// Keep the coordinate origin fixed so local photo meshes stay registered in both directions.
+export function routeVariant(source,reverse,returning) {
+  returning=returning && !source.loop;
+  if (!reverse && !returning) return source;
+  const end=source.length, turn=5, lane=1.48;
+  const length=returning ? 2*end+turn : end;
+  const route=new Float32Array(7*(length+1));
+  for (let d=0;d<=end;d++) {
+    const i=7*(reverse ? end-d : d), j=7*d;
+    for (let k=0;k<7;k++) route[j+k]=source.route[i+k]*(reverse && k>=3 ? -1 : 1);
+    if (!returning) continue;
+    const back=7*(length-d);
+    route[back]=route[j]+2*lane*route[j+5];
+    route[back+1]=route[j+1];
+    route[back+2]=route[j+2]-2*lane*route[j+3];
+    for (let k=3;k<7;k++) route[back+k]=-route[j+k];
+  }
+  if (returning) {
+    const i=7*end, fx=route[i+3], fz=route[i+5];
+    for (let d=1;d<turn;d++) {
+      const s=Math.sin(Math.PI*d/turn), c=Math.cos(Math.PI*d/turn);
+      route.set([route[i]+lane*(fx*s+fz*(1-c)),route[i+1],route[i+2]+lane*(fz*s-fx*(1-c)),
+        fx*c+fz*s,0,fz*c-fx*s,0],i+7*d);
+    }
+  }
+  const id=source.ids[Number(reverse)+2*Number(returning)];
+  const name=source.world.name+(reverse ? " · Reverse" : "")+(returning ? " · Out & back" : "");
+  const ascent=Math.round(returning ? source.climb+source.descent : reverse ? source.descent : source.climb);
+  const start=source.coordinates(route[0],route[2]);
+  const gate=Math.floor(end/100);
+  return {...source,source,reverse,returning,length,route,world:{...source.world,id,name,ascent,length},
+    startGPS:{lat:start.latitude,lon:start.longitude},turnAt:returning ? end : null,
+    block:(index,covered)=>roadBlock(route,end,returning && index>gate ? 2*gate-index : index,covered,returning)};
 }
 
 // Build only visible low-poly terrain. Colors and normals use OB03 packing.
@@ -137,7 +186,7 @@ function geometry() {
   }
   return {face,box,tree,bytes:()=>new Uint8Array(words.buffer,0,used*4)};
 }
-function roadBlock(route,length,index,covered) {
+function roadBlock(route,length,index,covered,returning=false) {
   const {face,tree,bytes}=geometry();
   const point=(d,lane,y=0) => {
     const at = Math.max(0,Math.min(length,d));
@@ -146,7 +195,15 @@ function roadBlock(route,length,index,covered) {
   };
   for (let d=index*100;d<index*100+100;d+=2) {
     const strip=(a,b,h,color)=>face(point(d,a,h),point(d,b,h),point(d+2,b,h),point(d+2,a,h),color);
+    if (returning && d===length-length%2) {
+      for (let k=0;k<14;k++) strip(-5+k*.5,-4.5+k*.5,.035,k%2 ? 0xffffff : 0x191f30);
+    }
     if (covered?.(...point(d,0))) {
+      if (returning) {
+        strip(-5,2,0,0x57595b);
+        strip(-1.55,-1.45,.02,0xfffcde);
+        continue;
+      }
       strip(-1.9,1.9,0,0x57595b);
       strip(-1.9,-1.81,.02,0xfffcde);
       strip(1.81,1.9,.02,0xfffcde);
@@ -197,7 +254,7 @@ export function district() {
   const length = 1000;
   const route = new Float32Array(7*(length+1));
   route[5]=-1;
-  return {world:{id:"roam",name:"Free roam",length,roam:true}, length, route, vertices:new Uint8Array()};
+  return {roomWorld:"gpx-01a71a50000000000000000000000002",world:{id:"roam",name:"Free roam",length,roam:true}, length, route, vertices:new Uint8Array()};
 }
 export function districtTile(cx,cz) {
   const {box,face,tree,bytes}=geometry();
@@ -488,7 +545,7 @@ export async function streetScene(lat,lon,fetchMap,bearing) {
   scene.terrain=first.terrain;
   scene.cells=cells;
   scene.width=width;
-  scene.roomWorld="gpx-"+crypto.randomUUID().replaceAll("-","");
+  scene.roomWorld="gpx-01a71a50000000000000000000000001";
   scene.project=(latitude,longitude)=>{
     const dx=(longitude+180)/360*16384-x;
     return {x:(dx-16384*Math.round(dx/16384))*width,

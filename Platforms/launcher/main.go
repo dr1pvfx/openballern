@@ -34,7 +34,7 @@ const policy = "default-src 'none'; style-src 'self'; font-src 'self'; img-src '
 var contentTypes = map[string]string{
 	".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8",
 	".js": "text/javascript", ".json": "application/json",
-	".gz": "application/gzip", ".wasm": "application/wasm",
+	".gpx": "application/gpx+xml", ".gz": "application/gzip", ".wasm": "application/wasm",
 	".woff2": "font/woff2", ".svg": "image/svg+xml", ".png": "image/png",
 	".jpg": "image/jpeg", ".webp": "image/webp",
 }
@@ -91,7 +91,7 @@ func handler(files fs.FS, host string, test ...bool) http.HandlerFunc {
 
 func checkAssets(base string) error {
 	client := &http.Client{Timeout: 10 * time.Second, Transport: &http.Transport{DisableKeepAlives: true}}
-	names := []string{"index.html", "rides.json", "ride.js", "scene.js", "session.js", "setup.js", "bike.js", "room.js", "activity.js", "account.js", "library.js", "routes.js", "media.js", "livekit.js", "trainer.js", "photos.js", "garage.js", "ride.css", "mark.svg"}
+	names := []string{"index.html", "rides.json", "ride.js", "scene.js", "session.js", "setup.js", "bike.js", "room.js", "activity.js", "account.js", "library.js", "routes.js", "media.js", "livekit.js", "trainer.js", "photos.js", "garage.js", "Nikolausfahrt.gpx", "Hausrunde.gpx", "Deichrundfahrt.gpx", "Sonntagsrunde50.gpx", "Sonntagsrunde100.gpx", "Hamburg.gpx", "ride.css", "mark.svg"}
 	for i := 0; i < 14; i++ {
 		names = append(names, fmt.Sprintf("bike-%02d.gz", i))
 		names = append(names, fmt.Sprintf("parts-%02d.gz", i))

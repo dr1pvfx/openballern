@@ -11,6 +11,11 @@ export function media() {
   const controls=get("broadcast"), video=get("video"), talk=get("talk");
   let generation=0, enabled=false, lastState=0, requested=0, room=null, ready=false;
   let nearby=new Set();
+  const levels=new Map();
+  function adjust({id,element}) {
+    // Match VoiceChat's ten-metre plateau and linear falloff to silence at 50 m.
+    if (element.tagName==="AUDIO") element.volume=levels.get(id)??0;
+  }
   const attached=new Map(), local=new Map(), pending=new Map();
 
   function remove(track) {
@@ -50,6 +55,7 @@ export function media() {
     }
     for (const track of attached.keys()) remove(track);
     nearby.clear();
+    levels.clear();
     controls.hidden=true;
     toggle.textContent="Join nearby media";
     status.onclick=null;
@@ -105,7 +111,11 @@ export function media() {
       lastState=performance.now();
       panel.hidden=!data.voiceAvailable;
       if (panel.hidden && enabled) leave();
-      const next=new Set(riders.map(r=>r.voiceID).filter(Boolean));
+      levels.clear();
+      for (const rider of riders) if (rider.voiceID && Number.isFinite(rider.range) && rider.range<50)
+        levels.set(rider.voiceID,Math.min(1,Math.max(0,(50-rider.range)/40)));
+      for (const entry of attached.values()) adjust(entry);
+      const next=new Set(levels.keys());
       if (next.size!==nearby.size || [...next].some(id=>!nearby.has(id))) {
         nearby=next;
         restrict();
@@ -132,8 +142,10 @@ export function media() {
           if (client!==room || !nearby.has(peer.identity)) { publication.setSubscribed(false); return; }
           const element=track.attach();
           element.playsInline=true;
+          const entry={id:peer.identity,element};
+          adjust(entry);
           get("neighbors").append(element);
-          attached.set(track,{id:peer.identity,element});
+          attached.set(track,entry);
         });
         client.on(RoomEvent.TrackUnsubscribed,remove);
         client.on(RoomEvent.Disconnected,()=>{if (client===room) leave("Media disconnected.");});

@@ -111,6 +111,8 @@ type joinTarget struct {
 	Demo      bool    `json:"demo"`
 
 	// Only a confirmed friend's explicit join can return a current roam fix.
+	GridX         *float64 `json:"gridX,omitempty"`
+	GridZ         *float64 `json:"gridZ,omitempty"`
 	RoamLatitude  *float64 `json:"roamLatitude,omitempty"`
 	RoamLongitude *float64 `json:"roamLongitude,omitempty"`
 	RoamBearing   *float64 `json:"roamBearing,omitempty"`

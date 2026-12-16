@@ -33,6 +33,7 @@ type peer struct {
 	demo, band, friends         bool
 	schedule                    string
 	roaming                     bool
+	space                       string
 	cancel                      context.CancelFunc
 	frames                      chan []byte
 	mapFrames                   chan []byte
@@ -236,7 +237,7 @@ func (h *hub) apply(e event) {
 		if e.msg.Friends != nil && !p.Guest && p.schedule == "" {
 			p.friends = *e.msg.Friends
 		}
-		if e.msg.RoamBearing != nil {
+		if e.msg.RoamBearing != nil && p.space == "" {
 			// A withdrawn fix must never downgrade a roaming session to
 			// a joinable ordinary GPX room with the same random track ID.
 			p.roaming = true
@@ -268,7 +269,14 @@ func (h *hub) apply(e event) {
 		target := h.rooms[p.key].peers[e.msg.ID]
 		if target != nil && target != p && !target.at.IsZero() && !p.at.IsZero() && e.when.Sub(p.lastCheer) >= 2*time.Second {
 			d := target.position - p.position
-			if lap := laps[p.key.world]; lap > 0 {
+			if p.space != "" || target.space != "" {
+				a, ok := p.locate(e.when)
+				b, other := target.locate(e.when)
+				if !ok || !other || target.space != p.space {
+					return
+				}
+				d, _, _, _ = a.delta(b)
+			} else if lap := laps[p.key.world]; lap > 0 {
 				d = math.Remainder(d, lap)
 			}
 			if math.Abs(d) > interestRange {
@@ -357,6 +365,7 @@ func (h *hub) run(ctx context.Context) {
 func (r *room) publish(now time.Time, lap float64, markers ...mapMarker) {
 	var leaders [2]*peer
 	var band [2]peloton
+	var streets spatialIndex
 	clear(r.order)
 	r.order = r.order[:0]
 	for _, p := range r.peers {
@@ -368,7 +377,15 @@ func (r *room) publish(now time.Time, lap float64, markers ...mapMarker) {
 			continue
 		}
 		t := p.class()
-		band[t].add(p, lap)
+		if p.space == "" {
+			band[t].add(p, lap)
+		} else if pos, ok := p.locate(now); ok {
+			if streets == nil {
+				streets = make(spatialIndex)
+			}
+			cell := pos.cell()
+			streets[cell] = append(streets[cell], spatialRider{p, pos})
+		}
 		best := leaders[t]
 		if p.best > 0 && (best == nil || p.best < best.best || p.best == best.best && p.ID < best.ID) {
 			leaders[t] = p
@@ -420,7 +437,13 @@ func (r *room) publish(now time.Time, lap float64, markers ...mapMarker) {
 		}
 		tier := p.class()
 		pace := 0.0
-		if p.active(now) {
+		var nearby []neighbor
+		if p.space != "" {
+			if pos, ok := p.locate(now); ok {
+				nearby = streets.closest(p, pos)
+				pace = streetPace(p, nearby)
+			}
+		} else if p.active(now) {
 			pace = band[tier].pace(p, lap)
 		}
 		size := 180 + min(maxNearby, len(r.order)-1)*195
@@ -449,7 +472,11 @@ func (r *room) publish(now time.Time, lap float64, markers ...mapMarker) {
 			b = append(b, `,"voiceAvailable":true`...)
 		}
 		b = append(b, `,"riders":[`...)
-		b = neighbors(b, r.order, i, lap, now)
+		if p.space != "" {
+			b = streetRiders(b, p, nearby, now)
+		} else {
+			b = neighbors(b, r.order, i, lap, now)
+		}
 		b = append(b, ']', '}')
 		select {
 		case p.frames <- b:
@@ -468,7 +495,7 @@ func neighbors(b []byte, order []*peer, i int, lap float64, now time.Time) []byt
 		return b
 	}
 	written := 0
-	voice := me.inVoice(now)
+
 	left, right := (i+n-1)%n, (i+1)%n
 	for k := 0; k < min(maxNearby, n-1); k++ {
 		back := order[i].position - order[left].position
@@ -498,7 +525,7 @@ func neighbors(b []byte, order []*peer, i int, lap float64, now time.Time) []byt
 		} else {
 			right = (right + 1) % n
 		}
-		if p.public == nil {
+		if p.public == nil || p.space != "" {
 			continue
 		}
 		if written > 0 {
@@ -506,34 +533,39 @@ func neighbors(b []byte, order []*peer, i int, lap float64, now time.Time) []byt
 		}
 		written++
 		b = append(b, p.public...)
-		if voice && min(back, ahead) <= voiceRange && p.inVoice(now) {
-			// voiceID is server-generated, URL-safe base64.
-			b = append(b[:len(b)-1], `,"voiceID":"`...)
-			b = append(b, p.voiceID...)
-			b = append(b, '"', '}')
-		}
-		if p.design == "" && !me.hasDesigns {
-			continue
-		}
-		previous := ""
-		for _, v := range me.visible {
-			if v.id == p.ID {
-				previous = v.data
-				break
-			}
-		}
-		if p.design != "" {
-			visible[k] = visibleDesign{p.ID, p.design}
-			hasDesigns = true
-		}
-		if previous != p.design {
-			// Only base64 characters are allowed by message.valid().
-			b = append(b[:len(b)-1], `,"design":"`...)
-			b = append(b, p.design...)
-			b = append(b, '"', '}')
-		}
+		b = appendDetails(b, me, p, min(back, ahead), now, &visible[k])
+		hasDesigns = hasDesigns || p.design != ""
 	}
 	me.visible = visible
 	me.hasDesigns = hasDesigns
+	return b
+}
+
+func appendDetails(b []byte, me, p *peer, distance float64, now time.Time, visible *visibleDesign) []byte {
+	if me.inVoice(now) && distance <= voiceRange && p.inVoice(now) {
+		// voiceID is server-generated, URL-safe base64.
+		b = append(b[:len(b)-1], `,"voiceID":"`...)
+		b = append(b, p.voiceID...)
+		b = append(b, '"', '}')
+	}
+	if p.design == "" && !me.hasDesigns {
+		return b
+	}
+	previous := ""
+	for _, v := range me.visible {
+		if v.id == p.ID {
+			previous = v.data
+			break
+		}
+	}
+	if p.design != "" {
+		*visible = visibleDesign{p.ID, p.design}
+	}
+	if previous != p.design {
+		// Only base64 characters are allowed by message.valid().
+		b = append(b[:len(b)-1], `,"design":"`...)
+		b = append(b, p.design...)
+		b = append(b, '"', '}')
+	}
 	return b
 }
