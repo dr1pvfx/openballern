@@ -20,13 +20,19 @@ struct RoamDraft {
         bearing = start.bearing
     }
 
-    init(route: RealTrack) {
-        let p = route.coordinate(at: 0)
-        let f = route.sample(0).forward
-        let heading = atan2(Double(f.x), -Double(f.z)) * 180 / .pi
-        // The name and the rest of the track are not needed for roaming.
-        self.init(RoamStart(name: "GPX start", latitude: p.latitude, longitude: p.longitude,
-                            bearing: heading < 0 ? heading + 360 : heading))
+    /// Both fields accept a pasted latitude, longitude pair. A bare decimal
+    /// comma still belongs to a single value. Use ";" between localized values.
+    mutating func edit(_ text: String, in field: WritableKeyPath<RoamDraft, String>) {
+        name = "Custom start"
+        if text.utf8.count <= 64, coordinate(text) == nil {
+            let pair = text.components(separatedBy: text.contains(";") ? ";" : ",")
+            if pair.count == 2, coordinate(pair[0]) != nil, coordinate(pair[1]) != nil {
+                latitude = pair[0].trimmingCharacters(in: .whitespacesAndNewlines)
+                longitude = pair[1].trimmingCharacters(in: .whitespacesAndNewlines)
+                return
+            }
+        }
+        self[keyPath: field] = text
     }
 
     private func coordinate(_ text: String) -> Double? {
@@ -46,58 +52,68 @@ struct RoamDraft {
 
 struct RoamLaunch: View {
     @ObservedObject var game: Game
-    let route: RealTrack?
+    var route: RealTrack?
     @State private var draft = RoamDraft()
     @State private var consent = false
     @State private var weather = RideWeatherSettings()
-    @State private var fromRoute = false
+    @State private var advanced = false
 
     private var places: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("STARTING POINT").captionStyle()
-            HStack(spacing: 5) {
+        VStack(alignment: .leading, spacing: 14) {
+            Label("GPS starting point", systemImage: "mappin.and.ellipse")
+                .font(.system(size: 20, weight: .heavy, design: .rounded))
+            Text("Pick a city or enter coordinates. You’ll start on a nearby street and steer from there.")
+                .foregroundStyle(Paint.dim).fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 6) {
                 ForEach(RoamDraft.presets, id: \.name) { preset in
-                    Button {
-                        draft = RoamDraft(preset)
-                        fromRoute = false
-                    } label: {
-                        Text(preset.name).font(.system(size: 13, weight: .semibold))
-                            .frame(maxWidth: .infinity).frame(height: 32).tile(draft.name == preset.name)
+                    let selected = draft.name == preset.name
+                    Button { draft = RoamDraft(preset) } label: {
+                        Text(preset.name).fontWeight(.semibold)
+                            .frame(maxWidth: .infinity).frame(height: 40).tile(selected)
                     }.buttonStyle(.plain)
+                        .accessibilityAddTraits(selected ? .isSelected : [])
                 }
             }
-            if let route {
-                Button {
-                    draft = RoamDraft(route: route)
-                    fromRoute = true
-                } label: {
-                    HStack(spacing: 7) {
-                        Image(systemName: "mappin")
-                        Text("Use GPX start").fontWeight(.semibold)
-                        Text(route.name).foregroundStyle(Paint.dim).lineLimit(1)
-                        Spacer(minLength: 0)
-                    }.font(.system(size: 13)).padding(.horizontal, 12).frame(height: 32).tile(fromRoute)
-                }.buttonStyle(.plain).help("Use only the first point and heading. You steer from there.")
-            } else {
-                Text("Choose a city or enter a point on a street.").foregroundStyle(Paint.dim).frame(height: 32)
-            }
-            HStack(spacing: 9) {
-                field("LATITUDE", $draft.latitude)
-                field("LONGITUDE", $draft.longitude)
+            HStack(spacing: 10) {
+                field("LATITUDE", \.latitude)
+                field("LONGITUDE", \.longitude)
             }
             if draft.start == nil {
-                Text("Latitude ±85°  ·  Longitude ±180°").foregroundStyle(Paint.gold)
+                Text("Use decimal degrees within ±85° latitude and ±180° longitude.").foregroundStyle(Paint.gold)
             } else {
-                Text(fromRoute ? "Start here and steer freely. No route to follow." :
-                        "Edit both coordinates for a custom start.")
-                    .foregroundStyle(Paint.dim)
+                Text("Paste both into either field, like 53.558, 9.997.").foregroundStyle(Paint.dim)
             }
-            Divider()
+            Spacer(minLength: 0)
+            Button { advanced = true } label: {
+                Label("Advanced options", systemImage: "slider.horizontal.3")
+            }.buttonStyle(Press(small: true))
+                .help("Adjust heading, steering and weather.")
+                .popover(isPresented: $advanced) { options }
+        }
+    }
+
+    private func field(_ label: String, _ key: WritableKeyPath<RoamDraft, String>) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text(label).captionStyle()
+            TextField("Decimal degrees", text: Binding(
+                get: { draft[keyPath: key] },
+                set: { draft.edit($0, in: key) }
+            )).fieldStyle().monospacedDigit().accessibilityLabel(label)
+        }
+    }
+
+    private var options: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack {
+                Text("Advanced options").font(.headline)
+                Spacer()
+                Button("Done") { advanced = false }.buttonStyle(Press(small: true))
+            }
             HStack(spacing: 14) {
                 RoamCompass(degrees: draft.bearing, size: 52)
                 VStack(spacing: 5) {
                     HStack {
-                        Text("HEADING").captionStyle()
+                        Text("STARTING HEADING").captionStyle()
                         Spacer()
                         Text(RoamCompass.label(draft.bearing)).digits(15).foregroundStyle(Paint.mint)
                     }
@@ -106,51 +122,39 @@ struct RoamLaunch: View {
                         .accessibilityValue(RoamCompass.label(draft.bearing))
                 }
             }
-            Text("Starts on a nearby street in the closest direction.")
-                .font(.system(size: 12)).foregroundStyle(Paint.dim)
-        }
+            Divider()
+            RoamControlsGuide(controls: game.roamControls)
+            Divider()
+            WeatherPicker(settings: $weather)
+        }.padding(18).frame(width: 396).preferredColorScheme(.dark)
     }
 
-    private func field(_ label: String, _ value: Binding<String>) -> some View {
-        VStack(alignment: .leading, spacing: 5) {
-            Text(label).captionStyle()
-            TextField("Decimal degrees", text: Binding(get: { value.wrappedValue }, set: {
-                value.wrappedValue = $0
-                draft.name = "Custom start"
-                fromRoute = false
-            })).fieldStyle().monospacedDigit().accessibilityLabel(label)
-        }
+    private var markers: [RealLocation] {
+        guard let start = draft.start else { return [] }
+        return [RealLocation(id: "me", name: start.name, latitude: start.latitude,
+                             longitude: start.longitude, trackID: "")]
     }
 
     var body: some View {
-        HStack(spacing: 14) {
-            places.padding(16).frame(width: 364).frame(maxHeight: .infinity, alignment: .center).tile()
+        HStack(spacing: 22) {
+            places.frame(maxWidth: .infinity, maxHeight: .infinity)
             VStack(alignment: .leading, spacing: 10) {
-                Label("Steer your ride", systemImage: "steeringwheel")
-                    .font(.system(size: 18, weight: .bold, design: .rounded))
-                RoamControlsGuide(controls: game.roamControls)
-                Divider()
+                // Coastlines ship with the app. No map request until the rider opts in.
+                EarthMap(markers: markers, selected: "me").accessibilityHidden(true)
                 Toggle("Allow online maps", isOn: $consent)
                     .toggleStyle(.switch).font(.system(size: 14, weight: .semibold)).help(MapHelp.roam)
                 Text(MapHelp.roam).foregroundStyle(Paint.dim).fixedSize(horizontal: false, vertical: true)
-                WeatherPicker(settings: $weather)
-                HStack {
-                    #if os(macOS)
-                    Text("Finish anytime with F").foregroundStyle(Paint.dim)
-                    #else
-                    Text("Finish anytime").foregroundStyle(Paint.dim)
-                    #endif
-                    Spacer()
-                    Button("Use free roam") {
-                        guard consent, let start = draft.start else { return }
-                        game.chooseRoam(start)
-                        if game.ride.roam != nil { game.weatherSettings = weather }
-                    }.buttonStyle(Press(accent: true, small: true))
-                        .disabled(!consent || draft.start == nil || !game.preview)
-                }
-            }.padding(16).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center).tile()
+                Button {
+                    guard consent, let start = draft.start else { return }
+                    game.chooseRoam(start)
+                    if game.ride.roam != nil { game.weatherSettings = weather }
+                } label: {
+                    Label("Use free roam", systemImage: "location.fill").frame(maxWidth: .infinity)
+                }.buttonStyle(Press(accent: true))
+                    .disabled(!consent || draft.start == nil || !game.preview)
+            }.frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .font(.system(size: 13))
+        .padding(16).tile().font(.system(size: 14))
         .onAppear {
             if let start = game.world.track?.roamStart { draft = RoamDraft(start) }
             consent = false
