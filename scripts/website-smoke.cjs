@@ -75,22 +75,13 @@ async function checkLanding(browser, width, height, mobile) {
   await checkImage(page, "dialog img", "azure.png");
   await closePreview(page, true);
 
-  assert.equal(await page.locator('#ultra [data-clip]').count(), 2);
-  assert.match(await page.locator('#ultra a.btn').getAttribute("href"),
-    /^https:\/\/github\.com\/dr1pvfx\/openballern\/releases\/download\/v[\w.-]+\/openballern-ULTRA-macOS-arm64\.zip$/);
+  assert.equal(await page.locator('#ultra, [href*="ULTRA"], [href="#ultra"], [data-clip^="ultra-"]').count(), 0);
   assert.equal(await page.locator(".intro a.btn").getAttribute("href"), "/download");
-  await page.locator("#ultra-worlds summary").click();
-  await checkWidth(page, width);
-  const shots = await page.locator("#ultra [data-full]").all();
-  assert.equal(shots.length, 11);
-  for (const shot of shots) {
-    await shot.click();
-    await checkImage(page, "dialog img", await shot.getAttribute("data-full"));
-    assert.deepEqual(await page.locator("dialog img").evaluate(img => [img.naturalWidth, img.naturalHeight]), [3840, 2160]);
-    await closePreview(page);
+  for (const name of ["ride-windows-amd64.exe","ride-linux-amd64"]) {
+    assert.equal(await page.locator('a[href$="/'+name+'"]').count(),1);
   }
-  const clips = await page.locator("#gameplay [data-clip], #ultra [data-clip]").all();
-  assert(clips.length >= 6);
+  const clips = await page.locator("#gameplay [data-clip]").all();
+  assert(clips.length >= 4);
   for (const clip of clips) {
     const name = await clip.getAttribute("data-clip");
     await clip.click();
@@ -100,9 +91,6 @@ async function checkLanding(browser, width, height, mobile) {
         !video.paused && video.currentSrc.endsWith("/" + name + ".mp4");
     }, name);
     if (name === "traffic") assert.match(await page.locator("dialog p").textContent(), /Anzeigen.*5 XP/);
-    if (name.startsWith("ultra-")) {
-      assert.deepEqual(await page.locator("dialog video").evaluate(v => [v.videoWidth, v.videoHeight]), [3840, 2160]);
-    }
     await checkWidth(page, width);
     await closePreview(page);
   }

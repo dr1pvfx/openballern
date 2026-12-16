@@ -21,7 +21,11 @@ fi
 deploy/stage-ride.sh "$ride" "$stage/Website/ride"
 install -d "$stage/Website/assets"
 install -m 644 Website/{index.html,atlas.html,connections.html,companion.html,style.css,ride.js} "$stage/Website/"
-install -m 644 Website/assets/* "$stage/Website/assets/"
+for asset in Website/assets/*; do
+    # Keep retired renderer footage out of all new website archives.
+    case "$asset" in Website/assets/ultra-*) continue ;; esac
+    install -m 644 "$asset" "$stage/Website/assets/"
+done
 python3 -B -m scripts.world_tiles.coverage "$stage/Website/assets/atlas.json"
 if [[ -n ${OPENBALLERN_PUBLIC_ATLAS_INDEX:-} ]]; then
     install -m 644 "$OPENBALLERN_PUBLIC_ATLAS_INDEX" "$stage/Website/assets/previews.json"

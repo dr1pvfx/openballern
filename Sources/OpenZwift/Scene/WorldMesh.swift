@@ -56,7 +56,7 @@ struct WorldMesh {
     var plantings: [Planting] = []
 
     mutating func recordTree(from first: Int, at p: V3, height: Float, radius: Float, fir: Bool) {
-        #if DEBUG || OPENBALLERN_ULTRA
+        #if DEBUG
         guard first < vertices.count else { return }
         plantings.append(Planting(root: p, height: height, radius: radius, fir: fir, range: first..<vertices.count))
         #endif
