@@ -617,6 +617,13 @@ struct SpinUp {
     private var lastPacket = -Double.infinity
     private var samples = 0
 
+    mutating func reset(ride: inout Ride, returningFromMenu: Bool) {
+        self = SpinUp()
+        // Keep only the selection. Game still requests minimum load until
+        // acknowledged and spun up, then applies the normal terrain ramp.
+        if !returningFromMenu || ride.mode != .free || ride.freeERGEnabled { ride.gear = 1 }
+    }
+
     mutating func update(now: TimeInterval, cadenceAt: TimeInterval, acknowledged: Bool,
                          power: Int?, rpm: Int?) -> Bool {
         guard power != nil, let rpm, rpm >= (easing ? 45 : 35), (0...2.2).contains(now - cadenceAt) else {

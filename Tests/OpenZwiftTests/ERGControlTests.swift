@@ -2,6 +2,28 @@ import XCTest
 @testable import OpenZwift
 
 final class ERGControlTests: XCTestCase {
+    func testMenuRetainsFreeGearButRequiresANewEasyStart() {
+        var ride = Ride(rider: Rider(), source: .bluetooth, mode: .free)
+        ride.gear = 9
+        var gate = SpinUp()
+        func easing(_ time: Double, acknowledged: Bool = true) -> Bool {
+            gate.update(now: time, cadenceAt: time, acknowledged: acknowledged, power: 130, rpm: 75)
+        }
+        XCTAssertTrue(easing(0))
+        XCTAssertTrue(easing(1))
+        XCTAssertFalse(easing(2))
+        gate.reset(ride: &ride, returningFromMenu: true)
+        XCTAssertTrue(easing(3, acknowledged: false))
+        XCTAssertTrue(easing(4))
+        XCTAssertTrue(easing(5))
+        XCTAssertFalse(easing(6))
+        XCTAssertEqual(ride.gear, 9)
+
+        gate.reset(ride: &ride, returningFromMenu: false)
+        XCTAssertTrue(gate.easing)
+        XCTAssertEqual(ride.gear, 1)
+    }
+
     func testDriveKeyMappingAndRepeat() {
         XCTAssertEqual(DriveShortcut(keyCode: 14, characters: "e", repeating: false), .toggleERG)
         XCTAssertEqual(DriveShortcut(keyCode: 14, characters: "E", repeating: false), .toggleERG)

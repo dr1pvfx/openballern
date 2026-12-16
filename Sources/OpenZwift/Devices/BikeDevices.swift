@@ -1,6 +1,7 @@
 import Combine
 import CoreBluetooth
 import Foundation
+import OSLog
 
 enum DeviceRole: String, CaseIterable {
     case trainer, heart, click
@@ -58,7 +59,7 @@ final class BikeDevices: NSObject, ObservableObject {
     var easyAcknowledged: Bool { controller.easyAcknowledged }
     var shiftStrength = 1.0
     var onGearResponse: ((Int) -> Void)?
-    private var shiftSent: (when: Double, target: TrainerControl.Target)?
+    private static let shiftLog = Logger(subsystem: "local.openzwift.ride", category: "Shifting")
     var onShift: ((Int) -> Void)?
     var onSteer: ((Int) -> Void)?
     var talkEnabled: (() -> Bool)?
@@ -219,7 +220,6 @@ final class BikeDevices: NSObject, ObservableObject {
         case .trainer:
             disconnectAfterRelease = false
             nextTrainer = nil
-            shiftSent = nil
             let test = shiftingTest
             shiftingTest = nil
             trainerName = nil
@@ -315,7 +315,6 @@ final class BikeDevices: NSObject, ObservableObject {
     }
 
     func ease() {
-        shiftSent = nil
         controller.set(.easy, now: now)
         updateControl()
     }
@@ -328,13 +327,11 @@ final class BikeDevices: NSObject, ObservableObject {
     func setSimulation(gradePercent: Double, gear: Int, shift: Bool = false) {
         let target = TrainerControl.Target.road(gradePercent: gradePercent, gear: gear, strength: shiftStrength,
                                                 tuning: shiftingPreset)
-        if shift { shiftSent = (now, target) }
         controller.set(target, now: now, shift: shift, tuning: shiftingPreset ?? .standard)
         updateControl()
     }
 
     func pause() {
-        shiftSent = nil
         controller.pause()
         updateControl()
     }
@@ -350,7 +347,6 @@ final class BikeDevices: NSObject, ObservableObject {
     func stop() { releaseControl() }
 
     func releaseControl() {
-        shiftSent = nil
         controller.release()
         updateControl()
     }
@@ -614,12 +610,14 @@ extension BikeDevices: @preconcurrency CBPeripheralDelegate {
             case BLE.heartData:
                 if heartName == nil { acceptHeart(BikeSample.heart(data)) }
             case BLE.control:
-                controller.indication(data)
-                shiftingTest?.acknowledge(target: controller.applied, now: now)
-                if let shiftSent, controller.applied == shiftSent.target {
-                    onGearResponse?(Int((now - shiftSent.when) * 1000))
-                    self.shiftSent = nil
+                let received = now
+                if let timing = controller.indication(data) {
+                    let queued = Int((timing.sentAt - timing.shiftAt) * 1000)
+                    let response = Int((received - timing.sentAt) * 1000)
+                    Self.shiftLog.info("Shift queued \(queued, privacy: .public) ms, FTMS reply \(response, privacy: .public) ms")
+                    onGearResponse?(Int((received - timing.shiftAt) * 1000))
                 }
+                shiftingTest?.acknowledge(target: controller.applied, now: received)
                 updateControl()
             case BLE.machineStatus:
                 if let code = data.first {
