@@ -23,9 +23,9 @@ export function request(path, options = {}) {
     credentials: desktop || options.credentials==="omit" ? "omit" : "same-origin" });
 }
 
-export async function account(prompt = true) {
+export async function account(prompt = true, signal = AbortSignal.timeout(10000)) {
   if (!connected) return null;
-  const response = await request("/v1/session");
+  const response = await request("/v1/session", {signal});
   if (!response.ok) throw Error("Could not check the account.");
   const user = await response.json();
   if (user.id && !user.guest) return user;
@@ -60,6 +60,46 @@ export async function account(prompt = true) {
   dialog.oncancel = event => { if (submit.disabled) event.preventDefault(); };
   return new Promise(resolve => {
     dialog.onclose = () => { form.reset(); resolve(result); };
+    dialog.showModal();
+  });
+}
+
+// Do not check for a server session until the rider chooses sign-in.
+// Offline launchers must work even when their upstream is unreachable.
+export function welcome() {
+  const dialog = document.getElementById("welcome");
+  const login = document.getElementById("welcome-login");
+  const offline = document.getElementById("offline");
+  const error = document.getElementById("welcome-error");
+  if (!connected) {
+    login.hidden = dialog.querySelector("a").hidden = true;
+    document.getElementById("welcome-info").textContent = "Choose your world, set up your bike and plan a ride on this device.";
+  }
+  dialog.oncancel = event => event.preventDefault();
+  return new Promise(resolve => {
+    const controller = new AbortController();
+    offline.onclick = () => {
+      controller.abort();
+      dialog.close();
+      resolve(null);
+    };
+    login.onclick = async () => {
+      error.textContent = "";
+      login.disabled = true;
+      login.textContent = "Checking sign-in…";
+      try {
+        const user = await account(true, AbortSignal.any([controller.signal, AbortSignal.timeout(10000)]));
+        if (user && !controller.signal.aborted) {
+          dialog.close();
+          resolve(user);
+        }
+      } catch {
+        if (!controller.signal.aborted) error.textContent = "Could not reach Companion. Try again or continue offline.";
+      } finally {
+        login.disabled = false;
+        login.textContent = "Sign in";
+      }
+    };
     dialog.showModal();
   });
 }

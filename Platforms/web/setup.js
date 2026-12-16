@@ -12,7 +12,7 @@ const svg = (name, attrs) => {
   return shape;
 };
 
-export function setup(catalog, start, local) {
+export function setup(catalog, start, local, updatePower) {
   const {worlds, plans, bikes, fits}=catalog;
   const dialog = get("setup");
   const mode = get("plan");
@@ -353,6 +353,7 @@ export function setup(catalog, start, local) {
     return mode.value === "free" || mode.value === "replay" ? null : plans[Number(mode.value)];
   }
   function preview() {
+    updatePower();
     const plan = chosen();
     get("editor").hidden = mode.value !== "custom";
     for (const el of blocks.querySelectorAll("input,select")) el.disabled = get("editor").hidden;
@@ -416,15 +417,16 @@ export function setup(catalog, start, local) {
 
   const sync = get("companion");
   sync.hidden = !connected;
-  sync.onclick = async () => {
+  sync.onclick = () => loadCompanion();
+  async function loadCompanion(session) {
     const token = ++generation;
     sync.disabled = true;
     const status = get("sync");
     status.textContent = "Reading your setup…";
     try {
-      const user = await account();
+      const user = session || await account();
       if (!user || token !== generation) { status.textContent = ""; return; }
-      const res = await request("/v1/companion",{headers:{"X-Rider-ID":user.id}});
+      const res = await request("/v1/companion",{headers:{"X-Rider-ID":user.id},signal:AbortSignal.timeout(10000)});
       if (!res.ok) throw Error();
       const library = await res.json();
       if (token !== generation) return;
@@ -471,7 +473,7 @@ export function setup(catalog, start, local) {
     } catch {
       if (token === generation) status.textContent = "Could not read Companion. Check your sign-in and retry.";
     } finally { sync.disabled = false; }
-  };
+  }
   get("recover").onclick=()=>{
     const record=recovery();
     if (!record) return;
@@ -485,7 +487,7 @@ export function setup(catalog, start, local) {
     }
     if (i<0 && !route) {info.textContent="Reimport the matching GPX to resume.";return;}
     if (i>=0) select(i); else use(route);
-    if (form.reportValidity()) start(i,{...record.config,extra:route,shifting:profile()},false,record);
+    if (form.reportValidity()) start(i,{...record.config,extra:route,shifting:profile()},record);
   };
   const shiftControls=new Map();
   function profile() {
@@ -547,7 +549,8 @@ export function setup(catalog, start, local) {
   get("cancel").onclick = () => dialog.close();
   dialog.addEventListener("close", () => { generation++; get("sync").textContent = ""; });
   preview();
-  const open=()=>{preview();dialog.showModal();};
+  const open=()=>{preview();dialog.showModal();dialog.scrollTop=0;};
+  open.loadCompanion=loadCompanion;
   // Bluetooth identifiers are scoped to the origin. A launcher may get a
   // new identifier on restart, so always retain manual profile selection.
   open.trainer=async device=>{
