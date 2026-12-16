@@ -489,14 +489,17 @@ actor RealScenerySource {
                     let streets = try await vector(tile,track:track)
                     if let atlas = atlases[tile] {
                         // Free roam needs live junctions, bridges and courtyard
-                        // holes for steering and collisions. Replace only the
-                        // measured vegetation and street furniture layers.
+                        // holes for steering and collisions. Add surveyed
+                        // vegetation, land use and street furniture here.
+                        let furniture = Set(atlas.pro?.points.map(\.kind) ?? []).subtracting(["place"])
                         features += streets.filter {
+                            !($0.layer == "poi" && furniture.contains($0.tags["subclass"] ?? $0.category)) &&
                             !($0.isMappedTree && !atlas.trees.isEmpty) &&
                             !($0.category == "street_lamp" && !atlas.lamps.isEmpty)
                         }
                         features += atlas.features(track:track, near:point).filter {
                             ($0.isMappedTree && !atlas.trees.isEmpty) || $0.category == "street_lamp" || $0.layer == "vegetation"
+                            || ($0.tags["atlasPoint"] != nil && $0.layer == "poi") || $0.layer == "landuse"
                         }
                     } else {
                         features += streets
