@@ -456,14 +456,17 @@ func (r *room) publish(now time.Time, lap float64, markers ...mapMarker) {
 		b = append(b, `,"last":`...)
 		b = strconv.AppendFloat(b, p.last, 'f', -1, 64)
 		b = append(b, `,"liveMap":true`...)
+		if p.supportsPublicRide() {
+			b = append(b, `,"publicRide":true`...)
+		}
 		if p.votes.enabled {
 			b = append(b, `,"mapDemand":true`...)
 		}
+		if p.allowsRoamJoin() {
+			b = append(b, `,"roamJoin":true`...)
+		}
 		if p.key.privateTrack() {
 			b = append(b, `,"mapAvailable":true`...)
-			if p.allowsRoamJoin() {
-				b = append(b, `,"roamJoin":true`...)
-			}
 			if !p.previous.LiveMap && p.sharing(now) {
 				b = appendLocations(b, markers, p.ID)
 			}
