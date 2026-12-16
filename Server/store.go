@@ -61,7 +61,13 @@ func openStore(path string) (*store, error) {
 	if err = file.Close(); err != nil {
 		return nil, err
 	}
-	u := url.URL{Scheme: "file", Path: absolute}
+	// A SQLite file URI uses forward slashes, with a drive letter in
+	// the path (file:///C:/...), never in the authority.
+	name := filepath.ToSlash(absolute)
+	if len(name) >= 3 && name[1:3] == ":/" {
+		name = "/" + name
+	}
+	u := url.URL{Scheme: "file", Path: name}
 	u.RawQuery = "_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)&_pragma=synchronous(NORMAL)"
 	db, err := sql.Open("sqlite", u.String())
 	if err != nil {

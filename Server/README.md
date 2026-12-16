@@ -23,6 +23,27 @@ For an x86-64 Linux host, build from the same directory with
 CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -buildvcs=false -o ../dist/openballernd .
 ```
 
+## Local rooms on Windows
+
+Windows x64 can run the local SQLite server and serve the staged browser ride without WSL. Use a private, user-owned folder on a local disk. Keep the database outside the website. From the repository root in PowerShell, after staging the complete website with its matching `ride` bundle, run
+
+```powershell
+$state = Join-Path $env:LOCALAPPDATA "openballern"
+New-Item -ItemType Directory -Force -Path $state | Out-Null
+Push-Location Server
+try {
+    go build -trimpath -buildvcs=false -o "$state\openballernd.exe" .
+    if ($LASTEXITCODE -ne 0) { throw "Server build failed" }
+} finally {
+    Pop-Location
+}
+& "$state\openballernd.exe" -listen 127.0.0.1:8787 -db "$state\local-riders.db" -site Website
+```
+
+Open [local signup](http://127.0.0.1:8787/signup) and then [the ride](http://127.0.0.1:8787/ride/). For a launcher on this same machine use `ride-windows-amd64.exe -test-port 8787`. Test launchers use temporary local preferences. The server persists accounts, activities and inline ride attachments in SQLite.
+
+The separate `-files` object store needs Unix directory permissions, locking and sync. Windows rejects that option before accessing the object directory. Keep an existing external-file database with its original Unix server and file store. Use the Linux deployment for public hosting.
+
 ## Public HTTPS deployment
 
 Keep one server process per database. Run under a dedicated unprivileged user, with the read-only public site separate from the private writable database. The example uses an existing mode-0700 state directory. Set a service umask of 0077. The service defaults to plain HTTP on `127.0.0.1:8787`.
