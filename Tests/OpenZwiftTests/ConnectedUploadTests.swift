@@ -1,7 +1,17 @@
+import AppKit
+import SwiftUI
 import Foundation
 import os
 import XCTest
 @testable import OpenZwift
+
+private final class UploadLoginStore: StravaCredentialStore {
+    var values: [UUID: Data] = [:]
+    func contains(_ rider: UUID) -> Bool { values[rider] != nil }
+    func read(_ rider: UUID) throws -> Data? { values[rider] }
+    func save(_ data: Data, for rider: UUID) throws { values[rider] = data }
+    func remove(_ rider: UUID) throws { values[rider] = nil }
+}
 
 private final class ConnectionsFixture: URLProtocol {
     static let requests = OSAllocatedUnfairLock(initialState: [String]())
@@ -27,13 +37,29 @@ private final class ConnectionsFixture: URLProtocol {
         case "/v1/guest": json = #"{"token":"guest-token","name":"Guest","id":"guest","guest":true}"#
         case "/v1/logout": json = #"{"ok":true}"#
         case "/v1/connections":
-            XCTAssertEqual(url.host, "fixture.invalid")
+            let enabled = url.host == "auto.invalid" || url.host == "lost.invalid"
             json = """
-            {"providers":[{"id":"strava","name":"Strava","account":"987","available":true,"connected":true},
+            {"providers":[{"id":"strava","name":"Strava","account":"987","available":true,"connected":true,"autoUpload":\(enabled)},
                           {"id":"intervals","name":"Intervals.icu","account":"","available":true,"connected":false}]}
             """
+        case "/v1/connections/strava/auto-upload":
+            XCTAssertEqual(method, "POST")
+            XCTAssertEqual(request.value(forHTTPHeaderField: "Content-Type"), "application/json")
+            json = #"{"autoUpload":true}"#
+        case "/api/v3/uploads":
+            Self.requests.withLock { $0.append(method + " " + path) }
+            XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer personal")
+            verifyBody(personal: true)
+            json = #"{"id":91,"status":"Processing"}"#
+        case "/api/v3/uploads/91":
+            Self.requests.withLock { $0.append(method + " " + path) }
+            json = #"{"id":91,"activity_id":97,"status":"Ready"}"#
         case "/v1/connections/strava/uploads":
             verifyBody()
+            if url.host == "lost.invalid" {
+                client?.urlProtocol(self, didFailWithError: URLError(.networkConnectionLost))
+                return
+            }
             if url.host == "offline.invalid" {
                 code = 503
                 json = #"{"error":"Service unavailable"}"#
@@ -59,7 +85,7 @@ private final class ConnectionsFixture: URLProtocol {
         client?.urlProtocolDidFinishLoading(self)
     }
 
-    private func verifyBody() {
+    private func verifyBody(personal: Bool = false) {
         XCTAssertEqual(request.httpMethod, "POST")
         let type = request.value(forHTTPHeaderField: "Content-Type") ?? ""
         let prefix = "multipart/form-data; boundary="
@@ -77,8 +103,13 @@ private final class ConnectionsFixture: URLProtocol {
             }
         }
         let body = String(decoding: bytes, as: UTF8.self)
-        XCTAssertTrue(body.contains("name=\"account\"\r\n\r\n987\r\n"))
-        XCTAssertTrue(body.contains("name=\"name\"\r\n\r\nKüste 🚲\r\n"))
+        let automatic = request.url?.host == "auto.invalid" || request.url?.host == "lost.invalid"
+        if !personal {
+            XCTAssertTrue(body.contains("name=\"account\"\r\n\r\n987\r\n"))
+            XCTAssertEqual(request.value(forHTTPHeaderField: "X-Openballern-Auto-Upload"), automatic ? "1" : nil)
+        }
+        let name = automatic || personal ? "openballern · Indoor ride" : "Küste 🚲"
+        XCTAssertTrue(body.contains("name=\"name\"\r\n\r\n\(name)\r\n"))
         XCTAssertTrue(body.contains("name=\"file\"; filename=\"ride.fit\""))
         XCTAssertTrue(body.hasSuffix("\r\n\r\nmap-free\r\n--\(boundary)--\r\n"))
         XCTAssertFalse(body.contains("private"))
@@ -184,6 +215,87 @@ final class ConnectedUploadTests: XCTestCase {
         XCTAssertNil(try failed.receipt(for: ride, provider: destination))
         XCTAssertEqual(requests.count, 3)
         XCTAssertEqual(requests.filter { $0.hasPrefix("POST") }.count, 2)
+    }
+
+    @MainActor
+    func testAutomaticUploadsRequireConsentTrainerAndSameSession() async throws {
+        let login = StravaLogin(store: UploadLoginStore(), open: { _ in false }, send: { _ in Data() })
+        let uploads = StravaAutoUpload(delay: .zero)
+        let client = client()
+        let enabled = self.client(host: "auto.invalid")
+        let demo = Ride(rider: Rider(), source: .demo, mode: .free).summary
+        await uploads.send(demo, client: enabled, login: login) { true }
+        await uploads.send(ride, client: enabled, login: login) { false }
+        XCTAssertTrue(requests.isEmpty)
+        await uploads.send(ride, client: client, login: login) { true }
+        XCTAssertNil(uploads.updates[ride.id])
+        var checks = 0
+        await uploads.send(ride, client: enabled, login: login) { checks += 1; return checks == 1 }
+        XCTAssertEqual(requests, ["GET /v1/connections", "GET /v1/connections"])
+        let apps = try await client.fetch()
+        try await client.setAutoUpload(true, for: apps[0])
+        await uploads.send(ride, client: enabled, login: login) { true }
+        await uploads.send(ride, client: enabled, login: login) { true }
+        XCTAssertEqual(uploads.updates[ride.id], .uploaded(URL(string: "https://www.strava.com/activities/123")))
+        XCTAssertEqual(requests.filter { $0.hasPrefix("POST") }, ["POST /v1/connections/strava/auto-upload",
+                                                               "POST /v1/connections/strava/uploads"])
+        XCTAssertEqual(requests.last, "GET /v1/connections/strava/uploads/9007199254740999")
+        let restart = StravaAutoUpload(delay: .zero)
+        await restart.send(ride, client: enabled, login: login) { true }
+        XCTAssertEqual(requests.last, "GET /v1/connections")
+        XCTAssertEqual(restart.updates[ride.id], uploads.updates[ride.id])
+    }
+
+    @MainActor
+    func testPersonalAutoUploadUsesOneConnectionAndPersistsReceipt() async throws {
+        let store = UploadLoginStore()
+        let saved = #"{"clientID":"123","secret":"test","tokens":{"access_token":"personal","refresh_token":"b","expires_at":4102444800}}"#
+        try store.save(Data(saved.utf8), for: ride.riderID)
+        let login = StravaLogin(store: store, open: { _ in false }, send: { _ in Data() })
+        let uploads = StravaAutoUpload(files: client().files, api: StravaUpload(session: session), delay: .zero)
+        await uploads.send(ride, client: nil, login: login) { false }
+        XCTAssertTrue(requests.isEmpty)
+        try login.setAutoUpload(true, rider: ride.riderID)
+        await uploads.send(ride, client: client(host: "auto.invalid"), login: login) { true }
+        XCTAssertEqual(requests, ["POST /api/v3/uploads", "GET /api/v3/uploads/91"])
+        XCTAssertEqual(UploadReceipt.load(ride.id, directory: folder)?.activity, 97)
+        XCTAssertEqual(uploads.updates[ride.id], .uploaded(URL(string: "https://www.strava.com/activities/97")))
+    }
+
+    @MainActor
+    func testLostAutomaticResponseNeverReplaysThePost() async throws {
+        let login = StravaLogin(store: UploadLoginStore(), open: { _ in false }, send: { _ in Data() })
+        let uploads = StravaAutoUpload(delay: .zero)
+        for _ in 0..<2 {
+            await uploads.send(ride, client: client(host: "lost.invalid"), login: login) { true }
+        }
+        XCTAssertEqual(uploads.updates[ride.id], .failed)
+        XCTAssertEqual(requests, ["GET /v1/connections", "POST /v1/connections/strava/uploads"])
+    }
+
+    @MainActor
+    func testTrainingAppsPanel() async throws {
+        _ = NSApplication.shared
+        let online = Multiplayer(session: fixtureSession())
+        online.address = "https://auto.invalid"
+        await online.join(.login, email: "user@example.com", password: "example1", participateOnJoin: false)
+        let login = StravaLogin(store: UploadLoginStore(), open: { _ in false }, send: { _ in Data() })
+        let panel = TrainingApps(rider: Rider(), login: login, online: online)
+        let host = NSHostingView(rootView: panel)
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 520, height: 540),
+                              styleMask: [.borderless], backing: .buffered, defer: false)
+        window.contentView = host
+        defer { window.contentView = nil }
+        try await Task.sleep(for: .milliseconds(350))
+        host.layoutSubtreeIfNeeded()
+        XCTAssertLessThanOrEqual(host.fittingSize.height, 540)
+        XCTAssertTrue(requests.contains("GET /v1/connections"))
+        if let folder = ProcessInfo.processInfo.environment["OPENBALLERN_STRAVA_PREVIEWS"] {
+            let pixels = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+            host.cacheDisplay(in: host.bounds, to: pixels)
+            let data = try XCTUnwrap(pixels.representation(using: .png, properties: [:]))
+            try data.write(to: URL(fileURLWithPath: folder).appendingPathComponent("training-apps.png"))
+        }
     }
 
     func testUnsafeProviderPathsIDsAndLinks() {

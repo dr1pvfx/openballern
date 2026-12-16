@@ -410,7 +410,18 @@ Choose **Free ride → ERG target** and set a starting wattage, or switch during
 
 ## Strava and Garmin
 
-Recorded rides are saved under `~/Library/Application Support/OpenZwift` as a local library, CSV and FIT files. Activities include time, speed, distance, ascent, power, cadence and available heart rate. Demo sessions stay out of history. Saving a ride does not send it to either service.
+Recorded rides are saved under `~/Library/Application Support/OpenZwift` as a local library, CSV and FIT files. Activities include time, speed, distance, ascent, power, cadence and available heart rate. Demo sessions stay out of history. Automatic Strava sharing starts off. Garmin exports are manual.
+
+### Connect once and auto-upload
+
+1. On Mac, open **Ride setup → History → Connected apps** before your first ride. Sign in with an openballern account. Choose **Connect Strava** and sign in to the same account on the website. Select **Connect** beside Strava and approve upload access. Allow activity access too if you want to re-ride outdoor routes.
+2. Return to the app and check the athlete number. Choose **Refresh** if needed. Enable **Auto-upload to Strava** here or under **Training apps** on the [Connections page](https://ballern.finn.wtf/connections). The website setting follows the linked account until you turn it off or disconnect.
+3. Stay signed in while you ride. **Ride online** can be off. When a new Bluetooth ride finishes, the app saves locally first and sends a map-free trainer FIT through the server. It includes time, speed, distance, power, cadence and recorded heart rate. The server requests **Only Me**. Check the finished activity on Strava for its final visibility. The separate Companion backup switch is optional.
+4. Check the ride summary for status. For a pending upload use **History → Share → Connected apps → Check status**. If the connection dropped, check Strava before manually retrying. The app never sends old rides automatically.
+
+If the server lacks [hosted credentials](Server/README.md#connected-apps), choose **Personal Strava** in Connected apps. Use a personal API application as described below, then turn on the switch. This setting stays with the local rider’s Keychain entry. It takes priority over hosted uploads and sends a map-free FIT directly to Strava under your own privacy settings. Reconnecting requires a new opt-in.
+
+### Export individual rides
 
 **Real Life** defaults to **Road cycling**. In free roam, the mapped FIT records the path you steered, with elevation. Keep this file if you want to share the route later. The CSV and history contain no coordinates to rebuild a free-roam map. For GPX rides, the mapped FIT uses the route and elevation profile, includes the start and finish and follows only the section you rode, including reverse routes and mid-ride joins. Coordinates come from simulated progress on the course. The file identifies openballern as the source and labels the indoor trainer session. Your actual sensor samples and ride clock replace any data from the GPX creator. The eight built-in worlds and stationary efforts stay **Virtual cycling** without map coordinates.
 

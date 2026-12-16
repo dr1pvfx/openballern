@@ -148,6 +148,7 @@ struct OnlinePane: View {
                     Text(identity.guest ? "Guest" : "Signed in").font(.system(size: 12)).foregroundStyle(Paint.dim)
                 }
                 Spacer(minLength: 0)
+                if !identity.guest { TrainingAppsButton(game: game).labelStyle(.iconOnly) }
                 Button(identity.guest ? "Leave" : "Sign out") { online.reset() }
                     .buttonStyle(Press(small: true))
             }

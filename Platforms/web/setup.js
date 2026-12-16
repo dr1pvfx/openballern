@@ -2,7 +2,7 @@ import { garage } from "./garage.js";
 import { shiftFields, shiftProfile, gradeTarget } from "./trainer.js";
 import { photoPack } from "./photos.js";
 import { connected, account, request, post } from "./account.js";
-import { readTrack, district, streetScene, saveArea, openArea } from "./routes.js";
+import { readTrack, routeVariant, district, streetScene, saveArea, openArea } from "./routes.js";
 import { recovery, storePlan, preference, remember } from "./library.js";
 import { clock, targetFor } from "./session.js";
 
@@ -36,23 +36,47 @@ export function setup(catalog, start, local) {
     get("photo-message").textContent=scene?.photos ? scene.photos.name+" · "+scene.photos.count+" tiles" : "";
     get("gpx-start").disabled=!scene?.anchor;
     get("roam").setAttribute("aria-pressed",!!scene?.world.roam);
-    tracks.value=scene?.world.id||"";
-    info.textContent=scene?.world.roam ? "Free roam · Steer with A / D or touch. Hold B to brake." :
+    tracks.value=(scene?.source||scene)?.world.id||"";
+    get("directions").hidden=!scene?.world.track;
+    get("reverse-route").checked=!!scene?.reverse;
+    get("return-route").checked=!!scene?.returning;
+    get("return-option").hidden=!!scene?.loop;
+    info.textContent=scene?.world.roam ? "Free roam · Steer with A / D, arrows, touch or gamepad. Brake with X, B or either trigger." :
       scene ? scene.world.name+" · "+(scene.length/1000).toFixed(2)+" km · "+scene.world.ascent+" m up" : "";
     [...get("worlds").children].forEach((el,i)=>el.setAttribute("aria-pressed",!extra && selected===i));
     mode.querySelector('[value=replay]').disabled=!!extra;
     if (extra && mode.value==="replay") {mode.value="free";preview();}
   }
-  async function addTrack(source,name,token) {
+  function direction() {
+    if (!extra?.world.track) return;
+    generation++;
+    use(routeVariant(extra.source||extra,get("reverse-route").checked,get("return-route").checked));
+  }
+  get("reverse-route").onchange=get("return-route").onchange=direction;
+  const premade=get("premade");
+  premade.onchange=async()=>{
+    if (!premade.value) return;
+    const token=++generation, name=premade.selectedOptions[0].textContent, file=premade.value;
+    premade.value="";
+    try {
+      const response=await fetch(file+".gpx");
+      if (!response.ok) throw Error();
+      const credit=file==="Hamburg" ? "" : "RSVE · Mapzen · Copernicus / EU-DEM";
+      await addTrack(await response.text(),name,token,credit,true);
+    } catch { if (token===generation) info.textContent="Unable to open the bundled route."; }
+  };
+  async function addTrack(source,name,token,credit="",preset=false) {
     const scene=await readTrack(source,name);
     if (token!==generation) return;
     if (!routes.has(scene.world.id)) {
-      if (routes.size>=4) throw Error("Reload before importing more than four tracks.");
+      if (!preset && [...routes.values()].filter(r=>!r.preset).length>=4) throw Error("Reload before importing more than four tracks.");
       tracks.add(new Option(scene.world.name,scene.world.id));
     }
+    scene.preset=preset;
+    scene.world.credit=credit;
     routes.set(scene.world.id,scene);
     tracks.hidden=false;
-    use(scene);
+    use(routeVariant(scene,false,true));
   }
   const activity=get("strava-route"),notice=get("import-message"),save=get("import-ride");
   const browse=get("browse-rides"),older=get("older-rides");
@@ -123,11 +147,13 @@ export function setup(catalog, start, local) {
   };
 
   function setPhotos(photos) {
-    const base=extra.base || extra;
+    const original=extra.source||extra;
+    const base=original.base || original;
     const credit=[base.world.credit,photos?.credit].filter(Boolean).join(" · ");
-    const scene=photos ? Object.assign(Object.create(base),{base,photos,world:{...base.world,credit}}) : base;
+    const scene=photos ? Object.assign(base.world.track ? {...base} : Object.create(base),
+      {base,photos,world:{...base.world,credit}}) : base;
     if (scene.world.track) routes.set(scene.world.id,scene);
-    use(scene);
+    use(scene.world.track ? routeVariant(scene,!!extra.reverse,!!extra.returning) : scene);
   }
   get("remove-photos").onclick=()=>{generation++;setPhotos(null);};
   for (const kind of ["pack","folder"]) {
@@ -157,14 +183,18 @@ export function setup(catalog, start, local) {
     if (!file) return;
     const token=++generation;
     try {
-      if (file.size>8*1024*1024) throw Error("Choose a GPX file up to 8 MiB.");
+      if (file.size>32*1024*1024) throw Error("Choose a GPX file up to 32 MiB.");
       await addTrack(await file.text(),file.name.replace(/\.gpx$/i,""),token);
     } catch (error) { info.textContent=error.message; }
   };
   tracks.add(new Option("Choose a route",""));
   tracks.onchange=async()=>{
     const id=tracks.value, token=++generation;
-    if (!id.startsWith("remote:")) { use(routes.get(id)); return; }
+    if (!id.startsWith("remote:")) {
+      const scene=routes.get(id);
+      use(scene && routeVariant(scene,false,true));
+      return;
+    }
     info.textContent="Loading Companion route…";
     try {
       const res=await request("/v1/companion/routes/"+id.slice(7),{headers:{"X-Rider-ID":owner}});
@@ -198,14 +228,19 @@ export function setup(catalog, start, local) {
     try {
       const res=await publicFile("atlas-classics/"+classic.value);
       if (!res.ok) throw Error();
-      await addTrack(await res.text(),classic.selectedOptions[0].textContent,token);
-      if (token===generation) extra.world.credit="© OpenStreetMap contributors · FOSSGIS · Mapzen";
+      await addTrack(await res.text(),classic.selectedOptions[0].textContent,token,"© OpenStreetMap contributors · FOSSGIS · Mapzen");
     } catch {atlasMessage.textContent="Unable to load this route.";}
+  };
+  get("city-start").onchange=e=>{
+    if (!e.target.value) return;
+    [get("lat").value,get("lon").value,get("bearing").value]=e.target.value.split(",");
+    e.target.value="";
   };
   get("gpx-start").onclick=()=>{
     if (!extra?.anchor) return;
-    get("lat").value=extra.anchor.lat;
-    get("lon").value=extra.anchor.lon;
+    const start=extra.startGPS||extra.anchor;
+    get("lat").value=start.lat;
+    get("lon").value=start.lon;
     get("bearing").value=(Math.atan2(extra.route[3],-extra.route[5])*180/Math.PI+360)%360;
   };
   get("download-area").onclick=async()=>{
@@ -468,7 +503,13 @@ export function setup(catalog, start, local) {
     const record=recovery();
     if (!record) return;
     const i=worlds.findIndex(w=>w.id===record.world);
-    const route=record.world==="roam" ? district() : extra?.world.id===record.world ? extra : routes.get(record.world);
+    let route=record.world==="roam" ? district() : extra?.world.id===record.world ? extra : routes.get(record.world);
+    if (!route) for (const scene of routes.values()) {
+      const variant=scene.ids.indexOf(record.world);
+      if (variant<0) continue;
+      route=routeVariant(scene,!!(variant&1),variant>=2);
+      break;
+    }
     if (i<0 && !route) {info.textContent="Reimport the matching GPX to resume.";return;}
     if (i>=0) select(i); else use(route);
     if (form.reportValidity()) start(i,{...record.config,extra:route,shifting:profile()},false,record);
@@ -549,6 +590,16 @@ export function setup(catalog, start, local) {
   };
   open.friend=async(reply,valid)=>{
     const token=++generation;
+    if (reply.gridX!=null) {
+      if (!valid()) return;
+      const scene=district();
+      scene.start={x:reply.gridX,z:reply.gridZ,angle:reply.roamBearing*Math.PI/180};
+      scene.invite=reply.room;
+      use(scene);
+      info.textContent="Friend’s grid position loaded. Start the ride, then use Ride together to join.";
+      open();
+      return;
+    }
     const scene=await streetScene(reply.roamLatitude,reply.roamLongitude,publicFile,reply.roamBearing);
     if (!valid() || token!==generation) return;
     scene.roomWorld=reply.world;

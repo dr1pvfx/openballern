@@ -1,7 +1,7 @@
 import { ShiftTrial } from "./trainer.js";
 import { buildModel, printSheet } from "./garage.js";
 import { cameras, load, readScene, renderer, sample } from "./scene.js";
-import { Ride, refreshWeather, clamp, clock, targetFor } from "./session.js";
+import { Ride, gamepadInput, refreshWeather, clamp, clock, targetFor } from "./session.js";
 import { Bike } from "./bike.js";
 import { fit, saveRide } from "./activity.js";
 import { connected } from "./account.js";
@@ -31,30 +31,93 @@ function update(id, value) {
   if (node.textContent !== text) node.textContent = text;
 }
 
+function courseMap(scene) {
+  const button=get("course-map-toggle"), map=get("course-map");
+  let project, last=-Infinity;
+  function fit() {
+    // At most 1,201 points, independent of the GPX sampling density.
+    const count=Math.min(scene.length,1200);
+    const points=Array.from({length:count+1},(_,i)=>{
+      const j=7*Math.round(i*scene.length/count);
+      return [scene.route[j],scene.route[j+2]];
+    });
+    const xs=points.map(p=>p[0]),zs=points.map(p=>p[1]);
+    const x=Math.min(...xs),z=Math.min(...zs),w=Math.max(...xs)-x,h=Math.max(...zs)-z;
+    const scale=Math.min(180/Math.max(1,w),110/Math.max(1,h));
+    project=(a,b)=>[100+(a-x-w/2)*scale,65+(b-z-h/2)*scale];
+    get("course-line").setAttribute("d","M"+points.map(p=>project(...p).join(" ")).join("L"));
+  }
+  button.onclick=()=>{
+    const hidden=map.toggleAttribute("hidden");
+    button.setAttribute("aria-pressed",String(!hidden));
+    last=-Infinity;
+  };
+  return position=>{
+    const now=performance.now();
+    if (map.hasAttribute("hidden") || now-last<150) return;
+    if (!project) fit();
+    last=now;
+    const i=7*Math.round(position);
+    const [x,z]=project(scene.route[i],scene.route[i+2]);
+    get("course-self").setAttribute("cx",x);
+    get("course-self").setAttribute("cy",z);
+    get("course-peers").setAttribute("d",(scene.markers||[]).map(p=>"M"+project(p.x,p.z).join(" ")+"h.1").join(""));
+  };
+}
+
 function elevation(scene) {
-  if (scene.cells) {
-    const trail=[];
+  get("course-map").setAttribute("hidden","");
+  get("course-map-toggle").setAttribute("aria-pressed","false");
+  get("course-map-toggle").onclick=null;
+  get("course-peers").setAttribute("d","");
+  if (scene.world.roam) {
+    const trail=[],map=get("streets-map");
+    let scale=1,lastDraw=-Infinity;
+    map.onclick=()=>{
+      scale=scale===1 ? 2 : scale===2 ? 4 : scale===4 ? .5 : 1;
+      map.setAttribute("viewBox",[-120*scale,-90*scale,240*scale,180*scale].join(" "));
+      lastDraw=-Infinity;
+    };
+    map.onkeydown=e=>{
+      if (e.key==="Enter" || e.key===" ") {
+        e.preventDefault();
+        e.stopPropagation();
+        map.onclick();
+      }
+    };
+    map.setAttribute("viewBox","-120 -90 240 180");
     return ()=>{
+      const now=performance.now();
+      if (now-lastDraw<100) return;
+      lastDraw=now;
       const [x,,z,dx,,dz]=scene.route;
       const last=trail.at(-1);
       if (!last || Math.hypot(last[0]-x,last[1]-z)>2) trail.push([x,z]);
       if (trail.length>240) trail.shift();
       const lines=[];
-      for (const cell of scene.cells.values()) {
+      if (!scene.cells) {
+        const rows=Math.ceil(1.5*scale)+1;
+        for (let i=-rows;i<=rows;i++) {
+          const u=80*(Math.round(x/80)+i)-x,v=80*(Math.round(z/80)+i)-z;
+          lines.push("M"+u+" "+(-90*scale)+"v"+(180*scale)+"M"+(-120*scale)+" "+v+"h"+(240*scale));
+        }
+      }
+      for (const cell of scene.cells?.values() || []) {
         const ox=cell.x-x,oz=cell.z-z;
         for (const [a,b,c,d] of cell.paths) {
-          if (Math.min(a,c)+ox>125 || Math.max(a,c)+ox< -125 || Math.min(b,d)+oz>95 || Math.max(b,d)+oz< -95) continue;
+          if (Math.min(a,c)+ox>125*scale || Math.max(a,c)+ox< -125*scale ||
+              Math.min(b,d)+oz>95*scale || Math.max(b,d)+oz< -95*scale) continue;
           lines.push("M"+(a+ox)+" "+(b+oz)+"L"+(c+ox)+" "+(d+oz));
         }
       }
       get("streets-lines").setAttribute("d",lines.join(""));
       get("trail").setAttribute("d","M"+trail.map(([a,b])=>(a-x)+" "+(b-z)).join("L"));
       get("map-peers").setAttribute("d",(scene.markers||[]).map(p=>"M"+(p.x-x)+" "+(p.z-z)+"h.1").join(""));
-      get("direction").setAttribute("transform","rotate("+Math.atan2(dx,-dz)*180/Math.PI+")");
+      get("direction").setAttribute("transform","rotate("+Math.atan2(dx,-dz)*180/Math.PI+") scale("+scale+")");
       update("credit",scene.photos ? [scene.base.world.credit,scene.photos.credit].join(" · ") : scene.world.credit);
     };
   }
-  const profile = get("profile");
+  const profile = get("profile"), showMap=courseMap(scene);
   const heights = Array.from({length: 301}, (_, i) => sample(scene.route, 7, scene.length * i / 300, 1));
   const min = Math.min(...heights);
   const scale = 38 / Math.max(1, Math.max(...heights) - min);
@@ -62,6 +125,7 @@ function elevation(scene) {
   profile.querySelector("path").setAttribute("d", "M0 48 " + heights.map((h,i) => "L"+i+" "+y(h)).join(" ") + " V48Z");
   const line = profile.querySelector("line"), dot = profile.querySelector("circle");
   return position => {
+    showMap(position);
     const x = 300 * position / scene.length;
     line.setAttribute("x1", x);
     line.setAttribute("x2", x);
@@ -279,7 +343,7 @@ async function start() {
     trial.reset();
     measuredShift=null;
     ride = new Ride(scene, physics, options);
-    if (scene.cells) profile=elevation(scene);
+    if (scene.world.roam) profile=elevation(scene);
     ride.bike = catalog.bikes[options.model].id;
     ride.color = options.jersey;
     effort.value = 200;
@@ -372,7 +436,7 @@ async function start() {
     update("distance", Math.floor(ride.world.roam ? ride.distance : ride.position));
     get("steering").hidden=!ride.world.roam;
     const drafting=ride.draft>.005 ? "Draft · "+Math.round(100*ride.draft)+"% less drag" : "";
-    update("draft",[draw.photoStatus,drafting].filter(Boolean).join(" · "));
+    update("draft",[draw.photoStatus,ride.banded && ride.pace>0 ? "Group pace" : drafting].filter(Boolean).join(" · "));
     get("parked").hidden=paused || ride.done || !ride.canAct;
     update("parked",ride.parked?.scooter ? "Kick scooter" : "Clip mirror");
     get("report").hidden=paused || ride.done || !ride.canReport;
@@ -384,6 +448,8 @@ async function start() {
     const toGate = Math.ceil(ride.world.sprintStart - ride.position);
     update("split", ride.world.roam ? scene.warning || (ride.obstructed ? "Turn toward the street" :
       (ride.distance/1000).toFixed(2)+" km · Heading "+((Math.round(ride.heading*180/Math.PI)%360+360)%360)+"°") :
+      scene.turnAt && ride.distance<scene.turnAt+5 ? (ride.distance>=scene.turnAt ? "Turning around" :
+        Math.ceil(scene.turnAt-ride.distance)+" m to turn") :
       ride.world.track ? Math.ceil(scene.length-ride.distance)+" m to finish" : ride.sprint !== null ? "Sprint · " + (ride.time - ride.sprint).toFixed(1) + " s"
       : toGate > 0 ? "Sprint in " + toGate + " m"
       : ride.best ? "Best sprint · " + ride.best.toFixed(2) + " s" : "Lap time · " + clock(ride.time - ride.lapStart));
@@ -444,6 +510,7 @@ async function start() {
       if (ride.control) bike.controller.update(value,ride,now);
     }
     if (options.weather && !paused && !ride.done) refreshWeather(ride);
+    if (ride.world.roam) drive();
     ride.pace=group.pace(now);
     const others=ride.traffic(group.nearby(ride,now));
     const ghost=ghostPose(ride);
@@ -484,19 +551,36 @@ async function start() {
     if (scene) animate(performance.now());
   }
   const openSetup = setup(catalog, begin, local);
-  const steering = {KeyA:"left", KeyD:"right", KeyB:"brake"};
-  function steer(id,down) {
-    if (!ride?.world.roam) return;
-    if (id==="brake") ride.brake=down;
-    else ride.steer=down ? (id==="left" ? -1 : 1) : 0;
+  const steering={KeyA:"left",ArrowLeft:"left",KeyD:"right",ArrowRight:"right",KeyB:"brake",KeyX:"brake"};
+  const held=new Map();
+  let centered=false;
+  function resetInput() {
+    held.clear();
+    centered=false;
+    if (ride) ride.steer=ride.brake=0;
   }
-  for (const id of Object.values(steering)) {
+  function drive() {
+    if (paused || ride.done || document.querySelector("dialog[open]")) {resetInput();return;}
+    let pad;
+    if (document.hasFocus()) {
+      try {pad=Array.from(navigator.getGamepads?.()||[]).find(p=>p?.connected && p.mapping==="standard");}
+      catch {} // Controller access can be disabled by the embedding page.
+    }
+    const input=gamepadInput(pad);
+    if (!pad) centered=false;
+    else if (!input.steer && !input.brake) centered=true;
+    const active=Array.from(held.values());
+    ride.steer=Number(active.includes("right"))-Number(active.includes("left")) || (centered ? input.steer : 0);
+    ride.brake=active.includes("brake") ? 1 : centered ? input.brake : 0;
+  }
+  for (const id of new Set(Object.values(steering))) {
     const button=get(id);
-    button.onpointerdown=e=>{button.setPointerCapture(e.pointerId);steer(id,true);};
-    button.onlostpointercapture=()=>steer(id,false);
+    button.onpointerdown=e=>{button.setPointerCapture(e.pointerId);held.set(e.pointerId,id);};
+    button.onlostpointercapture=e=>held.delete(e.pointerId);
   }
-  window.addEventListener("keyup",e=>{ if (steering[e.code]) steer(steering[e.code],false); });
-  window.addEventListener("blur",()=>{if (ride) ride.steer=ride.brake=0;});
+  window.addEventListener("keyup",e=>held.delete(e.code));
+  window.addEventListener("blur",resetInput);
+  window.addEventListener("gamepaddisconnected",resetInput);
   menu.onclick = () => {
     paused = true;
     if (ride) ride.interrupt();
@@ -525,7 +609,7 @@ async function start() {
     if (ride.done && ride.sensor) { menu.click(); return; }
     if (ride.done) { group.leave(); reset(); }
     paused = !paused;
-    if (paused) {ride.interrupt();checkpoint(ride);}
+    if (paused) {group.mute();ride.interrupt();checkpoint(ride);}
     resume();
   };
   get("restart").onclick = () => {
@@ -565,7 +649,14 @@ async function start() {
   window.addEventListener("keydown", event => {
     if (loading || !ride || document.querySelector("dialog[open]") || event.repeat || event.metaKey ||
         event.ctrlKey || event.altKey || hud.hidden) return;
-    if (steering[event.code]) steer(steering[event.code],true);
+    if (event.code==="KeyV") {
+      if (ride.world.roam) get("streets-map").onclick();
+      else get("course-map-toggle").click();
+    }
+    if (ride.world.roam && steering[event.code] && !(event.target===effort && event.code.startsWith("Arrow"))) {
+      event.preventDefault();
+      held.set(event.code,steering[event.code]);
+    }
     if (event.code === "KeyH") document.body.classList.toggle("quiet");
     if (event.code === "KeyW" || event.code === "KeyS") {
       if (!ride.replay && !ride.target) {
@@ -580,6 +671,7 @@ async function start() {
   canvas.onclick = () => document.body.classList.remove("quiet");
   document.addEventListener("visibilitychange", () => {
     if (document.hidden && ride) {
+      resetInput();
       release();
       ride.interrupt();
       if (ride.sensor) {paused = true;checkpoint(ride);}

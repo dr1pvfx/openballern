@@ -55,7 +55,7 @@ func (a *app) ride(w http.ResponseWriter, r *http.Request, s session) {
 	}
 	for k, values := range q {
 		switch k {
-		case "world", "room", "friends", "band", "demo":
+		case "world", "room", "friends", "band", "demo", "space":
 			if len(values) == 1 {
 				continue
 			}
@@ -71,6 +71,11 @@ func (a *app) ride(w http.ResponseWriter, r *http.Request, s session) {
 	validFlag := func(s string) bool { return s == "" || s == "0" || s == "1" }
 	if !roomPattern.MatchString(code) || !validFlag(q.Get("band")) || !validFlag(q.Get("demo")) || !validFlag(q.Get("friends")) {
 		fail(w, 400, "Invalid ride options")
+		return
+	}
+	space := q.Get("space")
+	if !validSpace(space, world, code, s.Guest) {
+		fail(w, 400, "Invalid free roam room")
 		return
 	}
 	key := roomKey{world, code}
@@ -97,7 +102,7 @@ func (a *app) ride(w http.ResponseWriter, r *http.Request, s session) {
 		// As with native clients, power source is self-reported.
 		protocol := r.Header.Get("Sec-WebSocket-Protocol")
 		demo := protocol == webRideProtocol+s.ID && q.Get("demo") == "1"
-		measured := protocol == measuredProtocol+s.ID && q.Get("demo") == "0" && laps[world] > 0
+		measured := protocol == measuredProtocol+s.ID && q.Get("demo") == "0"
 		if (!demo && !measured) || (laps[world] == 0 && len(world) != 36) || s.Guest {
 			fail(w, http.StatusForbidden, "Browser sessions require a signed-in ride on a built-in world or complete route fingerprint.")
 			return
@@ -113,7 +118,7 @@ func (a *app) ride(w http.ResponseWriter, r *http.Request, s session) {
 	// A hijacked connection lives independently of the HTTP request.
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	p := &peer{session: s, key: key, schedule: schedule, friends: friends, demo: q.Get("demo") == "1", band: q.Get("band") == "1", cancel: cancel,
+	p := &peer{session: s, space: space, roaming: space != "", key: key, schedule: schedule, friends: friends, demo: q.Get("demo") == "1", band: q.Get("band") == "1", cancel: cancel,
 		frames: make(chan []byte, 1), mapFrames: make(chan []byte, 1), notices: make(chan []byte, 4)}
 	submit := func(kind string, m message, ack chan bool) bool {
 		select {
@@ -164,7 +169,7 @@ func (a *app) ride(w http.ResponseWriter, r *http.Request, s session) {
 			return
 		}
 		var m message
-		if typ != websocket.MessageText || !budget.take(time.Now(), 24, 12) || json.Unmarshal(raw, &m) != nil || !m.valid() ||
+		if typ != websocket.MessageText || !budget.take(time.Now(), 24, 12) || json.Unmarshal(raw, &m) != nil || !m.valid() || !m.validPosition(space) ||
 			(m.Latitude != nil && (!trackWorld.MatchString(world) || (code == "" && !m.LiveMap))) || (m.RoamBearing != nil && !p.allowsRoamJoin()) {
 			c.Close(websocket.StatusPolicyViolation, "Invalid ride message or rate")
 			return

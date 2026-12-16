@@ -225,8 +225,19 @@ async function smoke(browser, url) {
   await page.click("#play");
   console.log("Gears, ERG, worlds, workouts, summary, CSV and replay passed.");
   await page.click("#menu");
+  for (const file of ["Hamburg","Nikolausfahrt","Hausrunde","Deichrundfahrt","Sonntagsrunde50","Sonntagsrunde100"]) {
+    const count=await page.locator("#tracks option").count();
+    await page.selectOption("#premade",file);
+    await page.waitForFunction(n=>document.querySelector("#tracks").options.length>n,count);
+  }
   await page.setInputFiles("#track-file",{name:"Hill.gpx",mimeType:"application/gpx+xml",
     buffer:Buffer.from('<gpx><trk><trkseg><trkpt lat="52" lon="9"><ele>8</ele></trkpt><trkpt lat="52.01" lon="9"><ele>38</ele></trkpt></trkseg></trk></gpx>')});
+  await page.getByText(/Hill · Out & back · 2.23 km/).waitFor();
+  await page.check("#reverse-route");
+  await page.getByText(/Hill · Reverse · Out & back/).waitFor();
+  await page.uncheck("#return-route");
+  await page.getByText(/Hill · Reverse · 1.11 km · 0 m up/).waitFor();
+  await page.uncheck("#reverse-route");
   await page.getByText(/Hill · 1.11 km/).waitFor();
   await page.click("#photos summary");
   // Exercise an actual mesh upload and JPEG sample, with no network access.
@@ -258,6 +269,11 @@ async function smoke(browser, url) {
   await page.waitForFunction(()=>document.getElementById("course").textContent==="Hill" &&
     Number(document.getElementById("distance").textContent)>2);
   assert.equal(await page.textContent("#grade"),"2.7");
+  await page.keyboard.press("v");
+  await page.waitForFunction(()=>document.querySelector("#course-line").getAttribute("d")?.includes("L"));
+  assert.equal(await page.isVisible("#course-map"),true);
+  await page.click("#course-map-toggle");
+  assert.equal(await page.isVisible("#course-map"),false);
   await page.waitForFunction(()=>document.querySelector("#draft").textContent.includes("3D map · 1 tile"));
   assert.equal(await page.textContent("#credit"),"Fixture");
   if (process.env.RIDE_TRACK_CAPTURE) await page.screenshot({path:process.env.RIDE_TRACK_CAPTURE});
@@ -271,6 +287,14 @@ async function smoke(browser, url) {
   await page.keyboard.down("b");
   await page.waitForFunction(()=>document.getElementById("speed").textContent==="0.0");
   await page.keyboard.up("b");
+  await page.keyboard.down("x");
+  await page.keyboard.down("ArrowRight");
+  const heading=await page.textContent("#split");
+  await page.waitForFunction(initial=>document.querySelector("#split").textContent!==initial,heading);
+  await page.keyboard.up("ArrowRight");
+  await page.keyboard.up("x");
+  await page.keyboard.press("v");
+  assert.equal(await page.getAttribute("#streets-map","viewBox"),"-240 -180 480 360");
   await page.click("#play");
   if (process.env.RIDE_ROAM_CAPTURE) await page.screenshot({path:process.env.RIDE_ROAM_CAPTURE});
   console.log("Workout storage, GPX, photo mesh, traffic and free roam controls passed.");
@@ -287,6 +311,10 @@ async function smoke(browser, url) {
     });
     await page.click("#menu");
     await page.click("#atlas summary");
+    await page.selectOption("#city-start",{label:"Berlin"});
+    assert.equal(await page.inputValue("#bearing"),"84");
+    assert.equal(await page.inputValue("#lat"),"52.516999");
+    await page.fill("#bearing","");
     await page.fill("#lat","-0.010986328");
     await page.fill("#lon","0.02196");
     await page.click("#streets");
