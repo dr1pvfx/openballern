@@ -56,6 +56,7 @@ final class BikeDevices: NSObject, ObservableObject {
     @Published private(set) var controlStatus = "Read only"
     var resetAcknowledged: Bool { controller.resetAcknowledged }
     var releasing: Bool { controller.state == .releasing }
+    var ergStatus: TrainerControl.ERGStatus { controller.ergStatus }
     var easyAcknowledged: Bool { controller.easyAcknowledged }
     var shiftStrength = 1.0
     var onGearResponse: ((Int) -> Void)?
@@ -321,7 +322,7 @@ final class BikeDevices: NSObject, ObservableObject {
 
     func setERG(watts: Int) {
         controller.set(.power(watts: watts), now: now)
-        updateControl()
+        updateControl(ergSample: .init(watts:self.watts, rpm:cadence, powerAt:powerAt, cadenceAt:cadenceAt))
     }
 
     func setSimulation(gradePercent: Double, gear: Int, shift: Bool = false) {
@@ -351,10 +352,10 @@ final class BikeDevices: NSObject, ObservableObject {
         updateControl()
     }
 
-    private func updateControl() {
+    private func updateControl(ergSample: TrainerControl.ERGSample? = nil) {
         let time = now
         let powerFresh = time - powerAt <= 4
-        if let command = controller.next(now: time, powerFresh: powerFresh) {
+        if let command = controller.next(now: time, powerFresh: powerFresh, ergSample: ergSample) {
             if let point = controlPoint, let p = point.service?.peripheral, p.state == .connected {
                 p.writeValue(command.packet, for: point, type: .withResponse)
             } else {
