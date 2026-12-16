@@ -180,6 +180,52 @@ final class DeviceTests: XCTestCase {
         XCTAssertEqual(c.next(now: 0.71, powerFresh: true), .set(.easy))
     }
 
+    func testMovingGradeCannotDemoteShiftWaitingForTrainer() {
+        var c = started()
+        c.set(.simulation(-300), now: 0.2, shift: true)
+        XCTAssertEqual(c.next(now: 0.2, powerFresh: true), .set(.simulation(-300)))
+        c.set(.simulation(-240), now: 0.22, shift: true)
+        c.set(.simulation(-235), now: 0.24) // Next frame, same gear on a rising road.
+        XCTAssertNil(c.next(now: 0.3, powerFresh: true))
+        XCTAssertNil(c.indication(Data([0x80, 5, 1])))
+        XCTAssertEqual(c.indication(Data([0x80, 17, 1]))?.shiftAt, 0.2)
+        XCTAssertEqual(c.next(now: 0.3, powerFresh: true), .set(.simulation(-235)))
+        let timing = c.indication(Data([0x80, 17, 1]))
+        XCTAssertEqual(timing?.shiftAt, 0.22)
+        XCTAssertEqual(timing?.sentAt, 0.3)
+        c.set(.simulation(-100), now: 0.31)
+        XCTAssertNil(c.next(now: 0.4, powerFresh: true))
+        XCTAssertEqual(c.next(now: 0.71, powerFresh: true), .set(.simulation(-185)))
+    }
+
+    func testDownshiftTracksNewGradeButDoesNotAccelerateAReversal() {
+        var c = started()
+        c.set(.simulation(-200), now: 0.2, shift: true)
+        XCTAssertEqual(c.next(now: 0.2, powerFresh: true), .set(.simulation(-200)))
+        c.indication(Data([0x80, 17, 1]))
+        c.set(.simulation(-250), now: 0.21, shift: true)
+        c.set(.simulation(-255), now: 0.23)
+        XCTAssertNil(c.next(now: 0.25, powerFresh: true))
+        XCTAssertEqual(c.next(now: 0.28, powerFresh: true), .set(.simulation(-255)))
+        c.indication(Data([0x80, 17, 1]))
+        c.set(.simulation(-260), now: 0.29, shift: true)
+        c.set(.simulation(-150), now: 0.30)
+        XCTAssertNil(c.next(now: 0.4, powerFresh: true))
+        XCTAssertEqual(c.next(now: 0.69, powerFresh: true), .set(.simulation(-205)))
+    }
+
+    func testSupersededShiftDoesNotAccelerateUnrelatedTerrain() {
+        var c = started()
+        c.set(.simulation(-300), now: 0.2, shift: true)
+        XCTAssertEqual(c.next(now: 0.2, powerFresh: true), .set(.simulation(-300)))
+        c.set(.simulation(-240), now: 0.22, shift: true)
+        c.set(.simulation(-300), now: 0.23, shift: true) // Back to the in-flight load.
+        c.indication(Data([0x80, 17, 1]))
+        c.set(.simulation(-150), now: 0.3)
+        XCTAssertNil(c.next(now: 0.3, powerFresh: true))
+        XCTAssertEqual(c.next(now: 0.61, powerFresh: true), .set(.simulation(-250)))
+    }
+
     func testAutomaticRecoveryAndImmediateUnload() {
         var c = loaded()
         XCTAssertNil(c.next(now: 0.75, powerFresh: true))

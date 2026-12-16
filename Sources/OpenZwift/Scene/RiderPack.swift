@@ -17,9 +17,8 @@ struct PackPose: Equatable {
     }
 
     func joints(world: RideWorld, meters: Float, time: Float = 0) -> [simd_float4x4] {
-        let r = world.sample(meters+gap)
+        let (r, bend) = world.riderTurn(at: meters + gap)
         let normal = normalize(cross(r.right,r.forward))
-        let bend = dot(world.sample(meters+gap+5).forward,r.right)/5
         let lean = min(0.23,max(-0.23,bend * speed * speed / 9.81))
         let bike = pose(r.point(lane), x:r.right, y:normal, z:-r.forward) * spin(-lean,south)
         return Array(repeating: matrix_identity_float4x4, count: 4)
