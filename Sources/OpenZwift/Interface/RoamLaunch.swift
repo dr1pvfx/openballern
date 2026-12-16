@@ -49,6 +49,7 @@ struct RoamLaunch: View {
     let route: RealTrack?
     @State private var draft = RoamDraft()
     @State private var consent = false
+    @State private var weather = RideWeatherSettings()
     @State private var fromRoute = false
 
     private var places: some View {
@@ -129,17 +130,21 @@ struct RoamLaunch: View {
                     .font(.system(size: 18, weight: .bold, design: .rounded))
                 RoamControlsGuide(controls: game.roamControls)
                 Divider()
-                Toggle(!consent && game.useRealWeather ? "Allow live scenery and weather" : "Allow live scenery", isOn: $consent)
-                    .toggleStyle(.switch).font(.system(size: 14, weight: .semibold))
-                if consent { RealWeatherToggle(game: game) }
-                Text("Free roam needs live scenery. Map providers and the game server receive nearby tile IDs. Live weather shares approximate virtual coordinates with Open-Meteo.")
-                    .foregroundStyle(Paint.dim).lineSpacing(1).fixedSize(horizontal: false, vertical: true)
+                Toggle("Allow online maps", isOn: $consent)
+                    .toggleStyle(.switch).font(.system(size: 14, weight: .semibold)).help(MapHelp.roam)
+                Text(MapHelp.roam).foregroundStyle(Paint.dim).fixedSize(horizontal: false, vertical: true)
+                WeatherPicker(settings: $weather)
                 HStack {
+                    #if os(macOS)
                     Text("Finish anytime with F").foregroundStyle(Paint.dim)
+                    #else
+                    Text("Finish anytime").foregroundStyle(Paint.dim)
+                    #endif
                     Spacer()
                     Button("Use free roam") {
                         guard consent, let start = draft.start else { return }
                         game.chooseRoam(start)
+                        if game.ride.roam != nil { game.weatherSettings = weather }
                     }.buttonStyle(Press(accent: true, small: true))
                         .disabled(!consent || draft.start == nil || !game.preview)
                 }
@@ -149,6 +154,7 @@ struct RoamLaunch: View {
         .onAppear {
             if let start = game.world.track?.roamStart { draft = RoamDraft(start) }
             consent = false
+            weather = game.weatherSettings
         }
     }
 }

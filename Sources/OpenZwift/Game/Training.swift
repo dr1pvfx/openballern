@@ -24,6 +24,7 @@ struct Rider: Identifiable, Codable, Equatable {
     var trafficEnabled: Bool? = nil
     var hornMuted: Bool? = nil
     var preferredWorld: RideWorld? = nil
+    var hasSeenFirstRide: Bool? = nil
 
     var valid: Bool {
         !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && name.count <= 30

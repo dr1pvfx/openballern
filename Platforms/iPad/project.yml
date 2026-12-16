@@ -20,7 +20,6 @@ targets:
           - Interface/Desktop*.swift
           - Interface/DesignPreview.swift
           - Interface/WorldPreview.swift
-          - Interface/PhotoMapSheet.swift
           - Scene/UltraRide.swift
           - Scene/UltraScenery.swift
       - path: .

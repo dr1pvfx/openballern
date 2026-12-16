@@ -14,6 +14,7 @@ final class RealScenery: ObservableObject {
     }
     private let source: RealScenerySource
     private var activeServer: URL?
+    private var activeOnline = false
     private var task: Task<Void,Never>?
     private var activeID: String?
     private var lastPosition: SceneryPoint?
@@ -34,11 +35,12 @@ final class RealScenery: ObservableObject {
     func update(track: RealTrack, distance: Double, online: Bool, roam: RoamPose? = nil,
                 server: OnlineServer = .defaultMaps) {
         guard distance.isFinite, online || !track.isRoaming else { stop(); return }
-        let host = online ? server.url : nil
-        if activeID != track.id || activeServer != host {
+        let host = server.url
+        if activeID != track.id || activeServer != host || activeOnline != online {
             stop()
             activeID = track.id
             activeServer = host
+            activeOnline = online
         }
         let current = min(track.length,max(0,distance))
         // Backtracking and tight turns must not page new tiles each time the
@@ -450,8 +452,15 @@ actor RealScenerySource {
             } else if let (base, atlas) = await library.atlas(id, style:style ?? .normal) {
                 enhancements[id] = base
                 atlases[id] = atlas
-            } else if online {
-                pending.append(id)
+            } else if !track.isRoaming, let saved = await offline.atlas(id, server: server) {
+                enhancements[id] = saved.tile
+                atlases[id] = saved
+            } else if online && (track.isRoaming || !OfflineMaps.included.contains(id)) {
+                if track.isRoaming {
+                    pending.append(id)
+                } else if await offline.data(id) == nil {
+                    pending.append(id)
+                }
             }
         }
         let streamed = await stream.nearby(pending, server:server)
@@ -471,7 +480,9 @@ actor RealScenerySource {
                 }
                 continue
             }
-            if tile == nil && online { tile = await community.approved(id, style: style, server: server) }
+            if tile == nil && pending.contains(id) {
+                tile = await community.approved(id, style: style, server: server)
+            }
             var measurements: SurveyDetails?
             if tile == nil {
                 tile = await library.bundled(id, style: style ?? .normal)

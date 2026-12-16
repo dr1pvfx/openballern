@@ -7,6 +7,8 @@ struct MapOverview: View {
     let style: RideMapLook?
     let refresh: Int
     var initialDistance: Double = 0
+    var previewWeather: RideWeather?
+    var localServer: OnlineServer = .defaultMaps
     var liveServer: OnlineServer?
 
     private struct Position: Hashable {
@@ -29,7 +31,7 @@ struct MapOverview: View {
             ZStack {
                 Paint.ink
                 if let snapshot {
-                    MapInspection(track: track, snapshot: snapshot, distance: renderedDistance, aerial: aerial)
+                    MapInspection(track: track, snapshot: snapshot, distance: renderedDistance, aerial: aerial, weather: previewWeather)
                         .allowsHitTesting(false)
                         .overlay(alignment: .topTrailing) {
                             Picker("Camera", selection: $aerial) {
@@ -60,10 +62,10 @@ struct MapOverview: View {
                         }
                         .help(snapshot.mapCredits.joined(separator: "\n"))
                 } else if !loading, liveServer != nil {
-                    Text("No live scenery here yet. Retrying…").foregroundStyle(Paint.dim)
+                    Text("Waiting for map coverage. Retrying…").foregroundStyle(Paint.dim)
                 } else if !loading {
                     Text(style == .realistic ? "No local survey here. Open Local 3D maps to import one." :
-                        "No offline scenery here yet. Download the map or import local tiles.")
+                        "Preload this route or allow streaming to see the map here.")
                         .foregroundStyle(Paint.dim).multilineTextAlignment(.center).padding(12)
                 }
                 if loading { ProgressView().controlSize(.small).padding(10).glass(10) }
@@ -85,7 +87,7 @@ struct MapOverview: View {
             while !Task.isCancelled {
                 revision &+= 1
                 let scene = await source.load(track: track, distance: distance, revision: revision,
-                                              online: liveServer != nil, look: style, server: liveServer ?? .defaultMaps)
+                                              online: liveServer != nil, look: style, server: liveServer ?? localServer)
                 guard !Task.isCancelled else { return }
                 snapshot = scene
                 renderedDistance = distance
@@ -110,6 +112,7 @@ private struct MapInspection: RideViewport {
     let snapshot: RealScenerySnapshot
     let distance: Double
     let aerial: Bool
+    let weather: RideWeather?
 
     func makeNSView(context: Context) -> RideSceneView {
         let view = RideSceneView(frame: .zero)
@@ -119,6 +122,7 @@ private struct MapInspection: RideViewport {
 
     func updateNSView(_ view: RideSceneView, context: Context) {
         view.aerialPreview = aerial
+        view.weather = weather
         guard view.scenery?.revision != snapshot.revision else { return }
         view.world = .real(track)
         view.scenery = snapshot

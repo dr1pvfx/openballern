@@ -9,6 +9,7 @@ struct RideWeather: Equatable, Sendable {
     let code: Int
     let daylight: Bool
     var interval: Double = 900
+    var manualHour: Int?
 
     var snow: Bool { (71...77).contains(code) || (85...86).contains(code) }
     /// Open-Meteo reports an accumulation over the sample interval.
@@ -184,5 +185,27 @@ extension Ride {
         // Only a limited equivalent change enters the gear and load ramp.
         // The route profile and recorded grade stay geographic.
         return slope + min(2.5, max(-2.5, offset))
+    }
+}
+
+/// Session choices only. Live requests are opt-in, independent of map streaming.
+struct RideWeatherSettings: Equatable {
+    enum Mode: String, CaseIterable { case off = "Off", live = "Live", manual = "Manual" }
+    var mode: Mode = .off
+    var windKPH = 10.0
+    var fromDegrees = 0.0
+    var rainMM = 0.0
+    var hour = 12.0
+
+    var manual: RideWeather? {
+        guard mode == .manual else { return nil }
+        let hour = min(23, max(0, hour))
+        let rain = min(12, max(0, rainMM))
+        return RideWeather(time: .distantPast, temperature: 15, pressure: 1013.25,
+                           precipitation: rain, clouds: min(100, rain * 20),
+                           wind: min(60, max(0, windKPH)) / 3.6,
+                           from: min(360, max(0, fromDegrees)),
+                           code: rain > 0 ? 61 : 0, daylight: (6..<19).contains(hour),
+                           interval: 3600, manualHour: Int(hour))
     }
 }

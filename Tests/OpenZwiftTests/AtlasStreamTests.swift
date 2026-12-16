@@ -81,6 +81,36 @@ final class AtlasStreamTests: XCTestCase {
             GeoPoint(latitude:-0.009,longitude:0.011,elevation:10)])
     }
 
+    func testPreloadedAtlasCoversBothDirectionsWithoutStreaming() async throws {
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let route = try track()
+        let bytes = try AtlasFixture.pack()
+        AtlasFixture.state.withLock { $0.tile = bytes }
+        let store = OfflineMaps(directory: directory, session: session(), pacing: .zero)
+        try await store.prepare(route, server: server)
+        let reopened = OfflineMaps(directory: directory, session: session(), pacing: .zero)
+        let reverse = try route.reversed()
+        let saved = await reopened.status(for: reverse, server: server)
+        XCTAssertTrue(saved.complete)
+        XCTAssertEqual(saved.bytes, bytes.count)
+        XCTAssertEqual(saved.downloaded, 1)
+        let other = await reopened.status(for: route, server: .defaultMaps)
+        XCTAssertFalse(other.complete)
+        try await reopened.prepare(reverse, server: server)
+        let source = RealScenerySource(library: MapLibrary(directory: directory),
+                                       community: CommunityMaps(session: session()), offline: reopened, stream: loader())
+        for online in [false, true] {
+            let frame = await source.load(track: reverse, distance: 0, revision: 1, online: online, server: server)
+            XCTAssertEqual(frame?.pendingAtlas, [])
+            XCTAssertEqual(frame?.partial, false)
+            XCTAssertTrue(frame?.mapCredits.contains("Canopy") == true)
+        }
+        XCTAssertEqual(AtlasFixture.state.withLock { $0.paths }, ["/v1/atlas-tiles/8192/8192"])
+        try await reopened.remove(reverse, server: server)
+        let removed = await reopened.status(for: route, server: server)
+        XCTAssertFalse(removed.complete)
+    }
+
     func testMissingThenPublishedAndOfflineIsolation() async throws {
         let library = MapLibrary(directory:directory)
         let source = RealScenerySource(library:library,community:CommunityMaps(session:session()),

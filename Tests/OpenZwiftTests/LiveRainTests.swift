@@ -157,6 +157,7 @@ final class LiveRainTests: XCTestCase {
         let game = Game(previewOnly:true)
         game.chooseWorld(.real(track))
         game.liveEarth = true
+        game.weatherSettings.mode = .live
         var ride = Ride(rider:Rider(),source:.demo,mode:.free,world:.real(track))
         ride.weather = conditions(0,code:61)
         game.showPreviewRide(ride)
@@ -165,16 +166,18 @@ final class LiveRainTests: XCTestCase {
         game.desktopActive = true
         XCTAssertNil(game.visiblePrecipitation)
         game.desktopActive = false
-        game.useRealWeather = false
+        game.weatherSettings.mode = .off
         XCTAssertTrue(game.liveEarth)
         XCTAssertNil(game.ride.weather)
         XCTAssertNil(game.visiblePrecipitation)
         XCTAssertEqual(game.ride.roadLoad(at:0).wetRolling,0)
-        game.useRealWeather = true
+        game.weatherSettings.mode = .live
         XCTAssertNil(game.visiblePrecipitation)
         game.showPreviewRide(ride)
         XCTAssertNotNil(game.visiblePrecipitation)
         game.liveEarth = false
+        XCTAssertNotNil(game.visiblePrecipitation)
+        game.weatherSettings.mode = .off
         XCTAssertNil(game.ride.weather)
         XCTAssertNil(game.visiblePrecipitation)
         XCTAssertEqual(game.ride.roadLoad(at:0).wetRolling,0)
