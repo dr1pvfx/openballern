@@ -178,7 +178,17 @@ function results(ride) {
   }
   get("csv").onclick = () => download("csv", "text/csv", ride.csv());
   get("fit").hidden = !ride.sensor || !ride.points.length;
-  get("fit").onclick = () => download("fit", "application/octet-stream", fit(ride));
+  const downloadFIT = () => download("fit", "application/octet-stream", fit(ride));
+  get("fit").onclick = downloadFIT;
+  get("strava-export").hidden = get("fit").hidden;
+  get("strava-fit").onclick = () => {
+    try {
+      downloadFIT();
+      document.querySelector("#strava-export a").click();
+    } catch {
+      update("saved", "Couldn’t prepare the FIT file for Strava.");
+    }
+  };
   get("save").hidden = get("fit").hidden || !connected || ride.saved;
   get("save").disabled = !!ride.saving;
   update("saved", ride.saved ? "Saved to Companion." : "");
