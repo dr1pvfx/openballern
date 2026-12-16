@@ -26,7 +26,7 @@ final class MappedVegetationTests: XCTestCase {
             GeoPoint(latitude:53.55,longitude:9.993,elevation:10),
             GeoPoint(latitude:53.556,longitude:9.993,elevation:10)])
         let land = RealSceneryTerrain(track:track,distance:0,at:center,tiles:[:],areas:items)
-        return RealSceneryDetails(rider:.zero,land:land)
+        return RealSceneryDetails(land:land)
     }
 
     private func vertices(_ items: [RealMapFeature], center: P = .zero) throws -> [WorldVertex] {

@@ -4,7 +4,6 @@ import simd
 /// Street-level detail is generated on the scenery actor. The index covers
 /// only nearby, drawn ways, including paths the GPX route does not follow.
 struct RealSceneryDetails {
-    let rider: SceneryPoint
     let land: RealSceneryTerrain
     var occupied: RoamSurface?
 
@@ -23,8 +22,7 @@ struct RealSceneryDetails {
     private var bins = [SIMD2<Int>:[Edge]]()
     private var lamps = [(SceneryPoint,SceneryPoint)]()
 
-    init(rider: SceneryPoint,land: RealSceneryTerrain) {
-        self.rider = rider
+    init(land: RealSceneryTerrain) {
         self.land = land
     }
 
@@ -103,7 +101,7 @@ struct RealSceneryDetails {
             let rails = item.category == "rail" || ["tram","light_rail"].contains(item.tags["subclass"] ?? "")
             let pier = item.category == "pier"
             guard bank || (item.layer == "transportation" && item.kind == 2 && (rails || pier)) else { return nil }
-            let d = length_squared(simd_clamp(rider,item.lo,item.hi)-rider)
+            let d = land.focus.nearest(item.lo,item.hi).squared
             return (d+(bank ? 0 : 225*225),item)
         }.sorted { $0.0 < $1.0 }
         for (_,item) in visible {
@@ -111,7 +109,7 @@ struct RealSceneryDetails {
             for line in item.paths where line.count > 1 {
                 for i in 0..<(bank ? line.count : line.count-1) {
                     let p = line[i], q = line[(i+1)%line.count]
-                    guard length_squared(simd_clamp(rider,simd_min(p,q),simd_max(p,q))-rider) < 225*225 else { continue }
+                    guard land.focus.nearest(simd_min(p,q),simd_max(p,q)).squared < 225*225 else { continue }
                     let span = length(q-p)
                     guard span > 0.1 else { continue }
                     let side = SceneryPoint(p.y-q.y,q.x-p.x)/span
@@ -121,7 +119,7 @@ struct RealSceneryDetails {
                     for k in 0..<steps {
                         if m.vertices.count >= limit { return }
                         let a = p+step*Double(k), b = a+step, mid = (a+b)*0.5
-                        guard length_squared(mid-rider) < 225*225 else { continue }
+                        guard land.focus.squared(mid) < 225*225 else { continue }
                         func strip(_ lo: Double,_ hi: Double,_ height: Double,_ color: UInt32) {
                             m.quad(land.point(a+side*lo,height),land.point(a+side*hi,height),
                                    land.point(b+side*hi,height),land.point(b+side*lo,height),color)
@@ -132,7 +130,7 @@ struct RealSceneryDetails {
                             strip(0,0.69,0.045,0xb6ab87)
                         } else if pier {
                             strip(-0.95,0.95,0.15,0x997857)
-                            guard length_squared(mid-rider) < 110*110 else { continue }
+                            guard land.focus.squared(mid) < 110*110 else { continue }
                             for s: Double in [-1,1] {
                                 let post = land.point(a+side*(s*0.91))
                                 m.tube(post,post+up*0.68,0.10,0x644d42,n:5)
@@ -171,7 +169,7 @@ struct RealSceneryDetails {
                 for (a,b) in zip(path,path.dropFirst()) {
                     let delta = b-a
                     guard length_squared(delta) > 0.01,
-                          length_squared(simd_clamp(rider,simd_min(a,b),simd_max(a,b))-rider) < 120*120 else { continue }
+                          land.focus.nearest(simd_min(a,b),simd_max(a,b)).squared < 120*120 else { continue }
                     let n = min(256,Int(ceil(length(delta)/3)))
                     for i in 0..<n {
                         if m.vertices.count >= limit { break }
@@ -198,7 +196,8 @@ struct RealSceneryDetails {
             return (p,side)
         }
         let lights = mapped.isEmpty ? lamps : mapped
-        for (p,side) in lights.sorted(by:{ length_squared($0.0-rider) < length_squared($1.0-rider) }) {
+        let ordered = lights.map { (land.focus.squared($0.0), $0) }.sorted { $0.0 < $1.0 }
+        for (_, (p,side)) in ordered {
             if used.count >= 38 || m.vertices.count >= limit { break }
             guard clear(p,0.25), !used.contains(where:{ length_squared($0-p)<16*16 }) else { continue }
             used.append(p)
@@ -212,7 +211,7 @@ struct RealSceneryDetails {
         for item in local where item.layer == "poi" && item.kind == 1 && !item.isMappedTree {
             if m.vertices.count >= limit { break }
             let p = item.lo
-            guard length_squared(p-rider) < 96*96, clear(p,0.16) else { continue }
+            guard land.focus.squared(p) < 96*96, clear(p,0.16) else { continue }
             let origin = land.point(p)
             let nearest = bins[key(p)]?.min { $0.clearance(p)<$1.clearance(p) }
             let x = nearest.map { length_squared($0.line) > 0.001 ? normalize(vector($0.line)) : east } ?? east
@@ -256,6 +255,7 @@ struct RealSceneryDetails {
     }
 
     private func signs(_ items: [RealMapFeature],into m: inout WorldMesh) {
+        let search = 120 + land.focus.radius
         var seen = Set<String>(), posts = [SceneryPoint]()
         var candidates = [(Double,SceneryPoint,SceneryPoint,String)]()
         for item in items where item.layer == "transportation_name" {
@@ -270,14 +270,14 @@ struct RealSceneryDetails {
                     let d = delta/span, side = SceneryPoint(d.y,-d.x)
                     // Bound work by the visible span even on an unusually
                     // long or malformed geometry crossing the tile.
-                    let along = dot(rider-line[i-1],d)
-                    let first = station + max(0,ceil((along-120-station)/96))*96
-                    for t in stride(from:first,to:min(span,along+120),by:96.0) {
+                    let along = dot(land.focus.middle-line[i-1],d)
+                    let first = station + max(0,ceil((along-search-station)/96))*96
+                    for t in stride(from:first,to:min(span,along+search),by:96.0) {
                         let p = line[i-1]+d*t
                         for sign: Double in [1,-1] {
                             let width = max(way.width/2+1.05,land.track.isRoaming ? 0 : 5.4)
                             let origin = p+side*(sign*width)
-                            let dist = length_squared(origin-rider)
+                            let dist = land.focus.squared(origin)
                             if dist < 110*110 && clear(origin,0.32) {
                                 candidates.append((dist,origin,d*sign,name))
                                 break

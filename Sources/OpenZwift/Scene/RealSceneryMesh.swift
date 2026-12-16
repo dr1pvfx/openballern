@@ -56,7 +56,7 @@ enum RealSceneryMesh {
         // Prioritise nearby streets above footpaths, then fill in paths while
         // there is room. Trim detail in dense cities, never the rider's GPX.
         func range(_ item: RealMapFeature) -> Double {
-            length_squared(simd_clamp(rider,item.lo,item.hi)-rider)
+            terrain.focus.nearest(item.lo,item.hi).squared
         }
         let streets = local.filter { $0.kind == 2 && ($0.layer == "transportation" || $0.layer == "waterway") }
             .compactMap { item -> (Double,RealMapFeature,Way)? in
@@ -66,7 +66,7 @@ enum RealSceneryMesh {
         var roads = [[SceneryPoint]]()
         let pavingLimit = mesh.vertices.count + (track.isRoaming ? 142_000 : 95_000)
         var markings = [Marking]()
-        var street = RealSceneryDetails(rider:rider,land:terrain)
+        var street = RealSceneryDetails(land:terrain)
         for (index,entry) in streets.enumerated() {
             guard !Task.isCancelled else { return nil }
             let (_,item,way) = entry
@@ -93,14 +93,14 @@ enum RealSceneryMesh {
         // street furniture out of buildings on both kinds of ride.
         var occupied = surface ?? RoamSurface(land:terrain)
         let buildings = local.filter { $0.layer == "building" && $0.kind == 3 }
-            .map { (range($0),$0) }.sorted { $0.0 < $1.0 }
+            .map { (terrain.focus.nearest($0.lo,$0.hi),$0) }.sorted { $0.0.squared < $1.0.squared }
         var count = 0, detail = 118_000
         var seen = Set<[SceneryPoint]>()
-        for (d,building) in buildings {
+        for (nearest,building) in buildings {
             guard !Task.isCancelled else { return nil }
             if mesh.vertices.count >= (track.isRoaming ? shadowStart+230_000 : 505_000) { break }
             guard let exterior = building.paths.first, seen.insert(exterior).inserted else { continue }
-            if extrude(building,near:sqrt(d),rider:rider,on:terrain,detail:&detail,into:&mesh,photos:photos) {
+            if extrude(building,near:sqrt(nearest.squared),rider:nearest.view,on:terrain,detail:&detail,into:&mesh,photos:photos) {
                 count += 1
                 occupied.addObstacle(building)
             }
@@ -207,7 +207,7 @@ enum RealSceneryMesh {
                         surface?.addDeck(e,next,heights:SIMD4(Double(a.y),Double(b.y),Double(c.y),Double(d.y)),
                                          water:water,bridge:bridge)
                     }
-                    let range = length_squared(next.0-street.rider)
+                    let range = land.focus.squared(next.0)
                     // Keep vegetation clear of mapped rivers as well as streets.
                     if range < 265*265 {
                         let start = (e.0+e.1)*0.5, end = (next.0+next.1)*0.5
