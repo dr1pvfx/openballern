@@ -369,7 +369,6 @@ final class MapStudioTests: XCTestCase {
         survey.chooseWorld(.real(city))
         survey.panel = .realLife
         survey.scenery.mapStyle = .realistic
-        let studio = MapStudio(track: track, online: game.online, premade: true, apply: { _ in }, style: .high)
         let personal = try RealTrack(name: "Berlin morning ride", coordinates: [
             GeoPoint(latitude: 52.516999, longitude: 13.386507, elevation: 35),
             GeoPoint(latitude: 52.51714, longitude: 13.3894, elevation: 35),
@@ -380,14 +379,13 @@ final class MapStudioTests: XCTestCase {
         imported.chooseRoute(personal)
         imported.panel = .realLife
         let offline = OfflineMapSheet(track: personal, store: OfflineMaps(directory: directory), preview: {})
-        let photo = PhotoMapSheet(track: track, store: PhotoMapLibrary(directory: directory), apply: { _ in })
+        let weather = ManualWeatherEditor(settings: .constant(RideWeatherSettings(mode: .manual)))
         for (name, panel, size) in [
             ("routes", AnyView(SetupPanel(game: game, devices: game.devices)), CGSize(width: 828, height: 610)),
             ("survey", AnyView(SetupPanel(game: survey, devices: survey.devices)), CGSize(width: 828, height: 610)),
             ("imports", AnyView(SetupPanel(game: imported, devices: imported.devices)), CGSize(width: 828, height: 610)),
             ("offline", AnyView(offline), CGSize(width: 528, height: 427)),
-            ("studio", AnyView(studio), CGSize(width: 635, height: 553)),
-            ("photo", AnyView(photo), CGSize(width: 615, height: 515))
+            ("weather", AnyView(weather), CGSize(width: 350, height: 430))
         ] {
             let rect = NSRect(origin: .zero, size: size)
             let window = NSWindow(contentRect: rect, styleMask: [.borderless], backing: .buffered, defer: false)
