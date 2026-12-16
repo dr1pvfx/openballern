@@ -1,6 +1,7 @@
 // Run only against a disposable loopback server with a staged Website/ride.
 // Creates two synthetic accounts and a private workout. Never use live data.
 const { chromium } = require("playwright");
+const simulation = require("./ride-smoke-fixture.cjs");
 const { randomBytes, randomUUID } = require("node:crypto");
 const assert = require("node:assert/strict");
 const target = new URL(process.argv[2]);
@@ -33,6 +34,7 @@ async function post(page, path, data) {
 
 async function rider(browser, name) {
   const page = await browser.newPage({reducedMotion:"reduce"});
+  await simulation.install(page);
   page.setDefaultTimeout(9000);
   page.on("pageerror", error => errors.push(error.message));
   page.on("console", msg => { if (msg.type() === "error") errors.push(msg.text()); });
@@ -53,8 +55,7 @@ async function rider(browser, name) {
   await page.locator("#setup").waitFor();
   assert.match(await page.textContent("#sync"), /saved workouts/);
   assert.equal(await page.isVisible("main"),false);
-  assert.ok(await page.isDisabled("#start"));
-  await page.check("#simulate");
+  assert.equal(await page.locator("#simulate, #demo-choice").count(), 0);
   await page.click("#start");
   await page.locator("main section").waitFor();
   return page;
@@ -132,6 +133,8 @@ async function pairClick(page) {
 }
 
 async function bikeRide(page) {
+  // Use the unmodified client for all measured rides.
+  await simulation.remove(page);
   // Synthetic notification source. Deliberately exposes no write characteristic.
   await page.addInitScript(simulatedBluetooth);
   await page.reload();
@@ -222,6 +225,8 @@ async function bikeRide(page) {
     };
   });
   await page.click("#meter");
+  await page.locator("#settings").evaluate(form => form.requestSubmit());
+  assert.ok(await page.isVisible("#setup"), "Power without cadence cannot start a ride");
   await page.click("#cadence");
   await page.getByText("204 W · 80 rpm").waitFor();
   await page.click("#start");
@@ -364,7 +369,6 @@ async function check(browser) {
     await a.addInitScript(simulatedBluetooth);
     await a.reload();
     await a.click("#welcome-login");
-    await a.check("#simulate");
     await pairClick(a);
     await a.check("#click-talk");
   } else {

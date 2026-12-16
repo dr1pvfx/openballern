@@ -1,5 +1,6 @@
 // Run through scripts/heavy after scripts/ride-lab.sh, with Playwright available.
 const assert = require("node:assert/strict");
+const simulation = require("./ride-smoke-fixture.cjs");
 const { spawn } = require("node:child_process");
 const { once } = require("node:events");
 const { createInterface } = require("node:readline");
@@ -55,13 +56,33 @@ async function smoke(browser, url) {
   assert.equal(await page.isVisible("main"), false);
   await page.click("#offline");
   await page.locator("#setup").waitFor();
-  assert.equal(await page.isChecked("#simulate"), false);
+  assert.equal(await page.locator("#simulate, #demo-choice").count(), 0);
+  assert.doesNotMatch(await page.innerText("#setup"), /demo|simulated power/i);
   assert.ok(await page.isDisabled("#start"));
   assert.equal(await page.locator("#worlds button").count(), 8);
   assert.equal(await page.evaluate(()=>performance.getEntriesByType("resource").some(r=>
     /\/(?:world-|road-|bike-|rider\.gz|v1\/)/.test(new URL(r.name).pathname))),false);
-  await page.check("#simulate");
-  assert.equal(await page.textContent("#start"), "Start demo ride");
+  // Check the shipped client before substituting the test power source.
+  for (const mode of ["free", "0"]) {
+    await page.selectOption("#plan", mode);
+    assert.ok(await page.isDisabled("#start"));
+    await page.locator("#settings").evaluate(form => form.requestSubmit());
+    assert.ok(await page.isVisible("#setup"));
+    assert.equal(await page.isVisible("main"), false);
+  }
+  await page.selectOption("#plan", "replay");
+  await page.click("#start");
+  await page.locator("#mode").filter({hasText:"One-lap replay"}).waitFor();
+  assert.equal(await page.isVisible("#power"), false);
+  await page.click("#menu");
+  await page.selectOption("#plan", "free");
+  assert.ok(await page.isDisabled("#start"));
+  console.log("Unpaired rides blocked, recorded lap available without hardware.");
+
+  await simulation.install(page);
+  await page.reload();
+  await page.click("#offline");
+  await page.locator("#setup").waitFor();
   await page.click("#start");
   await page.waitForFunction(() => !document.querySelector("main").hidden ||
     document.querySelector("[role=status]").textContent.startsWith("Could not"));
@@ -302,7 +323,7 @@ async function smoke(browser, url) {
   await page.click("#again");
   await page.selectOption("#plan", "replay");
   await page.click("#start");
-  await page.waitForFunction(() => document.getElementById("mode").textContent === "Demo replay");
+  await page.waitForFunction(() => document.getElementById("mode").textContent === "One-lap replay");
   assert.equal(await page.isVisible("#power"), false);
   await page.click("#play");
   console.log("Gears, ERG, worlds, workouts, summary, CSV and replay passed.");
