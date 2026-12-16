@@ -41,17 +41,22 @@ async function rider(browser, name) {
   const password = randomBytes(18).toString("hex");
   await post(page, "register", {username, name, email, password});
   await page.goto(desktop && name !== "Plum" ? await launch() : url);
-  await page.locator("main section").waitFor();
+  await page.click("#welcome-login");
   if (desktop && name !== "Plum") {
     assert.equal(new URL(page.url()).hash,"");
-    await page.click("#online");
     await page.fill("[name=identity]",email);
     await page.fill("[name=password]",password);
     await page.click("#signin .primary");
-    await page.locator("#join button").waitFor();
-    await page.click("#close-group");
+    await page.locator("#setup").waitFor();
     assert.equal((await page.context().cookies(page.url())).filter(c=>c.name.includes("launcher")).length,0);
   }
+  await page.locator("#setup").waitFor();
+  assert.match(await page.textContent("#sync"), /saved workouts/);
+  assert.equal(await page.isVisible("main"),false);
+  assert.ok(await page.isDisabled("#start"));
+  await page.check("#simulate");
+  await page.click("#start");
+  await page.locator("main section").waitFor();
   return page;
 }
 
@@ -130,7 +135,10 @@ async function bikeRide(page) {
   // Synthetic notification source. Deliberately exposes no write characteristic.
   await page.addInitScript(simulatedBluetooth);
   await page.reload();
-  await page.click("#menu");
+  await page.click("#welcome-login");
+  await page.locator("#setup").waitFor();
+  assert.equal(await page.inputValue("#ftp"),"275");
+  assert.ok(await page.isDisabled("#start"));
   await pairClick(page);
   await page.click("#bike");
   await page.getByText("191 W · 86 rpm").waitFor();
@@ -150,7 +158,10 @@ async function bikeRide(page) {
   await page.click("#menu");
   await page.locator("#recover").waitFor();
   await page.reload();
-  await page.click("#menu");
+  await page.click("#welcome-login");
+  await page.locator("#setup").waitFor();
+  assert.equal(await page.inputValue("#ftp"),"275");
+  assert.ok(await page.isDisabled("#start"));
   await page.click("#bike");
   await page.getByText("191 W · 86 rpm").waitFor();
   await page.click("#recover");
@@ -352,11 +363,12 @@ async function check(browser) {
   if (media) {
     await a.addInitScript(simulatedBluetooth);
     await a.reload();
-  }
-  await a.click("#menu");
-  if (media) {
+    await a.click("#welcome-login");
+    await a.check("#simulate");
     await pairClick(a);
     await a.check("#click-talk");
+  } else {
+    await a.click("#menu");
   }
   await a.click("#atlas summary");
   await a.fill("#lat","-0.010986328");
@@ -365,6 +377,10 @@ async function check(browser) {
   await a.getByText(/Ready · Nearby/).waitFor();
   await a.click("#start");
   await a.getByText("Atlas streets",{exact:true}).waitFor();
+  // After reloading for the synthetic controller this is the first ride.
+  if (media) {
+    await a.locator("#play").filter({hasText:"Play"}).click();
+  }
   await a.click("#online");
   await a.fill("#code",code);
   assert.equal(await a.locator("#join").evaluate(el=>el.checkValidity()),false);
@@ -563,9 +579,12 @@ async function check(browser) {
     await a.waitForFunction(() => document.getElementById("online").textContent === "3 in ride");
     await b.click("#online");
     await b.click("#logout");
-    await b.locator("main section").waitFor();
-    await b.click("#online");
+    await b.click("#welcome-login");
     await b.locator("#signin").waitFor();
+    await b.keyboard.press("Escape");
+    await b.click("#offline");
+    await b.locator("#setup").waitFor();
+    assert.equal(await b.isVisible("main"), false);
     await web.close();
   } else {
     await post(b,"logout",{});

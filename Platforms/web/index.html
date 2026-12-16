@@ -10,7 +10,7 @@
 </head>
 <body>
   <canvas aria-label="Animated 3D ride"></canvas>
-  <header>
+  <header hidden>
     <div class="brand"><img alt="" src="mark.svg">openballern</div>
     <button id="online" hidden>Ride together</button>
     <button id="menu" class="course" disabled title="Ride setup (M)">
@@ -104,6 +104,42 @@
     <button id="video" aria-pressed="false">Camera</button>
     <button id="media-off">Leave media</button>
   </div>
+  <dialog id="welcome" aria-labelledby="welcome-title">
+    <div class="welcome-art">
+      <svg viewBox="0 0 560 186" aria-hidden="true" focusable="false">
+        <defs>
+          <linearGradient id="sky" x2="0" y2="1">
+            <stop stop-color="#378dd1"/><stop offset=".74" stop-color="#ffdfaa"/>
+          </linearGradient>
+          <g id="fir"><path fill="#123d49" d="M0 0l-11 28h5l-10 18h32L6 28h5z"/><path fill="#226259" d="M0 0v46h16L6 28h5z"/></g>
+        </defs>
+        <path fill="url(#sky)" d="M0 0h560v186H0z"/>
+        <circle cx="406" cy="65" r="36" fill="#fff2b7"/>
+        <path fill="#6283aa" d="M0 81l77-35 77 50 58-26 44 14 69-49 57 57 124-44 54 28v91H0z"/>
+        <path fill="#416487" d="M325 35l-18 50 27-9 24 24 24-8zm-248 11L7 97l93-11z"/>
+        <path fill="#fff6e8" d="M278 68l47-33 33 33-27-13-6 10-10-10-12 11 1-8z"/>
+        <path fill="#317373" d="M0 45l95 49 23-5 126 36 123-25 16 8 96-36 81-43v131H0z"/>
+        <path fill="#619342" d="M0 91l146 18 98 18 123-8 193-34v101H0z"/>
+        <path fill="#a5be4e" d="M0 100l220 32 65-1-144 55H0zm560 4L298 131l102 55h160z"/>
+        <path fill="#fbe8c5" d="M304 117l-41 8 50 8-164 53h239l-46-38-66-22z"/>
+        <path fill="#465266" d="M304 117l-38 8 51 9-153 52h209l-37-37-64-23z"/>
+        <path fill="#fff3d4" d="M285 129l14 2 4 2-17-3zm43 13-7-4 3-1 7 4zm-10 10-15 6h-8l17-6zm-50 17h15l-30 17h-27z"/>
+        <use href="#fir" transform="translate(90 56) scale(1.7)"/><use href="#fir" transform="translate(142 88)"/>
+        <use href="#fir" transform="translate(182 101) scale(.6)"/><use href="#fir" transform="translate(422 79) scale(1.1)"/>
+        <use href="#fir" transform="translate(461 47) scale(1.8)"/><use href="#fir" transform="translate(523 10) scale(3.2)"/>
+        <use href="#fir" transform="translate(22 3) scale(3.5)"/>
+      </svg>
+      <div class="brand"><img alt="" src="mark.svg">openballern</div>
+    </div>
+    <div class="welcome-body">
+      <h1 id="welcome-title">Ready to ride?</h1>
+      <div id="welcome-info">Sign in to load your Companion profile, bike and workouts. You can join friends once you start riding.</div>
+      <button id="welcome-login" class="primary">Sign in</button>
+      <button id="offline">Continue offline</button>
+      <output id="welcome-error" role="alert"></output>
+      <a href="https://ballern.finn.wtf/signup" target="_blank" rel="noopener noreferrer">Create an account</a>
+    </div>
+  </dialog>
   <dialog id="signin" aria-labelledby="signin-title">
     <form>
       <div class="row"><h1 id="signin-title">Sign in to Companion</h1><button type="button">Cancel</button></div>
@@ -173,6 +209,31 @@
   <dialog id="setup" aria-labelledby="setup-title">
     <form id="settings">
       <div class="row"><h1 id="setup-title">Ride setup</h1><button type="button" id="cancel">Back</button></div>
+      <div id="power-choice">
+        <small>Power source</small>
+        <div id="bike-tools" hidden>
+          <button type="button" id="bike">Connect bike</button>
+          <button type="button" id="meter">Connect power meter</button>
+          <button type="button" id="cadence" hidden>Pair cadence</button>
+          <button type="button" id="heart" hidden>Pair heart rate</button>
+          <span id="reading" aria-live="polite"></span>
+          <details>
+            <summary>Click controller</summary>
+            <label>Controller<select id="click-mode">
+              <option value="auto">Click v1 or right pod</option>
+              <option value="left">Click v2 pair via left pod</option>
+            </select></label>
+            <button type="button" id="click-connect">Connect Click</button>
+            <output id="click-status" aria-live="polite"></output>
+            <label><input id="click-steer" type="checkbox" checked> Steer with v2 arrows in free roam</label>
+            <label><input id="click-talk" type="checkbox" autocomplete="off"> Enable push-to-talk after joining voice</label>
+            <div class="note">Wake the controller and pair it directly. Shift with + and − (B on a single right pod). Hold both v1 buttons or v2 A to talk. Keep this window focused.</div>
+          </details>
+        </div>
+        <div id="no-bluetooth" class="note">Bluetooth pairing needs a compatible browser. You can still try a demo.</div>
+        <label class="check" id="demo-choice"><input type="checkbox" id="simulate" autocomplete="off"> Use simulated power for a demo</label>
+      </div>
+      <div id="sync" role="alert"></div>
       <div class="row"><small>Worlds</small><button type="button" hidden id="companion">Use companion setup</button></div>
       <div id="worlds"></div>
       <div class="pair routes">
@@ -235,7 +296,6 @@
       </details>
       <label id="weather-choice" class="check" hidden><input type="checkbox" id="weather"> Live weather · Send approximate virtual coordinates to Open-Meteo during this ride</label>
       <div id="route-info" class="note"></div>
-      <div id="sync" role="alert"></div>
       <div class="pair">
         <label>FTP · W<input type="number" id="ftp" min="40" max="600" value="220" required></label>
         <label>Weight · kg<input type="number" id="weight" min="25" max="250" step="0.1" value="75" required></label>
@@ -369,25 +429,6 @@
       </div>
       <svg id="chart" viewBox="0 0 480 54" preserveAspectRatio="none" hidden aria-label="Workout targets"></svg>
       <div id="preview"></div>
-      <div id="bike-tools" hidden>
-        <details>
-          <summary>Click controller</summary>
-          <label>Controller<select id="click-mode">
-            <option value="auto">Click v1 or right pod</option>
-            <option value="left">Click v2 pair via left pod</option>
-          </select></label>
-          <button type="button" id="click-connect">Connect Click</button>
-          <output id="click-status" aria-live="polite"></output>
-          <label><input id="click-steer" type="checkbox" checked> Steer with v2 arrows in free roam</label>
-          <label><input id="click-talk" type="checkbox" autocomplete="off"> Enable push-to-talk after joining voice</label>
-          <div class="note">Wake the controller and pair it directly. Shift with + and − (B on a single right pod). Hold both v1 buttons or v2 A to talk. Keep this window focused.</div>
-        </details>
-        <button type="button" id="bike">Connect bike</button>
-        <button type="button" id="meter">Connect power meter</button>
-        <button type="button" id="cadence" hidden>Pair cadence</button>
-        <button type="button" id="heart" hidden>Pair heart rate</button>
-        <span id="reading" aria-live="polite"></span>
-      </div>
       <details id="tuning" hidden>
         <summary>Trainer shifting</summary>
         <div class="note">Personalize resistance for this session. Changes take effect on a new ride after you enable trainer control. Gear 1 always unloads.</div>
@@ -406,8 +447,8 @@
         <output id="shift-preview"></output>
         <button type="button" id="reset-shifting">Restore standard shifting</button>
       </details>
-      <div id="notice">Simulated power. No trainer control or FTP updates.</div>
-      <button class="primary" id="start">Start new ride</button>
+      <div id="notice">Connect a bike or power meter, or choose a demo above.</div>
+      <button class="primary" id="start" disabled>Start ride</button>
     </form>
   </dialog>
   <dialog id="summary" aria-labelledby="summary-title">
@@ -429,7 +470,7 @@
       <button id="again" class="primary">New ride</button>
     </div>
   </dialog>
-  <p role="status">Loading Azure Coast…</p>
+  <p role="status">Loading ride setup…</p>
   <noscript>Enable JavaScript to run the WebGL ride.</noscript>
 </body>
 </html>
