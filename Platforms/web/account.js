@@ -23,12 +23,23 @@ export function request(path, options = {}) {
     credentials: desktop || options.credentials==="omit" ? "omit" : "same-origin" });
 }
 
+// Only an explicit sign-in in this tab enables live rides. A Companion
+// cookie alone must never turn an offline start into a network request.
+export let signedIn = null;
+function selectAccount(user) {
+  signedIn = user;
+  document.getElementById("public-ride").hidden = !user;
+  return user;
+}
+
 export async function account(prompt = true, signal = AbortSignal.timeout(10000)) {
   if (!connected) return null;
   const response = await request("/v1/session", {signal});
   if (!response.ok) throw Error("Could not check the account.");
   const user = await response.json();
-  if (user.id && !user.guest) return user;
+  if (signal.aborted) return null;
+  if (user.id && !user.guest) return selectAccount(user);
+  selectAccount(null);
   if (!prompt) return null;
 
   const dialog = document.getElementById("signin");
@@ -59,7 +70,7 @@ export async function account(prompt = true, signal = AbortSignal.timeout(10000)
   };
   dialog.oncancel = event => { if (submit.disabled) event.preventDefault(); };
   return new Promise(resolve => {
-    dialog.onclose = () => { form.reset(); resolve(result); };
+    dialog.onclose = () => { form.reset(); resolve(selectAccount(result)); };
     dialog.showModal();
   });
 }
