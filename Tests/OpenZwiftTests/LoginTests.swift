@@ -116,10 +116,14 @@ final class LoginTests: XCTestCase {
         XCTAssertFalse(login.connected(rider: UUID()))
         let token = try await login.token(rider: rider)
         XCTAssertEqual(token, "a1")
+        XCTAssertNil(try login.autoUploadID(rider: rider))
+        try login.setAutoUpload(true, rider: rider)
+        let consent = try XCTUnwrap(login.autoUploadID(rider: rider))
         let updated = try await login.token(rider: rider, refresh: true)
         XCTAssertEqual(updated, "a2")
         _ = try await login.token(rider: rider, refresh: true)
         XCTAssertEqual(forms.count, 3)
+        XCTAssertEqual(try login.autoUploadID(rider: rider), consent)
         XCTAssertTrue(forms[0].contains("code=test-code"))
         XCTAssertTrue(forms[0].contains("client_secret=test%2B%26%3D"))
         XCTAssertTrue(forms[1].contains("refresh_token=r1"))
@@ -133,6 +137,7 @@ final class LoginTests: XCTestCase {
         await browser?.value
         let read = try await login.token(rider: rider, refresh: true, requiring: .read)
         XCTAssertEqual(read, "a5")
+        XCTAssertNil(try login.autoUploadID(rider: rider))
         XCTAssertEqual(try login.access(rider: rider), [.read, .write])
         try login.forget(rider: rider)
         expectedScope = "activity:read_all"
@@ -143,6 +148,7 @@ final class LoginTests: XCTestCase {
             _ = try await login.token(rider: rider)
             XCTFail("Reading private rides must not grant upload permission")
         } catch StravaLoginError.scope {}
+        XCTAssertThrowsError(try login.setAutoUpload(true, rider: rider))
         try login.forget(rider: rider)
         XCTAssertFalse(login.connected(rider: rider))
     }
