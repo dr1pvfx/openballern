@@ -55,7 +55,6 @@ uniform vec3 origin, eye, offset;
 uniform vec2 lens, wheel;
 out vec3 local, lightingNormal, color;
 out vec3 torso;
-flat out int street;
 flat out int joint;
 void main() {
   // Camera-relative volume of falling rain and snow. Offset the field
@@ -71,17 +70,17 @@ void main() {
     vec3 v=camera*(transpose(road)*p-eye);
     gl_Position=vec4(v.xy*lens,-v.z-.1,-v.z);
     joint=-2; local=p; lightingNormal=vec3(0.,1.,0.); color=vec3(.85,.92,1.);
-    street=0; torso=vec3(0.);
+    torso=vec3(0.);
     return;
   }
   joint = int(normal.w);
   vec3 p = position;
-  street = int(round(tint.a*255.));
+  int street = int(round(tint.a*255.));
   torso = position;
   vec3 n = normal.xyz;
   color = tint.bgr;
   if (joint >= 4) {
-    if (int(round(tint.a*255.)) == 1) color = jersey;
+    if (street == 1) color = jersey;
     else if (peer && street>=160 && street<207 && palette[street-160].a>.5) color=palette[street-160].rgb;
     else if (peer && palette[47].a>.5 && distance(color,peerPaint)<.001) color=palette[47].rgb;
     else if (!peer && distance(color,stock)<.001) color = enamel;
