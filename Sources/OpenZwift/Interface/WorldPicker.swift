@@ -97,7 +97,15 @@ struct OnlineButton: View {
     @ObservedObject var online: Multiplayer
     var body: some View {
         Button { game.open(.online) } label: {
-            Label(online.enabled ? (online.inScheduledRide ? "Group ride" : online.room.isEmpty ? "Online" : "In room") : "Multiplayer", systemImage: "network")
+            VStack(alignment: .leading, spacing: 2) {
+                Label(online.enabled ? (online.inScheduledRide ? "Group ride" : online.room.isEmpty ? "Online" : "In room") : "Multiplayer", systemImage: "network")
+                if let account = online.identity, !account.guest {
+                    Label(account.name, systemImage: "checkmark.circle.fill")
+                        .font(.system(size: 11, weight: .medium)).foregroundStyle(Paint.mint)
+                        .frame(maxWidth: 112, alignment: .leading)
+                        .accessibilityLabel("Signed in as \(account.name)")
+                }
+            }
                 .lineLimit(1).font(.system(size: 14, weight: .bold))
                 .foregroundStyle(online.enabled ? Paint.mint : .white)
                 .padding(.horizontal, 6).frame(height: 44).contentShape(Rectangle())

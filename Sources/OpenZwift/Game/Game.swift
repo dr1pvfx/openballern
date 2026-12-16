@@ -233,6 +233,7 @@ final class Game: ObservableObject {
     private(set) var library: Library
     private(set) var ride: Ride
     var trainingPlans: [Workout] { library.workouts + Workout.presets }
+    @Published private(set) var choosingRider = false
     @Published var panel: Panel? {
         didSet {
             guard panel != oldValue else { return }
@@ -301,7 +302,7 @@ final class Game: ObservableObject {
         self.allowsDemoRides = allowsDemoRides
         let input: RideInput = allowsDemoRides ? .demo : .bluetooth
         source = input
-        online = previewOnly ? (previewOnline ?? Multiplayer()) : Multiplayer()
+        online = previewOnly ? (previewOnline ?? Multiplayer()) : Multiplayer(logins: LoginKeychain(defaults: .standard))
         coach = Trainer(speechAllowed: !previewOnly)
         alerts = RideAlerts(defaults: previewOnly ? nil : .standard)
         #if os(macOS)
@@ -319,11 +320,13 @@ final class Game: ObservableObject {
         world = course
         ride = Ride(rider: library.rider, source: input, mode: .free, world: course)
         problem = error
+        choosingRider = library.riders.count > 1
         panel = previewOnly ? .setup : .welcome
         #if os(macOS)
         if previewOnly && allowsDemoRides { panel = nil }
         #endif
         online.selectProfile(library.active, defaults: previewOnly ? nil : .standard)
+        online.loginNotice = { [weak self] in self?.problem = $0 }
         devices.talkEnabled = { [weak self] in self?.canTalk == true }
         devices.onTalk = { [weak self] down in
             guard let self, !down || self.canTalk else { return }
@@ -434,15 +437,30 @@ final class Game: ObservableObject {
         checkpointRide(flush: true)
     }
 
+    func showRiderPicker() {
+        guard preview, result == nil else { return }
+        if online.connecting || online.verificationEmail != nil { online.reset(keepLogin: true) }
+        choosingRider = true
+        open(.welcome)
+    }
+
+    func chooseRider(_ rider: Rider) {
+        guard preview, panel == .welcome, choosingRider else { return }
+        if rider.id != library.active, !saveRider(rider) { return }
+        choosingRider = false
+        if online.identity != nil { finishWelcome() }
+    }
+
     func finishWelcome() {
         guard panel == .welcome else { return }
+        choosingRider = false
         panel = recoveredRides.isEmpty ? .setup : .history
     }
 
     func close() {
         if panel == .welcome {
             // Escape and Continue offline also cancel any pending authentication.
-            online.reset()
+            if !choosingRider { online.reset(keepLogin: true) }
             finishWelcome()
             return
         }
@@ -812,7 +830,6 @@ final class Game: ObservableObject {
             liveEarth = false
             weatherSettings = RideWeatherSettings()
             coach.enabled = false
-            online.reset()
             online.selectProfile(rider.id, defaults: previewOnly ? nil : .standard)
             pack = RiderPack()
             sprintRecord = .infinity
