@@ -33,7 +33,7 @@
           <button id="plus" aria-label="Zoom in">+</button>
         </div>
         <div class="report" hidden><strong id="focus"></strong><span id="detail"></span><a id="classic" download hidden>Download GPX ↓</a></div>
-        <div class="legend"><span>In game</span><span>Atlas preview</span></div>
+        <div class="legend"><span>In game</span><span>Preview</span></div>
       </section>
       <section class="index" aria-label="Mapped locations">
         <div class="search"><input type="search" placeholder="Find a route or country" aria-label="Find a route or country"></div>
@@ -44,7 +44,8 @@
     <noscript>Enable JavaScript to explore the map.</noscript>
     <div class="notes">
       <p><b>In game</b> includes bundled scenery and approved community tiles. Import a GPX route to ride real roads.</p>
-      <p><b>Atlas previews</b> show completed scenery for upcoming routes. Live mapping shows the tiles received from the background mapper. These tiles may overlap existing maps. They aren’t included in the download yet.</p>
+      <p><b>Atlas previews</b> show completed scenery for upcoming routes. Live mapping shows tiles received from the background mapper. These may overlap existing maps.</p>
+      <p id="stream" hidden><b>Live Atlas</b> streams completed tiles on demand in compatible Mac builds. In Real Life, turn on Live scenery and choose an Atlas route, your own GPX or Free roam. New tiles become available as they finish. The current public Mac download predates streaming.</p>
       <p><b>Featured routes</b> show live mapping progress. Outlines mark missing tiles. Select a route to download its GPX, then import it in <a href="/companion#routes">Companion</a>. Virtual tracks use OpenStreetMap roads via FOSSGIS and estimated elevations via <a href="https://github.com/tilezen/joerd/blob/master/docs/attribution.md">Mapzen</a>.</p>
       <p>Each square covers one zoom 14 tile. Route distances include shared roads. The map shows tile locations. Personal ride files, rider identities and pending rider requests stay private. Roads via OpenFreeMap, OpenMapTiles and Protomaps. © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>.</p>
     </div>

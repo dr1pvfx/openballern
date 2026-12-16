@@ -21,17 +21,18 @@ import (
 	"time"
 )
 
-// A dedicated operator can add immutable private scenery. Only sorted tile
+// A dedicated operator can add immutable scenery. By default only sorted tile
 // addresses leave this store. It never writes to the community review tables.
 type atlasArchive struct {
-	root    string
-	key     [32]byte
-	writing chan struct{}
-	mu      sync.Mutex
-	size    int64
-	cells   map[[2]int]bool
-	cached  []byte
-	tag     string
+	streaming bool
+	root      string
+	key       [32]byte
+	writing   chan struct{}
+	mu        sync.Mutex
+	size      int64
+	cells     map[[2]int]bool
+	cached    []byte
+	tag       string
 }
 
 const atlasMaxBytes = 8 << 30
@@ -86,6 +87,10 @@ func (a *app) atlasRoutes() {
 	}
 	a.atlasEnabled = true
 	a.atlasQueue(s, routes)
+	s.streaming = os.Getenv("OPENBALLERN_ATLAS_STREAM") == "1"
+	if s.streaming {
+		a.HandleFunc("GET /v1/atlas-tiles/{x}/{y}", a.streamAtlas(s))
+	}
 	a.HandleFunc("GET /v1/atlas-coverage", s.coverage)
 	a.HandleFunc("POST /v1/atlas-sync", s.receive)
 }
@@ -228,6 +233,9 @@ func (s *atlasArchive) coverage(w http.ResponseWriter, r *http.Request) {
 	}
 	body, tag := s.cached, s.tag
 	s.mu.Unlock()
+	if s.streaming {
+		w.Header().Set("X-Atlas-Streaming", "1")
+	}
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-cache")
 	w.Header().Set("ETag", tag)
