@@ -32,7 +32,8 @@ struct EarthHUD: View {
                     }
                     TrackMapView(track:track,distance:ride.routeDistance,streets:scenery.snapshot?.mapRoads ?? [],
                                  others:online.locations,roam:ride.roam)
-                        .frame(height:105)
+                        // Leave room for draft data and trainer controls on short windows.
+                        .frame(minHeight: 44, idealHeight: 105, maxHeight: 105)
                 }.contentShape(Rectangle())
             }.buttonStyle(.plain).help(track.isRoaming ? "Nearby roads, recent trail and live riders  ·  V" : "Nearby roads, route and live riders  ·  V")
             if let weather = ride.weather {

@@ -64,8 +64,35 @@ final class RideTrendsTests: XCTestCase {
         game.showPreviewRide(ride)
         let hud = RideOverlay(game:game).frame(width:1170,height:715)
         let bitmap = NSBitmapImageRep(cgImage:try XCTUnwrap(ImageRenderer(content:hud).cgImage))
-        XCTAssertGreaterThan(bitmap.colorAt(x:585,y:650)?.alphaComponent ?? 0,0.8)
+        // The live history sits under power. The old full-width chart area is clear.
+        XCTAssertGreaterThan(bitmap.colorAt(x:145,y:228)?.alphaComponent ?? 0,0.8)
+        XCTAssertEqual(bitmap.colorAt(x:400,y:600)?.alphaComponent,0)
         XCTAssertEqual(bitmap.colorAt(x:585,y:350)?.alphaComponent,0)
+    }
+
+    @MainActor
+    func testRoadAndBikeStayVisibleDuringWorkoutCountdown() throws {
+        _ = NSApplication.shared
+        let game = Game(previewOnly:true)
+        var ride = Ride(rider:Rider(),source:.bluetooth,mode:.workout,workout:.endurance)
+        ride.advance(seconds:294,sample:.init(watts:110,rpm:85,bpm:126))
+        game.showPreviewRide(ride)
+        XCTAssertEqual(ride.workoutCallout?.countdown,6)
+        for (width,height) in [(940,632),(1170,715),(1440,850),(1920,900)] {
+            let hud = RideOverlay(game:game).frame(width:CGFloat(width),height:CGFloat(height))
+            let pixels = NSBitmapImageRep(cgImage:try XCTUnwrap(ImageRenderer(content:hud).cgImage))
+            let scale = min(1.3, min(Double(width)/1170,Double(height)/715))
+            let center = width/2
+            // Check the interval, cue and toolbar as well as the space between them.
+            for y in [Int(82*scale), Int(215*scale), height-Int(44*scale)] {
+                XCTAssertGreaterThan(pixels.colorAt(x:center,y:y)?.alphaComponent ?? 0,0.8,"\(width) at \(y)")
+            }
+            for y in stride(from:height*38/100,through:height*86/100,by:10) {
+                for x in [center-width/8, center, center+width/8] {
+                    XCTAssertLessThan(pixels.colorAt(x:x,y:y)?.alphaComponent ?? 1,0.05,"\(width) at \(x), \(y)")
+                }
+            }
+        }
     }
 
     @MainActor
@@ -89,11 +116,11 @@ final class RideTrendsTests: XCTestCase {
             let pixels = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in:rect))
             host.cacheDisplay(in:rect,to:pixels)
             let scale = pixels.pixelsWide / Int(rect.width)
-            func visible(_ y:Int) -> Bool {
-                (pixels.colorAt(x:585*scale,y:y*scale)?.alphaComponent ?? 0) > 0.6
+            func visible(_ x:Int, _ y:Int) -> Bool {
+                (pixels.colorAt(x:x*scale,y:y*scale)?.alphaComponent ?? 0) > 0.6
             }
-            XCTAssertEqual(visible(550),controls)
-            XCTAssertTrue(visible(650))
+            XCTAssertEqual(visible(585,670),controls)
+            XCTAssertTrue(visible(145,228))
         }
         try await Task.sleep(for:.milliseconds(300))
         try check(controls:true)

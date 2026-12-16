@@ -49,13 +49,14 @@ struct RideTrends: View, Equatable {
     init(ride: Ride) { data = RideTrendData(ride: ride) }
 
     var body: some View {
-        HStack(spacing: 12) {
-            VStack(alignment: .leading, spacing: 5) {
-                Text(data.end < 180 ? "AVG SO FAR" : "3 MIN AVG").captionStyle()
+        VStack(spacing: 4) {
+            HStack(spacing: 4) {
+                Text(data.end < 180 ? "AVG" : "3 MIN AVG").captionStyle()
+                Spacer(minLength: 1)
                 reading("bolt.fill", String(data.meanWatts), "W", Paint.orange)
+                Spacer(minLength: 1)
                 reading("heart.fill", data.meanHeart.map(String.init) ?? "–", "bpm", Paint.pink)
-            }.frame(width: 92, alignment: .leading)
-            Rectangle().fill(Paint.line).frame(width: 1)
+            }.lineLimit(1).minimumScaleFactor(0.82)
             Canvas { context, size in
                 let plot = CGRect(x: 0, y: 3, width: size.width - 4, height: size.height - 20)
                 guard plot.width > 0, plot.height > 0 else { return }
@@ -103,9 +104,8 @@ struct RideTrends: View, Equatable {
                 context.stroke(pulse,with:.color(Paint.ink.opacity(0.9)),style:.init(lineWidth:4,lineCap:.round,lineJoin:.round))
                 context.stroke(pulse,with:.color(Paint.pink),style:.init(lineWidth:2,lineCap:.round,lineJoin:.round))
                 context.fill(dots,with:.color(Paint.pink))
-            }
+            }.frame(height: 58)
         }
-        .padding(.horizontal,15).padding(.vertical,10).frame(height:98).glass(16)
         .accessibilityElement(children:.ignore)
         .accessibilityLabel("Power and heart rate history")
         .accessibilityValue("Average \(data.meanWatts) watts, \(data.meanHeart.map { "\($0) beats per minute" } ?? "no heart rate")")
@@ -113,9 +113,9 @@ struct RideTrends: View, Equatable {
     }
 
     private func reading(_ icon: String, _ value: String, _ unit: String, _ tint: Color) -> some View {
-        HStack(spacing: 4) {
-            Image(systemName:icon).font(.system(size:13,weight:.bold)).foregroundStyle(tint).frame(width:16)
-            Text(value).digits(19)
+        HStack(spacing: 3) {
+            Image(systemName:icon).font(.system(size:11,weight:.bold)).foregroundStyle(tint)
+            Text(value).digits(15)
             Text(unit).digits(12).foregroundStyle(Paint.dim)
         }
     }
