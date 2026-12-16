@@ -586,6 +586,15 @@ private struct GearPanel: View {
             } else if adjustable {
                 Text("INTENSITY  ·  \(100 + ride.bias)%").captionStyle()
             }
+            if game.usesControl, game.active, !game.spinningUp, ride.target != nil {
+                switch game.devices.ergStatus {
+                case .normal: EmptyView()
+                case .resent:
+                    Label("ERG target resent", systemImage:"arrow.clockwise").captionStyle(Paint.gold)
+                case .offTarget:
+                    Label("ERG off target", systemImage:"exclamationmark.triangle.fill").captionStyle(Paint.gold)
+                }
+            }
             if ride.testInterrupted { Text("TEST INTERRUPTED").captionStyle(Paint.gold) }
             if ride.mode == .free { FreeERGSwitch(game: game) }
         }.padding(14).frame(width: ride.mode == .free ? 262 : 230).glass()
