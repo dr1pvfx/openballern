@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import simd
 import XCTest
@@ -197,6 +198,26 @@ final class RealTrackTests: XCTestCase {
         XCTAssertEqual(real.values.count, 2)
     }
 
+    func testSavedDirectionDistinguishesImportedNamesFromLegacyReversals() async throws {
+        let imported = try await parse(measured, name: "Hill · Reverse")
+        let bytes = try RealTrackStore.encodeArchive(imported)
+        let stored = try RealTrackStore.decodeArchive(bytes, id: imported.id)
+        XCTAssertFalse(stored.isReversed)
+        XCTAssertEqual(stored.routeTitle, imported.name)
+        XCTAssertEqual(try stored.reversed().routeTitle, imported.name)
+
+        // Archives written before the switch existed only stored the title.
+        let payload = try PropertyListSerialization.propertyList(from: bytes.dropLast(32), format: nil)
+        var legacy = try XCTUnwrap(payload as? [String: Any])
+        legacy.removeValue(forKey: "isReversed")
+        var data = try PropertyListSerialization.data(fromPropertyList: legacy, format: .binary, options: 0)
+        data.append(contentsOf: SHA256.hash(data: data))
+        let restored = try RealTrackStore.decodeArchive(data, id: imported.id)
+        XCTAssertTrue(restored.isReversed)
+        XCTAssertEqual(restored.routeTitle, "Hill")
+        XCTAssertEqual(try restored.reversed().name, "Hill")
+    }
+
     func testPersistenceCorruptionAndIDValidation() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         let store = RealTrackStore(directory: root)
@@ -208,6 +229,10 @@ final class RealTrackTests: XCTestCase {
         try store.save(back)
         XCTAssertEqual(store.saved().count, 2)
         let restored = try XCTUnwrap(RealTrackStore(directory: root).load(id: t.id))
+        XCTAssertFalse(restored.isReversed)
+        let restoredReverse = try XCTUnwrap(RealTrackStore(directory: root).load(id: back.id))
+        XCTAssertTrue(restoredReverse.isReversed)
+        XCTAssertFalse(try restoredReverse.reversed().isReversed)
         XCTAssertEqual(restored.id, t.id)
         XCTAssertEqual(restored.name, t.name)
         XCTAssertEqual(restored.length, t.length)

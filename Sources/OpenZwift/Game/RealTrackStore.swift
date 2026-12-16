@@ -37,12 +37,14 @@ final class RealTrackStore: @unchecked Sendable {
         let latitude, longitude: Int32
         let length: Double
         let road: Data
+        let isReversed: Bool?
 
         init(_ course: RealTrack) {
             let track = course.sourceRoute
             version = course.outbound == nil ? 1 : 2
             id = track.id
             reverseID = track.reverseID
+            isReversed = track.isReversed
             name = track.name
             note = track.elevationNote
             latitude = track.map.latE7
@@ -74,7 +76,10 @@ final class RealTrackStore: @unchecked Sendable {
                     SIMD3(number($0), number($0+8), number($0+16))
                 }
             }
-            let base = try RealTrack(name: name, note: note, map: map, ids: (id,reverseID), length: length, samples: points)
+            // Older local files only recorded the direction in the generated title.
+            let base = try RealTrack(name: name, note: note, map: map, ids: (id, reverseID),
+                                     length: length, samples: points,
+                                     isReversed: isReversed ?? name.hasSuffix(RealTrack.reverseSuffix))
             return base.rideRoute(turnAround: version == 2)
         }
     }

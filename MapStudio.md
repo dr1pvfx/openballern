@@ -4,7 +4,7 @@ Open **Real world → Routes**. Choose an **Atlas classic**, an **RSVE** club ro
 
 The app requests the public Atlas catalog anonymously when you open Routes. Selecting an online classic downloads the route geometry to this device. The Hamburg loop, all five RSVE routes and your saved tracks remain available offline.
 
-Choose **Map** to see the full course or **3D** to inspect the road. Open the direction menu beside the climb total (**Out & back**, **One way** or **Loop**) to reverse the route, change the turn at the finish or remove a local track. The GPX controls the grade and finish. Choose **Use route** to return to setup.
+Choose **Map** to see the full course or **3D** to inspect the road. Switch **Reverse** on to ride the other way or off to restore the original direction. The map shows **Start** and **Finish** on one-way routes. Loops and out-and-back rides share a **Start / Finish** marker. A gold marker shows where to turn around. The menu beside the climb total lets you change the return leg or remove a local track. The GPX controls the grade and finish. Choose **Use route** to return to setup.
 
 ## Do I need to download the map?
 
@@ -22,7 +22,7 @@ The progress bar shows how much is saved. You can stop and resume. Each batch al
 
 ## Choose the conditions
 
-After choosing a route, open **Advanced options** to set **Weather**.
+For a real-world route or free roam, set **Weather** below **Location** in ride setup. The same selector is available in **Advanced options**.
 
 - **Off** starts with calm air and dry roads.
 - **Live** requests current weather from Open-Meteo using your approximate virtual position. This works even with a preloaded map.
