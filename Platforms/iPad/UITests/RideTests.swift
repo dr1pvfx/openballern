@@ -20,7 +20,8 @@ final class RideTests: XCTestCase {
     }
 
     private func capture(_ name: String) {
-        let attachment = XCTAttachment(screenshot: app.screenshot())
+        // The application snapshot can crop landscape windows to a square.
+        let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         attachment.name = name
         attachment.lifetime = .keepAlways
         add(attachment)
@@ -32,6 +33,7 @@ final class RideTests: XCTestCase {
         capture("Garage")
         tap("Close Garage")
         XCTAssertTrue(app.buttons["Start demo"].waitForExistence(timeout: 5))
+        capture("RideHome")
         tap("Settings")
         tap("Devices")
         XCTAssertTrue(app.buttons["Scan Bluetooth"].waitForExistence(timeout: 5))
