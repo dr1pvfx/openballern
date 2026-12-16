@@ -205,18 +205,6 @@
         <button type="button" id="import-ride" hidden>Save and load route</button>
         <output id="import-message"></output>
       </details>
-      <details id="photos" hidden>
-        <summary>Local 3D photo map</summary>
-        <div class="note">Select a survey covering this GPX or your Atlas start. Files stay on this device. Choose them again after reloading.</div>
-        <div class="pair">
-          <button type="button" id="open-pack">Open .photomap</button>
-          <button type="button" id="open-folder">Open folder</button>
-        </div>
-        <input type="file" id="photo-pack" accept=".photomap" hidden>
-        <input type="file" id="photo-folder" webkitdirectory multiple hidden>
-        <output id="photo-message"></output>
-        <button type="button" id="remove-photos" hidden>Remove map</button>
-      </details>
       <details id="atlas" hidden>
         <summary>Atlas routes and real streets</summary>
         <div class="note">Choose a featured GPX or enter a virtual start for free roam. Loading streets shares nearby tile addresses with the game server as you ride. The game never requests your device location.</div>
@@ -328,11 +316,6 @@
       </details>
       <details>
         <summary>Road, traffic and drafting</summary>
-        <label>Rendering quality<select id="quality">
-          <option value="balanced">Balanced</option>
-          <option value="ultra">Ultra · WebGL 2</option>
-        </select></label>
-        <div class="note">Ultra adds dynamic shadows, atmospheric sky, surface detail and wet reflections. Choose Balanced for lower GPU use.</div>
         <label class="check"><input type="checkbox" id="pin-controls"> Keep ride controls visible</label>
         <label class="check"><input type="checkbox" id="show-trends" checked> Recent power and heart rate</label>
         <label class="check"><input id="sound" type="checkbox"> Ride sounds</label>

@@ -115,7 +115,7 @@ function elevation(scene) {
       get("trail").setAttribute("d","M"+trail.map(([a,b])=>(a-x)+" "+(b-z)).join("L"));
       get("map-peers").setAttribute("d",(scene.markers||[]).map(p=>"M"+(p.x-x)+" "+(p.z-z)+"h.1").join(""));
       get("direction").setAttribute("transform","rotate("+Math.atan2(dx,-dz)*180/Math.PI+") scale("+scale+")");
-      update("credit",scene.photos ? [scene.base.world.credit,scene.photos.credit].join(" · ") : scene.world.credit);
+      update("credit",scene.world.credit);
     };
   }
   const profile = get("profile"), showMap=courseMap(scene);
@@ -356,7 +356,7 @@ async function start() {
 
   function makeRenderer(config) {
     const hex=catalog.bikes[config.model].paint;
-    return renderer(gl,scene,model,config.jersey,hex ? parseInt(hex.slice(1),16) : null,config.paint,printSheet(config.print,config.art),catalog.bikes,config.quality);
+    return renderer(gl,scene,model,config.jersey,hex ? parseInt(hex.slice(1),16) : null,config.paint,printSheet(config.print,config.art),catalog.bikes);
   }
   function reset() {
     trial.reset();
@@ -388,14 +388,13 @@ async function start() {
     get("online").disabled = true;
     loading = menu.disabled = true;
     const fit=config.fit || 0;
-    config.quality=get("quality").value;
     const sameModel=config.model===options?.model && fit===(options?.fit || 0) && JSON.stringify(config.design)===JSON.stringify(options?.design);
     const world = config.extra?.world || catalog.worlds[index];
     settings.close();
     cancelAnimationFrame(frame);
     message("Loading " + world.name + "…");
     try {
-      if (scene?.world !== world || config.quality!==options?.quality || !sameModel || JSON.stringify(config.art)!==JSON.stringify(options?.art) || config.print!==options?.print || config.jersey !== options?.jersey || config.paint !== options?.paint) {
+      if (scene?.world !== world || !sameModel || JSON.stringify(config.art)!==JSON.stringify(options?.art) || config.print!==options?.print || config.jersey !== options?.jersey || config.paint !== options?.paint) {
         const [road, bikeMesh] = await Promise.all([
           config.extra || (scene?.world === world ? scene : load("world-" + index + ".gz").then(data => readScene(data, world))),
           sameModel ? model : buildModel(catalog,config)
@@ -497,7 +496,7 @@ async function start() {
     update("distance", Math.floor(ride.world.roam ? ride.distance : ride.position));
     get("steering").hidden=!ride.world.roam;
     const drafting=ride.draft>.005 ? "Draft · "+Math.round(100*ride.draft)+"% less drag" : "";
-    update("draft",[draw.photoStatus,ride.banded && ride.pace>0 ? "Group pace" : drafting].filter(Boolean).join(" · "));
+    update("draft",ride.banded && ride.pace>0 ? "Group pace" : drafting);
     get("parked").hidden=paused || ride.done || !ride.canAct;
     update("parked",ride.parked?.scooter ? "Kick scooter" : "Clip mirror");
     get("report").hidden=paused || ride.done || !ride.canReport;
@@ -604,7 +603,7 @@ async function start() {
     sound.update(ride, paused || buffering || ride.done);
     if (!wasDone && ride.done) finish();
     if (now >= nextHUD || paused) paint(now);
-    if (!paused || buffering || draw.refresh) frame = requestAnimationFrame(animate);
+    if (!paused || buffering) frame = requestAnimationFrame(animate);
   }
   function resume() {
     last = undefined;
