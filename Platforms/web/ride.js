@@ -5,7 +5,7 @@ import { Ride, rideTrends, gamepadInput, refreshWeather, clamp, clock, targetFor
 import { clickController } from "./click.js";
 import { Bike } from "./bike.js";
 import { fit, saveRide } from "./activity.js";
-import { connected } from "./account.js";
+import { connected, welcome } from "./account.js";
 import { room } from "./room.js";
 import { library, mission, checkpoint, restore, ghostPose } from "./library.js";
 import { setup } from "./setup.js";
@@ -223,7 +223,7 @@ async function start() {
   const sound=rideSound();
   let scene, model, draw, profile, ride, options, frame, last;
   let nextHUD = 0, buffering = false, loading = false, view = 0;
-  let paused = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  let paused = true;
 
   const trial=new ShiftTrial();
   let measuredShift;
@@ -237,6 +237,18 @@ async function start() {
     e.target.selectedIndex=0;
     trial.reset();
   };
+  const simulate = get("simulate");
+  let pairingBusy = false;
+  function updatePower() {
+    const replay = get("plan").value === "replay";
+    if (bike.device) simulate.checked = false;
+    get("demo-choice").hidden = !!bike.device || replay;
+    get("start").disabled = pairingBusy || !(bike.device || simulate.checked || replay);
+    update("start", replay ? "Start replay" : bike.device ? "Start ride" : simulate.checked ? "Start demo ride" : "Choose a power source");
+    update("notice", bike.device ? "Reads power, cadence and available heart rate. Set resistance on your bike. Measured tests can estimate FTP."
+      : replay ? "Watch a recorded lap." : simulate.checked ? "Simulated power. No trainer control or FTP updates."
+      : "Connect a bike or power meter, or choose a demo above.");
+  }
   function showReading() {
     const sample = bike.sample();
     get("heart").hidden=get("cadence").hidden=!bike.device;
@@ -260,8 +272,7 @@ async function start() {
     update("bike", bike.meter ? "Disconnect power meter" : bike.device ? "Disconnect bike" : "Connect bike");
     update("reading", sample ? sample.watts + " W · " + Math.round(sample.rpm) + " rpm" + (bike.strap && sample.bpm ? " · "+sample.bpm+" bpm" : "") :
       bike.device ? "Waiting for power and cadence…" : "FTMS · read only");
-    update("notice", bike.device ? "Reads power, cadence and available heart rate. Set resistance on your bike. Measured tests can estimate FTP."
-      : "Simulated power. No trainer control or FTP updates.");
+    updatePower();
     if (ride?.sensor && !ride.done && !sample && !paused) {
       paused = true;
       release();
@@ -308,8 +319,11 @@ async function start() {
     if (bike.device && (settings.open || paused)) showReading();
   }, 1000);
   get("bike-tools").hidden = !navigator.bluetooth;
+  get("no-bluetooth").hidden = !!navigator.bluetooth;
   function pairing(busy) {
-    for (const id of ["bike","meter","cadence","heart","start"]) get(id).disabled=busy;
+    pairingBusy = busy;
+    for (const id of ["bike","meter","cadence","heart"]) get(id).disabled=busy;
+    updatePower();
   }
   get("cadence").onclick=async()=>{
     pairing(true);
@@ -371,9 +385,9 @@ async function start() {
     nextHUD = 0;
   }
 
-  async function begin(index, config, initial = false, record = null) {
+  async function begin(index, config, record = null) {
     if (record && !bike.sample()) {update("notice","Reconnect a bike with fresh power and cadence to resume.");return;}
-    if (loading) return;
+    if (loading || pairingBusy || (!bike.device && !config.replay && !simulate.checked)) return;
     if (bike.device && config.replay) {
       update("notice", "Disconnect the bike before selecting a replay.");
       return;
@@ -382,7 +396,7 @@ async function start() {
       update("notice", "Wait for fresh power and cadence or disconnect to start a demo.");
       return;
     }
-    if (!initial && !canDiscard()) return;
+    if (!canDiscard()) return;
     group.leave();
     config.sensor = !!bike.device;
     get("online").disabled = true;
@@ -409,22 +423,25 @@ async function start() {
       // Recovery contains the frozen loads from the interrupted ride.
       if (!record) applyLoads(catalog,config,model.loads);
       options = config;
+      paused = !!record || (!ride && !config.sensor && matchMedia("(prefers-reduced-motion: reduce)").matches);
       reset();
-      if (!initial) paused = !!record;
       if (record) restore(ride,record);
       document.body.dataset.world = world.id;
       canvas.setAttribute("aria-label", "Animated 3D ride through " + world.name);
       update("course", world.name);
       get("credit").hidden=!world.credit;
       update("credit",world.credit||"");
+      document.querySelector("header").hidden = false;
       get("online").disabled = false;
       update("mode", ride.sensor ? "Bike · read only" : ride.replay ? "Demo replay" : ride.plan ? "Training demo" : "Simulated ride");
       update("length", scene.length);
       progress.max = scene.length;
     } catch (error) {
       console.error(error);
-      message("Could not load " + world.name + ". Choose a world or retry from Ride setup.");
       loading = menu.disabled = false;
+      status.hidden = true;
+      openSetup();
+      update("sync", "Could not load " + world.name + ". Choose a world or retry.");
       return;
     }
     loading = menu.disabled = false;
@@ -610,7 +627,7 @@ async function start() {
     nextHUD = 0;
     if (scene) animate(performance.now());
   }
-  const openSetup = setup(catalog, begin, local);
+  const openSetup = setup(catalog, begin, local, updatePower);
   const steering={KeyA:"left",ArrowLeft:"left",KeyD:"right",ArrowRight:"right",KeyB:"brake",KeyX:"brake"};
   const held=new Map();
   let centered=false;
@@ -652,9 +669,12 @@ async function start() {
     openSetup();
   };
   settings.addEventListener("close", () => {
-    if (loading) return;
+    if (loading || settings.open) return;
     if (ride?.sensor && !ride.done) resume();
     else if (bike.device) stopBike();
+    // Return to a fresh welcome screen without carrying imported account
+    // details across riders on the same device.
+    if (!ride) location.reload();
   });
   get("back").onclick = () => summary.close();
   get("again").onclick = () => { summary.close(); menu.click(); };
@@ -759,7 +779,15 @@ async function start() {
     status.textContent = "Restoring " + scene.world.name + "…";
     resume();
   });
-  await begin(0, { model:0, jersey:0xff5322 }, true);
+  status.hidden = true;
+  const user = await welcome();
+  if (user) {
+    message("Loading your Companion setup…");
+    await openSetup.loadCompanion(user);
+    status.hidden = true;
+  }
+  showReading();
+  openSetup();
 }
 
 start().catch(error => {

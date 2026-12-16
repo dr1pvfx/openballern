@@ -49,6 +49,20 @@ async function smoke(browser, url) {
     await route.fulfill({json:{current},headers:{"Access-Control-Allow-Origin":"*"}});
   });
   await page.goto(url);
+  await page.locator("#welcome").waitFor();
+  await page.keyboard.press("Escape");
+  assert.ok(await page.isVisible("#welcome"));
+  assert.equal(await page.isVisible("main"), false);
+  await page.click("#offline");
+  await page.locator("#setup").waitFor();
+  assert.equal(await page.isChecked("#simulate"), false);
+  assert.ok(await page.isDisabled("#start"));
+  assert.equal(await page.locator("#worlds button").count(), 8);
+  assert.equal(await page.evaluate(()=>performance.getEntriesByType("resource").some(r=>
+    /\/(?:world-|road-|bike-|rider\.gz|v1\/)/.test(new URL(r.name).pathname))),false);
+  await page.check("#simulate");
+  assert.equal(await page.textContent("#start"), "Start demo ride");
+  await page.click("#start");
   await page.waitForFunction(() => !document.querySelector("main").hidden ||
     document.querySelector("[role=status]").textContent.startsWith("Could not"));
   assert.deepEqual(errors, []);
@@ -422,7 +436,8 @@ async function smoke(browser, url) {
     await page.click("#create-rider");
     const switchRider=async index=>{
       await Promise.all([page.waitForEvent("load"),page.selectOption("#riders",index)]);
-      await page.click("#menu");
+      await page.click("#offline");
+      await page.locator("#setup").waitFor();
       assert.equal(await page.inputValue("#riders"),index);
       await page.locator("#device > summary").click();
     };
