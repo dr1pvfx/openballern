@@ -38,6 +38,42 @@ struct StravaCredentials: View {
     }
 }
 
+struct ManualStravaButton: View {
+    let ride: RideSummary
+    var kind: RideExportKind = .virtual
+    let report: (String) -> Void
+    @Environment(\.openURL) private var openURL
+
+    var body: some View {
+        Button(action: save) {
+            Label("Save FIT & open Strava ↗", systemImage: "arrow.down.doc")
+        }
+        .buttonStyle(Press(small: true))
+        .help("Save a FIT file and open Strava’s upload page. Choose the saved file on Strava.")
+    }
+
+    private func save() {
+        do {
+            #if os(macOS)
+            let downloads = try FileManager.default.url(for: .downloadsDirectory, in: .userDomainMask,
+                                                         appropriateFor: nil, create: true)
+            let file = try ActivityFiles.local.downloadFIT(ride, to: downloads, kind: kind)
+            NSWorkspace.shared.activateFileViewerSelecting([file])
+            openUploadPage()
+            #else
+            let file = try ActivityFiles.local.downloadFIT(ride, to: FileManager.default.temporaryDirectory, kind: kind)
+            try iPadFiles.saveTemporaryCopy(file, onSave: openUploadPage)
+            #endif
+        } catch { report("Couldn’t save the FIT file. " + error.localizedDescription) }
+    }
+
+    private func openUploadPage() {
+        openURL(URL(string: "https://www.strava.com/upload/select")!) { opened in
+            if !opened { report("FIT saved. Couldn’t open Strava. Choose Upload Activity → File on strava.com.") }
+        }
+    }
+}
+
 struct StravaPane: View {
     let ride: RideSummary
     let login: StravaLogin
@@ -124,9 +160,9 @@ struct StravaPane: View {
             if !note.isEmpty { Text(note).lineLimit(4).foregroundStyle(Paint.mint) }
             Divider()
             HStack {
-                Button("Export FIT file") { reveal(openSite: false) }.buttonStyle(Press(small: true))
+                Button("Export FIT file") { reveal() }.buttonStyle(Press(small: true))
                 Spacer()
-                Button("Upload manually on strava.com ↗") { reveal(openSite: true) }.buttonStyle(Press(small: true))
+                ManualStravaButton(ride: ride, kind: kind) { note = $0 }
             }.disabled(busy)
         }.padding(24).font(.system(size: 14)).frame(width: 550).background(Paint.panel)
         .foregroundStyle(.white).preferredColorScheme(.dark).tint(Paint.orange)
@@ -141,15 +177,13 @@ struct StravaPane: View {
         }
     }
 
-    private func reveal(openSite: Bool) {
+    private func reveal() {
         do {
             let url = try Library.exportFIT(ride,kind:kind)
             #if os(macOS)
             NSWorkspace.shared.activateFileViewerSelecting([url])
-            if openSite { NSWorkspace.shared.open(URL(string: "https://www.strava.com/upload/select")!) }
             #else
-            if openSite { UIApplication.shared.open(URL(string: "https://www.strava.com/upload/select")!) }
-            else { iPadFiles.share(url) }
+            iPadFiles.share(url)
             #endif
         } catch { note = error.localizedDescription }
     }

@@ -45,12 +45,26 @@ enum iPadFiles {
         presenter.present(sheet, animated: true)
     }
 
+    static func saveTemporaryCopy(_ file: URL, onSave: @escaping () -> Void) throws {
+        guard let presenter else {
+            try? FileManager.default.removeItem(at: file)
+            throw CocoaError(.userCancelled)
+        }
+        let picker = Picker(forExporting: [file], asCopy: true)
+        picker.receive = { urls in
+            try? FileManager.default.removeItem(at: file)
+            if !urls.isEmpty { onSave() }
+        }
+        picker.delegate = picker
+        presenter.present(picker, animated: true)
+    }
+
     static func pick(_ types: [UTType], multiple: Bool = false, receive: @escaping ([URL]) -> Void) {
         // Copies let async GPX parsing and tile imports finish after dismissal
         // without holding access to the user's external file provider.
         let picker = Picker(forOpeningContentTypes: types, asCopy: true)
         picker.allowsMultipleSelection = multiple
-        picker.receive = receive
+        picker.receive = { urls in if !urls.isEmpty { receive(urls) } }
         picker.delegate = picker
         presenter?.present(picker, animated: true)
     }
@@ -58,7 +72,10 @@ enum iPadFiles {
     private final class Picker: UIDocumentPickerViewController, UIDocumentPickerDelegate {
         var receive: (([URL]) -> Void)?
         func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
-            if !urls.isEmpty { receive?(urls) }
+            receive?(urls)
+        }
+        func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
+            receive?([])
         }
     }
 }

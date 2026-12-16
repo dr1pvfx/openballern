@@ -122,6 +122,8 @@ dd { font-size: 21px; margin: 4px 0; letter-spacing: -.04em }
 #splits { white-space: pre-line; max-height: 120px; overflow-y: auto; margin-bottom: 15px }
 #summary .row:last-child { margin: 12px 0 0 }
 #summary .primary { margin: 0 }
+#strava-export { margin-top: 12px }
+#strava-export a { color: #8fe1ff }
 @media (max-width: 840px), (max-height: 540px) {
   .course { padding: 7px 10px; gap: 6px }
   .course strong { font-size: 15px }
