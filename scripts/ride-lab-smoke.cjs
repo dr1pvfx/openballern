@@ -103,6 +103,7 @@ async function smoke(browser, url) {
   }
   await page.click("#play");
   await page.waitForFunction(() => Number(document.querySelector("#distance").textContent) >= 2);
+  assert.equal(await page.isVisible("#workout-callout"),false);
   if (process.env.RIDE_METRICS) {
     const metrics = await page.evaluate(async () => {
       const ms = [];
@@ -253,6 +254,7 @@ async function smoke(browser, url) {
   await page.getByText("Road, traffic and drafting").click();
   assert.ok(await page.evaluate(() => AudioContext.prototype instanceof OfflineAudioContext));
   assert.equal(await page.isChecked("#sound"), false);
+  assert.ok(await page.isChecked("#show-callouts"));
   await page.check("#sound");
   assert.ok(await page.isChecked("#sound"));
   await page.getByText("Road, traffic and drafting").click();
@@ -279,14 +281,20 @@ async function smoke(browser, url) {
   await page.click("#start");
   await page.waitForFunction(() => document.getElementById("length").textContent === "24000" &&
     document.getElementById("elapsed").textContent === "00:01");
+  assert.ok(await page.isVisible("#workout-callout"));
+  assert.match(await page.textContent("#callout-text"), /132 W/);
+  if (process.env.RIDE_CALLOUT_CAPTURE) await page.screenshot({path:process.env.RIDE_CALLOUT_CAPTURE});
   await page.click("#play");
+  assert.equal(await page.isVisible("#workout-callout"),false);
   await page.locator("#trends").waitFor();
   assert.match(await page.textContent("#mean-power"),/ W$/);
   assert.equal(await page.textContent("#watts"), "132");
   await page.click("#up");
   assert.equal(await page.textContent("#watts"), "139");
   await page.click("#play");
+  assert.match(await page.textContent("#callout-text"), /139 W/);
   await page.click("#skip");
+  assert.match(await page.textContent("#callout-text"), /189 W/);
   assert.ok(await page.evaluate(async () => {
     const mix = await window.rideAudio.startRendering();
     const samples = mix.getChannelData(0);
@@ -315,8 +323,12 @@ async function smoke(browser, url) {
   await page.click("#save-plan");
   await page.getByText("Saved on device.").waitFor();
   assert.equal(await page.locator("#plan [value=local-0]").count(),1);
+  await page.getByText("Road, traffic and drafting").click();
+  await page.uncheck("#show-callouts");
+  await page.getByText("Road, traffic and drafting").click();
   await page.click("#start");
   await page.waitForFunction(() => document.getElementById("watts").textContent === "168");
+  assert.equal(await page.isVisible("#workout-callout"),false);
   await page.click("#play");
   for (let i=0; i<4; i++) await page.click("#skip");
   await page.locator("#summary").waitFor();

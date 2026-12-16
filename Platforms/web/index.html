@@ -54,6 +54,13 @@
       <span id="conditions"></span>
     </aside>
     <footer>
+      <div id="workout-callout" hidden>
+        <div aria-live="polite" aria-atomic="true">
+          <small id="callout-title"></small>
+          <strong id="callout-text"></strong>
+        </div>
+        <span id="callout-count"></span>
+      </div>
       <button id="parked" hidden>Kick scooter</button>
       <button id="report" hidden>Report close pass</button>
       <div class="row" id="steering" hidden>
@@ -377,6 +384,7 @@
         <summary>Road, traffic and drafting</summary>
         <label class="check"><input type="checkbox" id="pin-controls"> Keep ride controls visible</label>
         <label class="check"><input type="checkbox" id="show-trends" checked> Recent power and heart rate</label>
+        <label class="check"><input type="checkbox" id="show-callouts" checked> Workout callouts</label>
         <label class="check"><input id="sound" type="checkbox"> Ride sounds</label>
         <div class="note">Three notes mark a sprint start. Two notes rise or fall with your workout target.</div>
         <div class="pair">

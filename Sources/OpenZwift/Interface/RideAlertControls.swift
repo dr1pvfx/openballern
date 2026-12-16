@@ -39,6 +39,10 @@ struct RideAlertButton: View {
                     .disabled(!alerts.settings.enabled)
                 #endif
                 Divider()
+                Toggle("Workout callouts", isOn: $alerts.workoutCallouts).toggleStyle(.switch)
+                Text("Show pacing tips, encouragement and drink reminders on screen.")
+                    .font(.caption).foregroundStyle(Paint.dim).fixedSize(horizontal:false,vertical:true)
+                Divider()
                 Text("Traffic horns, coach voice and voice chat have separate controls.")
                     .font(.caption).foregroundStyle(Paint.dim).fixedSize(horizontal:false,vertical:true)
             }
