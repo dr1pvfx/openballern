@@ -68,6 +68,7 @@ func atlasCells(keys string) [][2]int {
 // attachments from the personal library through this handler.
 type classic struct {
 	ID      string   `json:"id"`
+	TrackID string   `json:"trackID"`
 	Name    string   `json:"name"`
 	Country string   `json:"country"`
 	Metres  int      `json:"metres"`
@@ -100,7 +101,11 @@ func loadClassics(root string) ([]classic, error) {
 			return nil, err
 		}
 		meta := "<metadata><name>" + html.EscapeString(v.Name) + "</name><desc>Virtual ride. © OpenStreetMap contributors (ODbL), routing via FOSSGIS. Modelled elevation via Mapzen.</desc><link href=\"https://www.openstreetmap.org/copyright\"/></metadata>"
-		routes = append(routes, classic{v.ID, v.Name, v.Country, int(math.Round(route.Distance)), atlasCells(route.Atlas), strings.Replace(clean, ">", ">"+meta, 1)})
+		routes = append(routes, classic{
+			ID: v.ID, TrackID: route.ID, Name: v.Name, Country: v.Country,
+			Metres: int(math.Round(route.Distance)), Cells: atlasCells(route.Atlas),
+			gpx: strings.Replace(clean, ">", ">"+meta, 1),
+		})
 	}
 	return routes, nil
 }
