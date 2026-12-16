@@ -337,7 +337,8 @@ async function check(browser) {
   await b.click("#cancel");
   await b.locator("#online").filter({hasText:/in ride/}).waitFor();
   console.log("Matching native GPX fingerprint, workout save, friends and scheduled ride review passed.");
-  const positions=[];
+  const positions=[],tiles=[];
+  a.on("request",r=>{if (/\/v1\/(atlas-tiles|maps\/game)\//.test(r.url())) tiles.push(r.url());});
   a.on("websocket",socket=>{
     if (!socket.url().includes("/v1/ride?")) return;
     socket.on("framesent",({payload})=>{
@@ -347,8 +348,18 @@ async function check(browser) {
   });
   for (const p of [a,b]) {
     await p.click("#menu");
+    if (p===a) {
+      await p.selectOption("#premade","Hamburg");
+      await p.locator("#route-info").filter({hasText:"Hamburg"}).waitFor();
+      assert.equal(await p.isVisible("#atlas-choice"),true);
+      assert.equal(await p.isChecked("#atlas-stream"),true);
+      await p.uncheck("#atlas-stream");
+      await p.check("#reverse-route");
+      assert.equal(await p.isChecked("#atlas-stream"),false,"Reversing a public GPX must keep its opt-out");
+    }
     await p.setInputFiles("#track-file",{name:"Hill.gpx",mimeType:"application/gpx+xml",buffer:Buffer.from(track)});
     await p.getByText(/Hill · Out & back/).waitFor();
+    assert.equal(await p.isChecked("#atlas-stream"),false);
     if (p===b) await p.check("#reverse-route");
     await p.click("#start");
     await p.waitForFunction(()=>document.querySelector("#course").textContent.includes("Hill"));
@@ -373,14 +384,33 @@ async function check(browser) {
   await b.click("#start");
   await b.waitForFunction(()=>document.querySelector("#online").textContent==="2 in ride");
   await a.click("#play");
+  assert.deepEqual(tiles,[],"Online workouts must not disclose a private GPX to the map service without permission");
   console.log("Public GPX markers, heading, paused coded ride and matching friend route passed.");
+  let localPack;
   for (const p of [a,b]) {
     await p.route("**/v1/atlas-tiles/**",async route=>{
       const [x,y]=route.request().url().split("/").slice(-2).map(Number);
       const tile={version:1,x,y,style:"game",credit:"Fixture",heights:Array(4225).fill(10),
         objects:[{kind:"road",points:[[0,.5],[1,.5]]}]};
-      const body=require("node:zlib").deflateRawSync(JSON.stringify({version:1,tile}));
+      const trees=[];
+      if (x===8192 && y===8192) {
+        tile.objects.push({kind:"road",points:[[.48,.4],[.48,.6]]});
+        for (const side of [-1,1]) for (let n=0;n<6;n++) {
+          const u=.46+n*.012,v=.5+side*.008,w=v+side*.006;
+          tile.objects.push({kind:"building",height:8+2*n,color:side===1?"#995f4a":"#ffc974",
+            points:[[u,v],[u+.006,v],[u+.006,w],[u,w]]});
+          trees.push([u,.5+side*.004,6,2]);
+        }
+      }
+      const body=require("node:zlib").deflateRawSync(JSON.stringify({version:1,tile,trees}));
       const hash=require("node:crypto").createHash("sha256").update(body).digest("hex");
+      if (x===8192 && y===8192 && !localPack) {
+        const header=Buffer.from(JSON.stringify({version:1,lat:-.010986328,lon:.01,
+          items:[{path:"atlas-tiles/8192/8192",size:body.length,hash}]}));
+        const size=Buffer.alloc(4);
+        size.writeUInt32LE(header.length);
+        localPack=Buffer.concat([size,header,body]);
+      }
       await route.fulfill({body,headers:{"X-Atlas-SHA256":hash}});
     });
   }
@@ -390,8 +420,16 @@ async function check(browser) {
   await a.click("#menu");
   await a.setInputFiles("#track-file",{name:"Unowned.gpx",mimeType:"application/gpx+xml",buffer:Buffer.from(unowned)});
   await a.getByText(/Unowned · Out & back/).waitFor();
+  assert.equal(await a.isChecked("#atlas-stream"),false);
+  await a.check("#atlas-stream");
+  assert.deepEqual(tiles,[],"Choosing scenery alone must not request tiles");
   await a.click("#start");
   await a.locator("#course").filter({hasText:"Unowned"}).waitFor();
+  await a.locator("#credit").filter({hasText:"Fixture"}).waitFor();
+  await a.waitForFunction(()=>document.getElementById("watts").textContent==="220");
+  assert.ok(tiles.some(url=>url.includes("/atlas-tiles/8192/8192")));
+  if (process.env.RIDE_ATLAS_CAPTURE) await a.screenshot({path:process.env.RIDE_ATLAS_CAPTURE});
+  console.log("GPX scenery consent, generated terrain, attribution and workout passed.");
   await a.waitForFunction(()=>document.querySelector("#online").textContent==="1 in ride");
   await b.waitForTimeout(600);
   await b.click("#online");
@@ -424,6 +462,17 @@ async function check(browser) {
     await a.check("#click-talk");
   } else {
     await a.click("#menu");
+    const before=tiles.length;
+    await a.setInputFiles("#area-file",{name:"Hill.obarea",mimeType:"application/octet-stream",buffer:localPack});
+    await a.locator("#atlas-message").filter({hasText:"GPX scenery ready"}).waitFor({state:"attached"});
+    assert.equal(await a.isChecked("#atlas-stream"),false);
+    await a.click("#start");
+    await a.locator("#credit").filter({hasText:"Fixture"}).waitFor();
+    await a.locator("#course").filter({hasText:"Unowned"}).waitFor();
+    await a.waitForFunction(()=>document.querySelector("#elapsed").textContent==="00:01");
+    assert.equal(tiles.length,before,"Opening a local area must not make any map requests");
+    await a.click("#menu");
+    console.log("Local GPX scenery with no network fallback passed.");
   }
   await a.click("#atlas summary");
   await a.fill("#lat","-0.010986328");

@@ -523,6 +523,10 @@ async function start() {
     update("elapsed", clock(ride.time));
     update("ascent", Math.floor(ride.ascent));
     update("distance", Math.floor(ride.world.roam ? ride.distance : ride.position));
+    if (scene.scenery) {
+      get("credit").hidden=!ride.world.credit;
+      update("credit",ride.world.credit||"");
+    }
     get("steering").hidden=!ride.world.roam;
     const drafting=ride.draft>.005 ? "Draft · "+Math.round(100*ride.draft)+"% less drag" : "";
     update("draft",ride.banded && ride.pace>0 ? "Group pace" : drafting);
