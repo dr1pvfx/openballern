@@ -1,4 +1,4 @@
-import MetalKit
+import simd
 import XCTest
 @testable import OpenZwift
 
@@ -54,71 +54,6 @@ final class RSVESurveyTests: XCTestCase {
             for distance in stops[track.name] ?? [] {
                 let p = RealTileID.position(track.coordinate(at: Double(distance)), zoom: 14)
                 XCTAssertTrue(ids.contains(RealTileID(z: 14, x: Int(p.x), y: Int(p.y))), track.name)
-            }
-        }
-    }
-
-    /// The multi-gigabyte local pack is opt-in. The default test suite never
-    /// downloads it or accesses a rider's personal library.
-    @MainActor
-    func testLocalRSVERides() async throws {
-        let env = ProcessInfo.processInfo.environment
-        guard let input = env["OPENBALLERN_RSVE_PACK"] else { throw XCTSkip("Set OPENBALLERN_RSVE_PACK") }
-        let tracks = RealTrack.premade().filter { stops[$0.name] != nil }
-        XCTAssertEqual(tracks.count, stops.count)
-        let first = try XCTUnwrap(tracks.first)
-        let photos = PhotoMapLibrary(directory: directory.appendingPathComponent("photos"))
-        let pack = try await photos.install(URL(fileURLWithPath: input, isDirectory: true), for: first)
-        let source = RealScenerySource(library: MapLibrary(directory: directory), photoMaps: photos)
-        for (i, track) in tracks.enumerated() {
-            for ride in [track, try track.reversed()] {
-                let packs = await photos.packs(for: ride)
-                XCTAssertTrue(packs.contains(pack), ride.name)
-                let start = await photos.firstDistance(on: ride)
-                XCTAssertEqual(start, 0, ride.name)
-            }
-            var view: RideSceneView?
-            if env["OPENBALLERN_MAP_PREVIEWS"] != nil, MTLCreateSystemDefaultDevice() != nil {
-                _ = NSApplication.shared
-                view = RideSceneView(frame: NSRect(x: 0, y: 0, width: 1240, height: 740))
-                view?.world = .real(track)
-                view?.cameraMode = 1
-            }
-            let distances = try XCTUnwrap(stops[track.name])
-            for meters in [0] + distances + [Int(track.length) - 1] {
-                let d = Double(meters)
-                let looks: [RideMapLook] = distances.contains(meters)
-                    ? [.realistic, .game(.normal), .game(.high)] : [.realistic]
-                for (j, look) in looks.enumerated() {
-                    let result = await source.load(track: track, distance: d, revision: 3 * meters + j,
-                                                   online: false, look: look)
-                    let scene = try XCTUnwrap(result)
-                    let surfaces = scene.context.photogrammetry
-                    let label = "\(track.name) at \(meters) m"
-                    if look == .realistic {
-                        XCTAssertEqual(scene.mapCredits.first, pack.credit, label)
-                        XCTAssertFalse(surfaces.isEmpty, label)
-                        XCTAssertTrue(PhotogrammetrySurface.fits(surfaces), label)
-                    } else {
-                        XCTAssertTrue(surfaces.isEmpty, label)
-                        XCTAssertTrue(scene.mapCredits.contains(where: { $0.contains("WRI") }), label)
-                    }
-                    guard let view, let path = env["OPENBALLERN_MAP_PREVIEWS"], distances.contains(meters) else { continue }
-                    view.scenery = scene
-                    view.update(distance: d, speed: 9, cadence: 80, grade: track.grade(at: d))
-                    for aerial in [true, false] {
-                        view.aerialPreview = aerial
-                        try autoreleasepool {
-                            let tiff = try XCTUnwrap(view.snapshot().tiffRepresentation)
-                            let png = try XCTUnwrap(NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:]))
-                            let folder = URL(fileURLWithPath: path, isDirectory: true)
-                            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-                            let style = ["realistic", "normal", "high"][j]
-                            let name = "rsve-\(i)-\(meters)-\(style)-\(aerial ? "sky" : "road").png"
-                            try png.write(to: folder.appendingPathComponent(name))
-                        }
-                    }
-                }
             }
         }
     }

@@ -7,7 +7,6 @@ struct EarthHUD: View {
     @ObservedObject var online: Multiplayer
     let track: RealTrack
     @State private var credits = false
-    @State private var aerial = false
     private var ride: Ride { game.ride }
 
     var body: some View {
@@ -16,8 +15,17 @@ struct EarthHUD: View {
                 VStack(spacing:7) {
                     HStack {
                         Image(systemName:"map.fill").foregroundStyle(Paint.mint)
-                        Text(scenery.snapshot?.areaLabel ?? ride.roam?.start.name ?? "Real Life")
-                            .font(.system(size:14,weight:.bold)).lineLimit(1)
+                        if let gate = track.outbound?.length {
+                            let remaining = gate - ride.routeDistance
+                            let meters = remaining > 0 ? remaining : track.length - ride.routeDistance
+                            let label = remaining > 0 ? "Turn" : "Finish"
+                            Text(meters < 1000 ? "\(label) in \(Int(ceil(meters))) m" :
+                                String(format: "%@ in %.1f km", label, meters / 1000))
+                                .font(.system(size: 14, weight: .bold)).lineLimit(1)
+                        } else {
+                            Text(scenery.snapshot?.areaLabel ?? ride.roam?.start.name ?? "Real Life")
+                                .font(.system(size:14,weight:.bold)).lineLimit(1)
+                        }
                         Spacer()
                         if online.state?.hasMap == true { Label("\(online.locations.count+1)",systemImage:"person.2.fill").foregroundStyle(Paint.mint) }
                         Image(systemName:"arrow.up.left.and.arrow.down.right").font(.system(size:12))
@@ -40,7 +48,11 @@ struct EarthHUD: View {
                     Text(abs(wind.head) < 0.6 ? (weather.wind < 0.6 ? "Calm" : "Crosswind") : String(format:"%.0f km/h ",abs(wind.head)*3.6)+(wind.head > 0 ? "headwind" : "tailwind"))
                         .foregroundStyle(Paint.mint)
                     Spacer()
-                    Text(weather.time,style:.time).foregroundStyle(Paint.dim)
+                    if let hour = weather.manualHour {
+                        Text(String(format: "Manual · %02d:00", hour)).foregroundStyle(Paint.dim)
+                    } else {
+                        Text(weather.time,style:.time).foregroundStyle(Paint.dim)
+                    }
                 }.font(.system(size:12,weight:.semibold))
                 if weather.precipitationIntensity > 0 {
                     let loss = ride.roadLoad(at:ride.routeDistance).wetRolling * ride.speed
@@ -56,7 +68,7 @@ struct EarthHUD: View {
                     .font(.system(size:12,weight:.semibold)).foregroundStyle(.cyan)
                     .help("Extra rolling resistance at your current speed.")
                 }
-            } else if game.liveEarth {
+            } else if game.weatherSettings.mode == .live {
                 Text(conditions.status).foregroundStyle(Paint.dim).font(.system(size:12))
             }
             HStack(spacing:5) {
@@ -81,21 +93,6 @@ struct EarthHUD: View {
                     Text(String(format:"%.0f m",ride.roam?.pose.elevation ?? track.elevation(at:ride.routeDistance)))
                 }
             }.font(.system(size:11,weight:.medium)).foregroundStyle(Paint.dim)
-            if scenery.snapshot?.context.photogrammetry.isEmpty == false {
-                Button {
-                    aerial.toggle()
-                    game.scene?.aerialPreview = aerial
-                } label: {
-                    Label(aerial ? "Back to road" : "Aerial view",
-                          systemImage: aerial ? "bicycle" : "airplane")
-                        .font(.system(size: 12, weight: .semibold))
-                        .frame(maxWidth: .infinity).padding(.vertical, 5)
-                        .background(Paint.mint.opacity(0.10), in: RoundedRectangle(cornerRadius: 7))
-                }
-                .buttonStyle(.plain).foregroundStyle(Paint.mint)
-                .onChange(of: game.camera) { _, _ in endAerial() }
-                .onDisappear { endAerial() }
-            }
             if scenery.snapshot?.mapCredits.contains(where: { $0.contains(MapLibrary.satelliteCredit) }) == true {
                 Text(MapLibrary.satelliteCredit).font(.system(size: 10)).foregroundStyle(Paint.dim)
                     .fixedSize(horizontal: false, vertical: true)
@@ -103,9 +100,4 @@ struct EarthHUD: View {
         }.padding(13).frame(width:262).glass(15)
     }
 
-    private func endAerial() {
-        guard aerial else { return }
-        aerial = false
-        game.scene?.aerialPreview = false
-    }
 }

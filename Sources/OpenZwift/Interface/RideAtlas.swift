@@ -81,6 +81,12 @@ struct TrackMapView: View {
             context.stroke(pin,with:.color(.white),lineWidth:1.5)
         }
         if showFinish, let last = points.last { dot(project(last),.black,4.5) }
+        if let gate = track.outbound?.length, overview || abs(distance - gate) <= 850 {
+            let at = project(track.roadXY(at: gate))
+            dot(at, Paint.gold, 9)
+            context.draw(Text(Image(systemName: "arrow.uturn.left"))
+                .font(.system(size: 11, weight: .heavy)).foregroundColor(Paint.ink), at: at)
+        }
         let visible = CGRect(origin: .zero, size: size).insetBy(dx: -8, dy: -8)
         for rider in others {
             let point = project(track.project(latitude:rider.latitude,longitude:rider.longitude))

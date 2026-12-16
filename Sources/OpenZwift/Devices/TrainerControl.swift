@@ -76,6 +76,71 @@ struct TrainerControl {
         }
     }
 
+    struct ERGSample {
+        let watts, rpm: Int?
+        let powerAt, cadenceAt: TimeInterval
+    }
+
+    /// The FTMS acknowledgement confirms the command was accepted. Check
+    /// subsequent trainer readings separately to see whether it is holding.
+    enum ERGStatus { case normal, resent, offTarget }
+
+    private struct ERGRecovery {
+        var status = ERGStatus.normal
+        private var lastPower = -Double.infinity
+        private var highSince: TimeInterval?
+        private var initialRPM = 0
+        private var resentAt: TimeInterval?
+        private var settledSince: TimeInterval?
+
+        mutating func shouldResend(_ sample: ERGSample, target: Int, now: TimeInterval) -> Bool {
+            guard let watts = sample.watts, let rpm = sample.rpm, rpm >= 45,
+                  (0...2.2).contains(now - sample.powerAt),
+                  (0...2.2).contains(now - sample.cadenceAt) else {
+                highSince = nil
+                settledSince = nil
+                return false
+            }
+            let time = sample.powerAt
+            guard time > lastPower else { return false }
+            if time - lastPower > 2.2 {
+                highSince = nil
+                settledSince = nil
+            }
+            lastPower = time
+            let error = watts - target
+            if let resentAt {
+                // One retry per incident. Only sustained tracking re-arms it.
+                if abs(error) <= max(10, target / 10) {
+                    if let settledSince {
+                        if time - settledSince >= 3 { self = Self() }
+                    } else { settledSince = time }
+                } else {
+                    settledSince = nil
+                    if time - resentAt >= 5 { status = .offTarget }
+                }
+                return false
+            }
+            // Never chase low power or a cadence collapse with a load command.
+            guard error >= max(25, target * 15 / 100) else {
+                highSince = nil
+                return false
+            }
+            guard let highSince, abs(rpm - initialRPM) <= 5 else {
+                highSince = time
+                initialRPM = rpm
+                return false
+            }
+            guard time - highSince >= 5 else { return false }
+            status = .resent
+            resentAt = now
+            return true
+        }
+    }
+
+    private var recovery = ERGRecovery()
+    var ergStatus: ERGStatus { recovery.status }
+
     enum State: Equatable { case idle, requesting, ready, releasing, disconnect }
     private(set) var state = State.idle
     private(set) var message = "Read only"
@@ -89,7 +154,8 @@ struct TrainerControl {
     private(set) var applied: Target?
     private enum Run { case stopped, active, paused }
     private var run = Run.stopped
-    private var manualShift = false
+    private var queuedShiftAt: TimeInterval?
+    private var pendingShiftAt: TimeInterval?
     private var attemptedUnload = false
     private var releaseMessage = "Read only"
     private var releaseBegan: TimeInterval?
@@ -111,7 +177,22 @@ struct TrainerControl {
         // unload. A fresh request must follow the trainer's acknowledgement.
         let starting = run != .active || applied == nil || pending == .pause || pending == .set(.easy)
         let desired: Target = starting ? .easy : target
-        manualShift = desired != .easy && (shift || (manualShift && self.target == desired))
+        // A terrain refresh can move the requested grade between a Click
+        // and the preceding FTMS response. Keep one fast write for that
+        // press, unless the new load cancels or reverses the requested step.
+        let baseline: Target?
+        if case .set(let load) = pending { baseline = load } else { baseline = applied }
+        let from = baseline?.simulationGrade ?? -400
+        let previousStep = (self.target?.simulationGrade ?? from) - from
+        let step = (desired.simulationGrade ?? from) - from
+        if desired.simulationGrade == nil || desired == baseline || starting {
+            queuedShiftAt = nil
+        } else if shift {
+            queuedShiftAt = now
+        } else if step.signum() != previousStep.signum() || (desired == .easy) != (self.target == .easy) {
+            queuedShiftAt = nil
+        }
+        if self.target != desired { recovery = ERGRecovery() }
         self.target = desired
         self.tuning = tuning
         attemptedUnload = false
@@ -119,8 +200,9 @@ struct TrainerControl {
     }
 
     mutating func pause() {
+        recovery = ERGRecovery()
         target = nil
-        manualShift = false
+        queuedShiftAt = nil
     }
 
     mutating func release(_ reason: String = "Read only") {
@@ -129,7 +211,9 @@ struct TrainerControl {
             self = Self()
             return
         }
+        recovery = ERGRecovery()
         target = nil
+        queuedShiftAt = nil
         state = .releasing
         message = reason == "Read only" ? "Releasing trainer…" : reason
         releaseMessage = reason
@@ -168,7 +252,7 @@ struct TrainerControl {
         }
     }
 
-    mutating func next(now: TimeInterval, powerFresh: Bool) -> Command? {
+    mutating func next(now: TimeInterval, powerFresh: Bool, ergSample: ERGSample? = nil) -> Command? {
         if state == .ready, target != nil, !powerFresh || now - requestedAt > 1.5 {
             release("Ride signal lost. Control released.")
         }
@@ -205,10 +289,14 @@ struct TrainerControl {
                     lastLoadAt = now
                 } else {
                     let isSimulation = target.simulationGrade != nil
+                    let manualShift = queuedShiftAt != nil
                     let interval = isSimulation ? (manualShift ? tuning.shiftInterval : tuning.rampInterval) : 0.4
-                    guard let applied, applied != target, now - lastLoadAt >= interval else { return nil }
+                    guard let applied, now - lastLoadAt >= interval else { return nil }
+                    if applied == target {
+                        guard case .erg(let watts) = target, let ergSample, ergSample.powerAt > lastLoadAt,
+                              recovery.shouldResend(ergSample, target:watts, now:now) else { return nil }
+                    }
                     command = .set(target.approached(from: applied, shift: manualShift, tuning: tuning))
-                    manualShift = false
                     lastLoadAt = now
                 }
             } else if run == .active {
@@ -220,15 +308,21 @@ struct TrainerControl {
                 }
             } else { return nil }
         }
+        pendingShiftAt = queuedShiftAt
+        queuedShiftAt = nil
         pending = command
         sentAt = now
         return command
     }
 
-    mutating func indication(_ data: Data) {
+    /// Time the first acknowledged write, even if a large shift needs
+    /// further ramp steps or another press has already changed the target.
+    @discardableResult
+    mutating func indication(_ data: Data) -> (shiftAt: TimeInterval, sentAt: TimeInterval)? {
         let response = Array(data)
         guard let command = pending, response.count >= 3, response[0] == 0x80,
-              response[1] == command.packet.first else { return }
+              response[1] == command.packet.first else { return nil }
+        defer { pendingShiftAt = nil }
         pending = nil
         if response[2] != 1 {
             let reason: String
@@ -249,7 +343,7 @@ struct TrainerControl {
                 if state == .releasing { releaseMessage = reason }
                 release(reason)
             }
-            return
+            return nil
         }
         switch command {
         case .request:
@@ -267,11 +361,13 @@ struct TrainerControl {
             resetAcknowledged = true
         case .set(let target):
             applied = target
-            guard state == .ready else { return }
+            guard state == .ready else { return nil }
             switch target {
             case .erg(let watts): message = "ERG · \(watts) W"
             case .simulation, .tunedSimulation: message = "Simulation · 24 gears"
             }
+            if let pendingShiftAt { return (pendingShiftAt, sentAt) }
         }
+        return nil
     }
 }

@@ -91,6 +91,49 @@ struct RealRoadbed: Sendable {
     }
 }
 
+/// A GPX page can stay visible for 135 m of travel plus build time.
+/// Pick detail along the actual road, including around bends. Fixed stations
+/// let overlapping pages agree on distance and which way a facade faces.
+/// Free roam has no predetermined route, so retain its radial selection.
+struct SceneryFocus: Sendable {
+    private let stations: [SceneryPoint]
+    let low, high: SceneryPoint
+    var middle: SceneryPoint { (low + high) * 0.5 }
+    var radius: Double { length(high - low) * 0.5 }
+
+    init(track: RealTrack, distance: Double, center: SceneryPoint) {
+        if track.isRoaming {
+            stations = [center]
+            low = center
+            high = center
+            return
+        }
+        let current = min(track.length, max(0, distance))
+        let start = max(0, floor(current / 15) * 15 - 45)
+        let end = min(track.length, current + 195)
+        var points = stride(from: start, through: end, by: 15).map { track.roadXY(at: $0) }
+        if end == track.length { points.append(track.roadXY(at: end)) }
+        stations = points
+        low = points.reduce(points[0]) { simd_min($0,$1) }
+        high = points.reduce(points[0]) { simd_max($0,$1) }
+    }
+
+    func squared(_ p: SceneryPoint) -> Double {
+        var best = Double.infinity
+        for station in stations { best = min(best, length_squared(station - p)) }
+        return best
+    }
+
+    func nearest(_ lo: SceneryPoint, _ hi: SceneryPoint) -> (squared: Double, view: SceneryPoint) {
+        var best = Double.infinity, view = stations[0]
+        for station in stations {
+            let d = length_squared(simd_clamp(station, lo, hi) - station)
+            if d < best { best = d; view = station }
+        }
+        return (best, view)
+    }
+}
+
 /// A shared six-metre grid for map polygons and relief. Sampling a road or
 /// a wall uses the same triangle diagonal as the corresponding terrain cell.
 struct RealSceneryTerrain: Sendable {
@@ -107,7 +150,7 @@ struct RealSceneryTerrain: Sendable {
     // beds and paved areas often fit between streets only a few metres apart.
     private typealias GroundCover = SIMD16<UInt8>
     private var cover = [GroundCover](repeating:.zero,count:cells*cells)
-    private let rider: SceneryPoint
+    let focus: SceneryFocus
     private(set) var hasVines = false
     // At riding speed a six-metre grid would put the apparent shore several
     // metres from the collision boundary. One 8 × 8 mask per cell gives a
@@ -145,7 +188,7 @@ struct RealSceneryTerrain: Sendable {
          areas: [RealMapFeature]) {
         self.center = center
         self.track = track
-        rider = track.isRoaming ? center : track.roadXY(at:distance)
+        focus = SceneryFocus(track:track,distance:distance,center:center)
         source = RealTerrainSource(tiles:tiles)
         road = RealRoadbed(track,distance:distance)
         fallback = track.isRoaming ? source.elevation(track.map.unproject(center,elevation:0),extendEdges:true) ?? 0
@@ -328,10 +371,10 @@ struct RealSceneryTerrain: Sendable {
                 let index = (j-1)*Self.cells+(i-1)
                 let mask = water.isEmpty ? 0 : water[index]
                 let sample = cover[index][10]
-                let d = length_squared(xy-rider)
+                let uniform = mask == .max || (mask == 0 && cover[index] == GroundCover(repeating:sample))
+                let d = uniform ? Double.infinity : focus.squared(xy)
                 let shore = mask != 0 && mask != .max && shoreBudget > 0 && d <= 235*235
                 let verge = mask == 0 && vergeBudget > 0 && d <= 155*155
-                    && cover[index] != GroundCover(repeating:sample)
                 if shore || verge {
                     let start = m.vertices.count
                     patch(mask,xy-Self.step,land:cover[index],into:&m)

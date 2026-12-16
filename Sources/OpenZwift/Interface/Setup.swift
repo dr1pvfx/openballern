@@ -1,23 +1,5 @@
 import SwiftUI
 
-private extension Panel {
-    static let setupTabs: [Panel] = [.setup, .speed, .devices, .riders, .workouts, .coach, .friends, .history]
-
-    var setupHelp: String {
-        switch self {
-        case .setup: "Pick a route, ride mode and power source."
-        case .speed: "Compare position, weight, drag and tyre resistance for your next ride."
-        case .devices: "Pair sensors and set up trainer control."
-        case .riders: "Switch profiles or edit measurements, FTP and weekly goals."
-        case .workouts: "Create and edit interval workouts."
-        case .coach: "Set up coaching during rides."
-        case .friends: "Manage friends and plan rides together."
-        case .history: "Review and export saved rides."
-        default: rawValue
-        }
-    }
-}
-
 private extension Mode {
     var setupHelp: String {
         switch self {
@@ -33,14 +15,35 @@ struct SetupPanel: View {
     @ObservedObject var game: Game
     @ObservedObject var devices: BikeDevices
     @State private var editingFTP = false
+    @State private var guide = false
+    @State private var rideOptions = false
+
     var body: some View {
+        Group {
+            if guide && game.panel == .setup && game.preview {
+                FirstRideGuide(game: game, devices: devices, online: game.online) {
+                    guide = false
+                }
+            } else {
+                menu
+            }
+        }
+        .onAppear {
+            if !game.previewOnly && FirstRidePlan.shouldOffer(in: game) { guide = true }
+        }
+        .onChange(of: game.panel) { _, panel in
+            if panel != .setup { guide = false }
+        }
+    }
+
+    private var menu: some View {
         VStack(spacing: 18) {
             HStack(spacing: 6) {
                 Brand().fixedSize()
                 let kit = game.library.rider.kit ?? .standard
                 Button { game.openCareer(.garage, showBikes: true) } label: {
                     HStack(spacing: 6) {
-                        Image(systemName: "bicycle").foregroundStyle(RiderKit.color(kit.paintRGB))
+                        Image(systemName: "bicycle").foregroundStyle(Paint.mint)
                         Text(kit.bikeName).lineLimit(1).minimumScaleFactor(0.77).frame(maxWidth: 106, alignment: .leading)
                         Image(systemName: "chevron.down").font(.caption.bold()).foregroundStyle(Paint.dim)
                     }
@@ -64,7 +67,7 @@ struct SetupPanel: View {
                     }.foregroundStyle(Paint.mint).padding(.horizontal, 9).frame(height: 32).tile()
                 }.fixedSize().buttonStyle(.plain)
                     .disabled(game.panel == .riders)
-                    .help("Set FTP and view your power zones")
+                    .help("Set functional threshold power (FTP) and view your power zones")
                     .popover(isPresented: $editingFTP, arrowEdge: .bottom) {
                         FTPEntry(game: game).id(game.library.active).preferredColorScheme(.dark)
                     }
@@ -80,10 +83,10 @@ struct SetupPanel: View {
                     } label: {
                         HStack(spacing: 5) {
                             Image(systemName: page.icon)
-                            Text(page == .speed ? "Speed" : page.rawValue)
+                            Text(page.rawValue)
                         }
                             .font(.system(size: 13, weight: .bold)).lineLimit(1).minimumScaleFactor(0.85)
-                            .frame(minWidth: page == .setup ? 110 : page == .coach ? 100 : nil, maxWidth: .infinity)
+                            .frame(minWidth: page == .setup ? 110 : nil, maxWidth: .infinity)
                             .frame(height: 39)
                             .foregroundStyle(game.panel == page ? .white : Paint.dim).tile(game.panel == page)
                             .overlay(alignment: .topTrailing) {
@@ -94,6 +97,20 @@ struct SetupPanel: View {
                     }.buttonStyle(.plain).help(page.setupHelp)
                         .accessibilityAddTraits(game.panel == page ? .isSelected : [])
                 }
+                let active = game.panel ?? .setup
+                Menu {
+                    ForEach(Panel.moreTabs, id: \.self) { page in
+                        Button { game.panel = page } label: { Label(page.rawValue, systemImage: page.icon) }
+                            .help(page.setupHelp)
+                    }
+                } label: {
+                    HStack(spacing: 6) {
+                        Text(Panel.moreTabs.contains(active) ? active.rawValue : "More")
+                        Image(systemName: "chevron.down").font(.caption.bold())
+                    }.font(.system(size: 13, weight: .bold))
+                        .frame(width: 124, height: 39).tile(Panel.moreTabs.contains(active))
+                }.menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).help("Ride history, coaching and speed settings")
+                MenuHelp(title: active.rawValue, tips: active.tips)
             }
             Group {
                 switch game.panel {
@@ -107,7 +124,7 @@ struct SetupPanel: View {
                 case .riders: Profiles(game: game)
                 case .history: History(game: game)
                 case .coach: TrainerPane(coach: game.coach)
-                default: SetupPane(game: game, devices: devices)
+                default: SetupPane(game: game, devices: devices) { guide = true }
                 }
             }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             HStack(spacing: 12) {
@@ -127,12 +144,17 @@ struct SetupPanel: View {
                     Spacer()
                     Button("Ride setup") { game.panel = .setup }.buttonStyle(Press())
                 } else {
-                    #if os(macOS)
-                    Toggle("Desktop HUD", isOn: $game.startOnDesktop).toggleStyle(.switch)
-                        .help("Start directly over your desktop. Use the bike in the menu bar for controls.")
-                    Divider().frame(height:22)
-                    #endif
-                    if game.ride.roam == nil { TrafficControls(game:game) }
+                    if hasRideOptions {
+                        Button { rideOptions = true } label: {
+                            Label("Ride options", systemImage: "slider.horizontal.3")
+                        }.buttonStyle(Press())
+                            .help("Adjust the options available for this ride and power source.")
+                            .popover(isPresented: $rideOptions) { options }
+                    }
+                    if game.startOnDesktop { Label("Desktop", systemImage: "macwindow").foregroundStyle(Paint.mint) }
+                    if game.ride.roam == nil && game.trafficEnabled {
+                        Label("Traffic on", systemImage: "car.fill").foregroundStyle(Paint.mint)
+                    }
                     Spacer()
                     if game.ride.roam?.ready != false && !game.trafficEnabled {
                         FriendSharing(online: game.online, world: game.world)
@@ -144,7 +166,7 @@ struct SetupPanel: View {
                         Button {
                             if game.canStart { game.start() } else { game.open(.devices) }
                         } label: {
-                            Label(game.canStart ? startTitle : "Pair devices", systemImage: game.canStart ? "play.fill" : "antenna.radiowaves.left.and.right")
+                            Label(game.canStart ? startTitle : "Pair trainer", systemImage: game.canStart ? "play.fill" : "antenna.radiowaves.left.and.right")
                         }.buttonStyle(Press(accent: true))
                     }
                 }
@@ -152,11 +174,47 @@ struct SetupPanel: View {
         }.padding(24).frame(width: 828, height: 610).glass(25)
     }
 
+    private var showsGearRange: Bool {
+        game.source == .bluetooth && ((game.mode == .free && !game.startFreeERG) || game.mode == .twenty)
+    }
+
+    private var hasRideOptions: Bool {
+        #if os(macOS)
+        true
+        #else
+        game.ride.roam == nil || showsGearRange
+        #endif
+    }
+
+    private var options: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack {
+                Text("Ride options").font(.headline)
+                Spacer()
+                Button("Done") { rideOptions = false }.buttonStyle(Press(small: true))
+            }
+            #if os(macOS)
+            Toggle("Start over my desktop", isOn: $game.startOnDesktop).toggleStyle(.switch)
+                .help("Show ride data over your desktop. Use the bike in the menu bar for controls.")
+            #endif
+            if game.ride.roam == nil { TrafficControls(game: game) }
+            if showsGearRange {
+                Picker("Gear range", selection: $game.strength) {
+                    Text("Light").tag(0.65)
+                    Text("Standard").tag(1.0)
+                    Text("Strong").tag(1.25)
+                }.pickerStyle(.segmented)
+                Text("Changes how the gears feel. Your measured power still determines speed.")
+                    .foregroundStyle(Paint.dim).fixedSize(horizontal: false, vertical: true)
+            }
+        }.font(.system(size: 14)).padding(18).frame(width: 380).preferredColorScheme(.dark)
+    }
+
     var startTitle: String {
         switch game.source {
         case .bluetooth:
             if game.mode == .free {
-                return game.startFreeERG ? "Start ERG · \(game.freeERGStartWatts) W" : "Start free shifting"
+                return game.startFreeERG ? "Start ERG · \(game.freeERGStartWatts) W" : "Start free ride"
             }
             return game.mode.isTest ? "Start FTP test" : "Start with ERG"
         case .demo: return "Start demo"
@@ -167,26 +225,27 @@ struct SetupPanel: View {
 private struct SetupPane: View {
     @ObservedObject var game: Game
     @ObservedObject var devices: BikeDevices
+    let showGuide: () -> Void
     var body: some View {
         HStack(alignment: .top, spacing: 22) {
             VStack(alignment: .leading, spacing: 14) {
                 HStack {
-                    Text("RIDE MODE").captionStyle()
+                    Text("ROUTE").captionStyle()
+                    if game.mode != .free {
+                        Text(game.world.name).lineLimit(1).fontWeight(.semibold)
+                    }
                     Spacer()
-                    Button { game.open(.realLife) } label: {
-                        Label("Real Life",systemImage:"map.fill").font(.system(size:13,weight:.bold))
-                            .foregroundStyle(Paint.mint).padding(.horizontal,9).frame(height:30).tile(game.world.track != nil)
-                    }.buttonStyle(.plain).disabled(!game.preview).help("Premade maps, GPX routes and free roam  ·  I")
                     Button { game.open(.worlds) } label: {
-                        HStack(spacing: 6) {
-                            Image(systemName: "globe.americas.fill").foregroundStyle(RiderKit.color(game.world.accent))
-                            Text(game.world.track == nil ? "\(game.world.name)  ·  \(game.world.distanceLabel)  /  \(game.world.ascent) m" : "Worlds").lineLimit(1).minimumScaleFactor(0.84)
-                            Image(systemName: "chevron.down").font(.caption.bold())
-                        }.font(.system(size: 13, weight: .semibold)).padding(.horizontal,10).frame(height:30).tile()
-                    }.buttonStyle(.plain).disabled(!game.preview).help("Choose from eight worlds  ·  R")
+                        Label("Worlds", systemImage: "globe.americas.fill")
+                    }.buttonStyle(Press(small: true)).disabled(!game.preview)
+                        .help("Choose a looping course with automatic steering.")
+                    Button { game.open(.realLife) } label: {
+                        Label("Real Life", systemImage: "map.fill")
+                    }.buttonStyle(Press(small: true)).disabled(!game.preview)
+                        .help("Ride a mapped route, import a GPX or steer in free roam.")
                 }
                 HStack(spacing: 6) {
-                    ForEach(Mode.allCases, id: \.self) { mode in
+                    ForEach([Mode.free, .workout], id: \.self) { mode in
                         Button {
                             game.mode = mode
                         } label: {
@@ -195,42 +254,47 @@ private struct SetupPane: View {
                         }.buttonStyle(.plain).help(mode.setupHelp)
                             .accessibilityAddTraits(game.mode == mode ? .isSelected : [])
                     }
+                    Menu {
+                        ForEach([Mode.ramp, .twenty], id: \.self) { mode in
+                            Button(mode.rawValue) { game.mode = mode }.help(mode.setupHelp)
+                        }
+                    } label: {
+                        HStack(spacing: 6) {
+                            Text(game.mode.isTest ? game.mode.rawValue : "FTP tests")
+                            Image(systemName: "chevron.down").font(.caption.bold())
+                        }.font(.system(size: 13, weight: .bold))
+                            .frame(maxWidth: .infinity).frame(height: 43).tile(game.mode.isTest)
+                    }.menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
+                        .help("Estimate functional threshold power with a ramp or 20 minute test.")
                 }
                 if game.mode == .free, let track = game.world.track {
                     EarthSettings(game:game,online:game.online,track:track)
                 } else if game.mode == .free {
-                    VStack(alignment: .leading, spacing: 13) {
+                    VStack(alignment: .leading, spacing: 12) {
+                        WorldBanner(world: game.world, title: game.world.name,
+                                    detail: "\(game.world.distanceLabel) per lap  ·  \(game.world.ascent) m ascent", height: 110)
+                        ProfileGraph(distance: 0, world: game.world).frame(height: 60)
                         HStack {
-                            Text(game.world.name).font(.system(size: 24, weight: .heavy, design: .rounded))
-                            Spacer()
-                            Button("Worlds") { game.open(.worlds) }.buttonStyle(Press(small:true)).disabled(!game.preview)
-                        }
-                        ProfileGraph(distance: 0, world:game.world).frame(height: 74)
-                        Text("Sprint from 250 to 450 m for green. Switch between gears and ERG while riding. Use − and + to change gear or target power.")
-                            .foregroundStyle(Paint.dim).lineSpacing(3).fixedSize(horizontal: false, vertical: true)
-                        Divider()
-                        HStack(spacing: 8) {
-                            Image(systemName: "person.2.fill").foregroundStyle(.cyan)
-                            Text("Lap ghost").fontWeight(.bold)
-                            Spacer()
                             if let lap = game.library.ghost(for: game.world) {
-                                Text("Free ride best  ·  " + durationText(Int(lap.time.rounded())))
-                                    .font(.system(size: 13, weight: .semibold)).foregroundStyle(Paint.dim)
-                                Toggle("Show lap ghost", isOn: Binding(
+                                Toggle("Race my best lap  ·  " + durationText(Int(lap.time.rounded())), isOn: Binding(
                                     get: { game.library.rider.showGhost ?? false },
                                     set: { enabled in
                                         var rider = game.library.rider
                                         rider.showGhost = enabled
                                         game.saveRider(rider)
                                     }
-                                )).toggleStyle(.switch).labelsHidden()
+                                )).toggleStyle(.switch)
+                                    .help("Replay your best solo lap alongside you. This never changes resistance.")
                             } else {
-                                Text("Save a \(Int(game.world.length / 1000)) km solo lap in Free ride.")
-                                    .font(.system(size: 13, weight: .medium)).foregroundStyle(Paint.dim)
+                                Text("Ride at your own pace. Finish anytime.").foregroundStyle(Paint.dim)
                             }
-                        }.frame(height: 23)
-                            .help("Replay your best saved free ride lap alongside you. The ghost never changes resistance.")
-                    }.padding(18).tile()
+                            Spacer()
+                            if game.preview {
+                                Button("First ride", action: showGuide).buttonStyle(Press(small: true))
+                                    .help("Walk through pairing, route selection and starting a free ride.")
+                            }
+                        }
+                    }.padding(12).tile()
                 } else if game.mode == .workout {
                     workoutChooser
                 } else {
@@ -239,10 +303,10 @@ private struct SetupPane: View {
             }.frame(width: 452)
             VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing:5) {
-                    Text("RIDE INPUT").captionStyle()
+                    Text("POWER SOURCE").captionStyle()
                     Spacer(minLength:0)
-                    BikeSoundButton(audio:game.bikeAudio,compact:true)
-                        .help("Adjust freehub, drivetrain, tyre and wind sounds.")
+                    RideAlertButton(alerts:game.alerts,compact:true)
+                        .help("Adjust sprint and workout alerts.")
                 }
                 if game.allowsDemoRides {
                     input(.demo, "play.circle.fill", "Simulated power and heart rate.")
@@ -266,17 +330,8 @@ private struct SetupPane: View {
                     }
                     Text("Close other trainer apps. Spin above 45 rpm to start. Use End & release to stop.")
                         .font(.system(size: 13)).foregroundStyle(Paint.dim).fixedSize(horizontal: false, vertical: true)
-                    if (game.mode == .free && !game.startFreeERG) || game.mode == .twenty {
-                        Picker("Gear range", selection: $game.strength) {
-                            Text("Light").tag(0.65)
-                            Text("Standard").tag(1.0)
-                            Text("Strong").tag(1.25)
-                        }.frame(width: 230)
-                        .help("Changes how virtual gears feel on the trainer. Speed still follows your measured power.")
-                    }
-                    Button("Manage devices") { game.open(.devices) }.buttonStyle(Press(small: true))
                 case .demo:
-                    Text("Try the course or preview any workout. Demo rides stay out of your history and cannot change your FTP.")
+                    Text("Simulated rides won’t save to history or change your FTP.")
                         .foregroundStyle(Paint.dim).fixedSize(horizontal: false, vertical: true).lineSpacing(3).padding(.top, 6)
                 }
             }.frame(maxWidth: .infinity, alignment: .leading)
@@ -286,8 +341,8 @@ private struct SetupPane: View {
     private var freeRideControl: some View {
         VStack(spacing: 7) {
             Picker("Free ride control", selection: $game.startFreeERG) {
-                Text("24 gears").tag(false)
-                Text("ERG target").tag(true)
+                Text("Shift gears").tag(false)
+                Text("Hold watts · ERG").tag(true)
             }.labelsHidden().pickerStyle(.segmented)
             if game.startFreeERG {
                 HStack(spacing: 8) {
@@ -304,12 +359,13 @@ private struct SetupPane: View {
                         .labelsHidden().fixedSize()
                 }
             }
-        }.help("Press E during a free ride to switch. Click or ↑ / ↓ adjusts ERG by 5 W.")
+        }.help("Shift gears yourself or use ERG to hold a target power. Use − and + to adjust while riding.")
     }
 
     func input(_ source: RideInput, _ icon: String, _ detail: String) -> some View {
         Button {
-            game.source = source
+            if game.source == source && source == .bluetooth { game.open(.devices) }
+            else { game.source = source }
         } label: {
             HStack(spacing: 11) {
                 Image(systemName: icon).foregroundStyle(game.source == source ? Paint.orange : Paint.dim)
@@ -325,7 +381,7 @@ private struct SetupPane: View {
             }.padding(.horizontal, 12).frame(height: 62).tile(game.source == source)
         }.buttonStyle(.plain)
             .help(source == .demo ? "Simulate power at the pedals without recording a ride." :
-                  "Use live power from a paired device. Choose where power is measured under Speed.")
+                  "Use trainer power. Select again to manage Bluetooth devices.")
             .accessibilityAddTraits(game.source == source ? .isSelected : [])
     }
 

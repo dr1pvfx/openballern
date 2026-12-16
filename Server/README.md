@@ -23,6 +23,27 @@ For an x86-64 Linux host, build from the same directory with
 CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -buildvcs=false -o ../dist/openballernd .
 ```
 
+## Local rooms on Windows
+
+Windows x64 can run the local SQLite server and serve the staged browser ride without WSL. Use a private, user-owned folder on a local disk. Keep the database outside the website. From the repository root in PowerShell, after staging the complete website with its matching `ride` bundle, run
+
+```powershell
+$state = Join-Path $env:LOCALAPPDATA "openballern"
+New-Item -ItemType Directory -Force -Path $state | Out-Null
+Push-Location Server
+try {
+    go build -trimpath -buildvcs=false -o "$state\openballernd.exe" .
+    if ($LASTEXITCODE -ne 0) { throw "Server build failed" }
+} finally {
+    Pop-Location
+}
+& "$state\openballernd.exe" -listen 127.0.0.1:8787 -db "$state\local-riders.db" -site Website
+```
+
+Open [local signup](http://127.0.0.1:8787/signup) and then [the ride](http://127.0.0.1:8787/ride/). For a launcher on this same machine use `ride-windows-amd64.exe -test-port 8787`. Test launchers use temporary local preferences. The server persists accounts, activities and inline ride attachments in SQLite.
+
+The separate `-files` object store needs Unix directory permissions, locking and sync. Windows rejects that option before accessing the object directory. Keep an existing external-file database with its original Unix server and file store. Use the Linux deployment for public hosting.
+
 ## Public HTTPS deployment
 
 Keep one server process per database. Run under a dedicated unprivileged user, with the read-only public site separate from the private writable database. The example uses an existing mode-0700 state directory. Set a service umask of 0077. The service defaults to plain HTTP on `127.0.0.1:8787`.
@@ -45,13 +66,11 @@ The proxy must replace [X-Forwarded-For](https://developer.mozilla.org/en-US/doc
 
 ### Website and download
 
-The experimental ULTRA button links directly to the separate Apple silicon ULTRA ZIP on the same GitHub tag. Keep the site link, both signed feeds, the checksum list and the release assets in sync. Only the standard app is installed at the local download endpoint.
-
 The optional `-site` points to a real directory containing only public files. Copy the contents of `Website/` there. The server exposes the index, [Atlas coverage](Maps.md#coverage) at `/atlas`, `/connections` (from `connections.html`), `style.css`, `ride.js`, favicons and supported media, font, script and style files under `/assets/`. The `/signup`, `/login`, `/verify`, `/reset` and `/companion` pages share `companion.html`. The built-in garage catalog is available at `/assets/catalog.json`. It rejects directory listings, dotfiles and symbolic links. Serve scripts and styles from the same origin. The embedded `/status` page and `/health` work without a website.
 
 The opt-in [browser ride](../Platforms/README.md) is served at `/ride/`. Stage the generated bundle under `ride/` in the site directory. Only its document allows WebAssembly compilation. The release packager takes `OPENBALLERN_RIDE_BUNDLE` pointing at the tested export.
 
-For local downloads place `openballern-macOS-arm64.zip` at the site root. Publish a finished archive by atomic rename to that exact filename. `GET` and `HEAD` on `/download` support HTTP byte ranges. With no local archive they redirect to the matching asset on GitHub release `v0.2.0-alpha.1`. Update the fallback tag in `site.go` before shipping a new release. The service opens its site root once, so restart after replacing the directory itself.
+For local downloads place `openballern-macOS-arm64.zip` at the site root. Publish a finished archive by atomic rename to that exact filename. `GET` and `HEAD` on `/download` support HTTP byte ranges. With no local archive they redirect to the matching asset on GitHub release `v0.2.1-alpha.2`. Update the fallback tag in `site.go` before shipping a new release. The service opens its site root once, so restart after replacing the directory itself.
 
 ### Optional LiveKit voice and video
 
@@ -97,27 +116,41 @@ Ticket storage contains the receipt ID, submission time and report. Keep package
 
 Serve `Website/` with `-site` and open `/connections` on the same origin. Sign in with an openballern account. Each authorization opens a provider tab. Approve access, then return to the first tab. Use **Refresh** if necessary. Connect and disconnect are independent for each provider. Signing out ends the browser session and leaves the connections available to the same account on the Mac. Guests cannot manage links or upload.
 
-In the Mac development build, choose **Share → Connected apps** from History or the ride summary. Use the same server and account as on the website. **Manage connections** opens its website without passing any credentials in the link. After linking, choose **Refresh** on the Mac and select **Upload** beside one destination. Use **Check status** for a pending job. **Share → Strava on this Mac** still supports the personal Strava setup. These options work independently, so check the provider before sending the same ride another way.
+On Mac, choose **History → Connected apps** to link an account before riding. After granting Strava upload permission, enable **Auto-upload to Strava** on the website or in the app. Consent starts off and stays with the encrypted grant across token rotation. Disconnecting clears it. While signed in from start to finish, the Mac sends a map-free FIT after each new Bluetooth ride saves, including solo rides. **Personal Strava** auto-upload, if enabled, takes precedence on that device. The Companion file backup setting is separate.
 
-Providers are disabled by default. Manual import links and the group calendar work without provider credentials. For hosted uploads, set these environment variables on the server only.
+For an individual upload, choose **Share → Connected apps** from History or the ride summary. Use the same server and account as on the website. **Manage connections** opens its website without passing any credentials in the link. After linking, choose **Refresh** on the Mac and select **Upload** beside one destination. Use **Check status** for a pending job. **Share → Strava on this device** still supports the personal Strava setup. These options work independently, so check the provider before sending the same ride another way.
+
+Providers are disabled by default. Manual import links and the group calendar work without provider credentials. For hosted connections, set these environment variables on the server only. The supplied systemd units read them from `/etc/openballern/connections.env`. Keep that file private.
 
 - `OPENBALLERN_ORIGIN` is the canonical HTTPS origin without a path. Plain HTTP is accepted only for localhost, 127.0.0.1 and ::1 development. Keep the port if nonstandard. The proxy must preserve the host.
-- `OPENBALLERN_CONNECTION_KEY` is 32 random bytes in standard base64. Generate it once with `openssl rand -base64 32`. Back it up separately from SQLite. Keep it stable across restarts. Losing it requires disconnecting the unreadable links, revoking app access with the providers and reconnecting.
+- `OPENBALLERN_CONNECTION_KEY` is 32 random bytes in standard base64. Generate it once with `openssl rand -base64 32`. Back it up separately from the database. Keep it stable across restarts. Losing it requires disconnecting the unreadable links, revoking app access with the providers and reconnecting.
 - For each enabled service set both `<PREFIX>_CLIENT_ID` and `<PREFIX>_CLIENT_SECRET` from its own registered OAuth application. Register the exact origin plus callback path below. For Strava set the authorization callback domain to the website host. Missing pairs or invalid shared configuration with an enabled service stop startup.
 
 | Service | Prefix | Callback path | Authorization |
 | --- | --- | --- | --- |
-| [Strava](https://developers.strava.com/docs/authentication/) | `OPENBALLERN_STRAVA` | `/v1/connections/strava/callback` | `activity:write`. Check the application's athlete capacity before inviting others. |
+| [Strava](https://developers.strava.com/docs/authentication/) | `OPENBALLERN_STRAVA` | `/v1/connections/strava/callback` | `activity:read` for routes and `activity:write` for uploads. Check the application's athlete capacity before inviting others. |
 | [Intervals.icu](https://forum.intervals.icu/t/intervals-icu-oauth-support/2759) | `OPENBALLERN_INTERVALS` | `/v1/connections/intervals/callback` | [Apply for approval](https://intervals.icu/oauth/apply) first. Use a confidential client with `ACTIVITY:WRITE` and S256 PKCE. |
 | [Ride with GPS](https://ridewithgps.com/api/v1/doc/authentication) | `OPENBALLERN_RIDEWITHGPS` | `/v1/connections/ridewithgps/callback` | Standard read and modify permission. The service uses trip upload and task status. |
 
 Keep secrets out of client builds, website files, shell history, logs and source control. Configure a dedicated application for each service and environment. A browser starts the flow with an authenticated POST. The server requires the matching browser cookie, provider, single-use state and a live session within ten minutes. It stores the external account ID and encrypts access and refresh tokens with AES-256-GCM bound to that account, provider and rider. One external account can belong to one openballern account per server. Disconnect removes credentials and receipts locally even if upstream revocation fails. In that case also remove access in the provider's settings.
 
-### Upload protocol
+### Re-ride a Strava activity
+
+On **Connections → Training apps**, connect Strava and approve activity access. Upload permission is optional. For an existing upload-only connection, disconnect and reconnect to grant access. Choose **Browse rides**, then **Save route** beside an outdoor ride. On the Mac, sign in with the same account and open **Online → Companion → Routes → Use route**. Refresh the list if it was already open.
+
+The website requests `activity:read`, which excludes private activities and hidden map sections. **Browse rides** reads summaries in pages. Saving a selection requests its coordinates and elevation, then saves a private Companion route with the same size, length, duplicate and storage checks as other routes. This does not add a completed ride, submit a map for processing or retain the activity's sensor streams. Saved routes remain in the library after disconnecting. Remove them separately in Companion.
+
+If **Unavailable on this server** appears, the operator needs to configure the provider above. The Mac app also offers **Ride setup → Real Life → Strava rides** with a personal [Strava API application](https://www.strava.com/settings/api) and `localhost` as callback domain. This separate connection stores credentials per rider in Keychain. Private activities and hidden map sections require an explicit opt-in on this device. **Import** adds a route to **Saved** for all local profiles. Preview the map, then choose **Use route**. For a GPX exported from Garmin Connect or Strava, choose **Real Life → Import GPX**.
+
+### Connection and upload protocol
 
 Native clients use the registered rider's bearer token. The website sends the existing session cookie with `X-Companion: web` and `X-Rider-ID`. `GET /v1/connections` returns a `providers` array with `id`, `name`, `available`, `connected` and `account`. An unlinked destination has an empty account ID. On the website, POST an empty JSON object to `/v1/connections/{provider}/connect` for an authorization URL or `/v1/connections/{provider}/disconnect` to remove access.
 
-Only send a ride after explicit selection. POST multipart fields `file` (one FIT up to 8 MiB), `name` (1–200 characters) and `account` (the selected provider's linked ID) to `/v1/connections/{provider}/uploads`. The server passes through the entire file in memory. It can contain heart rate and location, including simulated starts and finishes. The Mac connected-app export omits the map. Strava uploads request Only Me and trainer classification. Check the destination's privacy settings before sharing. Neither linking nor finishing a ride uploads automatically.
+For Strava, POST `{"readRides":true}` to the connect endpoint to request both scopes. The provider status includes `readRides` when authorized and `importOnly` when uploads are disabled. POST the linked `account` and a one-based `page` to `/v1/connections/strava/rides`. Each entry in `rides` has a name, local date, distance in meters and an opaque `selection` valid for 20 minutes. Use `more` to enable the next page, including when a page contains no eligible rides. POST the `account` and `selection` to the same endpoint to save the route.
+
+A writable Strava connection includes a boolean `autoUpload` in the provider list. To update it, POST `{"account":"123","enabled":true}` or the corresponding false value to `/v1/connections/strava/auto-upload` with the current athlete ID. Omitted settings, import-only grants and changed accounts cannot enable uploads. Automatic submissions must include `X-Openballern-Auto-Upload: 1`. The server rechecks consent before accepting the file.
+
+Only send a ride after explicit selection or an active Strava opt-in. POST multipart fields `file` (one FIT up to 8 MiB), `name` (1–200 characters) and `account` (the selected provider's linked ID) to `/v1/connections/{provider}/uploads`. The server passes through the entire file in memory. It can contain heart rate and location, including simulated starts and finishes. The Mac connected-app export omits the map. Strava uploads request Only Me and trainer classification. Check the destination's privacy settings before sharing. Neither linking nor finishing a ride uploads automatically.
 
 The result includes `status` of `complete`, `duplicate` or `processing`, with optional `activityURL` and `uploadID`. For processing, check `GET /v1/connections/{provider}/uploads/{uploadID}` after at least two seconds. A terminal processing failure returns HTTP 422. Check the provider before retrying an ambiguous failure. A repeated file returns the existing receipt while it is retained. The server keeps a file digest, job ID, status and activity link for seven days, without storing the FIT file or title. Four operations may run concurrently, one per account and destination. Each account can start ten uploads in a burst, replenishing one per minute.
 

@@ -65,6 +65,7 @@ struct CareerPanel: View {
                     }
                     XPBar(fraction: progress.fraction())
                 }.frame(width: 290).padding(.trailing, 10)
+                MenuHelp(title: "Career", tips: Panel.career.tips)
                 IconButton(icon: "xmark", label: "Close career", size: 33) { game.close() }
             }.frame(height: 58)
             HStack(spacing: 7) {
@@ -74,6 +75,7 @@ struct CareerPanel: View {
                             .font(.system(size: 14, weight: .bold)).frame(maxWidth: .infinity).frame(height: 40)
                             .foregroundStyle(game.careerTab == tab ? .white : Paint.dim).tile(game.careerTab == tab)
                     }.buttonStyle(.plain)
+                        .accessibilityAddTraits(game.careerTab == tab ? .isSelected : [])
                 }
             }
             Group {

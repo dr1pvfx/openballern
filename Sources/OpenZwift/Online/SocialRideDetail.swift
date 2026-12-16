@@ -70,10 +70,10 @@ struct SocialRideDetail: View {
                     } else if let course {
                         SocialRoutePreview(world: course, height: 101)
                         if course.track != nil && game.preview {
-                            Toggle("Live scenery & weather", isOn: $liveGPX)
+                            Toggle("Stream missing map areas", isOn: $liveGPX)
                                 .toggleStyle(.switch).controlSize(.small)
                                 .disabled(join.waiting != nil)
-                                .help("Fetch nearby tiles and weather for approximate virtual coordinates.")
+                                .help(MapHelp.maps)
                         }
                     } else if target.routeID.hasPrefix("gpx-") {
                         missingTrack
@@ -128,7 +128,7 @@ struct SocialRideDetail: View {
             Text("Map and weather services receive the virtual area. Your position is visible to other riders sharing in this private room.")
                 .foregroundStyle(Paint.dim).font(.system(size: 13)).fixedSize(horizontal: false, vertical: true)
             if game.preview {
-                Toggle("Allow live data and share my position", isOn: $consent)
+                Toggle("Load streets and share my position", isOn: $consent)
                     .toggleStyle(.switch).controlSize(.small).font(.system(size: 13, weight: .semibold))
                     .disabled(join.waiting != nil)
             }
@@ -143,10 +143,13 @@ struct SocialRideDetail: View {
             }
             Text("You need the same GPX on this device. Ask for the file and import it here. We’ll check the route and direction.")
                 .foregroundStyle(Paint.dim).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
-            if let other = tracks.first(where: { "gpx-" + $0.reverseID == target.routeID }) {
+            if let other = tracks.first(where: {
+                "gpx-" + $0.reverseID == target.routeID ||
+                    (!$0.isLoop && "gpx-" + RealTrack.returnID(for: $0.reverseID) == target.routeID)
+            }) {
                 Button("Use local route in reverse") {
                     do {
-                        tracks.append(try other.reversed())
+                        tracks.append(try SocialRoute.matching(other, id: target.routeID))
                     } catch { game.problem = error.localizedDescription }
                 }.buttonStyle(Press(small: true))
             } else {

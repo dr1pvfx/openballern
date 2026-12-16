@@ -13,7 +13,6 @@ extension RideWorld {
             let h = rng.between(5.1,8.5)
             let base = site(r,x)-up*0.52
             let fork = base+up*h*0.46+r.right*sign*0.45
-            let first = m.vertices.count
             m.tube(base,fork,h*0.047,0x68444a,n:7)
             let petal = rng.pick(pink)
             for k in 0...6 {
@@ -24,7 +23,6 @@ extension RideWorld {
                 let size = h*rng.between(0.23,0.37)
                 m.ball(c,V3(size,size*0.71,size),k%3 == 0 ? rng.pick(pink) : petal,n:8,rings:5)
             }
-            if m.closeUp { m.recordTree(from: first, at: base, height: h*1.24, radius: h*0.62, fir: false) }
             for _ in 0..<28 {
                 let p = r.point(sign*rng.between(2.0,4.2),0.018)+r.forward*rng.between(-3,3)
                 let d = r.right*rng.between(0.025,0.10)

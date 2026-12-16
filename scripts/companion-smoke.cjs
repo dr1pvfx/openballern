@@ -265,7 +265,19 @@ async function rides(host, guest) {
   </trkseg></trk></gpx>`;
   await page.locator("#track").setInputFiles({ name:"Club loop.gpx", mimeType:"application/gpx+xml", buffer:Buffer.from(track) });
   assert.equal(await page.locator("#route input[name=name]").inputValue(), "Club loop");
+  const mapping = page.locator("#route [name=map]");
+  const enabled = await mapping.count();
+  if (enabled) {
+    assert(await mapping.isChecked());
+    await mapping.uncheck();
+  }
   const route = await commit(page, "#route button", "companion/routes");
+  assert.equal(route.atlas, undefined);
+  if (enabled) {
+    const mapped = await commit(page, "[data-map]", "companion/routes/");
+    assert.equal(mapped.atlas.split(".").length, 4);
+    await page.getByText("Atlas · 0 / 4 tiles mapped").waitFor();
+  }
   assert.equal(route.id, "8c814c46eefefdaf221b7593715ad0a1"); // RealTrackTests.swift
   await page.locator("[data-trace]").click();
   await page.locator("canvas.trace").waitFor();

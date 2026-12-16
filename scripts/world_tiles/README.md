@@ -7,7 +7,7 @@ A coordinator holds a local SQLite database. Workers claim one zoom-14 tile at a
 Choose an output for the completed cells.
 
 * Use **ride** for private, detailed native game scenery. See [Ride a private Atlas](#ride-a-private-atlas).
-* Import the **Game → Normal** JSON using [Map Studio](../../MapStudio.md#generate-with-your-own-assistant). It contains terrain, simplified mapped features, building heights and available roof colours. A ride's GPX still controls its gradient.
+* The **Game → Normal** JSON is for tools that read the [earlier map format](../../MapStudio.md#earlier-map-tools). It contains terrain, simplified mapped features, building heights and available roof colours. A ride's GPX still controls its gradient.
 * Open the **HTML** in a current WebGL 2 browser. It embeds Three.js, the scene and any supplied GPX. The browser builds indexed meshes in 180 m blocks, skips distant blocks and stops drawing while stationary. The viewer includes the survey faces, additional vegetation, aerial texture, individual road widths and model-assisted facade choices. No server, model or internet connection is needed to explore.
 
 ## Ride a private Atlas
@@ -262,3 +262,27 @@ When several courses start near one another, add an optional `regions.json` next
 ```
 
 Replace the example rectangle with a simplified local coastline or land outline. Each ring contains longitude and latitude pairs. Include attribution in the pack credits. Optional place labels use longitude, latitude, text and label side (`left` or `right`). The view automatically fits the listed courses. All views share the same GPX files, viewers and native tiles.
+
+## Return all work to the Windows host
+
+Pause both paired workers, disable the helper's scheduled launch and stop both supervisors. Make a SQLite backup of the retired helper. While the host is paused, run the following from the host installation with a private JSON array of extra priority `[x,y]` pairs (use `[]` for none).
+
+```powershell
+.\env\Scripts\python.exe -B -m scripts.world_tiles.solo helper.db priority.json
+```
+
+The migration holds the worker lock, saves a host backup, checks that the pairing matches and imports the helper in one transaction. It keeps existing results, the remaining route list and the old pairing fingerprint. Extra priority cells run first. The cursor replays from the split to fill gaps, skipping completed addresses. Keep the helper retired even after a reboot. Restore the host backup together with its original code if rolling back. Never run the old split scheduler on a reunited database.
+
+The reunited Windows worker waits for 90 seconds without input. Activity cancels in-flight builds and asks Ollama to unload the model. The gaming pause persists independently and also suspends new uploads. Two builder processes share one supervisor. Results commit in cursor order with a two-second break between batches. Run only on hardware and network connections suitable for sustained mapping. The desktop panel shows the combined result count.
+
+### Optional automatic delivery
+
+Read the [archive disclosure and setup](../../Server/Maps.md#operator-atlas-archive) first. The public map will reveal every completed tile location, including the backlog. No original ride files are sent. In the private installation only, place local survey attribution in `source/ride-credits.txt` and create an owner-only `writer.json` containing a bare HTTPS `origin` and the separate `token`. Do not add these files to the repository. Restart the supervisor. Omitting the writer file leaves automatic delivery off.
+
+An SQLite trigger queues each insert in the tile transaction. The first run also queues the existing database. New builds take precedence over backlog. An acknowledgment must match both coordinates and the SHA-256 of the native compressed cell. Failed requests stay in the outbox with backoff. Check the panel or run `SELECT error,count(*) FROM outbox GROUP BY error` locally. Keep a single writer per archive. If the destination changes, reconcile the archive and queued records before changing its stored origin.
+
+### Automatic route priority
+
+A solo mapper with delivery configured polls the archive every 30 seconds. A validated window of up to 512 missing tiles replaces the local SQLite `atlas_jobs` queue atomically. The server prioritizes Companion mapping requests, then featured rides. The supervisor uses the existing two lanes, skips local results and removes overlaps with local reservations at commit. Once the remote window is exhausted it continues local routes, then the spiral. Failures defer a tile for 15 minutes. A failed poll retains the last window and retries in two minutes. Manual pause suspends polling and delivery. Interactive use continues to suspend generation until 90 seconds of idle time.
+
+Run **one** solo supervisor per archive. This is a pull queue for a dedicated mapper, without distributed leases. Keep its database and writer configuration private. The server receives completed tiles through the existing outbox. The public Atlas shows completed addresses and the operator catalog, while pending rider locations stay off the public map.

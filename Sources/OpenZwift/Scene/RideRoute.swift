@@ -223,6 +223,31 @@ enum RideWorld: RawRepresentable, Hashable, Codable, CaseIterable, Identifiable 
         return (grade(at:d), elevation(at:d))
     }
 
+    /// Smooth the rider and chase camera in road metres, independent of frame
+    /// rate. Keep the centreline and grade exact, including at a lap seam.
+    func riderTurn(at distance: Float) -> (road: RoadPoint, bend: Float) {
+        let center = sample(distance)
+        let behind = sample(distance - 4.5).right + sample(distance - 3).right + sample(distance - 1.5).right
+        let ahead = sample(distance + 1.5).right + sample(distance + 3).right + sample(distance + 4.5).right
+        // Average axes instead of angles so a turn through north stays continuous.
+        let axis = behind + center.right * 2 + ahead
+        // Keep a forward component even if the samples straddle a hairpin.
+        var right = normalize(axis + center.right * max(0, 0.1 - dot(axis, center.right)))
+        if let leg = track?.outbound {
+            // Use the exact lane arc at the gate. The normal heading filter
+            // would cut across it and turn the bike before reaching the line.
+            let gap = max(Float(leg.length) - distance, distance - Float(leg.length + RealTrack.turnLength))
+            let weight = max(0, min(1, gap / 4.5))
+            right = normalize(center.right * (1 - weight) + right * weight)
+        }
+        let heading = cross(up, right)
+        let forward = heading * hypot(center.forward.x, center.forward.z) + up * center.forward.y
+        let road = RoadPoint(p: center.p, forward: forward, right: right, phase: center.phase)
+        // The differences span 3, 6 and 9 m. A centred estimate rolls
+        // into and out of a bend instead of dropping lean at the apex.
+        return (road, dot(behind - ahead, heading) / 18)
+    }
+
     func sample(_ distance: Float) -> RoadPoint {
         if let track { return track.sample(distance) }
         let value = Double(distance)

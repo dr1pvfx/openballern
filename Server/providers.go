@@ -42,6 +42,9 @@ func (p provider) authorize(callback, state, verifier string) string {
 }
 
 func (p provider) permitted(scope string) bool {
+	if p.id == "strava" && p.scope == "activity:read" {
+		return canReadRides(scope)
+	}
 	return slices.Contains(strings.Fields(strings.ReplaceAll(scope, ",", " ")), p.scope)
 }
 
@@ -54,6 +57,10 @@ var (
 // Bound response size and never forward provider error text, URLs, credentials or
 // network errors. A failed transport might still have delivered the entire FIT.
 func (c *connections) call(req *http.Request, out any) (int, error) {
+	return c.callLimited(req, out, 256<<10)
+}
+
+func (c *connections) callLimited(req *http.Request, out any, limit int64) (int, error) {
 	req.Header.Set("Accept", "application/json")
 	resp, err := c.client.Do(req)
 	if err != nil {
@@ -74,9 +81,8 @@ func (c *connections) call(req *http.Request, out any) (int, error) {
 		return code, badProvider
 	}
 	if out != nil {
-		const limit = 256 << 10
 		b, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
-		if err != nil || len(b) > limit || json.Unmarshal(b, out) != nil {
+		if err != nil || int64(len(b)) > limit || json.Unmarshal(b, out) != nil {
 			return code, badProvider
 		}
 	}
@@ -143,7 +149,7 @@ func (c *connections) exchange(ctx context.Context, p provider, code, verifier, 
 		(v.Scope != "" && !p.permitted(v.Scope)) {
 		return providerToken{}, badProvider
 	}
-	t := providerToken{Access: v.Access, Refresh: v.Refresh, Expires: v.Expires}
+	t := providerToken{Access: v.Access, Refresh: v.Refresh, Expires: v.Expires, Scope: v.Scope}
 	switch p.id {
 	case "strava":
 		if v.Refresh == "" || v.Expires <= time.Now().Unix() {
@@ -192,18 +198,27 @@ func (a *app) access(ctx context.Context, id string, p provider, t providerToken
 	if p.id != "strava" || t.Expires > time.Now().Unix()+60 {
 		return t.Access, nil
 	}
+	if t.ImportOnly {
+		p.scope = "activity:read"
+	}
 	// Persist the replacement even when the caller disconnects during rotation.
 	newToken, err := a.links.exchange(context.WithoutCancel(ctx), p, "", "", t.Refresh)
 	if err != nil {
 		return "", err
 	}
 	newToken.Athlete = t.Athlete
+	newToken.ImportOnly = t.ImportOnly
+	newToken.AutoUpload = t.AutoUpload
+	newToken.ReadRides = t.ReadRides && (newToken.Scope == "" || canReadRides(newToken.Scope))
 	res, err := a.db.Exec("UPDATE connections SET credentials=$1 WHERE account=$2 AND provider=$3 AND athlete=$4",
 		a.links.seal(id, p, newToken), id, p.id, t.Athlete)
 	if err != nil {
 		return "", err
 	}
 	if n, _ := res.RowsAffected(); n != 1 {
+		return "", refreshLink
+	}
+	if t.ReadRides && !newToken.ReadRides {
 		return "", refreshLink
 	}
 	return newToken.Access, nil

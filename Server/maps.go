@@ -29,6 +29,7 @@ CREATE INDEX IF NOT EXISTS map_quota ON map_tiles(uploader) WHERE uploader IS NO
 `
 
 func (a *app) mapRoutes() {
+	a.atlasRoutes()
 	// No review key means no new submissions. Previously approved maps
 	// remain readable. Only this process and the operator need the key.
 	key := os.Getenv("OPENBALLERN_MAP_REVIEW_TOKEN")

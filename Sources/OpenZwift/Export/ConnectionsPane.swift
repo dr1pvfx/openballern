@@ -67,6 +67,17 @@ struct ConnectionsPane: View {
                     }
                 }.frame(height: min(230, CGFloat(providers.count) * 74 - 8))
             }
+            if let p = providers.first(where: { $0.writableStrava }), let enabled = p.autoUpload {
+                Toggle("Auto-upload future trainer rides to Strava while signed in", isOn: Binding(
+                    get: { enabled },
+                    set: { value in
+                        run(client) {
+                            try await client.setAutoUpload(value, for: p)
+                            if let index = providers.firstIndex(where: { $0.id == p.id }) { providers[index].autoUpload = value }
+                        }
+                    }
+                )).toggleStyle(.switch).controlSize(.small)
+            }
             Text("Link your accounts on the website, then refresh here.")
                 .foregroundStyle(Paint.dim)
             HStack {
@@ -86,7 +97,9 @@ struct ConnectionsPane: View {
                     .font(.system(size: 13)).foregroundStyle(Paint.dim)
             }.lineLimit(1)
             Spacer()
-            if provider.connected && provider.available {
+            if provider.importOnly == true && provider.available {
+                Text("Ride import only").foregroundStyle(Paint.mint)
+            } else if provider.connected && provider.available {
                 if let receipt, receipt.status != .processing {
                     Text(receipt.status == .duplicate ? "Already shared" : "Uploaded").foregroundStyle(Paint.mint)
                     if let link = receipt.link(for: provider) {

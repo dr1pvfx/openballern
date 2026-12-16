@@ -45,7 +45,7 @@ struct Profiles: View {
                     }
                 }.help("Start with half-hour rides. Adjust in five-minute steps under Career → Missions.")
                 FTPEstimateMenu(text:$ftpText, weight:measurements.kg)
-                Label("Local until you send your profile.", systemImage: "lock.fill").font(.caption).foregroundStyle(Paint.dim)
+                TrainingAppsButton(game: game).disabled(draft.id != game.library.active)
                 if let preview = RideSetupPreview(draft, source: game.source, body: measurements) {
                     HStack {
                         Text(String(format: "System %.2f kg", preview.model.mass)).help(preview.weightHelp)
@@ -95,6 +95,7 @@ private struct ShareRide: View {
     let game: Game
     let ride: RideSummary
     var small = false
+    @ObservedObject var uploads: StravaAutoUpload
     @State private var showConnections = false
 
     var body: some View {
@@ -111,6 +112,7 @@ private struct ShareRide: View {
             .background(small ? Paint.orange : Color.white.opacity(0.09), in: RoundedRectangle(cornerRadius: 10))
         }
         .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+        .disabled(uploads.running.contains(ride.id))
         .help("Share with connected apps or use personal Strava and FIT export options")
         .sheet(isPresented: $showConnections) {
             ConnectionsPane(ride: ride, online: game.online)
@@ -152,6 +154,7 @@ struct History: View {
         VStack(alignment: .leading, spacing: 15) {
             HStack {
                 Text("Ride history").font(.system(size: 23, weight: .bold))
+                TrainingAppsButton(game: game)
                 Spacer()
                 Text((rides.count == 1 ? "1 ride" : "\(rides.count) rides") + "  ·  " + String(format: "%.1f km", rides.reduce(0) { $0 + $1.distance } / 1000))
                     .digits(17).foregroundStyle(Paint.mint)
@@ -177,12 +180,13 @@ struct History: View {
                                     Text(mapped ? item.courseName : item.title).font(.headline).lineLimit(1)
                                     Text(item.date.formatted(date: .abbreviated, time: .shortened) + "  ·  " + (mapped ? item.title : item.courseName))
                                         .foregroundStyle(Paint.dim)
+                                    StravaProgress(uploads: game.stravaUploads, ride: item)
                                 }
                                 Spacer()
                                 Text(durationText(item.duration)).digits(15)
                                 Text(String(format: "%.2f km", item.distance / 1000)).digits(15).frame(width: 100)
                                 Text("\(item.average) W").digits(15).frame(width: 69)
-                                ShareRide(game: game, ride: item, small: true)
+                                ShareRide(game: game, ride: item, small: true, uploads: game.stravaUploads)
                                 GarminExport(game:game,ride:item,small:true)
                                 Button("CSV") { exportCSV(item) }
                                     .buttonStyle(Press(small: true))
@@ -229,6 +233,26 @@ private struct RecoveredRideRow: View {
     }
 }
 
+private struct StravaShortcut: View {
+    let game: Game
+    let ride: RideSummary
+    @ObservedObject var uploads: StravaAutoUpload
+
+    var body: some View {
+        switch uploads.updates[ride.id] {
+        case .sending, .processing, .uploaded:
+            EmptyView()
+        case nil, .failed, .unavailable:
+            HStack(spacing: 12) {
+                ManualStravaButton(ride: ride) { game.problem = $0 }
+                    .disabled(uploads.running.contains(ride.id))
+                Text("Choose the map-free FIT on Strava.")
+                    .font(.system(size: 13)).foregroundStyle(Paint.dim)
+            }
+        }
+    }
+}
+
 struct FinishView: View {
     @ObservedObject var game: Game
     let result: RideSummary
@@ -241,7 +265,8 @@ struct FinishView: View {
     }
 
     private var summary: some View {
-        VStack(spacing: game.ride.mode.isTest ? 13 : 22) {
+        let saved = game.library.history.contains { $0.id == result.id }
+        return VStack(spacing: game.ride.mode.isTest ? 13 : 22) {
             HStack {
                 Brand()
                 Spacer()
@@ -271,7 +296,15 @@ struct FinishView: View {
             if game.ride.source == .bluetooth {
                 if game.previewOnly {
                     Text("Simulated trainer ride  ·  Offline preview").foregroundStyle(Paint.dim)
-                } else { ReleaseLabel(devices: game.devices) }
+                } else {
+                    VStack(spacing: 4) {
+                        ReleaseLabel(devices: game.devices)
+                        StravaProgress(uploads: game.stravaUploads, ride: result)
+                        if saved {
+                            StravaShortcut(game: game, ride: result, uploads: game.stravaUploads)
+                        }
+                    }
+                }
             }
             if game.ride.mode.isTest {
                 testReview
@@ -279,8 +312,8 @@ struct FinishView: View {
                 Text("Demo ride · Your profile and history are unchanged.").foregroundStyle(Paint.dim)
             }
             HStack {
-                if game.library.history.contains(where: { $0.id == result.id }) {
-                    ShareRide(game: game, ride: result)
+                if saved {
+                    ShareRide(game: game, ride: result, uploads: game.stravaUploads)
                     GarminExport(game:game,ride:result)
                     Button("CSV") { exportCSV(result) }
                         .buttonStyle(Press())

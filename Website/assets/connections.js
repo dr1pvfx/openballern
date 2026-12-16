@@ -4,6 +4,8 @@ const byID = id => document.getElementById(id);
 const auth = byID("auth");
 const notice = byID("notice");
 const receipt = byID("receipt");
+const rideStatus = byID("ride-status");
+let nextRidePage = 1;
 const calendarStatus = byID("calendar-status");
 const upload = byID("upload");
 const destination = byID("destination");
@@ -85,6 +87,7 @@ async function run(status, task, hint = "") {
 function clearAccount() {
   token = riderID = authorizing = "";
   providers = [];
+  resetRides();
   processing = null;
   auth.reset();
   upload.reset();
@@ -204,6 +207,17 @@ function renderProviders(list) {
       state.textContent = p.id === "ridewithgps" ? "Requests read and modify access for uploads." : "Not connected";
     }
     if (!p.available) state.textContent += (p.connected ? " · " : "") + "Unavailable on this server";
+    if (p.id === "strava") {
+      if (!p.available) {
+        state.textContent += ". The server needs Strava app credentials. On Mac, use Connected apps → Personal Strava or export GPX and choose Real Life → Import GPX.";
+      } else if (p.connected && p.importOnly) {
+        state.textContent += " · Ride import only. Disconnect and reconnect with upload access to enable automatic uploads.";
+      } else if (p.connected && !p.readRides) {
+        state.textContent += " · Uploads only. Disconnect and reconnect with activity access to re-ride.";
+      } else if (!p.connected) {
+        state.textContent = "Allow activity access to re-ride GPS routes and write access to upload.";
+      }
+    }
     details.append(title, state);
     row.append(details);
     if (p.available || p.connected) {
@@ -214,25 +228,102 @@ function renderProviders(list) {
       button.onclick = () => p.connected ? disconnect(p) : connect(p);
       row.append(button);
     }
+    if (p.id === "strava" && p.connected && p.available && !p.importOnly && typeof p.autoUpload === "boolean") {
+      const box = document.createElement("div");
+      box.className = "auto-upload";
+      const toggle = document.createElement("button");
+      toggle.type = "button";
+      toggle.setAttribute("role", "switch");
+      toggle.setAttribute("aria-checked", String(p.autoUpload));
+      toggle.textContent = "Auto-upload to Strava";
+      const info = document.createElement("small");
+      info.id = "auto-details";
+      info.textContent = "Send new trainer rides when you finish in the Mac app while signed in. Includes power, cadence and recorded heart rate. No route map. Requests Only Me.";
+      toggle.setAttribute("aria-describedby", info.id);
+      toggle.onclick = () => run(notice, async () => {
+        const enabled = !p.autoUpload;
+        const result = await request("connections/strava/auto-upload", {account: p.account, enabled});
+        if (result.autoUpload !== enabled) throw new Error("Refresh to check your Strava settings.");
+        p.autoUpload = enabled;
+        toggle.setAttribute("aria-checked", String(enabled));
+        message(notice, enabled ? "Automatic uploads are on for new trainer rides." : "Automatic uploads are off.");
+      });
+      box.append(toggle, info);
+      row.append(box);
+    }
     return row;
   });
   byID("providers").replaceChildren(...rows);
   const linked = providers.filter(p => p.connected && p.available);
+  resetRides();
+  byID("strava-rides").hidden = !linked.some(p => p.id === "strava" && p.readRides);
+  const writable = linked.filter(p => !p.importOnly);
   const previous = destination.selectedOptions[0];
-  const options = linked.map(p => new Option(p.name + " · " + p.account, p.id));
+  const options = writable.map(p => new Option(p.name + " · " + p.account, p.id));
   destination.replaceChildren(...options);
   if (previous && options.some(o => o.text === previous.text)) {
     destination.value = previous.value;
   } else {
     upload.reset();
   }
-  if (processing && !linked.some(p => p.id === processing.id && p.account === processing.account)) {
+  if (processing && !writable.some(p => p.id === processing.id && p.account === processing.account)) {
     processing = null;
     byID("pending").hidden = true;
     message(receipt, "");
   }
-  upload.hidden = !linked.length || !!processing;
+  upload.hidden = !writable.length || !!processing;
 }
+
+function resetRides() {
+  nextRidePage = 1;
+  byID("strava-rides").hidden = true;
+  byID("ride-list").replaceChildren();
+  byID("older-rides").hidden = true;
+  message(rideStatus, "");
+}
+
+function browseRides(page) {
+  const provider = providers.find(p => p.id === "strava" && p.connected && p.available && p.readRides);
+  if (!provider) return;
+  const account = provider.account;
+  run(rideStatus, async () => {
+    message(rideStatus, "Loading outdoor rides…");
+    const result = await request("connections/strava/rides", {account, page});
+    if (!providers.includes(provider)) return;
+    const list = byID("ride-list");
+    if (page === 1) list.replaceChildren();
+    for (const ride of result.rides) {
+      const row = document.createElement("div");
+      row.className = "row";
+      const details = document.createElement("div");
+      const title = document.createElement("strong");
+      title.textContent = ride.name;
+      const stats = document.createElement("small");
+      stats.textContent = [ride.date, (ride.distance / 1000).toFixed(1) + " km"].filter(Boolean).join(" · ");
+      details.append(title, stats);
+      const save = document.createElement("button");
+      save.className = "secondary";
+      save.textContent = "Save route";
+      save.setAttribute("aria-label", "Save route " + ride.name);
+      save.onclick = () => run(rideStatus, async () => {
+        message(rideStatus, "Saving route…");
+        await request("connections/strava/rides", {account, selection: ride.selection});
+        if (!providers.includes(provider)) return;
+        const saved = document.createElement("strong");
+        saved.textContent = "Saved";
+        save.replaceWith(saved);
+        message(rideStatus, ride.name + " saved. Open Online → Companion → Routes in the app.");
+      });
+      row.append(details, save);
+      list.append(row);
+    }
+    nextRidePage = page + 1;
+    byID("older-rides").hidden = !result.more;
+    message(rideStatus, result.rides.length ? "" : "No outdoor GPS rides between 20 m and 500 km on this page.");
+  });
+}
+byID("browse-rides").onclick = () => browseRides(1);
+byID("older-rides").onclick = () => browseRides(nextRidePage);
 
 function externalLink(title, url) {
   const link = document.createElement("a");
@@ -249,7 +340,8 @@ function connect(provider) {
     const tab = window.open("about:blank", "_blank");
     if (tab) tab.opener = null;
     try {
-      const {url} = await request("connections/" + provider.id + "/connect", {});
+      const options = provider.id === "strava" ? {readRides: true} : {};
+      const {url} = await request("connections/" + provider.id + "/connect", options);
       const target = new URL(url);
       if (target.origin !== origins.get(provider.id) || target.username || target.password ||
           target.pathname !== "/oauth/authorize") throw new Error("Unexpected authorization link.");

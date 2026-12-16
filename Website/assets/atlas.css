@@ -20,9 +20,11 @@ canvas:focus-visible{outline-offset:-4px}
 .toolbar button:hover,.toolbar button:focus-visible{background:var(--hot);color:black}
 .legend,.report{pointer-events:none;left:16px;max-width:calc(100% - 32px)}
 .legend{bottom:16px;gap:16px;padding:8px 12px;font-size:11px}
-.legend span:before,.group:before{display:inline-block;content:"";width:10px;height:10px;background:#67e7c4;margin-right:8px}
-.legend span+span:before,.group.preview:before{background:var(--hot)}
+.legend span:before{display:inline-block;content:"";width:10px;height:10px;background:#67e7c4;margin-right:8px}
+.legend span:nth-child(2):before{background:#ff642e}
+.legend span:nth-child(3):before{background:#a0adb2}
 .report{bottom:64px;padding:10px 14px}
+#classic{pointer-events:auto;color:#67e7c4;font-weight:700;font-size:14px}
 .report span{display:block;color:#cad8d9;font-weight:500}
 .index{background:white;display:flex;flex-direction:column;min-height:0}
 .search{padding:14px;border-bottom:1px solid var(--line)}
@@ -30,7 +32,7 @@ input{padding:11px 14px;width:100%;border:1px solid var(--line);border-radius:6p
 #places{overflow:auto;overscroll-behavior:contain}
 .group,#places p{padding:12px 18px;margin:0}
 .group{background:#eeeee9;font-weight:750}
-.group:before{background:#168366}
+#now{font:inherit;text-decoration:underline;text-underline-offset:3px}
 .place{width:100%;padding:12px 18px;text-align:left;font-weight:750;line-height:1.28;border-bottom:1px solid #e6e5df;gap:8px}
 .place small{display:block;margin-top:3px;letter-spacing:0;font-weight:500}
 .place:after{content:"↗";font-size:20px}
@@ -54,7 +56,8 @@ input{padding:11px 14px;width:100%;border:1px solid var(--line);border-radius:6p
  .status{gap:4px;font-size:11px}
  .top .btn{font-size:13px;padding:0 10px}
  .legend,.report{left:9px;max-width:calc(100% - 18px)}
- .legend{bottom:9px;font-size:10px}
+ .legend{bottom:9px;font-size:10px;gap:10px;padding:7px 9px}
+ .legend span:before{margin-right:5px;width:8px;height:8px}
  .report{bottom:54px}
  .toolbar{top:9px;right:9px}
 }

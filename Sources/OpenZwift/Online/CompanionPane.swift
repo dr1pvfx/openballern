@@ -236,31 +236,39 @@ struct CompanionPane: View {
 
     @ViewBuilder private func routes(_ data: CompanionLibrary) -> some View {
         Text("Use a website route to save its GPX geometry in Real Life, available to all local riders.").foregroundStyle(Paint.dim)
-        if data.routes.isEmpty { Text("Import a GPX file on the website first.") }
+        if let client = online.companion {
+            Link("Re-ride with Strava ↗", destination: client.server.url.appendingPathComponent("connections"))
+                .foregroundStyle(Paint.mint)
+        }
+        if data.routes.isEmpty { Text("Save a Strava route or import GPX on the website, then refresh here.") }
         ForEach(data.routes) { route in
             HStack {
                 Text(route.name).fontWeight(.bold).lineLimit(1)
                 Spacer()
                 Text(String(format:"%.2f km · %d m ↑", route.distance / 1000, route.ascent)).digits(14)
+                Button("Reverse") { prepare(nil, world:"gpx-" + route.id, data:data, reverse:true) }
+                    .buttonStyle(Press(small:true)).help("Use this route in the opposite direction")
                 Button("Use route") { prepare(nil, world:"gpx-" + route.id, data:data) }
                     .buttonStyle(Press(accent:true, small:true))
             }.padding(11).tile()
         }
     }
 
-    private func prepare(_ workout: Workout?, world: String? = nil, data: CompanionLibrary) {
+    private func prepare(_ workout: Workout?, world: String? = nil, data: CompanionLibrary, reverse: Bool = false) {
         let choose = {
             run(refresh:false) { client in
                 var choice: RideWorld?
                 if let world {
                     if let route = data.routes.first(where:{ "gpx-" + $0.id == world }) {
-                        choice = .real(try await client.track(route))
+                        let track = try await client.track(route)
+                        let directed = reverse ? try track.reversed() : track
+                        choice = .real(directed.rideRoute(turnAround: workout == nil))
                     } else { choice = try RideJoin.resolve(world, tracks:[]) }
                 }
                 try Task.checkCancellation()
                 guard client.token == online.identity?.token, game.preview, game.panel == .online else { return }
                 if let choice {
-                    if let track = choice.track, !game.previewOnly, RealTrack.load(id:track.id) == nil { try track.save() }
+                    if let track = choice.track, !game.previewOnly, RealTrack.load(id:track.sourceRoute.id) == nil { try track.save() }
                     game.chooseWorld(choice)
                     guard game.world == choice else { return }
                 }

@@ -1,5 +1,18 @@
 import Foundation
 
+enum HubModel: String, CaseIterable, Sendable {
+    case stock = "Stock"
+    case chrisKing = "Crownline 72"
+    case dtSwiss = "Tervik Star 36"
+    case hope = "Echoforge 108"
+    case onyx = "Nightglass Silent"
+    case philWood = "Ironbark 40"
+}
+
+extension RiderKit {
+    var hubModel: HubModel { designValue("hubs").flatMap(HubModel.init) ?? .stock }
+}
+
 /// Cosmetic component catalogue. Dimensions are for the game's stylized
 /// silhouettes. Contact points and trainer behaviour always use the bike fit.
 extension DesignCatalog {
@@ -115,7 +128,7 @@ extension DesignCatalog {
 
         .choice("spokes", "Spokes", "Hubs", ["Classic 32", "Aero", "Radial 18", "Paired 24", "Carbon 16"]),
         .color("spokeColor", "Spoke finish", "Hubs", 0x65727c),
-        .choice("hubs", "Hubs", "Hubs", HubVoice.allCases.dropFirst().map(\.rawValue)),
+        .choice("hubs", "Hubs", "Hubs", HubModel.allCases.dropFirst().map(\.rawValue)),
         .text("hubName", "Hub logo", "Hubs"),
         .color("hubColor", "Hub shells", "Hubs", 0xde4638),
         .color("valveColor", "Valves", "Hubs", 0xffc234),

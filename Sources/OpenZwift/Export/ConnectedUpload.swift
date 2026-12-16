@@ -14,6 +14,11 @@ struct ConnectedUpload {
     struct Provider: Decodable, Identifiable {
         let id, name, account: String
         let available, connected: Bool
+        var importOnly: Bool?
+        var autoUpload: Bool?  // Absent on older servers and read-only grants.
+        var writableStrava: Bool {
+            valid && id == "strava" && available && connected && importOnly != true
+        }
 
         var valid: Bool {
             (1...40).contains(id.utf8.count) &&
@@ -68,6 +73,18 @@ struct ConnectedUpload {
         return providers
     }
 
+    func setAutoUpload(_ enabled: Bool, for provider: Provider) async throws {
+        guard provider.writableStrava, provider.autoUpload != nil else { throw OnlineError.badResponse }
+        struct Setting: Codable { let account: String; let enabled: Bool }
+        struct Reply: Decodable { let autoUpload: Bool }
+        var request = server.request("/v1/connections/strava/auto-upload", token: identity.token)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try JSONEncoder().encode(Setting(account: provider.account, enabled: enabled))
+        let reply: Reply = try await send(request)
+        guard reply.autoUpload == enabled else { throw OnlineError.badResponse }
+    }
+
     // Pending uploads survive closing the sheet or restarting the app.
     // Scope them to this player and destination without writing account IDs
     // or tokens into filenames.
@@ -88,8 +105,14 @@ struct ConnectedUpload {
 
     /// The caller explicitly selects either upload or check. Never fall
     /// through from a failed GET (including an expired ID) to another POST.
-    func submit(_ ride: RideSummary, provider: Provider, name: String, check: Bool) async throws -> Receipt {
-        guard provider.valid, provider.available, provider.connected else { throw OnlineError.badResponse }
+    func submit(_ ride: RideSummary, provider: Provider, name: String, check: Bool,
+                automatic: Bool = false) async throws -> Receipt {
+        if automatic {
+            guard provider.writableStrava, provider.autoUpload == true, ride.input == RideInput.bluetooth.rawValue else {
+                throw OnlineError.badResponse
+            }
+        }
+        guard provider.valid, provider.available, provider.connected, provider.importOnly != true else { throw OnlineError.badResponse }
         let file = receiptFile(ride, provider)
         let path = "/v1/connections/\(provider.id)/uploads"
         let result: Receipt
@@ -105,7 +128,9 @@ struct ConnectedUpload {
             guard result.uploadID == nil || result.uploadID == id else { throw OnlineError.badResponse }
         } else {
             guard !check else { throw OnlineError.message("Upload record missing. Check your activities before retrying.") }
-            result = try await send(uploadRequest(ride, provider: provider, name: name))
+            var request = try uploadRequest(ride, provider: provider, name: name)
+            if automatic { request.setValue("1", forHTTPHeaderField: "X-Openballern-Auto-Upload") }
+            result = try await send(request)
         }
         guard result.valid else { throw OnlineError.badResponse }
         let safe = Receipt(status: result.status, uploadID: result.uploadID,

@@ -24,17 +24,16 @@ enum Coast {
         return p
     }
 
-    static func segment(_ index: Int, world: RideWorld = .azure, ultra: Bool = false) -> (WorldMesh, Int) {
+    static func segment(_ index: Int, world: RideWorld = .azure) -> (WorldMesh, Int) {
         if let track = world.track { return RealScenerySnapshot.fallback(index,track:track) }
         let lap = Int(world.length) / block
         let local = (index % lap + lap) % lap
         // Repeat the exact mesh across the lap seam. Generating distant copies
         // in-place loses sub-millimetre detail to single-precision coordinates.
         if index != local {
-            let (original, offset) = segment(local,world:world,ultra:ultra)
+            let (original, offset) = segment(local,world:world)
             var repeatBlock = original
             let lapDelta = world.sample(Float((index-local)*block)).p - world.sample(0).p
-            for i in repeatBlock.plantings.indices { repeatBlock.plantings[i].root += lapDelta }
             for i in repeatBlock.vertices.indices {
                 repeatBlock.vertices[i].x += lapDelta.x
                 repeatBlock.vertices[i].y += lapDelta.y
@@ -44,7 +43,6 @@ enum Coast {
         }
         var rng = LandscapeRandom(local)
         var m = WorldMesh()
-        m.closeUp = ultra
         m.vertices.reserveCapacity(84000)
         let start = Float(index * block)
         let colors = world.materials
@@ -78,13 +76,7 @@ enum Coast {
             for i in 0..<count {
                 let (hi,tint) = strips[i]
                 let color = hi == 0.07 && slice % 4 != 0 ? road : tint
-                if ultra {
-                    // Negative joints mark PBR pavement and verge.
-                    if color == road || color == colors.track { m.joint = -1 }
-                    else if hi <= -3.76 || hi > 3.76 { m.joint = -2 }
-                }
                 m.quad(previous[i], previous[i+1], current[i+1], current[i], color)
-                if ultra { m.joint = 0 }
             }
             swap(&previous, &current)
             for _ in 0..<9 {
@@ -219,7 +211,6 @@ enum Coast {
 
 extension WorldMesh {
     mutating func pine(_ p: V3, _ height: Float, _ rnd: inout LandscapeRandom) {
-        let first = vertices.count
         tube(p, p+up*height*0.6, height*0.026, 0x7d5343, n: 5)
         let width = height*rnd.between(0.16, 0.26)
         let dark: [UInt32] = [0x166758,0x236b57,0x285e55]
@@ -231,11 +222,9 @@ extension WorldMesh {
             solid(p+up*(start*height),p+up*((start+0.39)*height),tint,
                   [.zero,V3(0,w,w),V3(1,0,0)],n:7)
         }
-        if closeUp { recordTree(from: first, at: p, height: height, radius: width, fir: true) }
     }
 
     mutating func tree(_ p: V3, _ h: Float, _ rnd: inout LandscapeRandom) {
-        let first = vertices.count
         let t = p + up*(0.62*h)
         tube(p,t, 0.04*h, 0x815846)
         let colors: [UInt32] = [0x66af3d,0x99bf3d,0x63ac4b,0x83bf44,0xd3c342]
@@ -248,7 +237,6 @@ extension WorldMesh {
             let size = i == 0 ? 0.22 : rnd.between(0.15,0.215)
             ball(c,V3(size,size*1.14,size)*h,i%3 == 2 ? rnd.pick(colors) : tint,n:7,rings:5)
         }
-        if closeUp { recordTree(from: first, at: p, height: h, radius: h*0.38, fir: false) }
     }
 
     mutating func house(_ p: V3, _ x: V3, _ rnd: inout LandscapeRandom) {

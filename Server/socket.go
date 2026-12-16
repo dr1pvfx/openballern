@@ -5,10 +5,45 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/url"
+	"strings"
 	"time"
 
 	"github.com/coder/websocket"
 )
+
+const webRideProtocol = "openballern.demo."
+const measuredProtocol = "openballern.measured."
+
+// A browser cannot send Authorization on a WebSocket. Use its existing
+// HttpOnly session only for same-origin rides. The public rider ID
+// pins the account shown in the join dialog even if another tab logs in.
+func (a *app) rideHandler() http.HandlerFunc {
+	authorized := a.auth(a.ride)
+	return func(w http.ResponseWriter, r *http.Request) {
+		if len(r.Header.Values("Authorization")) > 0 {
+			authorized(w, r)
+			return
+		}
+		scheme := "https://"
+		if r.TLS == nil && localAddress(r) {
+			scheme = "http://"
+		}
+		protocol := r.Header.Get("Sec-WebSocket-Protocol")
+		id, ok := strings.CutPrefix(protocol, webRideProtocol)
+		if !ok {
+			id, ok = strings.CutPrefix(protocol, measuredProtocol)
+		}
+		if len(r.Header.Values("Origin")) != 1 || r.Header.Get("Origin") != scheme+r.Host ||
+			len(r.Header.Values("Sec-WebSocket-Protocol")) != 1 || !ok || id == "" ||
+			len(id) > 32 || strings.ContainsAny(id, ", ") {
+			fail(w, http.StatusForbidden, "Use a same-origin ride session.")
+			return
+		}
+		r.Header.Set("X-Companion", "web")
+		r.Header.Set("X-Rider-ID", id)
+		authorized(w, r)
+	}
+}
 
 func (a *app) ride(w http.ResponseWriter, r *http.Request, s session) {
 	// URL.Query silently drops malformed parameters. A malformed private
@@ -20,7 +55,7 @@ func (a *app) ride(w http.ResponseWriter, r *http.Request, s session) {
 	}
 	for k, values := range q {
 		switch k {
-		case "world", "room", "friends", "band", "demo":
+		case "world", "room", "friends", "band", "demo", "space":
 			if len(values) == 1 {
 				continue
 			}
@@ -36,6 +71,11 @@ func (a *app) ride(w http.ResponseWriter, r *http.Request, s session) {
 	validFlag := func(s string) bool { return s == "" || s == "0" || s == "1" }
 	if !roomPattern.MatchString(code) || !validFlag(q.Get("band")) || !validFlag(q.Get("demo")) || !validFlag(q.Get("friends")) {
 		fail(w, 400, "Invalid ride options")
+		return
+	}
+	space := q.Get("space")
+	if !validSpace(space, world, code, s.Guest) {
+		fail(w, 400, "Invalid free roam room")
 		return
 	}
 	key := roomKey{world, code}
@@ -56,7 +96,20 @@ func (a *app) ride(w http.ResponseWriter, r *http.Request, s session) {
 			s.expires = end
 		}
 	}
-	c, err := websocket.Accept(w, r, nil)
+	var options *websocket.AcceptOptions
+	if webClient(r) {
+		// Both the negotiated protocol and an explicit flag must agree.
+		// As with native clients, power source is self-reported.
+		protocol := r.Header.Get("Sec-WebSocket-Protocol")
+		demo := protocol == webRideProtocol+s.ID && q.Get("demo") == "1"
+		measured := protocol == measuredProtocol+s.ID && q.Get("demo") == "0"
+		if (!demo && !measured) || (laps[world] == 0 && len(world) != 36) || s.Guest {
+			fail(w, http.StatusForbidden, "Browser sessions require a signed-in ride on a built-in world or complete route fingerprint.")
+			return
+		}
+		options = &websocket.AcceptOptions{Subprotocols: []string{protocol}}
+	}
+	c, err := websocket.Accept(w, r, options)
 	if err != nil {
 		return
 	}
@@ -65,7 +118,7 @@ func (a *app) ride(w http.ResponseWriter, r *http.Request, s session) {
 	// A hijacked connection lives independently of the HTTP request.
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	p := &peer{session: s, key: key, schedule: schedule, friends: friends, demo: q.Get("demo") == "1", band: q.Get("band") == "1", cancel: cancel,
+	p := &peer{session: s, space: space, roaming: space != "", key: key, schedule: schedule, friends: friends, demo: q.Get("demo") == "1", band: q.Get("band") == "1", cancel: cancel,
 		frames: make(chan []byte, 1), mapFrames: make(chan []byte, 1), notices: make(chan []byte, 4)}
 	submit := func(kind string, m message, ack chan bool) bool {
 		select {
@@ -116,7 +169,7 @@ func (a *app) ride(w http.ResponseWriter, r *http.Request, s session) {
 			return
 		}
 		var m message
-		if typ != websocket.MessageText || !budget.take(time.Now(), 24, 12) || json.Unmarshal(raw, &m) != nil || !m.valid() ||
+		if typ != websocket.MessageText || !budget.take(time.Now(), 24, 12) || json.Unmarshal(raw, &m) != nil || !m.valid() || !m.validPosition(space) ||
 			(m.Latitude != nil && (!trackWorld.MatchString(world) || (code == "" && !m.LiveMap))) || (m.RoamBearing != nil && !p.allowsRoamJoin()) {
 			c.Close(websocket.StatusPolicyViolation, "Invalid ride message or rate")
 			return

@@ -3,7 +3,7 @@ import Foundation
 
 extension Coast {
     /// Sky, distant ranges and sea move with the floating origin of the camera.
-    static func horizon(world: RideWorld = .azure, ultra: Bool = false) -> WorldMesh {
+    static func horizon(world: RideWorld = .azure) -> WorldMesh {
         var m = WorldMesh()
         if world.track != nil {
             m.joint = 1
@@ -33,9 +33,7 @@ extension Coast {
                 let t = Float(k)/Float(count)
                 let offset = e*(t-0.5)*size*4.8 + d*rnd.between(-75,75)
                 let h = size * (0.25 + rnd.between(0.55,1.58)*sin(t * .pi))
-                // Unreal supplies its own atmosphere. Keep the RNG sequence
-                // so the ranges and the volcano stay in their original places.
-                if !ultra { m.ball(anchor+offset+up*h*0.68, V3(size,h,size),0xfffeef,n:11,rings:7) }
+                m.ball(anchor+offset+up*h*0.68, V3(size,h,size),0xfffeef,n:11,rings:7)
             }
         }
 
@@ -101,40 +99,15 @@ extension Coast {
                 if let p = last.first {
                     let tint: UInt32 = layer == 0 ? (caps ?? rnd.pick(colors)) : rnd.pick(colors)
                     let face = rnd.pick(colors), foot = rnd.pick(colors)
-                    if ultra {
-                        // Break the silhouette into ridges with a shared edge
-                        // down to the valley floor. Leave both endpoints fixed.
-                        var detail = LandscapeRandom(i + layer*130)
-                        var left = last
-                        for k in 1...8 {
-                            let t = Float(k)/8
-                            let u = k == 8 ? 0 : sin(.pi*t)
-                            let height = u * h * (mesa ? 0.045 : 0.15)
-                            let lift = up * (height * detail.between(-0.74, 0.56))
-                            let ridge = d * (u * dist * detail.between(-0.018, 0.022))
-                            let top: V3 = mixPoint(p, peak, t) + lift + ridge
-                            let cap: V3 = mixPoint(last[1], line, t) + lift*0.6 + ridge*1.1
-                            let slope: V3 = mixPoint(last[2], mid, t) + lift*0.4 + ridge*1.2
-                            let basePoint: V3 = mixPoint(last[3], toe, t) + ridge
-                            let right = [top, cap, slope, basePoint]
-                            m.quad(left[0],right[0],right[1],left[1],tint,up-d)
-                            m.quad(left[1],right[1],right[2],left[2],face,up-d)
-                            m.quad(left[2],right[2],right[3],left[3],foot,up-d)
-                            left = right
-                        }
-                    } else {
-                        m.quad(p,peak,line,last[1],tint,up-d)
-                        m.quad(last[1],line,mid,last[2],face,up-d)
-                        m.quad(last[2],mid,toe,last[3],foot,up-d)
-                    }
+                    m.quad(p,peak,line,last[1],tint,up-d)
+                    m.quad(last[1],line,mid,last[2],face,up-d)
+                    m.quad(last[2],mid,toe,last[3],foot,up-d)
                 }
                 last = [peak,line,mid,toe]
             }
         }
         return m
     }
-
-    private static func mixPoint(_ a: V3, _ b: V3, _ t: Float) -> V3 { a + (b-a)*t }
 }
 
 private extension WorldMesh {

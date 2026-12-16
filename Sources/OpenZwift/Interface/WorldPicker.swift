@@ -2,7 +2,6 @@ import SwiftUI
 
 struct WorldPicker: View {
     @ObservedObject var game: Game
-    @State private var hovered: RideWorld?
     private var current: RideWorld { game.preview ? game.world : game.ride.world }
 
     var body: some View {
@@ -11,19 +10,30 @@ struct WorldPicker: View {
                 Text("Choose a world").font(.system(size: 21, weight: .heavy, design: .rounded))
                 Spacer()
                 Button { game.panel = .realLife } label: {
-                    Label("Real Life  ·  Import GPX",systemImage:"map.fill")
+                    Label("Real Life  ·  Strava & GPX",systemImage:"map.fill")
                 }.buttonStyle(Press(accent:true,small:true)).disabled(!game.preview)
             }
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 4), spacing: 10) {
-                ForEach(RideWorld.allCases.sorted { $0.length < $1.length }) { world in
-                    Button { game.chooseWorld(world) } label: {
-                        card(world)
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(!game.preview)
-                    .onHover { inside in hovered = inside ? world : nil }
-                    .accessibilityLabel("\(world.name), \(Int(world.length / 1000)) kilometers, \(world.ascent) meters ascent")
+            WorldGrid(current: current, select: game.chooseWorld)
+                .disabled(!game.preview)
+        }
+    }
+}
+
+struct WorldGrid: View {
+    let current: RideWorld
+    let select: (RideWorld) -> Void
+    @State private var hovered: RideWorld?
+
+    var body: some View {
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 4), spacing: 10) {
+            ForEach(RideWorld.allCases.sorted { $0.length < $1.length }) { world in
+                Button { select(world) } label: {
+                    card(world)
                 }
+                .buttonStyle(.plain)
+                .onHover { inside in hovered = inside ? world : nil }
+                .accessibilityAddTraits(world == current ? .isSelected : [])
+                .accessibilityLabel("\(world.name), \(Int(world.length / 1000)) kilometers, \(world.ascent) meters ascent")
             }
         }
     }
@@ -34,7 +44,7 @@ struct WorldPicker: View {
         return VStack(alignment: .leading, spacing: 6) {
             ZStack(alignment: .topTrailing) {
                 GeometryReader { geo in
-                    if let image = Self.pictures[world] {
+                    if let image = WorldPicker.pictures[world] {
                         Image(nsImage: image).resizable().scaledToFill()
                             .frame(width: geo.size.width, height: geo.size.height).clipped()
                     } else {
@@ -60,7 +70,9 @@ struct WorldPicker: View {
             .overlay(RoundedRectangle(cornerRadius: 13).strokeBorder(chosen ? Paint.orange : hovered == world ? color : Paint.line, lineWidth: chosen ? 2 : 1))
             .brightness(hovered == world ? 0.06 : 0)
     }
+}
 
+extension WorldPicker {
     static let pictures: [RideWorld:NSImage] = {
         var images = [RideWorld:NSImage]()
         for world in RideWorld.allCases {

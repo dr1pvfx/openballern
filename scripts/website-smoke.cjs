@@ -75,22 +75,13 @@ async function checkLanding(browser, width, height, mobile) {
   await checkImage(page, "dialog img", "azure.png");
   await closePreview(page, true);
 
-  assert.equal(await page.locator('#ultra [data-clip]').count(), 2);
-  assert.match(await page.locator('#ultra a.btn').getAttribute("href"),
-    /^https:\/\/github\.com\/dr1pvfx\/openballern\/releases\/download\/v[\w.-]+\/openballern-ULTRA-macOS-arm64\.zip$/);
+  assert.equal(await page.locator('#ultra, [href*="ULTRA"], [href="#ultra"], [data-clip^="ultra-"]').count(), 0);
   assert.equal(await page.locator(".intro a.btn").getAttribute("href"), "/download");
-  await page.locator("#ultra-worlds summary").click();
-  await checkWidth(page, width);
-  const shots = await page.locator("#ultra [data-full]").all();
-  assert.equal(shots.length, 11);
-  for (const shot of shots) {
-    await shot.click();
-    await checkImage(page, "dialog img", await shot.getAttribute("data-full"));
-    assert.deepEqual(await page.locator("dialog img").evaluate(img => [img.naturalWidth, img.naturalHeight]), [3840, 2160]);
-    await closePreview(page);
+  for (const name of ["ride-windows-amd64.exe","ride-linux-amd64"]) {
+    assert.equal(await page.locator('a[href$="/'+name+'"]').count(),1);
   }
-  const clips = await page.locator("#gameplay [data-clip], #ultra [data-clip]").all();
-  assert(clips.length >= 6);
+  const clips = await page.locator("#gameplay [data-clip]").all();
+  assert(clips.length >= 4);
   for (const clip of clips) {
     const name = await clip.getAttribute("data-clip");
     await clip.click();
@@ -100,9 +91,6 @@ async function checkLanding(browser, width, height, mobile) {
         !video.paused && video.currentSrc.endsWith("/" + name + ".mp4");
     }, name);
     if (name === "traffic") assert.match(await page.locator("dialog p").textContent(), /Anzeigen.*5 XP/);
-    if (name.startsWith("ultra-")) {
-      assert.deepEqual(await page.locator("dialog video").evaluate(v => [v.videoWidth, v.videoHeight]), [3840, 2160]);
-    }
     await checkWidth(page, width);
     await closePreview(page);
   }
@@ -133,11 +121,15 @@ async function checkLanding(browser, width, height, mobile) {
 
 async function checkAtlas(browser) {
   const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
-  // Cover one shared tile and one unique preview tile. No survey files needed.
-  const cells = [[8192, 8192], [8193, 8192]];
+  // Overlapping sources must produce a single fill, even with a stale worker report.
+  const cells = [[8192, 8192], [8193, 8192], [8194, 8192], [8195, 8192], [8196, 8192]];
   const routes = [{ name: "Test circuit", country: "France", category: "Loop", metres: 8000, cells }];
   await page.route("**/assets/atlas.json", r => r.fulfill({ json: { land: [], bundled: [cells[0]] } }));
   await page.route("**/assets/previews.json", r => r.fulfill({ json: { routes, tiles: cells.map(c => [...c, 1, 2, "M0 0 64 64"]) } }));
+  await page.route("**/v1/atlas-coverage", r => r.fulfill({ json: [cells[1]], headers: { "X-Atlas-Streaming": "1" } }));
+  await page.route("**/v1/atlas-classics", r => r.fulfill({ json: [] }));
+  let work = { active: [cells[1], cells[2]], queued: [cells[2], cells[3]], recent: [] };
+  await page.route("**/v1/atlas-status", r => r.fulfill({ json: work }));
   let approved = [];
   await page.route("**/v1/coverage", r => r.fulfill(approved ? { json: approved } : { status: 503 }));
   await page.goto(origin + "/atlas");
@@ -147,13 +139,31 @@ async function checkAtlas(browser) {
   await page.getByRole("searchbox").fill("france");
   await page.locator(".place").click();
   assert.equal(await page.locator("#focus").textContent(), "Test circuit");
+  await page.waitForFunction(() => document.querySelector("#counts").textContent === "1 generating · 1 queued");
+  assert.match(await page.locator("#detail").textContent(), /2\/5 playable/);
+  const pixels = await page.locator("canvas").evaluate(canvas => {
+    const ctx = canvas.getContext("2d");
+    const size = (canvas.width - 64) / 5;
+    return [0,1,2,3,4].map(i => [0.2,0.8].map(y => {
+      const px = ctx.getImageData(32+(i+0.5)*size,canvas.height/2-34+(y-0.5)*size,1,1);
+      return Array.from(px.data.slice(0,3));
+    }));
+  });
+  const mint = [103,231,196], orange = [255,100,46], grey = [160,173,178];
+  assert.deepEqual(pixels.slice(0,4), [mint,mint,orange,grey].map(rgb => [rgb,rgb]));
+  assert.deepEqual(pixels[4], [[0,0,0],[0,0,0]]);
+  await page.locator("#now").click();
+  assert.equal(await page.locator("#focus").textContent(), "Generating");
+  work = { active: [], queued: [], recent: [cells[2]] };
+  await page.waitForFunction(() => document.querySelector("#focus").textContent === "Playable · Live Atlas");
+  assert.match(await page.locator("#detail").textContent(), /Test circuit/);
   approved = [[9000, 9000]];
   await page.evaluate(() => window.dispatchEvent(new Event("online")));
-  await page.waitForFunction(() => document.querySelector("#total").textContent === "3");
+  await page.waitForFunction(() => document.querySelector("#total").textContent === "4");
   approved = null;
   await page.evaluate(() => window.dispatchEvent(new Event("online")));
   await page.waitForSelector("#status.ok", { state: "detached" });
-  assert.equal(await page.locator("#total").textContent(), "3");
+  assert.equal(await page.locator("#total").textContent(), "4");
   await page.locator("#world").click();
   assert(await page.locator(".report").isHidden());
   await page.close();

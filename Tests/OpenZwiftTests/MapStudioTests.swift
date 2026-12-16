@@ -31,6 +31,9 @@ private final class MapFixture: URLProtocol {
         let code: Int
         let data: Data
         switch path {
+        case "/v1/atlas-tiles/8678/5295":
+            code = 404
+            data = Data()
         case "/v1/login":
             code = 200
             data = Data(#"{"token":"map-session","id":"me","name":"Fixture","guest":false}"#.utf8)
@@ -127,36 +130,30 @@ final class MapStudioTests: XCTestCase {
         }
     }
 
-    func testRealisticCoverageGapNeverQueriesCommunityMapsEvenWhenLive() async throws {
-        let track = try XCTUnwrap(RealTrack.premade().first)
-        let source = RealScenerySource(library: MapLibrary(directory: directory),
-                                        community: CommunityMaps(session: session()),
-                                        photoMaps: PhotoMapLibrary(directory: directory))
-        let fallback = await source.load(track: track, distance: 0, revision: 1, online: true,
-                                         look: .realistic, server: server)
-        XCTAssertEqual(fallback?.description, "Premade · Game · High · no 3D scan")
-        XCTAssertEqual(fallback?.context.photogrammetry.count, 0)
-        XCTAssertTrue(MapFixture.requests.withLock { $0.isEmpty })
-    }
-
     @MainActor
-    func testRideControllerLoadsBothLooksOfflineAndClearsPreviousStyle() async throws {
-        let source = RealScenerySource(library: MapLibrary(directory: directory),
-                                        community: CommunityMaps(session: session()))
-        let scenery = RealScenery(source: source)
+    func testRideControllerLoadsLowPolySceneryOffline() async throws {
+        let library = MapLibrary(directory: directory)
         let track = try XCTUnwrap(RealTrack.premade().first)
+        let region = MapRegion(track: track)
+        let point = track.coordinate(at: 90)
+        let id = try XCTUnwrap(RealTileID.nearby(point, zoom: 14, meters: 495).first)
+        let legacy = await library.bundled(id, style: .high)
+        let file = directory.appendingPathComponent("realistic.json")
+        try JSONEncoder().encode(XCTUnwrap(legacy)).write(to: file)
+        _ = try await library.install([file], in: region, style: .high)
+
+        let offline = OfflineMaps(directory: directory.appendingPathComponent("offline"))
+        let source = RealScenerySource(library: library, community: CommunityMaps(session: session()), offline: offline)
+        let scenery = RealScenery(source: source)
         defer { scenery.stop() }
-        for style in MapStyle.allCases {
-            scenery.mapStyle = .game(style)
-            XCTAssertNil(scenery.snapshot)
-            scenery.update(track: track, distance: 0, online: false, server: server)
-            for _ in 0..<200 {
-                if scenery.snapshot != nil { break }
-                try await Task.sleep(nanoseconds: 25_000_000)
-            }
-            XCTAssertEqual(scenery.snapshot?.trackID, track.id)
-            XCTAssertTrue(scenery.status.contains(style.title))
+        scenery.update(track: track, distance: 0, online: false, server: server)
+        for _ in 0..<200 {
+            if scenery.snapshot != nil { break }
+            try await Task.sleep(nanoseconds: 25_000_000)
         }
+        XCTAssertEqual(scenery.snapshot?.trackID, track.id)
+        XCTAssertTrue(scenery.status.contains(MapStyle.normal.title))
+        XCTAssertTrue(scenery.status.hasPrefix("AI"), "The legacy tile still supplies local vector data")
         XCTAssertTrue(MapFixture.requests.withLock { $0.isEmpty })
     }
 
@@ -235,7 +232,8 @@ final class MapStudioTests: XCTestCase {
         let region = MapRegion(track: route)
         XCTAssertEqual(region.ids, [fixtureID])
         let library = MapLibrary(directory: directory.appendingPathComponent("tiles"))
-        let source = RealScenerySource(library: library, community: CommunityMaps(session: session()))
+        let source = RealScenerySource(library: library, community: CommunityMaps(session: session()),
+                                       stream: AtlasStream(session:session()))
         let approved = await source.load(track: route, distance: 0, revision: 1, server: server)
         XCTAssertEqual(approved?.mapCredits, ["Local survey"])
         XCTAssertEqual(approved?.partial, false)
@@ -246,7 +244,7 @@ final class MapStudioTests: XCTestCase {
         _ = try await library.install([input], in: MapRegion(track: try track()), style: .normal)
         let edited = await source.load(track: route, distance: 0, revision: 2, server: server)
         XCTAssertEqual(edited?.mapCredits, ["My edits"])
-        XCTAssertEqual(MapFixture.requests.withLock { $0 }, ["/v1/maps/auto/8678/5295"])
+        XCTAssertEqual(MapFixture.requests.withLock { $0 }, ["/v1/atlas-tiles/8678/5295","/v1/maps/auto/8678/5295"])
     }
 
     func testDownloadsAreAnonymousBoundedByRegionAndStyle() async throws {
@@ -359,13 +357,6 @@ final class MapStudioTests: XCTestCase {
         let track = try XCTUnwrap(RealTrack.premade().first)
         game.chooseWorld(.real(track))
         game.panel = .realLife
-        game.scenery.mapStyle = .game(.normal)
-        let city = try XCTUnwrap(RealTrack.premade().first { $0.name == "Hamburg · Außenalster" })
-        let survey = Game(previewOnly: true)
-        survey.chooseWorld(.real(city))
-        survey.panel = .realLife
-        survey.scenery.mapStyle = .realistic
-        let studio = MapStudio(track: track, online: game.online, premade: true, apply: { _ in }, style: .high)
         let personal = try RealTrack(name: "Berlin morning ride", coordinates: [
             GeoPoint(latitude: 52.516999, longitude: 13.386507, elevation: 35),
             GeoPoint(latitude: 52.51714, longitude: 13.3894, elevation: 35),
@@ -373,17 +364,15 @@ final class MapStudioTests: XCTestCase {
             GeoPoint(latitude: 52.51892, longitude: 13.3891, elevation: 36)
         ])
         let imported = Game(previewOnly: true)
-        imported.chooseWorld(.real(personal))
+        imported.chooseRoute(personal)
         imported.panel = .realLife
         let offline = OfflineMapSheet(track: personal, store: OfflineMaps(directory: directory), preview: {})
-        let photo = PhotoMapSheet(track: track, store: PhotoMapLibrary(directory: directory), apply: { _ in })
+        let weather = ManualWeatherEditor(settings: .constant(RideWeatherSettings(mode: .manual)))
         for (name, panel, size) in [
             ("routes", AnyView(SetupPanel(game: game, devices: game.devices)), CGSize(width: 828, height: 610)),
-            ("survey", AnyView(SetupPanel(game: survey, devices: survey.devices)), CGSize(width: 828, height: 610)),
             ("imports", AnyView(SetupPanel(game: imported, devices: imported.devices)), CGSize(width: 828, height: 610)),
             ("offline", AnyView(offline), CGSize(width: 528, height: 427)),
-            ("studio", AnyView(studio), CGSize(width: 635, height: 553)),
-            ("photo", AnyView(photo), CGSize(width: 615, height: 515))
+            ("weather", AnyView(weather), CGSize(width: 350, height: 430))
         ] {
             let rect = NSRect(origin: .zero, size: size)
             let window = NSWindow(contentRect: rect, styleMask: [.borderless], backing: .buffered, defer: false)

@@ -62,7 +62,7 @@ final class DesignCatalogTests: XCTestCase {
         XCTAssertEqual(decoded.designerGroupset?.name,"Larm Blue")
         XCTAssertEqual(decoded.drivePart("crankset")?.name,"Baniyes Pura-Base")
         XCTAssertEqual(decoded.designerRim(rear:false)?.name,"Kivaro D58")
-        XCTAssertEqual(decoded.hubVoice,.hope)
+        XCTAssertEqual(decoded.hubModel,.hope)
         XCTAssertEqual(DesignCatalog.values(decoded)["hubs"],"Echoforge 108")
         XCTAssertEqual(DesignCatalog.values(decoded)["rimName"],"Zipp 404")
         let shared = try XCTUnwrap(SharedDesign.encode(decoded))

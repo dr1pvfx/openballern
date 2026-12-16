@@ -109,6 +109,89 @@ final class DeviceTests: XCTestCase {
         return c
     }
 
+    private func holdingERG() -> TrainerControl {
+        var c = started()
+        for (i,w) in [55,75,95,115,135,155,175,180].enumerated() {
+            let time = 0.6 + Double(i) * 0.5
+            c.set(.erg(180), now:time)
+            XCTAssertEqual(c.next(now:time, powerFresh:true), .set(.erg(w)))
+            c.indication(Data([0x80,5,1]))
+        }
+        XCTAssertEqual(c.applied,.erg(180))
+        return c
+    }
+
+    private func sampleERG(_ c: inout TrainerControl, at time: Double, watts: Int? = 250, rpm: Int? = 80,
+                           powerAt: Double? = nil, cadenceAt: Double? = nil) -> TrainerControl.Command? {
+        c.set(.erg(180), now:time)
+        return c.next(now:time, powerFresh:true, ergSample:.init(watts:watts, rpm:rpm,
+            powerAt:powerAt ?? time, cadenceAt:cadenceAt ?? time))
+    }
+
+    func testPersistentExcessResendsOnlyOnceUntilPowerActuallySettles() {
+        var c = holdingERG()
+        for t in 5...9 {
+            XCTAssertNil(sampleERG(&c,at:Double(t)))
+        }
+        XCTAssertEqual(sampleERG(&c,at:10),.set(.erg(180)))
+        XCTAssertEqual(c.ergStatus,.resent)
+        XCTAssertNil(sampleERG(&c,at:11)) // Await the matching indication.
+        c.indication(Data([0x80,5,1]))
+        for t in 12...30 {
+            XCTAssertNil(sampleERG(&c,at:Double(t),watts:t == 18 ? 180 : 260))
+        }
+        XCTAssertEqual(c.ergStatus,.offTarget)
+        for t in 31...34 {
+            XCTAssertNil(sampleERG(&c,at:Double(t),watts:179))
+        }
+        XCTAssertEqual(c.ergStatus,.normal)
+        for t in 35...39 { XCTAssertNil(sampleERG(&c,at:Double(t))) }
+        XCTAssertEqual(sampleERG(&c,at:40),.set(.erg(180)))
+    }
+
+    func testRecoveryIgnoresLowPowerCadenceChangesAndStaleOrRepeatedReadings() {
+        var c = holdingERG()
+        for t in 5...45 {
+            let now = Double(t)
+            XCTAssertNil(sampleERG(&c,at:now,watts:t < 15 ? 60 : 195))
+        }
+        for t in 46...55 { XCTAssertNil(sampleERG(&c,at:Double(t),rpm:t.isMultiple(of:2) ? 76 : 88)) }
+        for t in 56...65 { XCTAssertNil(sampleERG(&c,at:Double(t),rpm:40)) }
+        for t in 66...75 { XCTAssertNil(sampleERG(&c,at:Double(t),cadenceAt:60)) }
+        for t in 76...85 { XCTAssertNil(sampleERG(&c,at:Double(t),powerAt:76)) }
+        for t in 86...90 { XCTAssertNil(sampleERG(&c,at:Double(t))) }
+        XCTAssertNil(sampleERG(&c,at:91,watts:nil))
+        for t in 92...96 { XCTAssertNil(sampleERG(&c,at:Double(t))) }
+        XCTAssertNil(sampleERG(&c,at:97,rpm:nil))
+        XCTAssertEqual(c.ergStatus,.normal)
+    }
+
+    func testERGRecoveryNeverOverridesNewTargetsPauseOrRelease() {
+        var c = holdingERG()
+        for t in 5...9 { XCTAssertNil(sampleERG(&c,at:Double(t))) }
+        c.set(.erg(240),now:10)
+        XCTAssertEqual(c.next(now:10,powerFresh:true),.set(.erg(200)))
+        c.indication(Data([0x80,5,1]))
+        XCTAssertEqual(sampleERG(&c,at:11),.set(.erg(180)))
+        c.indication(Data([0x80,5,1]))
+        for t in 12...16 { XCTAssertNil(sampleERG(&c,at:Double(t))) }
+        XCTAssertEqual(sampleERG(&c,at:17),.set(.erg(180)))
+        var paused = c
+        paused.pause()
+        XCTAssertEqual(paused.ergStatus,.normal)
+        XCTAssertNil(paused.next(now:17.1,powerFresh:true))
+        paused.indication(Data([0x80,5,1]))
+        XCTAssertEqual(paused.next(now:17.2,powerFresh:true),.set(.easy))
+        var released = c
+        released.release()
+        released.indication(Data([0x80,5,1]))
+        XCTAssertEqual(released.next(now:17.2,powerFresh:true),.set(.easy))
+        XCTAssertEqual(released.ergStatus,.normal)
+        c.indication(Data([0x80,5,3]))
+        XCTAssertEqual(c.state,.releasing)
+        XCTAssertEqual(c.next(now:17.2,powerFresh:true),.set(.easy))
+    }
+
     func testSwitchFreeRideFromSimulationToERGAndBackWhileWriteIsPending() throws {
         var c = started()
         var ride = Ride(rider: Rider(ftp: 300), source: .bluetooth, mode: .free)
@@ -178,6 +261,52 @@ final class DeviceTests: XCTestCase {
         c.indication(Data([0x80, 17, 1]))
         c.set(.easy, now: 0.71)
         XCTAssertEqual(c.next(now: 0.71, powerFresh: true), .set(.easy))
+    }
+
+    func testMovingGradeCannotDemoteShiftWaitingForTrainer() {
+        var c = started()
+        c.set(.simulation(-300), now: 0.2, shift: true)
+        XCTAssertEqual(c.next(now: 0.2, powerFresh: true), .set(.simulation(-300)))
+        c.set(.simulation(-240), now: 0.22, shift: true)
+        c.set(.simulation(-235), now: 0.24) // Next frame, same gear on a rising road.
+        XCTAssertNil(c.next(now: 0.3, powerFresh: true))
+        XCTAssertNil(c.indication(Data([0x80, 5, 1])))
+        XCTAssertEqual(c.indication(Data([0x80, 17, 1]))?.shiftAt, 0.2)
+        XCTAssertEqual(c.next(now: 0.3, powerFresh: true), .set(.simulation(-235)))
+        let timing = c.indication(Data([0x80, 17, 1]))
+        XCTAssertEqual(timing?.shiftAt, 0.22)
+        XCTAssertEqual(timing?.sentAt, 0.3)
+        c.set(.simulation(-100), now: 0.31)
+        XCTAssertNil(c.next(now: 0.4, powerFresh: true))
+        XCTAssertEqual(c.next(now: 0.71, powerFresh: true), .set(.simulation(-185)))
+    }
+
+    func testDownshiftTracksNewGradeButDoesNotAccelerateAReversal() {
+        var c = started()
+        c.set(.simulation(-200), now: 0.2, shift: true)
+        XCTAssertEqual(c.next(now: 0.2, powerFresh: true), .set(.simulation(-200)))
+        c.indication(Data([0x80, 17, 1]))
+        c.set(.simulation(-250), now: 0.21, shift: true)
+        c.set(.simulation(-255), now: 0.23)
+        XCTAssertNil(c.next(now: 0.25, powerFresh: true))
+        XCTAssertEqual(c.next(now: 0.28, powerFresh: true), .set(.simulation(-255)))
+        c.indication(Data([0x80, 17, 1]))
+        c.set(.simulation(-260), now: 0.29, shift: true)
+        c.set(.simulation(-150), now: 0.30)
+        XCTAssertNil(c.next(now: 0.4, powerFresh: true))
+        XCTAssertEqual(c.next(now: 0.69, powerFresh: true), .set(.simulation(-205)))
+    }
+
+    func testSupersededShiftDoesNotAccelerateUnrelatedTerrain() {
+        var c = started()
+        c.set(.simulation(-300), now: 0.2, shift: true)
+        XCTAssertEqual(c.next(now: 0.2, powerFresh: true), .set(.simulation(-300)))
+        c.set(.simulation(-240), now: 0.22, shift: true)
+        c.set(.simulation(-300), now: 0.23, shift: true) // Back to the in-flight load.
+        c.indication(Data([0x80, 17, 1]))
+        c.set(.simulation(-150), now: 0.3)
+        XCTAssertNil(c.next(now: 0.3, powerFresh: true))
+        XCTAssertEqual(c.next(now: 0.61, powerFresh: true), .set(.simulation(-250)))
     }
 
     func testAutomaticRecoveryAndImmediateUnload() {

@@ -99,16 +99,21 @@ func (a *app) connectionRoutes() {
 	a.HandleFunc("GET /v1/connections/{provider}/callback", a.callback)
 	a.HandleFunc("GET /connections/result", connectionResult)
 	a.HandleFunc("POST /v1/connections/{provider}/disconnect", a.auth(a.useProvider(a.disconnect)))
+	a.HandleFunc("POST /v1/connections/{provider}/rides", a.auth(a.useProvider(a.stravaRides)))
+	a.HandleFunc("POST /v1/connections/{provider}/auto-upload", a.auth(a.useProvider(a.setAutoUpload)))
 	a.HandleFunc("POST /v1/connections/{provider}/uploads", a.auth(a.useProvider(a.sendRide)))
 	a.HandleFunc("GET /v1/connections/{provider}/uploads/{upload}", a.auth(a.useProvider(a.checkRide)))
 }
 
 type linkStatus struct {
-	ID        string `json:"id"`
-	Name      string `json:"name"`
-	Available bool   `json:"available"`
-	Connected bool   `json:"connected"`
-	Account   string `json:"account"`
+	ID         string `json:"id"`
+	Name       string `json:"name"`
+	Available  bool   `json:"available"`
+	Connected  bool   `json:"connected"`
+	Account    string `json:"account"`
+	ReadRides  bool   `json:"readRides,omitempty"`
+	ImportOnly bool   `json:"importOnly,omitempty"`
+	AutoUpload *bool  `json:"autoUpload,omitempty"`
 }
 
 func (a *app) listConnections(w http.ResponseWriter, _ *http.Request, s session) {
@@ -124,9 +129,61 @@ func (a *app) listConnections(w http.ResponseWriter, _ *http.Request, s session)
 			unavailable(w)
 			return
 		}
-		out = append(out, linkStatus{p.id, p.name, p.clientID != "", athlete != "", athlete})
+		status := linkStatus{ID: p.id, Name: p.name, Available: p.clientID != "", Connected: athlete != "", Account: athlete}
+		if p.id == "strava" && status.Available && status.Connected {
+			t, err := a.credentials(s.ID, p)
+			if err == nil && t.Athlete == athlete {
+				status.ReadRides, status.ImportOnly = t.ReadRides, t.ImportOnly
+				if !t.ImportOnly {
+					status.AutoUpload = &t.AutoUpload
+				}
+			}
+		}
+		out = append(out, status)
 	}
 	reply(w, 200, map[string]any{"providers": out})
+}
+
+// Keep consent with the encrypted grant. A new authorization always starts
+// with uploads off, even if the same athlete reconnects. useProvider serializes
+// this update with token rotation, disconnects and upload submissions.
+func (a *app) setAutoUpload(w http.ResponseWriter, r *http.Request, s session, p provider) {
+	var input struct {
+		Account string `json:"account"`
+		Enabled *bool  `json:"enabled"`
+	}
+	if !decode(w, r, &input) {
+		return
+	}
+	if input.Enabled == nil || p.id != "strava" {
+		fail(w, 400, "Choose a Strava upload setting.")
+		return
+	}
+	t, err := a.credentials(s.ID, p)
+	if err != nil {
+		socialReply(w, nil, err)
+		return
+	}
+	if input.Account != t.Athlete {
+		fail(w, 409, "Linked account changed. Refresh connections first.")
+		return
+	}
+	if t.ImportOnly {
+		fail(w, 403, "Reconnect Strava with upload access.")
+		return
+	}
+	t.AutoUpload = *input.Enabled
+	res, err := a.db.Exec("UPDATE connections SET credentials=$1 WHERE account=$2 AND provider=$3 AND athlete=$4",
+		a.links.seal(s.ID, p, t), s.ID, p.id, t.Athlete)
+	if err != nil {
+		unavailable(w)
+		return
+	}
+	if n, err := res.RowsAffected(); err != nil || n != 1 {
+		unavailable(w)
+		return
+	}
+	reply(w, 200, map[string]bool{"autoUpload": t.AutoUpload})
 }
 
 func (c *connections) find(id string) (provider, bool) {
@@ -198,7 +255,10 @@ func (c *connections) matchesHost(r *http.Request) bool {
 }
 
 func (a *app) connect(w http.ResponseWriter, r *http.Request, s session, p provider) {
-	if !decode(w, r, &struct{}{}) || !a.allow(w, "link:"+s.ID, 6, 1.0/60) {
+	var options struct {
+		ReadRides bool `json:"readRides"`
+	}
+	if !decode(w, r, &options) || !a.allow(w, "link:"+s.ID, 6, 1.0/60) {
 		return
 	}
 	if !a.links.matchesHost(r) {
@@ -226,6 +286,9 @@ func (a *app) connect(w http.ResponseWriter, r *http.Request, s session, p provi
 		return
 	}
 	http.SetCookie(w, cookie)
+	if p.id == "strava" && options.ReadRides {
+		p.scope += ",activity:read"
+	}
 	reply(w, 200, map[string]string{"url": p.authorize(a.links.callbackURL(p), state, cookie.Value)})
 }
 
@@ -271,6 +334,10 @@ func (a *app) callback(w http.ResponseWriter, r *http.Request) {
 	}
 	cookie.MaxAge = -1
 	http.SetCookie(w, cookie)
+	// A rider can decline uploads and still connect to re-ride.
+	if p.id == "strava" && !p.permitted(q.Get("scope")) && canReadRides(q.Get("scope")) {
+		p.scope = "activity:read"
+	}
 	if q.Has("error") || len(q["code"]) != 1 || q.Get("code") == "" ||
 		(p.id == "strava" && (len(q["scope"]) != 1 || !p.permitted(q.Get("scope")))) {
 		result("denied")
@@ -290,6 +357,10 @@ func (a *app) callback(w http.ResponseWriter, r *http.Request) {
 		result("failed")
 		return
 	}
+	if p.id == "strava" {
+		token.ImportOnly = p.scope == "activity:read"
+		token.ReadRides = canReadRides(q.Get("scope")) && (token.Scope == "" || canReadRides(token.Scope))
+	}
 	// Logout or session eviction during the exchange also cancels the link.
 	sealed := a.links.seal(account, p, token)
 	res, err := a.db.Exec(`INSERT INTO connections(account,provider,athlete,credentials)
@@ -308,8 +379,8 @@ func (a *app) callback(w http.ResponseWriter, r *http.Request) {
 
 func connectionResult(w http.ResponseWriter, r *http.Request) {
 	msg := map[string]string{
-		"connected": "Account connected. You can close this tab and return to Connections to share a ride.",
-		"denied":    "Upload access was not granted. Return to Connections to try again.",
+		"connected": "Account connected. You can close this tab and return to Connections.",
+		"denied":    "Activity access was not granted. Return to Connections to try again.",
 		"conflict":  "The account could not be linked. Check for an existing connection and sign in again.",
 		"failed":    "Could not finish connecting. Check provider access and try again from Connections.",
 		"busy":      "Server busy. Start again from Connections.",
@@ -345,10 +416,14 @@ func connectionResult(w http.ResponseWriter, r *http.Request) {
 }
 
 type providerToken struct {
-	Athlete string
-	Access  string
-	Refresh string
-	Expires int64
+	Athlete    string
+	Access     string
+	Refresh    string
+	Expires    int64
+	ReadRides  bool   `json:",omitempty"`
+	ImportOnly bool   `json:",omitempty"`
+	AutoUpload bool   `json:",omitempty"`
+	Scope      string `json:"-"` // Only used to check the exchange response.
 }
 
 func (c *connections) seal(id string, p provider, t providerToken) []byte {

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io/fs"
 	"net/http"
+	"net/url"
 	"os"
 	"path"
 	"strings"
@@ -12,7 +13,7 @@ import (
 )
 
 const releaseFile = "openballern-macOS-arm64.zip"
-const releaseURL = "https://github.com/dr1pvfx/openballern/releases/download/v0.2.0-alpha.1/" + releaseFile
+const releaseURL = "https://github.com/dr1pvfx/openballern/releases/download/v0.2.1-alpha.2/" + releaseFile
 const siteCSP = "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; media-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
 
 // Keep the site distinct from the JSON API. No generic directory server,
@@ -50,10 +51,25 @@ var rideFiles = func() map[string]string {
 		"index.html": "text/html; charset=utf-8", "ride.css": "text/css",
 		"ride.js": "text/javascript", "scene.js": "text/javascript",
 		"mark.svg": "image/svg+xml", "physics.wasm": "application/wasm",
-		"scene.gz": "application/gzip",
+		"session.js": "text/javascript", "setup.js": "text/javascript", "bike.js": "text/javascript",
+		"room.js": "text/javascript", "activity.js": "text/javascript", "account.js": "text/javascript", "library.js": "text/javascript", "routes.js": "text/javascript", "media.js": "text/javascript", "livekit.js": "text/javascript", "trainer.js": "text/javascript", "garage.js": "text/javascript", "rider.gz": "application/gzip", "studio.js": "text/javascript", "click.js": "text/javascript", "fitting.js": "text/javascript", "rides.json": "application/json",
 	}
-	for i := 0; i < 80; i++ {
-		files[fmt.Sprintf("coast-%02d.gz", i)] = "application/gzip"
+	for _, name := range []string{"Nikolausfahrt.gpx", "Hausrunde.gpx", "Deichrundfahrt.gpx", "Sonntagsrunde50.gpx", "Sonntagsrunde100.gpx", "Hamburg.gpx"} {
+		files[name] = "application/gpx+xml"
+	}
+	for i := range 14 {
+		files[fmt.Sprintf("bike-%02d.gz", i)] = "application/gzip"
+		files[fmt.Sprintf("parts-%02d.gz", i)] = "application/gzip"
+		files[fmt.Sprintf("style-%02d.gz", i)] = "application/gzip"
+		for fit := 1; fit <= 4; fit++ {
+			files[fmt.Sprintf("fit-%d-%02d.gz", fit, i)] = "application/gzip"
+		}
+	}
+	for i := range 8 {
+		files[fmt.Sprintf("world-%d.gz", i)] = "application/gzip"
+	}
+	for i := range 1000 {
+		files[fmt.Sprintf("road-%03d.gz", i)] = "application/gzip"
 	}
 	return files
 }()
@@ -76,6 +92,15 @@ func (a *app) ridePage(w http.ResponseWriter, r *http.Request) {
 	defer file.Close()
 	policy := siteCSP
 	if name == "index.html" {
+		if a.hub.voice != nil {
+			endpoint, err := url.Parse(a.hub.voice.url)
+			if err == nil && !strings.ContainsAny(endpoint.Host, ";*' ") {
+				source := endpoint.Scheme + "://" + endpoint.Host
+				policy = strings.Replace(policy, "connect-src 'self'", "connect-src 'self' "+source+" "+strings.Replace(source, "ws", "http", 1), 1)
+				w.Header().Set("Permissions-Policy", "camera=(self), microphone=(self), geolocation=()")
+			}
+		}
+		policy = strings.Replace(policy, "connect-src 'self'", "connect-src 'self' https://api.open-meteo.com", 1)
 		policy = strings.Replace(policy, "script-src 'self'", "script-src 'self' 'wasm-unsafe-eval'", 1)
 	}
 	w.Header().Set("Content-Security-Policy", policy)

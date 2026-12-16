@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -16,6 +17,9 @@ import (
 
 func testFiles(t *testing.T, limit int64) (*privateFiles, string) {
 	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("the separate object directory requires Unix permissions and locking")
+	}
 	dir := filepath.Join(t.TempDir(), "objects")
 	files, err := openLocalFiles(dir, limit)
 	if err != nil {

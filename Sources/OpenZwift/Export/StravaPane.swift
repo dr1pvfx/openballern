@@ -6,15 +6,71 @@ struct UploadReceipt: Codable {
     // Older receipts always refer to a map-free trainer upload.
     var kind: RideExportKind? = nil
 
-    static func url(_ id: UUID) -> URL {
-        Library.folder.appendingPathComponent(id.uuidString + ".strava.json")
+    static func url(_ id: UUID, directory: URL = Library.folder) -> URL {
+        directory.appendingPathComponent(id.uuidString + ".strava.json")
     }
-    static func load(_ id: UUID) -> Self? {
-        guard let data = try? Data(contentsOf: url(id)) else { return nil }
+    static func load(_ id: UUID, directory: URL = Library.folder) -> Self? {
+        guard let data = try? Data(contentsOf: url(id, directory: directory)) else { return nil }
         return try? JSONDecoder().decode(Self.self, from: data)
     }
-    func save(_ id: UUID) throws {
-        try JSONEncoder().encode(self).write(to: Self.url(id), options: .atomic)
+    func save(_ id: UUID, directory: URL = Library.folder) throws {
+        try JSONEncoder().encode(self).write(to: Self.url(id, directory: directory), options: .atomic)
+    }
+}
+
+struct StravaCredentials: View {
+    @Binding var clientID: String
+    @Binding var secret: String
+    var action: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Link("Strava API settings ↗", destination: URL(string: "https://www.strava.com/settings/api")!)
+            Text("Enter your personal Strava app credentials with localhost as the callback domain. This device stores them in Keychain for this rider. Connecting does not upload a ride.")
+                .font(.system(size: 13)).foregroundStyle(Paint.dim).fixedSize(horizontal: false, vertical: true)
+            HStack {
+                TextField("Client ID", text: $clientID).fieldStyle().frame(width: 105)
+                SecureField("Client secret", text: $secret).fieldStyle()
+                Button("Connect to Strava", action: action)
+                    .buttonStyle(Press(accent: true, small: true)).disabled(clientID.isEmpty || secret.isEmpty)
+            }
+        }.padding(16).tile()
+    }
+}
+
+struct ManualStravaButton: View {
+    let ride: RideSummary
+    var kind: RideExportKind = .virtual
+    let report: (String) -> Void
+    @Environment(\.openURL) private var openURL
+
+    var body: some View {
+        Button(action: save) {
+            Label("Save FIT & open Strava ↗", systemImage: "arrow.down.doc")
+        }
+        .buttonStyle(Press(small: true))
+        .help("Save a FIT file and open Strava’s upload page. Choose the saved file on Strava.")
+    }
+
+    private func save() {
+        do {
+            #if os(macOS)
+            let downloads = try FileManager.default.url(for: .downloadsDirectory, in: .userDomainMask,
+                                                         appropriateFor: nil, create: true)
+            let file = try ActivityFiles.local.downloadFIT(ride, to: downloads, kind: kind)
+            NSWorkspace.shared.activateFileViewerSelecting([file])
+            openUploadPage()
+            #else
+            let file = try ActivityFiles.local.downloadFIT(ride, to: FileManager.default.temporaryDirectory, kind: kind)
+            try iPadFiles.saveTemporaryCopy(file, onSave: openUploadPage)
+            #endif
+        } catch { report("Couldn’t save the FIT file. " + error.localizedDescription) }
+    }
+
+    private func openUploadPage() {
+        openURL(URL(string: "https://www.strava.com/upload/select")!) { opened in
+            if !opened { report("FIT saved. Couldn’t open Strava. Choose Upload Activity → File on strava.com.") }
+        }
     }
 }
 
@@ -25,6 +81,7 @@ struct StravaPane: View {
     @State private var clientID = ""
     @State private var secret = ""
     @State private var connected = false
+    @State private var needsUploadAccess = false
     @State private var busy = false
     @State private var waiting = false
     @State private var note = ""
@@ -74,39 +131,38 @@ struct StravaPane: View {
                         catch { note = error.localizedDescription }
                     }.buttonStyle(Press(small: true))
                     Spacer()
-                    Button(receipt == nil ? "Upload to Strava" : "Check processing") {
-                        run { try await submit() }
-                    }.buttonStyle(Press(accent: true)).disabled(title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                }.disabled(busy)
-            } else {
-                VStack(alignment: .leading, spacing: 10) {
-                    HStack {
-                        Text("DIRECT UPLOAD").captionStyle()
-                        Spacer()
-                        Link("Strava API settings ↗", destination: URL(string: "https://www.strava.com/settings/api")!)
-                    }
-                    Text("Use your personal Strava app credentials with localhost as the callback domain. This device stores them in Keychain for this rider. Connecting does not upload a ride.")
-                        .font(.system(size: 13)).foregroundStyle(Paint.dim).fixedSize(horizontal: false, vertical: true)
-                    HStack {
-                        TextField("Client ID", text: $clientID).fieldStyle().frame(width: 105)
-                        SecureField("Client secret", text: $secret).fieldStyle()
-                        Button("Connect") {
+                    if needsUploadAccess {
+                        Button("Allow uploads") {
                             run {
                                 waiting = true
-                                defer { waiting = false; secret = "" }
-                                try await login.connect(rider: ride.riderID, clientID: clientID, secret: secret)
-                                connected = true
+                                defer { waiting = false }
+                                try await login.reconnect(rider: ride.riderID, adding: .write)
+                                needsUploadAccess = false
                             }
-                        }.buttonStyle(Press(accent: true, small: true)).disabled(clientID.isEmpty || secret.isEmpty)
+                        }.buttonStyle(Press(accent: true))
+                    } else {
+                        Button(receipt == nil ? "Upload to Strava" : "Check processing") {
+                            run { try await submit() }
+                        }.buttonStyle(Press(accent: true)).disabled(title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     }
-                }.padding(16).tile().disabled(busy)
+                }.disabled(busy)
+            } else {
+                StravaCredentials(clientID: $clientID, secret: $secret) {
+                    run {
+                        waiting = true
+                        defer { waiting = false; secret = "" }
+                        try await login.connect(rider: ride.riderID, clientID: clientID, secret: secret)
+                        connected = true
+                        needsUploadAccess = false
+                    }
+                }.disabled(busy)
             }
             if !note.isEmpty { Text(note).lineLimit(4).foregroundStyle(Paint.mint) }
             Divider()
             HStack {
-                Button("Export FIT file") { reveal(openSite: false) }.buttonStyle(Press(small: true))
+                Button("Export FIT file") { reveal() }.buttonStyle(Press(small: true))
                 Spacer()
-                Button("Upload manually on strava.com ↗") { reveal(openSite: true) }.buttonStyle(Press(small: true))
+                ManualStravaButton(ride: ride, kind: kind) { note = $0 }
             }.disabled(busy)
         }.padding(24).font(.system(size: 14)).frame(width: 550).background(Paint.panel)
         .foregroundStyle(.white).preferredColorScheme(.dark).tint(Paint.orange)
@@ -115,18 +171,19 @@ struct StravaPane: View {
             title = ride.courseName + " · " + ride.title
             receipt = UploadReceipt.load(ride.id)
             connected = login.connected(rider: ride.riderID)
+            if connected, receipt?.activity == nil {
+                needsUploadAccess = (try? login.access(rider: ride.riderID).contains(.write)) == false
+            }
         }
     }
 
-    private func reveal(openSite: Bool) {
+    private func reveal() {
         do {
             let url = try Library.exportFIT(ride,kind:kind)
             #if os(macOS)
             NSWorkspace.shared.activateFileViewerSelecting([url])
-            if openSite { NSWorkspace.shared.open(URL(string: "https://www.strava.com/upload/select")!) }
             #else
-            if openSite { UIApplication.shared.open(URL(string: "https://www.strava.com/upload/select")!) }
-            else { iPadFiles.share(url) }
+            iPadFiles.share(url)
             #endif
         } catch { note = error.localizedDescription }
     }
@@ -141,7 +198,8 @@ struct StravaPane: View {
             catch is CancellationError { note = "Connection cancelled." }
             catch {
                 note = error.localizedDescription
-                if let failure = error as? StravaUpload.Failure, failure == .unauthorized { connected = false }
+                if let failure = error as? StravaUpload.Failure, failure == .unauthorized { needsUploadAccess = true }
+                if let failure = error as? StravaLoginError, failure == .rejected { needsUploadAccess = true }
                 if error is URLError { note += " Check Strava before retrying." }
             }
         }

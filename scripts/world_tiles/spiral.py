@@ -60,12 +60,12 @@ def init(db, origin):
             raise ValueError("This database belongs to another origin")
 
 
-def save(db, cell, raw, classified):
+def save(db, cell, raw, classified, requested=False):
     index, x, y = cell
     with db:
         db.execute("INSERT INTO results VALUES(?,?,?)", (x, y, raw))
         if index is None:
-            if not db.execute("DELETE FROM reserved WHERE x=? AND y=?", (x, y)).rowcount:
+            if not db.execute("DELETE FROM reserved WHERE x=? AND y=?", (x, y)).rowcount and not requested:
                 raise ValueError("Unexpected route cell")
         db.execute(
             "UPDATE progress SET cursor=coalesce(?,cursor),total=total+1,classified=classified+?,x=?,y=?",
@@ -173,14 +173,38 @@ def unload():
     raise RuntimeError("Model still resident")
 
 
-def supervise(db, origin):
+def upcoming(db, origin, batch):
+    """The next two ordinary batches, subject to higher-priority requests."""
+    from .pair import next_job
+
+    jobs = []
+    cursor = batch[-1][0]
+    while cursor is not None and len(jobs) < 4:
+        cell = next_job(db, origin, cursor + 1)
+        if not cell or cell[0] is None:
+            break
+        jobs.append(cell)
+        cursor = cell[0]
+    return jobs
+
+
+def supervise(db, origin, activity=None):
+    from . import dispatch
     from .pair import next_job
 
     if db.execute("SELECT 1 FROM sqlite_master WHERE name='pairing'").fetchone():
         if db.execute("SELECT helper FROM pairing").fetchone()[0]:
             raise ValueError("Use the Mac worker on this database")
 
-    process = pipe = None
+    solo = db.execute("SELECT 1 FROM sqlite_master WHERE name='solo'").fetchone()
+    if solo:
+        from .solo import active
+    else:
+        def active():
+            return False
+
+    remote_queue = solo and (ROOT / "writer.json").exists()
+    workers = []
     failures = 0
     due = 0
     previous = ""
@@ -194,20 +218,30 @@ def supervise(db, origin):
             previous, last = message, time.monotonic()
 
     def stop():
-        nonlocal process, pipe
-        if process:
+        if activity:
+            activity.update()
+        while workers:
+            process, pipe = workers.pop()
             process.terminate()
             process.join()
             process.close()
             pipe.close()
-            process = pipe = None
 
     try:
         while True:
             cursor = db.execute("SELECT cursor FROM progress").fetchone()[0]
-            cell = next_job(db, origin, cursor)
-            if PAUSE.exists() or shutil.disk_usage(ROOT).free < RESERVE or not cell:
-                reason = "Paused for gaming" if PAUSE.exists() else "Low disk space" if cell else "Complete"
+            requested = dispatch.batch(db) if remote_queue else []
+            cell = requested[0] if requested else next_job(db, origin, cursor)
+            reason = None
+            if PAUSE.exists():
+                reason = "Paused for gaming"
+            elif active():
+                reason = "Waiting for 90s idle"
+            elif shutil.disk_usage(ROOT).free < RESERVE:
+                reason = "Low disk space"
+            elif not cell:
+                reason = "Complete"
+            if reason:
                 stop()
                 if previous != reason:
                     report("Releasing Qwen memory")
@@ -226,36 +260,59 @@ def supervise(db, origin):
                 report(previous)
                 time.sleep(0.5)
                 continue
-            if not process:
-                pipe, remote = mp.Pipe()
-                process = mp.Process(target=child, args=(remote,), daemon=True)
-                process.start()
-                remote.close()
-            _, x, y = cell
-            started = time.monotonic()
-            message = f"Mapping {x} / {y}"
-            report(message)
+            batch = requested or [cell]
+            if solo and not requested:
+                from .solo import batch_for
+                batch = batch_for(db, origin, cell)
             try:
-                pipe.send((x, y))
-                while not PAUSE.exists():
-                    if pipe.poll(0.4):
-                        packet = pipe.recv()
-                        if not isinstance(packet, str):
-                            break
-                        message = packet
-                        started = time.monotonic()
-                    if time.monotonic() - started > 600:
-                        raise TimeoutError("Tile exceeded ten minutes")
+                while len(workers) < len(batch):
+                    pipe, remote = mp.Pipe()
+                    process = mp.Process(target=child, args=(remote,), daemon=True)
+                    process.start()
+                    remote.close()
+                    workers.append((process, pipe))
+                for (_, pipe), (_, x, y) in zip(workers, batch):
+                    pipe.send((x, y))
+                if activity:
+                    queued = upcoming(db, origin, batch)
+                    activity.update(batch, queued, bool(requested))
+                # Only this supervisor commits. Keep cursor order even when the
+                # second lane returns first or a pause discards in-flight work.
+                for lane, ((_, pipe), cell) in enumerate(zip(workers, batch)):
+                    _, x, y = cell
+                    started = time.monotonic()
+                    message = f"Mapping {x} / {y}"
                     report(message)
-                else:
-                    stop()
+                    while not PAUSE.exists() and not active():
+                        if pipe.poll(0.4):
+                            packet = pipe.recv()
+                            if not isinstance(packet, str):
+                                break
+                            message = packet
+                            started = time.monotonic()
+                        if time.monotonic() - started > 600:
+                            raise TimeoutError("Tile exceeded ten minutes")
+                        report(message)
+                    else:
+                        stop()
+                        break
+                    raw, used, error = packet
+                    if error:
+                        raise RuntimeError(error)
+                    save(db, cell, raw, used, requested=bool(requested))
+                    if activity:
+                        activity.update(batch[lane + 1:], queued, bool(requested))
+                    failures = 0
+                if not workers:
                     continue
-                raw, used, error = packet
-                if error:
-                    raise RuntimeError(error)
-                save(db, cell, raw, used)
             except (RuntimeError, OSError, EOFError, sqlite3.Error) as exc:
                 stop()
+                if requested:
+                    dispatch.retry(db, cell)
+                elif solo and cell[0] is None:
+                    with db:
+                        db.execute("UPDATE reserved SET seq=(SELECT max(seq)+1 FROM reserved) WHERE x=? AND y=?",
+                                   cell[1:])
                 failures += 1
                 delay = min(900, 15 * 2 ** min(failures, 6))
                 report(f"Retry in {delay}s / {str(exc)[:180]}")
@@ -263,7 +320,7 @@ def supervise(db, origin):
                 continue
             failures = 0
             report(f"Saved {x} / {y}   ·   Cooling down")
-            due = time.monotonic() + DELAY
+            due = time.monotonic() + (2 if solo else DELAY)
     finally:
         stop()
 
@@ -294,7 +351,11 @@ def run():
             raise ValueError("Expected fractional zoom 14 tile coordinates")
         with closing(sqlite3.connect(DB, timeout=30)) as db:
             init(db, origin)
-            supervise(db, origin)
+            activity = None
+            if (ROOT / "writer.json").exists():
+                from . import sync
+                activity = sync.start(db)
+            supervise(db, origin, activity)
 
 
 def control(action):

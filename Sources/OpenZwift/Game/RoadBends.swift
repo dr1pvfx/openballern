@@ -10,6 +10,7 @@ struct RoadBends {
     private var lateral = 0.0
     private var local = Double.infinity
     private var upcoming = Double.infinity
+    private var turnaround: Double?
 
     mutating func update(track: RealTrack, at distance: Double, surface: RoadSurface, wet: Double) {
         let step = Self.spacing
@@ -22,6 +23,7 @@ struct RoadBends {
         }
         let acceleration = 9.80665 * grip * (wet >= 0.003 ? 0.4 : wet > 0 ? 0.7 : 1)
         guard station != center || lateral != acceleration else { return }
+        turnaround = track.outbound?.length
         center = station
         lateral = acceleration
         local = .infinity
@@ -54,7 +56,12 @@ struct RoadBends {
                seconds dt: Double, inertia: Double) -> RoadLoad.Step {
         guard lateral > 0, dt > 0 else { return step }
         let offset = min(Self.spacing*0.5, distance + step.meters - center)
-        let limit = min(local,upcoming - 2*deceleration*offset)
+        var limit = min(local,upcoming - 2*deceleration*offset)
+        // The short lane-to-lane arc can fall entirely between bend probes.
+        if let gate = turnaround, distance <= gate + RealTrack.turnLength {
+            let approach = max(0, gate - distance - step.meters)
+            limit = min(limit, lateral * Drafting.lane + 2 * deceleration * approach)
+        }
         guard step.speed*step.speed > limit else { return step }
         // Even when joining mid-bend, brake progressively. Preserve the
         // sampled power and account for energy lost in the virtual brakes.

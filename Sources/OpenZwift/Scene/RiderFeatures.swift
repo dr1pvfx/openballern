@@ -160,27 +160,14 @@ extension RiderMesh {
         let style = kit.designValue("beard")
         let beardColor = kit.designRGB("beardColor") ?? hair
         let roots = style == "Stubble" || style == "Full" || style == "Long"
-        // A locally prepared MetaHuman head can replace the face behind the
-        // visor. Retain the Garage helmet, straps, glasses and hair either way.
-        let swappable = m.closeUp && !["None","Round"].contains(kit.designValue("glasses") ?? "")
-        func markFace(_ start: Int, in mesh: inout WorldMesh) {
-            if swappable {
-                for i in start..<mesh.vertices.count { mesh.vertices[i].rgb |= 0x02000000 }
-            }
-        }
-        let start = m.vertices.count
         face.draw(&m,rider:self,roots:roots ? beardColor : nil)
         mouth(&m,face,lip)
-        markFace(start, in: &m)
         if let style = kit.cigaretteStyle { RiderCigarette.cigarette(&m, style: style) }
         hairstyle(&m,hair)
         if let style, style != "Stubble" { beard(&m,face,style,beardColor) }
         for side: Float in [-1,1] {
-            let earStart = m.vertices.count
             ear(&m,side)
-            markFace(earStart, in: &m)
             strap(&m,side,face)
-            let detailStart = m.vertices.count
             let shadow = mix(lip,0x351523,0.70)
             for i in 0..<5 {
                 let f = Float(i)/5, g = Float(i+1)/5
@@ -208,7 +195,6 @@ extension RiderMesh {
             if ["None","Round"].contains(kit.designValue("glasses") ?? "") {
                 eye(&m,face,side,hair)
             }
-            markFace(detailStart, in: &m)
         }
         glasses(&m)
         helmet(&m)

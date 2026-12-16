@@ -11,11 +11,15 @@ extension RealTrack {
         for track in premade() {
             if track.id == id { return track }
             if track.reverseID == id { return try? track.reversed() }
+            if !track.isLoop {
+                if returnID(for: track.id) == id { return track.rideRoute() }
+                if returnID(for: track.reverseID) == id { return try? track.reversed().rideRoute() }
+            }
         }
         return nil
     }
 
-    func covers(_ route: RealTrack) -> Bool { id == route.id || reverseID == route.id }
+    func covers(_ route: RealTrack) -> Bool { id == route.sourceRoute.id || reverseID == route.sourceRoute.id }
 }
 
 private struct PremadeCourse {

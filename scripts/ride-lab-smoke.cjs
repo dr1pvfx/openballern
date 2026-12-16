@@ -17,24 +17,51 @@ function launch() {
 async function smoke(browser, url) {
   const page = await browser.newPage({ reducedMotion: "reduce", viewport: { width: 1280, height: 720 } });
   page.setDefaultTimeout(15000);
+  // Headless browsers can still play through the host speakers. Exercise the
+  // real Web Audio graph, but render a half second into memory on demand.
+  await page.addInitScript(() => {
+    window.AudioContext = class extends OfflineAudioContext {
+      constructor() {
+        super(2, 24000, 48000);
+        window.rideAudio = this;
+      }
+      async resume() {} // The test starts the offline clock with startRendering().
+      async close() {} // Offline contexts close when rendering completes.
+    };
+  });
   const errors = [];
   page.on("pageerror", e => errors.push(e.message));
   page.on("console", m => { if (m.type() === "error") errors.push(m.text()); });
   page.on("request", r => {
-    if (!r.url().startsWith(url)) errors.push("Unexpected request to " + r.url());
+    // WebKit reports same-origin blob reads for local JPEGs and downloads.
+    if (r.url().startsWith("https://api.open-meteo.com/v1/forecast?")) return;
+    if (r.url().startsWith("blob:"+new URL(url).origin+"/")) return;
+    if (!r.url().startsWith(url.split("#")[0])) errors.push("Unexpected request to " + r.url());
+  });
+  let weatherRequests=0;
+  await page.route("https://api.open-meteo.com/v1/forecast?*",async route=>{
+    const params=new URL(route.request().url()).searchParams;
+    assert.equal(params.get("latitude"),"-0.01");
+    assert.equal(params.get("longitude"),"0.02");
+    weatherRequests++;
+    const current={time:Date.now()/1000,temperature_2m:8,surface_pressure:1007,precipitation:1,
+      wind_speed_10m:5,wind_direction_10m:180,weather_code:61,is_day:1,cloud_cover:95};
+    await route.fulfill({json:{current},headers:{"Access-Control-Allow-Origin":"*"}});
   });
   await page.goto(url);
   await page.waitForFunction(() => !document.querySelector("main").hidden ||
     document.querySelector("[role=status]").textContent.startsWith("Could not"));
   assert.deepEqual(errors, []);
   assert.ok(await page.isVisible("main section"), await page.textContent("[role=status]"));
+  assert.equal(await page.locator("#quality, #photos").count(), 0);
   assert.equal(await page.textContent("#play"), "Play");
   assert.equal(await page.textContent("#distance"), "0");
   assert.equal(await page.textContent("#speed"), "28.8");
   assert.equal(await page.textContent("#length"), "8000");
   assert.equal(await page.textContent("#lap"), "1");
   const live = await page.isVisible("#power");
-  if (process.env.RIDE_REQUIRE_PHYSICS) assert.ok(live, "Power slider missing");
+  if (process.env.RIDE_REQUIRE_PHYSICS) assert.ok(await page.locator("body[data-physics]").count(), "Missing Swift physics");
+  assert.ok(live, "Power slider missing");
   if (live) {
     await page.locator("#effort").press("ArrowRight");
     assert.equal(await page.textContent("#watts"), "210");
@@ -55,7 +82,7 @@ async function smoke(browser, url) {
       return {
         medianFrameMs: ms[60].toFixed(1), p95FrameMs: ms[113].toFixed(1),
         resourceBytes: assets.reduce((sum, item) => sum + item.encodedBodySize, 0),
-        blocks: assets.filter(item => item.name.includes("coast-")).length
+        blocks: assets.filter(item => item.name.includes("road-")).length
       };
     });
     assert.equal(metrics.blocks, 5);
@@ -64,7 +91,7 @@ async function smoke(browser, url) {
   await page.click("#play");
   const paused = await page.textContent("#distance");
   if (process.env.RIDE_CAPTURE) await page.screenshot({path: process.env.RIDE_CAPTURE});
-  for (const camera of ["Wide", "Side", "Chase"]) {
+  for (const camera of ["Wide", "First person", "Drive side", "Chase"]) {
     const result = await page.evaluate(() => {
       // Read pixels in the same task as the draw. WebGL can discard afterwards.
       document.querySelector("#camera").click();
@@ -112,11 +139,244 @@ async function smoke(browser, url) {
     assert.equal(await page.textContent("#play"), "Play");
   }
   assert.deepEqual(errors, []);
+  await page.setViewportSize({width: 1280, height: 720});
+  await page.click("#erg");
+  assert.equal(await page.textContent("#watts"), "130");
+  await page.click("#up");
+  assert.equal(await page.textContent("#watts"), "135");
+  await page.keyboard.press("e");
+  await page.click("#up");
+  assert.equal(await page.textContent("#watts"), "210");
+
+  await page.click("#menu");
+  assert.equal(await page.locator("#worlds button").count(), 8);
+  await page.click('[data-id="alpine"]');
+  await page.fill("#ftp", "240");
+  await page.locator("#settings summary").filter({hasText:"Garage"}).click();
+  assert.equal(await page.locator("#model option").count(),14);
+  assert.equal(await page.locator("#stock-build option").count(),27);
+  assert.ok(await page.locator("#stock-build option:disabled").count()>0);
+  await page.selectOption("#stock-build","ballern67");
+  assert.ok(await page.textContent("#stock-detail"));
+  await page.selectOption("#model","12");
+  assert.equal(await page.inputValue("#stock-build"),"");
+  await page.click("#designer > summary");
+  await page.locator("#styles summary").filter({hasText:"Rider · Hair"}).click();
+  await page.selectOption("#style-hair","Braid");
+  await page.locator("#styles summary").filter({hasText:"Rider · Cut"}).click();
+  await page.selectOption("#style-jerseyPattern","Raceway");
+  await page.locator("#styles summary").filter({hasText:"Bike · Gear"}).first().click();
+  await page.selectOption("#style-lights","Rear");
+  await page.click("#designer > summary");
+  assert.equal(await page.locator("#rider-fit option").count(),5);
+  await page.selectOption("#rider-fit","2");
+  await page.evaluate(async()=>{
+    const canvas=document.createElement("canvas");
+    canvas.width=canvas.height=64;
+    const c=canvas.getContext("2d");
+    c.fillStyle="#33ffcc";
+    c.fillRect(0,0,64,64);
+    const files=new DataTransfer();
+    files.items.add(new File([await new Promise(r=>canvas.toBlob(r))],"club.png"));
+    const input=document.querySelector("#print-file");
+    input.files=files.files;
+    input.dispatchEvent(new Event("change"));
+  });
+  await page.locator("#clear-print").waitFor();
+  await page.selectOption("#wheels","light");
+  await page.selectOption("#gear-pack","Tour");
+  await page.check("#custom-body");
+  await page.fill("#height","171");
+  await page.check("#auto-load");
+  await page.locator("#garage summary").filter({hasText:"Print layout"}).click();
+  await page.fill("#print-name","TEAM");
+  await page.fill("#chest-name","CLUB");
+  await page.selectOption("#print-panel","Dark");
+  await page.selectOption("#position","Drops");
+  await page.selectOption("#surface","loose");
+  await page.selectOption("#power-source","crank");
+  await page.selectOption("#print-side","both");
+  await page.locator("#garage summary").filter({hasText:"Saved looks"}).click();
+  await page.fill("#look-name","Touring");
+  await page.click("#save-look");
+  await page.selectOption("#gear-pack","Bare");
+  await page.click("#undo-look");
+  assert.equal(await page.inputValue("#gear-pack"),"Tour");
+  await page.click("#redo-look");
+  assert.equal(await page.inputValue("#gear-pack"),"Bare");
+  await page.click("#apply-look");
+  assert.equal(await page.inputValue("#gear-pack"),"Tour");
+  assert.equal(await page.inputValue("#style-hair"),"Braid");
+  assert.equal(await page.inputValue("#chest-name"),"CLUB");
+  assert.equal(await page.inputValue("#position"),"Drops");
+  await page.click("#inspect");
+  await page.locator("#spin").waitFor();
+  await page.waitForFunction(()=>document.querySelector("#spin").width>350);
+  if (process.env.RIDE_STUDIO_CAPTURE) await page.screenshot({path:process.env.RIDE_STUDIO_CAPTURE});
+  await page.click("#preview-close");
+  await page.locator("#settings summary").filter({hasText:"Garage"}).click();
+  await page.getByText("Road, traffic and drafting").click();
+  assert.ok(await page.evaluate(() => AudioContext.prototype instanceof OfflineAudioContext));
+  assert.equal(await page.isChecked("#sound"), false);
+  await page.check("#sound");
+  assert.ok(await page.isChecked("#sound"));
+  await page.getByText("Road, traffic and drafting").click();
+  await page.selectOption("#plan", "0");
+  if (process.env.RIDE_MENU_CAPTURE) await page.screenshot({path:process.env.RIDE_MENU_CAPTURE});
+  await page.click("#start");
+  await page.waitForFunction(() => document.getElementById("length").textContent === "24000" &&
+    document.getElementById("elapsed").textContent === "00:01");
+  await page.click("#play");
+  await page.locator("#trends").waitFor();
+  assert.match(await page.textContent("#mean-power"),/ W$/);
+  assert.equal(await page.textContent("#watts"), "132");
+  await page.click("#up");
+  assert.equal(await page.textContent("#watts"), "139");
+  await page.click("#play");
+  await page.click("#skip");
+  assert.ok(await page.evaluate(async () => {
+    const mix = await window.rideAudio.startRendering();
+    const samples = mix.getChannelData(0);
+    return samples.some(sample => Math.abs(sample) > 0.001) &&
+      samples.subarray(12000).every(sample => Math.abs(sample) < 0.00001);
+  }), "The workout cue should sound briefly and then fall silent");
+  assert.equal(await page.textContent("#watts"), "189");
+  assert.match(await page.textContent("#step"), /Build/);
+  await page.click("#finish");
+  await page.locator("#summary").waitFor();
+  assert.match(await page.textContent("#description"), /Skipped/);
+  assert.equal(await page.isVisible("#strava-fit"), false);
+  const download = page.waitForEvent("download");
+  await page.click("#csv");
+  const csv = await download;
+  assert.match(csv.suggestedFilename(), /demo-alpine\.csv/);
+  const contents = await require("node:fs/promises").readFile(await csv.path(), "utf8");
+  assert.match(contents, /\n1,132,\d+,,[\d.]+,[\d.]+,-?[\d.]+,,132\n/);
+  await page.click("#again");
+  await page.click('[data-id="midnight"]');
+  await page.selectOption("#plan", "custom");
+  await page.click("#repeat");
+  assert.equal(await page.locator("#blocks > div").count(), 4);
+  await page.locator("#blocks select").first().selectOption("W");
+  await page.locator("#blocks input").nth(1).fill("168");
+  await page.click("#save-plan");
+  await page.getByText("Saved on device.").waitFor();
+  assert.equal(await page.locator("#plan [value=local-0]").count(),1);
+  await page.click("#start");
+  await page.waitForFunction(() => document.getElementById("watts").textContent === "168");
+  await page.click("#play");
+  for (let i=0; i<4; i++) await page.click("#skip");
+  await page.locator("#summary").waitFor();
+  await page.click("#again");
+  await page.selectOption("#plan", "replay");
+  await page.click("#start");
+  await page.waitForFunction(() => document.getElementById("mode").textContent === "Demo replay");
+  assert.equal(await page.isVisible("#power"), false);
+  await page.click("#play");
+  console.log("Gears, ERG, worlds, workouts, summary, CSV and replay passed.");
+  await page.click("#menu");
+  for (const file of ["Hamburg","Nikolausfahrt","Hausrunde","Deichrundfahrt","Sonntagsrunde50","Sonntagsrunde100"]) {
+    const count=await page.locator("#tracks option").count();
+    await page.selectOption("#premade",file);
+    await page.waitForFunction(n=>document.querySelector("#tracks").options.length>n,count);
+  }
+  await page.setInputFiles("#track-file",{name:"Hill.gpx",mimeType:"application/gpx+xml",
+    buffer:Buffer.from('<gpx><trk><trkseg><trkpt lat="52" lon="9"><ele>8</ele></trkpt><trkpt lat="52.01" lon="9"><ele>38</ele></trkpt></trkseg></trk></gpx>')});
+  await page.getByText(/Hill · Out & back · 2.23 km/).waitFor();
+  await page.check("#reverse-route");
+  await page.getByText(/Hill · Reverse · Out & back/).waitFor();
+  await page.uncheck("#return-route");
+  await page.getByText(/Hill · Reverse · 1.11 km · 0 m up/).waitFor();
+  await page.uncheck("#reverse-route");
+  await page.getByText(/Hill · 1.11 km/).waitFor();
+  await page.getByText("Road, traffic and drafting").click();
+  await page.check("#traffic");
+  await page.uncheck("#sound");
+  await page.click("#start");
+  await page.waitForFunction(()=>document.getElementById("course").textContent==="Hill" &&
+    Number(document.getElementById("distance").textContent)>2);
+  assert.equal(await page.textContent("#grade"),"2.7");
+  assert.equal(await page.evaluate(()=>document.querySelector("canvas").getContext("webgl2").getError()),0);
+  await page.keyboard.press("v");
+  await page.waitForFunction(()=>document.querySelector("#course-line").getAttribute("d")?.includes("L"));
+  assert.equal(await page.isVisible("#course-map"),true);
+  await page.click("#course-map-toggle");
+  assert.equal(await page.isVisible("#course-map"),false);
+  if (process.env.RIDE_TRACK_CAPTURE) await page.screenshot({path:process.env.RIDE_TRACK_CAPTURE});
+  await page.click("#menu");
+  await page.click("#roam");
+  await page.click("#start");
+  await page.locator("#left").waitFor();
+  await page.keyboard.down("a");
+  await page.waitForFunction(()=>!document.getElementById("split").textContent.endsWith("Heading 0°"));
+  await page.keyboard.up("a");
+  await page.keyboard.down("b");
+  await page.waitForFunction(()=>document.getElementById("speed").textContent==="0.0");
+  await page.keyboard.up("b");
+  await page.keyboard.down("x");
+  await page.keyboard.down("ArrowRight");
+  const heading=await page.textContent("#split");
+  await page.waitForFunction(initial=>document.querySelector("#split").textContent!==initial,heading);
+  await page.keyboard.up("ArrowRight");
+  await page.keyboard.up("x");
+  await page.keyboard.press("v");
+  assert.equal(await page.getAttribute("#streets-map","viewBox"),"-240 -180 480 360");
+  await page.click("#play");
+  if (process.env.RIDE_ROAM_CAPTURE) await page.screenshot({path:process.env.RIDE_ROAM_CAPTURE});
+  console.log("Workout storage, GPX, traffic and free roam controls passed.");
+  if (!process.env.RIDE_URL) {
+    const addresses=new Set();
+    await page.route("**/v1/atlas-tiles/**",async route=>{
+      const [x,y]=route.request().url().split("/").slice(-2).map(Number);
+      addresses.add(x);
+      const tile={version:1,x,y,style:"game",credit:"Atlas "+x,heights:Array(4225).fill(11),
+        objects:[{kind:"road",points:[[0,.5],[1,.5]]}]};
+      const body=require("node:zlib").deflateRawSync(JSON.stringify({version:1,tile,trees:[[.5,.51,12,4]]}));
+      const hash=require("node:crypto").createHash("sha256").update(body).digest("hex");
+      await route.fulfill({body,headers:{"X-Atlas-SHA256":hash}});
+    });
+    await page.click("#menu");
+    await page.click("#atlas summary");
+    await page.selectOption("#city-start",{label:"Berlin"});
+    assert.equal(await page.inputValue("#bearing"),"84");
+    assert.equal(await page.inputValue("#lat"),"52.516999");
+    await page.fill("#bearing","");
+    await page.fill("#lat","-0.010986328");
+    await page.fill("#lon","0.02196");
+    await page.click("#streets");
+    await page.getByText(/Ready · Nearby/).waitFor();
+    assert.equal(weatherRequests,0);
+    await page.check("#weather");
+    await page.click("#start");
+    await page.waitForFunction(()=>document.querySelector("#course").textContent==="Atlas streets" &&
+      Number(document.querySelector("#distance").textContent)>12);
+    await page.click("#play");
+    assert.deepEqual([...addresses],[8192,8193]);
+    assert.equal(weatherRequests,1);
+    assert.match(await page.textContent("#conditions"),/Rain/);
+    assert.match(await page.textContent("#credit"),/Atlas 8193/);
+    assert.ok((await page.getAttribute("#streets-lines","d")).includes("L"));
+    assert.equal(await page.evaluate(()=>document.querySelector("canvas").getContext("webgl2").getError()),0);
+    await page.click("#menu");
+    const downloading=page.waitForEvent("download");
+    await page.click("#download-area");
+    const area=await downloading;
+    assert.equal(area.suggestedFilename(),"openballern.obarea");
+    addresses.clear();
+    await page.setInputFiles("#area-file",await area.path());
+    await page.getByText(/Local streets ready/).waitFor();
+    await page.click("#start");
+    await page.waitForFunction(()=>Number(document.querySelector("#distance").textContent)>12);
+    await page.click("#play");
+    assert.equal(addresses.size,0);
+    assert.match(await page.textContent("#credit"),/Atlas 8193/);
+    console.log("Online and offline Atlas streaming across a tile seam passed.");
+  }
   if (process.env.RIDE_FULL_LAP) {
     // Exercise every block and both sides of the lap seam with the real
     // renderer. A second canvas avoids touching the running ride's state.
     const metrics = await page.evaluate(async () => {
-      const {load, readScene, renderer} = await import("./scene.js");
+      const {load, readScene, readBike, renderer} = await import("./scene.js");
       const canvas = document.createElement("canvas");
       canvas.style.width = "320px";
       canvas.style.height = "180px";
@@ -125,26 +385,52 @@ async function smoke(browser, url) {
       let buffers = 0;
       const create = gl.createBuffer.bind(gl);
       gl.createBuffer = () => { buffers++; return create(); };
-      const draw = renderer(gl, readScene(await load("scene.gz")));
+      const {worlds, bikes} = await (await fetch("rides.json")).json();
+      const model = await load("bike-00.gz").then(readBike);
       const samples = [];
-      for (let d = 0; d <= 8100; d += 100) {
-        const deadline = performance.now() + 10000;
-        while (!draw(d, d / 500, 0)) {
-          if (performance.now() > deadline) throw Error("Road unavailable at " + d);
-          await new Promise(resolve => setTimeout(resolve, 10));
+      let sections = 0;
+      for (const [index,world] of worlds.entries()) {
+        const draw = renderer(gl, readScene(await load("world-" + index + ".gz"), world), model);
+        for (let d = 0; d <= world.length + 100; d += 100) {
+          const deadline = performance.now() + 10000;
+          while (!draw(d, d / 500, 0, [{gap:5, distance:d+5, turns:.5}])) {
+            if (performance.now() > deadline) throw Error("Road unavailable at " + d);
+            await new Promise(resolve => setTimeout(resolve, 10));
+          }
+          if (d === 0 || d === world.length) {
+            const pixels = new Uint8Array(64 * 64 * 4);
+            gl.readPixels(128, 58, 64, 64, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+            samples.push(new Set(new Uint32Array(pixels.buffer)).size);
+          }
+          if (gl.getError()) throw Error("WebGL error at " + d);
+          if (d < world.length) sections++;
         }
-        if (d === 0 || d === 8000) {
-          const pixels = new Uint8Array(64 * 64 * 4);
-          gl.readPixels(128, 58, 64, 64, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
-          samples.push(new Set(new Uint32Array(pixels.buffer)).size);
-        }
-        if (gl.getError()) throw Error("WebGL error at " + d);
+        draw.dispose();
       }
-      return {buffers, samples};
+      return {buffers, samples, sections};
     });
-    assert.equal(metrics.buffers, 6);
+    assert.equal(metrics.buffers, 6*8);
+    assert.equal(metrics.sections, 1000);
+    assert.equal(metrics.samples.length, 16);
     assert.ok(metrics.samples.every(n => n > 4));
-    console.log("Full Azure Coast lap and seam passed with six GPU buffers.");
+    console.log("All 1000 blocks and eight lap seams passed with six GPU buffers per world.");
+  }
+  if (!process.env.RIDE_URL) {
+    await page.click("#menu");
+    await page.locator("#device > summary").click();
+    await page.fill("#new-rider","Second rider");
+    await page.click("#create-rider");
+    const switchRider=async index=>{
+      await Promise.all([page.waitForEvent("load"),page.selectOption("#riders",index)]);
+      await page.click("#menu");
+      assert.equal(await page.inputValue("#riders"),index);
+      await page.locator("#device > summary").click();
+    };
+    await switchRider("1");
+    assert.equal(await page.locator("#looks option").count(),0);
+    await switchRider("0");
+    assert.equal(await page.locator("#looks option").count(),1);
+    console.log("Local rider and saved look isolation passed.");
   }
   assert.deepEqual(errors, []);
   await page.close();
@@ -164,7 +450,7 @@ async function main() {
     try { await smoke(browser, process.env.RIDE_URL); } finally { await browser.close(); }
     return;
   }
-  const launcher = spawn("./dist/ride-lab/ride-local", ["-no-open"], { stdio: ["ignore","pipe","inherit"] });
+  const launcher = spawn("./dist/ride-lab/ride-local", ["-no-open","-test-port","1"], { stdio: ["ignore","pipe","inherit"] });
   let browser;
   try {
     const lines = createInterface({input: launcher.stdout});
@@ -172,7 +458,7 @@ async function main() {
       once(lines, "line").then(([text]) => text),
       once(launcher, "exit").then(() => { throw Error("Launcher exited early"); })
     ]);
-    const url = line.match(/http:\/\/127\.0\.0\.1:\d+\//)[0];
+    const url = line.match(/http:\/\/127\.0\.0\.1:\d+\/#launch=[0-9a-f]+/)[0];
     browser = await launch();
     await smoke(browser, url);
   } finally {

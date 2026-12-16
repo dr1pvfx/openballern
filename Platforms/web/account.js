@@ -1,0 +1,74 @@
+// The launcher keeps its upstream HttpOnly cookie in Go. Only a per-launch
+// capability, never a rider token, crosses the randomized loopback port.
+const loopback = location.hostname === "127.0.0.1" && location.pathname === "/";
+let key;
+if (loopback) {
+  const match = /^#launch=([a-f0-9]{64})$/.exec(location.hash);
+  if (match) {
+    key = match[1];
+    history.replaceState(null, "", "/");
+    try { sessionStorage.setItem("launch",key); } catch {}
+  } else {
+    try { key = sessionStorage.getItem("launch"); } catch {}
+  }
+}
+export const desktop = !!key;
+export const connected = desktop || ["/ride/", "/ride/index.html"].includes(location.pathname);
+export const protocols = (id,measured=false) => [(measured ? "openballern.measured." : "openballern.demo.")+id, ...(desktop ? [key] : [])];
+
+export function request(path, options = {}) {
+  const headers = { "X-Companion":"web", ...options.headers };
+  if (desktop) headers["X-Launcher"] = key;
+  return fetch(path, { ...options, headers, cache:"no-store", mode:"same-origin", referrerPolicy:"same-origin", redirect:"error",
+    credentials: desktop || options.credentials==="omit" ? "omit" : "same-origin" });
+}
+
+export async function account(prompt = true) {
+  if (!connected) return null;
+  const response = await request("/v1/session");
+  if (!response.ok) throw Error("Could not check the account.");
+  const user = await response.json();
+  if (user.id && !user.guest) return user;
+  if (!prompt) return null;
+
+  const dialog = document.getElementById("signin");
+  if (dialog.open) return null;
+  const form = dialog.querySelector("form");
+  const status = dialog.querySelector("output");
+  const submit = form.querySelector(".primary");
+  const cancel = form.querySelector("[type=button]");
+  let result = null;
+  form.reset();
+  status.textContent = "";
+  cancel.onclick = () => dialog.close();
+  form.onsubmit = async event => {
+    event.preventDefault();
+    const id = form.elements.identity.value.trim();
+    const body = JSON.stringify({[id.includes("@") ? "email" : "username"]:id, password:form.elements.password.value});
+    form.elements.password.value = "";
+    submit.disabled = cancel.disabled = true;
+    status.textContent = "Signing in…";
+    try {
+      const res = await request("/v1/login", {method:"POST", headers:{"Content-Type":"application/json"}, body, signal:AbortSignal.timeout(25000)});
+      const value = await res.json();
+      if (!res.ok || !value.id) { status.textContent = value.error || "Verify your account in Companion first."; return; }
+      result = value;
+      dialog.close();
+    } catch { status.textContent = "Could not reach Companion. Check your connection."; }
+    finally { submit.disabled = cancel.disabled = false; }
+  };
+  dialog.oncancel = event => { if (submit.disabled) event.preventDefault(); };
+  return new Promise(resolve => {
+    dialog.onclose = () => { form.reset(); resolve(result); };
+    dialog.showModal();
+  });
+}
+
+export async function post(user,path,body) {
+  const res = await request("/v1/"+path,{method:"POST",headers:{"X-Rider-ID":user.id,"Content-Type":"application/json"},body:JSON.stringify(body)});
+  if (!res.ok) {
+    const error=await res.json().catch(()=>({}));
+    throw Error(error.error || "Could not save your changes. Check the connection and account.");
+  }
+  return res.json();
+}

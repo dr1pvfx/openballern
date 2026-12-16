@@ -62,6 +62,23 @@ struct ActivityFiles {
         return file
     }
 
+    /// Keep a rider-facing copy separate from the archive so it can be moved
+    /// or deleted after uploading. Never replace a previous download.
+    func downloadFIT(_ ride: RideSummary, to folder: URL, kind: RideExportKind = .virtual) throws -> URL {
+        let source = try export(ride, kind: kind)
+        guard try ActivityFIT.complete(Data(contentsOf: source)) else { throw CocoaError(.fileReadCorruptFile) }
+        let stamp = ride.date.formatted(.iso8601.timeSeparator(.omitted).timeZoneSeparator(.omitted))
+        let name = "openballern-\(stamp)" + (kind == .realLife ? "-map" : "")
+        var destination = folder.appendingPathComponent(name + ".fit")
+        var count = 1
+        while FileManager.default.fileExists(atPath: destination.path) {
+            count += 1
+            destination = folder.appendingPathComponent("\(name) (\(count)).fit")
+        }
+        try FileManager.default.copyItem(at: source, to: destination)
+        return destination
+    }
+
     func export(_ ride: RideSummary, kind: RideExportKind) throws -> URL {
         guard kind == .virtual || ride.exportKind == .realLife else { throw Failure.missingTrack }
         let file = url(for:ride,kind:kind)

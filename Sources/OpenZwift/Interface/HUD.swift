@@ -34,6 +34,7 @@ struct RideOverlay: View {
                         if game.spinningUp && !game.paused {
                             Text("Easy start  ·  Waiting for steady cadence above 45 rpm")
                                 .font(.system(size: 14, weight: .semibold)).padding(12).glass(14)
+                                .padding(.bottom, game.minimal ? 0 : 68 * s)
                         }
                         HStack {
                             Spacer()
@@ -46,7 +47,8 @@ struct RideOverlay: View {
                 if !game.desktopActive, let feedback = game.feedback {
                     Text(feedback).font(.system(size: 15, weight: .semibold))
                         .padding(.horizontal, 18).padding(.vertical, 11).glass(22)
-                        .offset(y: proxy.size.height * 0.32)
+                        .offset(y: game.active && !game.minimal && !game.preview
+                                ? proxy.size.height / 2 - 224 * s : proxy.size.height * 0.32)
                         .allowsHitTesting(false)
                 }
                 if !game.desktopActive, let issue = game.problem {
@@ -59,15 +61,62 @@ struct RideOverlay: View {
                 }
             }.frame(width: proxy.size.width, height: proxy.size.height)
         }.foregroundStyle(.white).preferredColorScheme(.dark).tint(Paint.orange)
-        #if OPENBALLERN_ULTRA
-        .task { await UltraDisplay.present(game) }
-        #endif
         .sheet(item: $game.exportRide) { StravaPane(ride: $0, login: game.strava) }
+    }
+}
+
+/// Only an actual interaction extends the deadline. Sensor updates and the
+/// ride clock can redraw the HUD many times between pointer events.
+@MainActor @Observable
+final class RideControlsIdle {
+    private(set) var hidden = false
+    @ObservationIgnored private var deadline = ContinuousClock.now
+    @ObservationIgnored private var pointer: CGPoint?
+
+    func wake(at now: ContinuousClock.Instant = .now) {
+        deadline = now + .seconds(5)
+        hidden = false
+    }
+
+    func moved(to location: CGPoint?) {
+        guard pointer != location else { return }
+        pointer = location
+        if location != nil { wake() }
+    }
+
+    func hideIfDue(at now: ContinuousClock.Instant) {
+        if now >= deadline { hidden = true }
+    }
+
+    func waitForIdle() async {
+        wake()
+        while !Task.isCancelled && !hidden {
+            do { try await Task.sleep(until:deadline,clock:.continuous) }
+            catch { return }
+            if !Task.isCancelled { hideIfDue(at:.now) }
+        }
     }
 }
 
 private struct HUD: View {
     @ObservedObject var game: Game
+    @State private var idle = RideControlsIdle()
+    @State private var soundOpen = false
+    @State private var desktopOpen = false
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var canHide: Bool {
+        #if os(iOS)
+        // Steering, braking and push-to-talk use sustained touch.
+        if game.canSteer || game.canTalk { return false }
+        #endif
+        return game.active && !game.preview && !game.minimal && !game.expandedMap &&
+            !voiceOver && !soundOpen && !desktopOpen
+    }
+
+    private var hideControls: Bool { canHide && idle.hidden }
+
     var ride: Ride { game.ride }
     var body: some View {
         ZStack {
@@ -124,12 +173,25 @@ private struct HUD: View {
                     Spacer()
                     HStack(alignment: .bottom, spacing: 0) {
                         GearPanel(game: game).frame(width: 280, alignment: .leading)
-                        Spacer()
-                        controls
-                        Spacer()
+                        Spacer(minLength:0)
                         RiderHUD(game: game).frame(width: 280, alignment: .trailing)
                     }
-                }.padding(24)
+                }
+                // The center stack can grow above the gear and rider panels
+                // without squeezing the map and weather cards above them.
+                .overlay(alignment:.bottom) {
+                    VStack(spacing: 9) {
+                        controls
+                            .opacity(hideControls ? 0 : 1)
+                            .allowsHitTesting(!hideControls)
+                            .accessibilityHidden(hideControls)
+                            .animation(reduceMotion ? nil : .easeInOut(duration:0.2), value:hideControls)
+                        if !game.preview {
+                            RideTrends(ride:ride).equatable().frame(maxWidth:640)
+                        }
+                    }.padding(.horizontal,280)
+                }
+                .padding(24)
             } else {
                 VStack {
                     Spacer()
@@ -178,6 +240,18 @@ private struct HUD: View {
                 }.padding(24).glass(22)
             }
         }
+        .contentShape(Rectangle())
+        .onContinuousHover { phase in
+            switch phase {
+            case .active(let point): idle.moved(to:point)
+            case .ended: idle.moved(to:nil)
+            }
+        }
+        .simultaneousGesture(TapGesture().onEnded { idle.wake() })
+        .onChange(of:canHide) { _, _ in idle.wake() }
+        .task(id:canHide && !idle.hidden) {
+            if canHide && !idle.hidden { await idle.waitForIdle() }
+        }
     }
 
     var controls: some View {
@@ -189,7 +263,7 @@ private struct HUD: View {
                 game.open(.devices)
             }
             #if os(macOS)
-            DesktopLauncher(game: game)
+            DesktopLauncher(game: game) { desktopOpen = $0 }
             #else
             TouchControls(game: game, voice: game.online.voice)
             #endif
@@ -198,7 +272,7 @@ private struct HUD: View {
                 IconButton(icon: "eye.slash", label: "Hide HUD") { game.minimal = true }
             }
             #endif
-            BikeSoundButton(audio:game.bikeAudio)
+            RideAlertButton(alerts:game.alerts) { soundOpen = $0 }
             IconButton(icon: "camera.fill", label: "Change camera  ·  C") { game.nextCamera() }
             IconButton(icon: game.paused ? "play.fill" : "pause.fill", label: "Pause or resume  ·  Space") { game.pause() }
             IconButton(icon: "flag.checkered", label: "Finish ride  ·  F") { game.finish() }
@@ -508,6 +582,15 @@ private struct GearPanel: View {
                     .font(.system(size: 12, weight: .semibold)).foregroundStyle(Paint.dim)
             } else if adjustable {
                 Text("INTENSITY  ·  \(100 + ride.bias)%").captionStyle()
+            }
+            if game.usesControl, game.active, !game.spinningUp, ride.target != nil {
+                switch game.devices.ergStatus {
+                case .normal: EmptyView()
+                case .resent:
+                    Label("ERG target resent", systemImage:"arrow.clockwise").captionStyle(Paint.gold)
+                case .offTarget:
+                    Label("ERG off target", systemImage:"exclamationmark.triangle.fill").captionStyle(Paint.gold)
+                }
             }
             if ride.testInterrupted { Text("TEST INTERRUPTED").captionStyle(Paint.gold) }
             if ride.mode == .free { FreeERGSwitch(game: game) }

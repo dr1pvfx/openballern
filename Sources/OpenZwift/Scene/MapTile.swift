@@ -7,18 +7,6 @@ enum MapStyle: String, Codable, CaseIterable, Sendable {
     case normal = "game", high = "realistic"
 }
 
-/// Realistic is deliberately outside MapStyle. It has no Codable or network
-/// representation and cannot be passed to the game's tile upload API.
-enum RideMapLook: Hashable, Sendable {
-    case game(MapStyle)
-    case realistic
-
-    var quality: MapStyle? {
-        guard case .game(let quality) = self else { return nil }
-        return quality
-    }
-}
-
 /// An enhancement covers one full Web Mercator XYZ tile. Decode into a closed
 /// set of primitives so neither an import nor a download can load other assets.
 struct MapTile: Codable, Sendable {
@@ -68,6 +56,21 @@ struct MapTile: Codable, Sendable {
             decoded.append(item)
         }
         objects = decoded
+    }
+
+    func lowPoly() -> MapTile {
+        style == .normal ? self : MapTile(vectorData: self)
+    }
+
+    private init(vectorData tile: MapTile) {
+        version = tile.version
+        style = .normal
+        x = tile.x
+        y = tile.y
+        credit = tile.credit
+        heights = tile.heights
+        objects = tile.objects
+        photo = nil
     }
 
     struct Object: Codable, Sendable {

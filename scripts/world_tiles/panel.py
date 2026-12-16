@@ -153,6 +153,10 @@ def panel(helper=False):
         try:
             with closing(sqlite3.connect(spiral.DB)) as db:
                 current = spiral.status(db)
+                delivery = db.execute("SELECT 1 FROM sqlite_master WHERE name='outbox'").fetchone()
+                if delivery:
+                    queued = db.execute("SELECT COUNT(*) FROM outbox").fetchone()[0]
+                    retries = db.execute("SELECT COUNT(*) FROM outbox WHERE attempts>0").fetchone()[0]
                 if helper:
                     pending = db.execute("SELECT COUNT(*) FROM reserved").fetchone()[0]
             redraw = data.get("total") != current["total"]
@@ -170,6 +174,9 @@ def panel(helper=False):
                     message = "Waiting for scheduled worker"
             else:
                 info.configure(text=f"{data['classified']:,} with Qwen   /   Home outlined   /   Latest in lime")
+                if delivery:
+                    text = f"{data['classified']:,} Qwen   /   {data['total'] - queued:,} synced   /   {queued:,} pending"
+                    info.configure(text=text + (f" ({retries:,} retry)" if retries else ""))
                 stale = time.time() - data["heartbeat"] > 50
                 message = "No heartbeat. Pause and resume to restart." if stale else data["state"]
             state.configure(text=message)

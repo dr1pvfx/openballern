@@ -40,11 +40,7 @@ final class Game: ObservableObject {
     let devices = BikeDevices()
     let online: Multiplayer
     let roamControls = RoamControls()
-    @Published var world: RideWorld = .azure {
-        didSet {
-            if world != oldValue { scenery.mapStyle = nil }
-        }
-    }
+    @Published var world: RideWorld = .azure
     private var trafficVisible: Bool { !desktopActive && !preview }
     let scenery = RealScenery()
     let conditions = LocalWeather()
@@ -53,15 +49,21 @@ final class Game: ObservableObject {
     // saved route to online services on app launch.
     @Published var liveEarth = false {
         didSet {
-            if !liveEarth { stopEarth() }
+            if !liveEarth {
+                scenery.stop()
+                scene?.scenery = nil
+                expandedMap = false
+            }
         }
     }
 
-    // The session's live-map consent gates all requests. Weather can
-    // be switched off independently, including while steering in free roam.
-    @Published var useRealWeather = true {
+    // Map streaming and live weather have independent consent. Neither
+    // setting is restored from a profile or copied to another rider.
+    @Published var weatherSettings = RideWeatherSettings() {
         didSet {
-            if !useRealWeather { stopWeather() }
+            guard weatherSettings != oldValue else { return }
+            stopWeather()
+            if ride.world.track != nil { ride.weather = weatherSettings.manual }
         }
     }
 
@@ -84,11 +86,17 @@ final class Game: ObservableObject {
             scenery.update(track: track, distance: ride.routeDistance, online: liveEarth,
                             roam: ride.roam?.pose, server: online.mapServer)
         }
-        guard liveEarth else { return }
-        installStreets()
-        guard useRealWeather, ride.roam?.ready != false else { return }
-        conditions.update(track: track, distance: ride.routeDistance, location: ride.roam == nil ? nil : ride.location)
-        ride.weather = conditions.current
+        if liveEarth { installStreets() }
+        guard ride.roam?.ready != false else { return }
+        switch weatherSettings.mode {
+        case .off:
+            ride.weather = nil
+        case .manual:
+            ride.weather = weatherSettings.manual
+        case .live:
+            conditions.update(track: track, distance: ride.routeDistance, location: ride.roam == nil ? nil : ride.location)
+            ride.weather = conditions.current
+        }
     }
 
     func installStreets() {
@@ -108,10 +116,10 @@ final class Game: ObservableObject {
 
     func forgetRoute(_ route: RealTrack) {
         guard preview else { return }
-        for i in library.riders.indices where library.riders[i].preferredWorld?.track == route {
+        for i in library.riders.indices where library.riders[i].preferredWorld?.track?.sourceRoute == route.sourceRoute {
             library.riders[i].preferredWorld = .azure
         }
-        if world.track == route {
+        if world.track?.sourceRoute == route.sourceRoute {
             stopEarth()
             online.shareLocation = false
             previewRide()
@@ -128,11 +136,18 @@ final class Game: ObservableObject {
         stopEarth()
         online.shareLocation = false
         liveEarth = true
+        weatherSettings = RideWeatherSettings()
         mode = .free
         world = .real(track)
         ride = Ride(rider: library.rider, source: idleInput, mode: .free, world: world)
         pedalClock = PedalClock()
         panel = .setup
+    }
+
+    /// Individual imports default to a return trip. Scheduled rides and
+    /// recovery already specify a precise course and use it unchanged.
+    func chooseRoute(_ route: RealTrack, turnAround: Bool = true) {
+        chooseWorld(.real(route.rideRoute(turnAround: turnAround)))
     }
 
     func chooseWorld(_ choice: RideWorld) {
@@ -144,6 +159,10 @@ final class Game: ObservableObject {
         }
         if world != choice || choice.track != nil {
             stopEarth()
+            if world.track?.sourceRoute != choice.track?.sourceRoute {
+                liveEarth = false
+                weatherSettings = RideWeatherSettings()
+            }
             online.shareLocation = false
         }
         var rider = library.rider
@@ -155,16 +174,17 @@ final class Game: ObservableObject {
         panel = .setup
     }
     let strava = StravaLogin()
+    let stravaUploads = StravaAutoUpload()
     let coach: Trainer
-    let bikeAudio: BikeAudio
+    let alerts: RideAlerts
     #if os(macOS)
     let desktopSettings: DesktopSettings
     #endif
     @Published var startOnDesktop = false
     @Published var desktopActive = false {
-        didSet { if desktopActive { horn.stop(); online.voice.stop() } }
+        didSet { if desktopActive { horn.stop(); alerts.stop(); online.voice.stop() } }
     }
-    private let horn = TrafficHorn()
+    private let horn = RideSound(wave: TrafficHorn.wave)
     var trafficEnabled: Bool { library.rider.trafficEnabled == true }
     var hornMuted: Bool { library.rider.hornMuted == true }
 
@@ -215,7 +235,7 @@ final class Game: ObservableObject {
             guard panel != oldValue else { return }
             if panel != nil { online.voice.stop() }
             resetSteering()
-            bikeAudio.stop()
+            alerts.stop()
             coach.stopPreview()
         }
     }
@@ -280,7 +300,7 @@ final class Game: ObservableObject {
         source = input
         online = previewOnly ? (previewOnline ?? Multiplayer()) : Multiplayer()
         coach = Trainer(speechAllowed: !previewOnly)
-        bikeAudio = BikeAudio(defaults:previewOnly ? nil : .standard, playable:!previewOnly)
+        alerts = RideAlerts(defaults: previewOnly ? nil : .standard)
         #if os(macOS)
         desktopSettings = DesktopSettings(defaults: previewOnly ? nil : .standard)
         #endif
@@ -403,7 +423,7 @@ final class Game: ObservableObject {
         if panel == nil {
             horn.stop()
             coach.suspend()
-            if usesControl { devices.pause(); resetGate() }
+            if usesControl { devices.pause(); resetGate(returningFromMenu: !paused) }
             wasPaused = paused
             if !preview { ride.invalidateInterruptedTest() }
         }
@@ -435,8 +455,11 @@ final class Game: ObservableObject {
 
     private func previewRide() {
         resetSteering()
-        if ride.roam != nil {
+        let course = library.rider.preferredWorld ?? .azure
+        if ride.roam != nil || ride.world.track?.sourceRoute != course.track?.sourceRoute {
+            stopEarth()
             liveEarth = false
+            weatherSettings = RideWeatherSettings()
             online.shareLocation = false
         }
         preview = true
@@ -444,7 +467,6 @@ final class Game: ObservableObject {
         wasPaused = false
         result = nil
         usesControl = false
-        let course = library.rider.preferredWorld ?? .azure
         world = course
         ride = Ride(rider: library.rider, source: idleInput, mode: .free, world: course)
     }
@@ -468,6 +490,7 @@ final class Game: ObservableObject {
             guard online.apply(join) else { return }
             if ride.roam != nil { liveEarth = false }
             stopEarth()
+            weatherSettings = RideWeatherSettings()
             world = join.world
             if join.world.track?.isRoaming == true {
                 // Location consent is confirmed on the friend detail page.
@@ -494,6 +517,7 @@ final class Game: ObservableObject {
         milestones = RideMilestones()
         refreshProgress()
         ride = next
+        if next.world.track != nil { ride.weather = weatherSettings.manual }
         world = next.world
         source = next.source
         mode = next.mode
@@ -511,6 +535,7 @@ final class Game: ObservableObject {
             $0.riderID == library.active && $0.courseID == world.rawValue && $0.input == RideInput.bluetooth.rawValue
         }.compactMap(\.bestSprint).min() ?? .infinity
         pack = RiderPack()
+        if !previewOnly && next.source == .bluetooth { stravaUploads.begin(online: online) }
         if recovered == nil && !previewOnly && online.enabled { online.start(ride: ride) }
         requestedAt = nil
         lastTick = 0
@@ -532,9 +557,8 @@ final class Game: ObservableObject {
         if recovered == nil && startOnDesktop { requestDesktop?() }
     }
 
-    private func resetGate() {
-        startGate = SpinUp()
-        ride.gear = 1
+    private func resetGate(returningFromMenu: Bool = false) {
+        startGate.reset(ride: &ride, returningFromMenu: returningFromMenu)
         spinningUp = true
         lastControl = 0
     }
@@ -555,7 +579,7 @@ final class Game: ObservableObject {
         paused.toggle()
         if paused {
             horn.stop()
-            bikeAudio.stop()
+            alerts.stop()
             coach.suspend()
             ride.invalidateInterruptedTest()
             if usesControl { devices.pause(); resetGate() }
@@ -586,8 +610,9 @@ final class Game: ObservableObject {
             return
         }
         let previous = ride.gear
+        let before = RideCue.Before(ride)
         ride.shift(direction)
-        if ride.gear != previous { bikeAudio.shift(harder:ride.gear > previous) }
+        notifyRideChange(before)
         if usesControl, !spinningUp, devices.controlling, ride.gear != previous {
             devices.setSimulation(gradePercent: ride.simulationGrade, gear: ride.gear, shift: true)
         }
@@ -614,8 +639,15 @@ final class Game: ObservableObject {
         clearFeedback = ProcessInfo.processInfo.systemUptime + 2.2
     }
 
+    private func notifyRideChange(_ before: RideCue.Before) {
+        guard active, !preview, !previewOnly, let cue = before.cue(after: ride) else { return }
+        alerts.play(cue, desktop: desktopActive)
+    }
+
     func skip() {
+        let before = RideCue.Before(ride)
         ride.skip()
+        notifyRideChange(before)
         if ride.finished { finish() }
     }
 
@@ -623,7 +655,7 @@ final class Game: ObservableObject {
         guard result == nil, !preview || allowsDemoRides else { return }
         resetSteering()
         horn.stop()
-        bikeAudio.stop()
+        alerts.stop()
         scene?.traffic = nil
         scene?.parked = nil
         expandedMap = false
@@ -665,6 +697,9 @@ final class Game: ObservableObject {
                 problem = message + " " + error.localizedDescription
             }
             if library.history.first?.id == summary.id {
+                if archived && summary.riderID == library.active {
+                    stravaUploads.finish(summary, online: online, login: strava)
+                }
                 if rodeOnline { online.uploadFinishedRide(summary) }
                 refreshProgress(now: summary.date)
                 if progress.rides > before.rides {
@@ -766,11 +801,11 @@ final class Game: ObservableObject {
             startFreeERG = false
         }
         if library.active != rider.id {
-            scenery.mapStyle = nil
             rampProtocol = .standard
             resetSteering()
             roamControls.clickSteering = false
             liveEarth = false
+            weatherSettings = RideWeatherSettings()
             coach.enabled = false
             online.reset()
             online.selectProfile(rider.id, defaults: previewOnly ? nil : .standard)
@@ -870,7 +905,7 @@ final class Game: ObservableObject {
         if panel != nil && !preview { wasPaused = true }
         checkpointRide(flush: true)
         devices.interruptControl()
-        bikeAudio.stop()
+        alerts.stop()
         horn.stop()
     }
     #endif
@@ -923,6 +958,7 @@ final class Game: ObservableObject {
             }
             stopEarth()
             liveEarth = false
+            weatherSettings = RideWeatherSettings()
             online.shareLocation = false
             recoveredRides.removeAll { $0.id == item.id }
             beginRide(restored, recovered: recovery)
@@ -1004,7 +1040,7 @@ final class Game: ObservableObject {
         prepareForSleep()
         stopEarth()
         horn.stop()
-        bikeAudio.stop()
+        alerts.stop()
         online.finish()
         coach.stop()
         timer?.invalidate()
@@ -1094,9 +1130,11 @@ final class Game: ObservableObject {
             let reduction = together && !online.banded
                 ? peers.reduce(0.0) { max($0, $1.draftReduction(demo:ride.source == .demo)) } : 0
             let pace = together && online.banded ? online.pace : 0
+            let before = RideCue.Before(ride)
             let honks = ride.traffic.honks
             ride.advance(seconds: dt, sample: sample, groupPace: pace, draftReduction: reduction,
                          trafficVisible: trafficVisible)
+            notifyRideChange(before)
             if ride.traffic.honks != honks && !hornMuted && !previewOnly && !ride.finished { horn.play() }
             if ride.finished {
                 if preview { previewRide() } else { finish() }
@@ -1135,10 +1173,6 @@ final class Game: ObservableObject {
         let live = ride.source == .bluetooth && !previewOnly
         pedalClock.update(now: now, rpm: live ? devices.animationRPM : ride.rpm.map(Double.init),
                           sampledAt: live ? devices.cadenceAt : now, moving: moving)
-        // Free rides still roll downhill with the trainer in its easy gate.
-        if moving, active, !preview, !previewOnly, ride.elapsed > 0 {
-            bikeAudio.update(ride:ride, cadence:pedalClock.rpm, speaking:coach.isSpeaking, desktop:desktopActive)
-        }
         guard !desktopActive, let scene else { return }
         scene.world = ride.world
         scene.roam = ride.roam?.pose

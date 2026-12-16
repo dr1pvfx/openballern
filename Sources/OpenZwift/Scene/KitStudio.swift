@@ -119,7 +119,6 @@ struct StudioViewport: RideViewport {
     let bikeOnly: Bool
     let playing: Bool
     let rpm: Int
-    let coastRPS: Double
 
     func makeNSView(context: Context) -> RideSceneView {
         let scene = RideSceneView(frame: .init(x: 0, y: 0, width: 640, height: 540))
@@ -135,8 +134,7 @@ struct StudioViewport: RideViewport {
         scene.studioFocus = focus
         scene.garageAzimuth = angle
         scene.studioRPM = rpm
-        scene.studioCoastRPS = coastRPS
-        scene.studioPlaying = playing || coastRPS > 0
+        scene.studioPlaying = playing
     }
 
     static func dismantleNSView(_ scene: RideSceneView, coordinator: ()) {
