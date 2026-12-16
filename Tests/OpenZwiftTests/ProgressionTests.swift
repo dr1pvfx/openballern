@@ -30,7 +30,7 @@ final class ProgressionTests: XCTestCase {
         XCTAssertEqual(start.nextLevelDistance, 10_000)
         XCTAssertEqual(start.xp, 0)
         XCTAssertEqual(start.streak, 0)
-        XCTAssertEqual(start.badges.count, 24)
+        XCTAssertEqual(start.badges.count, 25)
         XCTAssertEqual(start.challenges.count, 6)
         let all = start.badges + start.challenges
         XCTAssertEqual(Set(all.map(\.id)).count, all.count)
@@ -162,6 +162,15 @@ final class ProgressionTests: XCTestCase {
                 mode: mode.rawValue, workoutCompleted: mode == .workout, customWorkout: mode == .workout
             )
             sessions.append(summary)
+        }
+        for slot in WinterPlan.sessions.indices {
+            var winter = ride("2025-01-01T12:00:00Z", seconds: WinterPlan.seconds)
+            winter.date = WinterPlan.date(slot: slot, year: 2025, calendar: WinterPlan.calendar(utc))
+            winter.mode = Mode.workout.rawValue
+            winter.workoutCompleted = true
+            winter.customWorkout = false
+            winter.workoutID = WinterPlan.sessions[slot].id
+            sessions.append(winter)
         }
         let result = progress(sessions)
         XCTAssertTrue(result.badges.allSatisfy(\.earned))

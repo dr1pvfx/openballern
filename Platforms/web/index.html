@@ -416,6 +416,36 @@
       <div id="storage" role="alert"></div>
       <button type="button" id="recover" hidden>Resume</button>
       <label>Ride mode<select id="plan"></select></label>
+      <div id="training-library" hidden>
+        <div class="pair">
+          <label>Focus<select id="training-focus"></select></label>
+          <label>Time available<select id="training-time">
+            <option value="180">Any length</option><option value="30">Up to 30 min</option>
+            <option value="45">Up to 45 min</option><option value="60">Up to 60 min</option>
+            <option value="90">Up to 90 min</option>
+          </select></label>
+        </div>
+        <label>Search<input type="search" id="training-search" placeholder="VO2, sprints, 30/15…" maxlength="60"></label>
+        <label><span id="training-count"></span><select id="training-choice" required disabled></select></label>
+      </div>
+      <div id="winter-plan" hidden>
+        <label>OpenBallern Winter Improvement Plan<select id="winter-week"></select></label>
+        <div class="note" id="winter-progress"></div>
+        <div id="winter-rides"></div>
+        <div class="note">Earn Winter Madness by saving all four measured rides each week for all 13 weeks in one season. Dates within each week are flexible. Enable saving under My rides and recovery.</div>
+      </div>
+      <div id="training-detail" hidden>
+        <div class="note" id="training-guide"></div>
+        <div id="training-pulse" hidden>
+          <label>Cycling threshold heart rate · bpm<input id="threshold-hr" type="number" min="80" max="220" required disabled placeholder="Enter your cycling threshold"></label>
+          <div class="note" id="pulse-goal"></div>
+        </div>
+        <a id="training-source" target="_blank" rel="noopener noreferrer"></a>
+        <details id="training-steps">
+          <summary>Interval targets</summary>
+          <div id="training-intervals"></div>
+        </details>
+      </div>
       <div id="editor" hidden>
         <label>Workout name<input id="plan-name" maxlength="40" value="My intervals"></label>
         <div id="blocks"></div>

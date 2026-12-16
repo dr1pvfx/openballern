@@ -17,7 +17,7 @@ struct WorkoutGraph: View {
     let scale: Scale
 
     var body: some View {
-        let current = ride.current?.powerLabel(ftp: ride.rider.ftp, bias: ride.bias, wattsOnly: ride.mode == .ramp) ?? "–"
+        let current = ride.current.map(ride.intervalPowerLabel) ?? "–"
         let target = ride.mode == .ramp ? current : "\(current) at \(ride.rider.ftp) W FTP"
         return Canvas { context, size in
             let timeline = Timeline(ride: ride, scale: scale, columns: Int(size.width - 40))
@@ -80,9 +80,9 @@ struct WorkoutGraph: View {
             var cursor = now
             for (i, block) in ride.blocks.enumerated().dropFirst(ride.index) where cursor < end {
                 let duration = Double(block.seconds) - (i == ride.index ? ride.blockElapsed : 0)
-                let target = block.percent == 0 ? nil : block.watts(ftp: ftp, bias: ride.bias)
+                let target = i == ride.index ? ride.target : (block.percent == 0 ? nil : block.watts(ftp: ftp, bias: ride.bias))
                 add(from: cursor, to: min(end, cursor + duration), watts: target,
-                    label: block.powerLabel(ftp: ftp, bias: ride.bias, wattsOnly: ride.mode == .ramp))
+                    label: ride.intervalPowerLabel(block))
                 cursor += duration
             }
             ceiling = ((ceiling + 49) / 50) * 50

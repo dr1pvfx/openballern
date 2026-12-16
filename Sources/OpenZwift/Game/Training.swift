@@ -18,6 +18,7 @@ struct Rider: Identifiable, Codable, Equatable {
     var looks: [String:RiderKit]? = nil
     var shareDesign: Bool? = nil
     var weeklyMinutes: Int? = nil
+    var cyclingThresholdHR: Int? = nil
     var featuredBadgeID: String? = nil
     var trackedChallengeID: String? = nil
     var showGhost: Bool? = nil
@@ -148,6 +149,7 @@ struct RideSummary: Identifiable, Codable {
     let input: String
     var mode: String? = nil
     var workoutCompleted: Bool? = nil
+    var workoutID: UUID? = nil
     var customWorkout: Bool? = nil
     var analytics: RideAnalytics? = nil
     // History stays readable after a route is removed. Only the mapped FIT
@@ -276,13 +278,28 @@ struct Ride {
     var points = [RidePoint]()
     private var assessment = FTPAssessment()
     private var customWorkout = false
+    private var workoutID: UUID?
+    private var heartPercent: Int?
+    private var pulse = HeartRateControl()
+    var heartGoal: Int? {
+        guard index == 2, current != nil else { return nil }
+        return HeartRateControl.goal(threshold: rider.cyclingThresholdHR, percent: heartPercent)
+    }
+    var pulseStatus: String? {
+        guard index == 2, current != nil, heartPercent != nil else { return nil }
+        guard let goal = heartGoal else { return "Power only" }
+        guard let heart, (40...240).contains(heart) else { return "Waiting for HR" }
+        return "HR goal \(goal) bpm"
+    }
     private var skipped = false
     private var simulatedHeart = 108.0
     var current: Interval? { blocks.indices.contains(index) ? blocks[index] : nil }
     var target: Int? {
         if mode == .free { return freeERGEnabled ? freeERGWatts : nil }
         guard let block = current, block.percent > 0 else { return nil }
-        return block.watts(ftp: rider.ftp, bias: bias)
+        let watts = block.watts(ftp: rider.ftp, bias: bias)
+        guard heartGoal != nil else { return watts }
+        return min(800, max(30, watts + pulse.offset))
     }
     var routeComplete: Bool { roam == nil && world.track != nil && distance >= world.length - routeOffset }
     var finished: Bool { routeComplete || (!blocks.isEmpty && index >= blocks.count) }
@@ -308,7 +325,14 @@ struct Ride {
             freeERGWatts = freeERG
             freeERGEnabled = true
         }
-        customWorkout = mode == .workout && !Workout.presets.contains { $0.id == workout.id }
+        if mode == .workout && !Workout.presets.contains(workout) {
+            if let session = WorkoutLibrary.byID[workout.id], session.workout == workout {
+                workoutID = session.id
+                heartPercent = session.heartPercent
+            } else {
+                customWorkout = true
+            }
+        }
         physics = SpeedModel(rider:rider,source:source)
     }
 
@@ -320,7 +344,8 @@ struct Ride {
         let track: Data? = try world.track.flatMap { $0.isRoaming ? nil : try RealTrackStore.encodeArchive($0) }
         return RideRecovery.Header(startedAt: startedAt, rider: profile, title: title, mode: mode.rawValue,
                                    blocks: blocks, customWorkout: customWorkout, world: world.rawValue, courseName: world.name,
-                                   routeOffset: routeOffset, track: track, roamStart: world.track?.roamStart)
+                                   routeOffset: routeOffset, track: track, roamStart: world.track?.roamStart,
+                                   workoutID: workoutID)
     }
 
     var recoveryState: RideRecovery.State {
@@ -328,7 +353,7 @@ struct Ride {
                            index: index, bias: bias, freeERGWatts: freeERGWatts, trafficReports: traffic.reports,
                            blockElapsed: blockElapsed, lapStart: lapStart, previousLap: previousLap,
                            freeERGEnabled: freeERGEnabled, skipped: skipped, assisted: assisted,
-                           sprint: sprint, roam: roam?.recovery, finished: nil)
+                           sprint: sprint, roam: roam?.recovery, finished: nil, pulseOffset: pulse.offset)
     }
 
     init(recovery: RideRecovery) throws {
@@ -344,6 +369,11 @@ struct Ride {
         title = header.title
         blocks = header.blocks
         customWorkout = header.customWorkout
+        if mode == .workout, !customWorkout, let id = header.workoutID {
+            workoutID = id
+            heartPercent = WorkoutLibrary.byID[id]?.heartPercent
+            pulse.resume(reduction: state.pulseOffset ?? 0, ftp: rider.ftp)
+        }
         elapsed = state.elapsed
         distance = state.distance
         ascent = state.ascent
@@ -398,6 +428,7 @@ struct Ride {
 
     mutating func invalidateInterruptedTest() {
         sprint.interrupt()
+        pulse.interrupt()
         if inTest { assessment.interrupt() }
     }
 
@@ -552,6 +583,9 @@ struct Ride {
                 rpm = sample.rpm
             }
 
+            if heartGoal != nil && (heart.map { !(40...240).contains($0) } ?? true) {
+                pulse.interrupt()
+            }
             let old = routeDistance
             let boundary = Double(routeLap + 1) * world.length
             let timingLap = !partialLap
@@ -587,7 +621,12 @@ struct Ride {
             blockElapsed += slice
             if abs(elapsed - elapsed.rounded()) < 1e-8 {
                 elapsed = elapsed.rounded()
-                if points.count < Int(elapsed) { record() }
+                if points.count < Int(elapsed) {
+                    record()
+                    if let goal = heartGoal {
+                        pulse.sample(bpm: heart, goal: goal, ftp: rider.ftp, pedalling: watts > 0 && (rpm ?? 0) >= 55)
+                    }
+                }
             }
             if let block = current, blockElapsed + 1e-8 >= Double(block.seconds) {
                 blockElapsed = 0
@@ -601,7 +640,7 @@ struct Ride {
         RideSummary(riderID: rider.id, title: title, duration: Int(elapsed), distance: distance, ascent: ascent,
                     average: meanPower, peak: peak, kilojoules: Int((joules / 1000).rounded()), ftp: estimate, input: source.rawValue,
                     mode: mode.rawValue, workoutCompleted: mode == .workout && index >= blocks.count && !skipped,
-                    customWorkout: customWorkout, analytics: RideAnalytics(points: points, world: world, routeOffset: routeOffset),
+                    workoutID: workoutID, customWorkout: customWorkout, analytics: RideAnalytics(points: points, world: world, routeOffset: routeOffset),
                     routeID: world.track?.id, routeName: world.track?.name, routeLength: world.track?.length,
                     routeOffset: routeOffset > 0 ? routeOffset : nil,
                     freeRoam: roam == nil ? nil : true,

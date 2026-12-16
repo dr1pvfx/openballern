@@ -544,7 +544,8 @@ async function start() {
       const target = targetFor(next, ride.ftp, ride.bias);
       const left = Math.ceil(block.seconds - ride.blockTime);
       const remaining = blocks.slice(ride.index+1).reduce((sum,b) => sum+b.seconds, left);
-      update("step", block.name + " · " + (ride.target ? ride.target+" W" : "Self-paced") + " · " + clock(left));
+      const pulse = ride.heartGoal && (value?.bpm >= 40 && value.bpm <= 240 ? "HR goal " + ride.heartGoal + " bpm" : "Waiting for HR");
+      update("step", (pulse || block.name) + " · " + (ride.target ? ride.target+" W" : "Self-paced") + " · " + clock(left));
       update("next", (next ? "Next · " + next.name + (target ? " " + target + " W" : "") : "Final interval") +
         " · " + clock(remaining) + " left");
       get("skip").hidden = !!ride.plan.test;

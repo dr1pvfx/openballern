@@ -33,6 +33,7 @@ struct RideRecovery {
         let routeOffset: Double
         let track: Data?
         let roamStart: RoamStart?
+        var workoutID: UUID? = nil
 
         func restoreWorld() throws -> RideWorld {
             if world.hasPrefix("gpx-") {
@@ -58,6 +59,7 @@ struct RideRecovery {
         let sprint: SprintClock
         let roam: RoamState.Recovery?
         var finished: RideSummary?
+        var pulseOffset: Int? = nil
     }
 
     struct Entry: Identifiable {

@@ -7,7 +7,7 @@ struct Medal: View {
         switch badge.id.split(separator: ".").first {
         case "km": return Paint.mint
         case "hours": return Paint.gold
-        case "climb": return .cyan
+        case "climb", "winter": return .cyan
         case "weeks": return Paint.pink
         case "rides": return Paint.orange
         default: return Paint.iris
@@ -60,11 +60,11 @@ struct BadgeGallery: View {
                     Text("\(p.badgeXP) XP").digits(15).foregroundStyle(Paint.gold)
                 }.frame(height: 22)
                 Grid(horizontalSpacing: 8, verticalSpacing: 8) {
-                    ForEach(0..<4) { row in
+                    ForEach(0..<((p.badges.count + 4) / 5), id: \.self) { row in
                         GridRow {
-                            ForEach(p.badges.dropFirst(row * 6).prefix(6)) { badge in
+                            ForEach(p.badges.dropFirst(row * 5).prefix(5)) { badge in
                                 Button { selectedID = badge.id } label: {
-                                    Medal(badge: badge, size: 55).frame(width: 80, height: 84)
+                                    Medal(badge: badge, size: 49).frame(width: 96, height: 65)
                                         .tile(selected.id == badge.id)
                                 }.buttonStyle(.plain).help("\(badge.name)  ·  \(badge.detail)  \(badge.progressText)")
                             }

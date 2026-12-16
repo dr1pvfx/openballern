@@ -1,0 +1,47 @@
+# Workouts and winter training
+
+On Mac or iPad, open **ERG workout → Library**. In the browser or a Windows or Linux ride, open **Ride mode → Workout library**. Choose a focus, set the time available and search by name or interval pattern. The preview shows the full duration, including recovery. Set FTP for the active rider before choosing an effort.
+
+## Choose a ride
+
+- **Recovery, Fat burn and Aerobic base** use easy or conversational efforts. Fat burn is a low-intensity endurance category. The rider's individual peak fat oxidation intensity would require separate measurement.
+- **Tempo, Sweet spot and Threshold** offer steady repeats and progressive efforts. Over-unders alternate just below and above threshold. Climbing sessions include steady repeats and accelerations over the crest.
+- **VO₂ max, Short intervals, Anaerobic, Sprints and Race prep** cover sustained hard efforts, short repeats, fully recovered accelerations and lead-outs. ERG caps the sprints. Leave time to recover between hard rides.
+- **Fixed watts** keeps the prescribed power when FTP changes. Choose a comfortable value for the main block. A fixed target can exceed your FTP.
+- **Heart rate** needs your cycling lactate threshold heart rate in beats per minute. Use your cycling threshold, which differs from maximum and resting heart rate. The native app keeps it on the local rider. The portable client includes it with a saved recovery checkpoint for that ride. Choose an FTP session if you don't know your threshold.
+
+For automatic resistance, pair a heart sensor and an ERG-capable trainer. On portable clients, trainer control requires a separate opt-in. Read-only rides display the changing target. The warm-up and cool-down follow power. During the steady interval the goal is 73%, 79% or 87% of cycling threshold HR. Allow one minute for the signal to settle. After that, every 30 seconds the average and latest reading must both be outside the same side of a ±3 bpm band for a change. Each adjustment is about 2% of FTP, capped at 5 W, with a total adjustment limit of ±10% of FTP. The regular 30–800 W trainer limits and manual intensity controls still apply.
+
+Loss of usable heart rate cancels increases and keeps any reduction. A fresh minute is required before further adjustment. The controller does not diagnose exertion or enforce a medical heart-rate limit. Reduce the load or stop if the effort feels wrong.
+
+## OpenBallern Winter Improvement Plan
+
+Select **Winter plan** under ERG workout, or **Winter Improvement** under Ride mode. The calendar repeats each year from January 1 through April 1 inclusive. That is 13 training weeks, 52 sessions and 39 hours. Each week starts on the day of the week of January 1. In a leap year the last week includes the extra day.
+
+| Weeks | Main work | Other days |
+| --- | --- | --- |
+| 1–3 | Extend tempo and sweet spot efforts | Aerobic base and easy spin |
+| 4 | Reduce intensity | Easy endurance and recovery |
+| 5–7 | Build threshold, then introduce climbs, over-unders and shorter hard efforts | Aerobic base and easy spin |
+| 8 | Reduce intensity | Easy endurance and recovery |
+| 9–11 | Develop repeatable VO₂ efforts, sprints and lead-outs | Aerobic base and easy spin |
+| 12 | Freshen up | Easy endurance and recovery |
+| 13 | Sustain threshold and finish with three lead-outs | Aerobic base and an easy April 1 spin |
+
+Suggested days are 1, 3, 5 and 7. Adjust within a plan week as needed. Each scheduled session is exactly 45 minutes. Pick a looping course or a route long enough to finish the workout.
+
+**Winter Madness** requires all four assigned sessions in each of the 13 weeks in one season. Start each in its scheduled week by local time and save a complete measured ride. Enable device history on portable clients. Repeating a slot counts once. Demos, skipped intervals, early route finishes, edited copies and out-of-week rides earn no credit. You can practise sessions at any time. Progress belongs to the local rider and the badge awards XP once.
+
+## Published methods
+
+OpenBallern defines the exact ERG profiles and winter calendar. The library includes variants within published ranges for duration, power, recovery and accumulated work. The link on each ride identifies its underlying method. The authors did not publish or validate each OpenBallern variant. Research sets use FTP-based training targets in place of lab-specific maximal efforts.
+
+| Source | Used for |
+| --- | --- |
+| [Andrew Coggan, TrainingPeaks](https://www.trainingpeaks.com/blog/power-training-levels/) | Power and threshold heart-rate zones, easy spins, aerobic profiles and tempo |
+| [CTS cycling workouts](https://trainright.com/key-cycling-workouts/) | Power ranges, effort lengths, total work, over-unders, hill finishes and speed sets |
+| [CTS interval progression](https://trainright.com/decoding-interval-workouts-how-many-intervals-and-how-long/) | Work-to-rest ratios, accumulating hard minutes and extending threshold intervals |
+| [Chris Carmichael, CTS](https://trainright.com/4-week-summer-speed-cycling-training-program/) | Lead-outs, sprints, building for three weeks before an easier week |
+| [Seiler et al.](https://pubmed.ncbi.nlm.nih.gov/21812820/) | Four repeats of 4, 8 or 16 minutes |
+| [Little et al.](https://pubmed.ncbi.nlm.nih.gov/20100740/) | 8–12 one-minute efforts with 75 seconds between them |
+| [Rønnestad et al.](https://pubmed.ncbi.nlm.nih.gov/31977120/) | Three sets of thirteen 30/15 efforts and four five-minute efforts |

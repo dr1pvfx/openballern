@@ -299,3 +299,16 @@ body:not([data-world]) > canvas {
   .welcome-body { padding: 12px 20px }
   #welcome-info, #welcome a { margin: 6px 0 }
 }
+
+#training-detail, #winter-plan, #training-library {
+  border-radius: 12px; background: #101d34; padding: 1px 14px 14px; margin-top: 10px;
+}
+#training-source { color: #86e4e0; font-size: 13px }
+#winter-rides { display: grid; gap: 6px }
+#winter-rides button { height: auto; text-align: left; padding: 10px 12px; font-size: 14px; justify-content: start }
+#winter-rides button[aria-pressed=true] { box-shadow: inset 0 0 0 2px #70d7ff; background: #173c53 }
+#winter-rides span { color: #90e9ed; min-width: 70px }
+#winter-progress { color: #90e9ed }
+#training-intervals { max-height: 214px; overflow: auto; margin-top: 6px }
+#training-intervals div { display: grid; grid-template-columns: 1fr auto auto; gap: 16px; padding: 6px 0; border-top: 1px solid #ffffff16 }
+#training-intervals strong { color: #86e4e0; text-align: right; min-width: 62px }
