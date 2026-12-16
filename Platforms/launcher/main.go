@@ -91,7 +91,7 @@ func handler(files fs.FS, host string, test ...bool) http.HandlerFunc {
 
 func checkAssets(base string) error {
 	client := &http.Client{Timeout: 10 * time.Second, Transport: &http.Transport{DisableKeepAlives: true}}
-	names := []string{"index.html", "rides.json", "ride.js", "scene.js", "session.js", "setup.js", "bike.js", "room.js", "activity.js", "account.js", "library.js", "routes.js", "media.js", "livekit.js", "trainer.js", "photos.js", "garage.js", "rider.gz", "studio.js", "click.js", "fitting.js", "Nikolausfahrt.gpx", "Hausrunde.gpx", "Deichrundfahrt.gpx", "Sonntagsrunde50.gpx", "Sonntagsrunde100.gpx", "Hamburg.gpx", "ride.css", "mark.svg"}
+	names := []string{"index.html", "rides.json", "ride.js", "scene.js", "session.js", "setup.js", "bike.js", "room.js", "activity.js", "account.js", "library.js", "routes.js", "media.js", "livekit.js", "trainer.js", "garage.js", "rider.gz", "studio.js", "click.js", "fitting.js", "Nikolausfahrt.gpx", "Hausrunde.gpx", "Deichrundfahrt.gpx", "Sonntagsrunde50.gpx", "Sonntagsrunde100.gpx", "Hamburg.gpx", "ride.css", "mark.svg"}
 	for i := 0; i < 14; i++ {
 		names = append(names, fmt.Sprintf("bike-%02d.gz", i))
 		names = append(names, fmt.Sprintf("parts-%02d.gz", i))

@@ -404,29 +404,6 @@ await pause();
 assert.ok(rolling.passable(width*14.01,width/2));
 console.log("Crank rollover, weather consent, date line, terrain seams, eviction and outage retry passed.");
 
-import { photoPack, decodeTile } from "../Platforms/web/photos.js";
-const hash=bytes=>createHash("sha256").update(bytes).digest();
-const payload=Buffer.alloc(8+20*3+12+4);
-payload.writeUInt32LE(3);payload.writeUInt32LE(1,4);
-const entry={origin:{latitude:0,longitude:0,altitude:3},offset:0,vertices:3,triangles:1,pixels:16,jpegBytes:4,
-  bounds:{west:-1,east:1,south:-1,north:1},digest:hash(payload).toString("base64")};
-const fixture={anchor:{lat:0,lon:0,ele:0},length:20,route:new Float32Array(147)};
-function archive(tile=entry,corrupt=false) {
-  const index=Buffer.from(JSON.stringify({version:1,name:"Fixture",credit:"Local",tiles:[tile]}));
-  const size=Buffer.alloc(4);
-  size.writeUInt32LE(index.length);
-  return new Blob([payload,index,corrupt?Buffer.alloc(32):hash(index),size]);
-}
-const pack=await photoPack([archive()],fixture);
-assert.equal(pack.count,1);
-await assert.rejects(decodeTile(pack.nearby(0,0,100)[0]));
-await assert.rejects(photoPack([archive(entry,true)],fixture));
-await assert.rejects(photoPack([archive({...entry,offset:1})],fixture));
-await assert.rejects(photoPack([archive({...entry,origin:{...entry.origin,latitude:60}})],fixture));
-await assert.rejects(photoPack([archive({...entry,vertices:400000})],fixture));
-await assert.rejects(decodeTile({...pack.nearby(0,0,100)[0],digest:"invalid"}));
-console.log("Native photo archive indexing, digest, geometry, offsets and route checks passed.");
-
 import {shiftProfile} from "../Platforms/web/trainer.js";
 assert.throws(()=>shiftProfile({maximum:15}));
 assert.throws(()=>shiftProfile({rampStep:NaN}));

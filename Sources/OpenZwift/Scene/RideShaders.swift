@@ -32,35 +32,6 @@ enum RideShaders {
         float intensity = 0.35*exp(-dot(offset,offset))*(1.0-smoothstep(0.06,0.36,abs(p.y)));
         return f.underglow.rgb * intensity;
     }
-    struct SurveyVertex {
-        packed_float3 p;
-        packed_float2 uv;
-    };
-    struct SurveyRaster {
-        float4 position [[position]];
-        float2 uv;
-        float3 offset;
-    };
-    vertex SurveyRaster survey_vertex(uint vid [[vertex_id]],
-            const device SurveyVertex* vertices [[buffer(0)]], constant Frame& f [[buffer(1)]]) {
-        SurveyVertex v = vertices[vid];
-        return {f.projection * float4(v.p,1), float2(v.uv), float3(v.p)-f.eye.xyz};
-    }
-    fragment half4 survey_fragment(SurveyRaster in [[stage_in]], texture2d<float> image [[texture(2)]],
-                                   constant Frame& f [[buffer(1)]]) {
-        constexpr sampler s(coord::normalized, address::clamp_to_edge, filter::linear,
-                            mip_filter::linear, max_anisotropy(8));
-        // The photos already include lighting. Filter in linear light and
-        // encode once for the game's non-sRGB BGRA8 render target.
-        float3 rgb = image.sample(s,in.uv).rgb;
-        float3 encoded = select(12.92*rgb, 1.055*pow(rgb,float3(1.0/2.4))-0.055, rgb > 0.0031308);
-        if (any(f.underglow.rgb > 0)) encoded += underglowAt((f.bike*float4(in.offset+f.eye.xyz,1)).xyz,f);
-        // Keep nearby photos intact and blend distant scan edges into the
-        // same horizon as the GPX ribbon, even on large triangles.
-        float fog = smoothstep(150.0,480.0,length(in.offset));
-        float3 haze = mix(f.horizon.rgb,f.zenith.rgb,0.32-fog*0.12);
-        return half4(half3(mix(encoded,haze,fog)),1);
-    }
     struct SceneVertex {
         float4 position [[position]];
         float3 world;

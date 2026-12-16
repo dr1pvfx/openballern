@@ -66,8 +66,6 @@ The proxy must replace [X-Forwarded-For](https://developer.mozilla.org/en-US/doc
 
 ### Website and download
 
-The experimental ULTRA button links directly to the separate Apple silicon ULTRA ZIP on the same GitHub tag. Keep the site link, both signed feeds, the checksum list and the release assets in sync. Only the standard app is installed at the local download endpoint.
-
 The optional `-site` points to a real directory containing only public files. Copy the contents of `Website/` there. The server exposes the index, [Atlas coverage](Maps.md#coverage) at `/atlas`, `/connections` (from `connections.html`), `style.css`, `ride.js`, favicons and supported media, font, script and style files under `/assets/`. The `/signup`, `/login`, `/verify`, `/reset` and `/companion` pages share `companion.html`. The built-in garage catalog is available at `/assets/catalog.json`. It rejects directory listings, dotfiles and symbolic links. Serve scripts and styles from the same origin. The embedded `/status` page and `/health` work without a website.
 
 The opt-in [browser ride](../Platforms/README.md) is served at `/ride/`. Stage the generated bundle under `ride/` in the site directory. Only its document allows WebAssembly compilation. The release packager takes `OPENBALLERN_RIDE_BUNDLE` pointing at the tested export.

@@ -40,13 +40,8 @@ struct LandscapeRandom {
 /// Joint 0 is fixed in world space, 1–3 are for the background, and 4+ ride.
 struct WorldMesh {
     var vertices = [WorldVertex]()
-    var photogrammetry = [PhotogrammetrySurface]()
     var joint: Int8 = 0
-    // Denser analytic sweeps for the ULTRA rider and nearby landmarks.
-    var closeUp = false
-    // Preserve each tree's footprint and the range of its fallback triangles.
-    // The Mac view draws the triangles. ULTRA can instance a detailed tree
-    // at exactly this location if its cooked mesh is present.
+    // Keep tree placement metadata for scenery checks in debug builds.
     struct Planting {
         var root: V3
         let height, radius: Float
@@ -101,7 +96,6 @@ struct WorldMesh {
     /// Ring sweep around a span. Stations are (distance fraction, width, depth).
     mutating func solid(_ a: V3, _ b: V3, _ color: UInt32, _ stations: [V3],
                         n: Int = 8, right: V3 = east) {
-        let n = closeUp ? min(64, n * 3) : n
         let t = normalize(b - a)
         let z = normalize(cross(abs(dot(t, right)) > 0.99 ? south : right, t))
         let x = cross(t, z)
@@ -134,7 +128,6 @@ struct WorldMesh {
     }
 
     mutating func ball(_ center: V3, _ radii: V3, _ color: UInt32, n: Int = 7, rings: Int = 4) {
-        let rings = closeUp ? rings * 2 : rings
         var profile = [V3.zero]
         for i in 1..<rings {
             let t = Float(i) / Float(rings) * .pi

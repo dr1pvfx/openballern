@@ -53,6 +53,7 @@ async function smoke(browser, url) {
     document.querySelector("[role=status]").textContent.startsWith("Could not"));
   assert.deepEqual(errors, []);
   assert.ok(await page.isVisible("main section"), await page.textContent("[role=status]"));
+  assert.equal(await page.locator("#quality, #photos").count(), 0);
   assert.equal(await page.textContent("#play"), "Play");
   assert.equal(await page.textContent("#distance"), "0");
   assert.equal(await page.textContent("#speed"), "28.8");
@@ -219,7 +220,6 @@ async function smoke(browser, url) {
   assert.equal(await page.isChecked("#sound"), false);
   await page.check("#sound");
   assert.ok(await page.isChecked("#sound"));
-  await page.selectOption("#quality","ultra");
   await page.getByText("Road, traffic and drafting").click();
   await page.selectOption("#plan", "0");
   if (process.env.RIDE_MENU_CAPTURE) await page.screenshot({path:process.env.RIDE_MENU_CAPTURE});
@@ -227,10 +227,8 @@ async function smoke(browser, url) {
   await page.waitForFunction(() => document.getElementById("length").textContent === "24000" &&
     document.getElementById("elapsed").textContent === "00:01");
   await page.click("#play");
-  assert.equal(await page.getAttribute("body > canvas","data-quality"),"ultra");
   await page.locator("#trends").waitFor();
   assert.match(await page.textContent("#mean-power"),/ W$/);
-  if (process.env.RIDE_ULTRA_CAPTURE) await page.screenshot({path:process.env.RIDE_ULTRA_CAPTURE});
   assert.equal(await page.textContent("#watts"), "132");
   await page.click("#up");
   assert.equal(await page.textContent("#watts"), "139");
@@ -291,48 +289,21 @@ async function smoke(browser, url) {
   await page.getByText(/Hill · Reverse · 1.11 km · 0 m up/).waitFor();
   await page.uncheck("#reverse-route");
   await page.getByText(/Hill · 1.11 km/).waitFor();
-  await page.click("#photos summary");
-  // Exercise an actual mesh upload and JPEG sample, with no network access.
-  await page.evaluate(async()=>{
-    const canvas=document.createElement("canvas");
-    canvas.width=canvas.height=32;
-    const ctx=canvas.getContext("2d");
-    ctx.fillStyle="#ff0099";ctx.fillRect(0,0,32,32);
-    const jpeg=await new Promise(resolve=>canvas.toBlob(resolve,"image/jpeg"));
-    const mesh=new ArrayBuffer(8+4*20+2*12);
-    new Uint32Array(mesh,0,2).set([4,2]);
-    new Float32Array(mesh,8,20).set([-30,5,0,0,1,30,5,0,1,1,30,5,18,1,0,-30,5,18,0,0]);
-    new Uint32Array(mesh,88,6).set([0,1,2,2,3,0]);
-    const manifest={version:1,name:"Survey",credit:"Fixture",tiles:[{latitude:52,longitude:9,altitude:8}]};
-    const files=new DataTransfer();
-    files.items.add(new File([JSON.stringify(manifest)],"manifest.json"));
-    files.items.add(new File([mesh],"0.mesh"));
-    files.items.add(new File([jpeg],"0.jpg"));
-    const input=document.querySelector("#photo-folder");
-    input.files=files.files;
-    input.dispatchEvent(new Event("change"));
-  });
-  await page.locator("#remove-photos").waitFor();
   await page.getByText("Road, traffic and drafting").click();
   await page.check("#traffic");
-  await page.selectOption("#quality","ultra");
   await page.uncheck("#sound");
   await page.click("#start");
   await page.waitForFunction(()=>document.getElementById("course").textContent==="Hill" &&
     Number(document.getElementById("distance").textContent)>2);
   assert.equal(await page.textContent("#grade"),"2.7");
-  assert.equal(await page.getAttribute("body > canvas","data-quality"),"ultra");
   assert.equal(await page.evaluate(()=>document.querySelector("canvas").getContext("webgl2").getError()),0);
   await page.keyboard.press("v");
   await page.waitForFunction(()=>document.querySelector("#course-line").getAttribute("d")?.includes("L"));
   assert.equal(await page.isVisible("#course-map"),true);
   await page.click("#course-map-toggle");
   assert.equal(await page.isVisible("#course-map"),false);
-  await page.waitForFunction(()=>document.querySelector("#draft").textContent.includes("3D map · 1 tile"));
-  assert.equal(await page.textContent("#credit"),"Fixture");
   if (process.env.RIDE_TRACK_CAPTURE) await page.screenshot({path:process.env.RIDE_TRACK_CAPTURE});
   await page.click("#menu");
-  await page.selectOption("#quality","balanced");
   await page.click("#roam");
   await page.click("#start");
   await page.locator("#left").waitFor();
@@ -352,7 +323,7 @@ async function smoke(browser, url) {
   assert.equal(await page.getAttribute("#streets-map","viewBox"),"-240 -180 480 360");
   await page.click("#play");
   if (process.env.RIDE_ROAM_CAPTURE) await page.screenshot({path:process.env.RIDE_ROAM_CAPTURE});
-  console.log("Workout storage, GPX, photo mesh, traffic and free roam controls passed.");
+  console.log("Workout storage, GPX, traffic and free roam controls passed.");
   if (!process.env.RIDE_URL) {
     const addresses=new Set();
     await page.route("**/v1/atlas-tiles/**",async route=>{

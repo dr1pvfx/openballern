@@ -397,13 +397,8 @@ private struct RideCamera {
             // Look along the route from above the roofs. Keep the horizon
             // level on steep climbs and leave the live ride camera untouched.
             let heading = normalize(cross(up, r.right))
-            let scan = scenery?.trackID == world.track?.id && scenery?.context.photogrammetry.isEmpty == false
-            if scan {
-                eye = rider + up * 132 - heading * 82 + r.right * 25
-            } else {
-                eye = rider + up * 54 - heading * 30 - r.right * 12
-            }
-            look = normalize(rider + heading * (scan ? 24 : 12) - eye)
+            eye = rider + up * 54 - heading * 30 - r.right * 12
+            look = normalize(rider + heading * 12 - eye)
         } else if profile {
             let offset = r.right * Float(2.15) - fwd * Float(0.28)
             eye = rider + offset + terrainUp * Float(1.03)
@@ -564,70 +559,10 @@ private struct Batch {
     }
 }
 
-private struct SurveyBatch {
-    let surface: PhotogrammetrySurface
-    let vertices, indices: MTLBuffer
-    let texture: MTLTexture
-
-    init?(_ gpu: MTLDevice, _ surface: PhotogrammetrySurface) {
-        let w = surface.width, h = surface.height
-        let image = MTLTextureDescriptor.texture2DDescriptor(pixelFormat:.rgba8Unorm_srgb,
-                                                             width:w,height:h,mipmapped:true)
-        #if os(macOS)
-        image.storageMode = gpu.hasUnifiedMemory ? .shared : .managed
-        #else
-        image.storageMode = .shared
-        #endif
-        image.usage = .shaderRead
-        guard let texture = gpu.makeTexture(descriptor:image),
-              let vertices = gpu.makeBuffer(bytes:surface.vertices, length:surface.vertices.count *
-                                             MemoryLayout<PhotogrammetryVertex>.stride, options:.storageModeShared),
-              let indices = gpu.makeBuffer(bytes:surface.indices, length:surface.indices.count *
-                                            MemoryLayout<UInt32>.stride, options:.storageModeShared) else { return nil }
-        surface.rgba.withUnsafeBytes { bytes in
-            texture.replace(region:MTLRegionMake2D(0,0,w,h),mipmapLevel:0,withBytes:bytes.baseAddress!,bytesPerRow:w*4)
-        }
-        self.surface = surface
-        self.texture = texture
-        self.vertices = vertices
-        self.indices = indices
-    }
-
-    /// Never mix a partially uploaded scan with the procedural world. Reuse
-    /// resident tiles across revisions and generate mips only for new atlases.
-    static func page(_ surfaces: [PhotogrammetrySurface], reusing resident: [Self],
-                     gpu: MTLDevice, command: MTLCommandBuffer) -> [Self] {
-        guard PhotogrammetrySurface.fits(surfaces) else { return [] }
-        var result = [Self](), fresh = [MTLTexture]()
-        for surface in surfaces {
-            if let batch = resident.first(where:{ $0.surface === surface }) {
-                result.append(batch)
-                continue
-            }
-            guard let batch = Self(gpu,surface) else { return [] }
-            result.append(batch)
-            if batch.texture.mipmapLevelCount > 1 { fresh.append(batch.texture) }
-        }
-        if !fresh.isEmpty {
-            guard let blit = command.makeBlitCommandEncoder() else { return [] }
-            for texture in fresh { blit.generateMipmaps(for:texture) }
-            blit.endEncoding()
-        }
-        return result
-    }
-
-    func draw(_ encoder: MTLRenderCommandEncoder) {
-        encoder.setVertexBuffer(vertices,offset:0,index:0)
-        encoder.setFragmentTexture(texture,index:2)
-        encoder.drawIndexedPrimitives(type:.triangle,indexCount:surface.indices.count,indexType:.uint32,
-                                      indexBuffer:indices,indexBufferOffset:0)
-    }
-}
-
 private final class RideRenderer {
     private let gpu: MTLDevice
     private let queue: MTLCommandQueue
-    private let opaque, sky, shadows, survey: MTLRenderPipelineState
+    private let opaque, sky, shadows: MTLRenderPipelineState
     private let ghostMask, ghostSurface, smoke: MTLRenderPipelineState
     private let depth, equalDepth, smokeDepth: MTLDepthStencilState
     private let atlas, bikeAtlas: MTLTexture
@@ -641,9 +576,7 @@ private final class RideRenderer {
     private let samples: Int
     private var terrain: [Int: Batch] = [:]
     private var activeBlock: Int?
-    private var surveyedRoad = false
     private var contextBatch: Batch?
-    private var surfaces = [SurveyBatch]()
     private var revision: Int?
 
     init(gpu: MTLDevice, samples: Int) throws {
@@ -707,7 +640,6 @@ private final class RideRenderer {
         }
         sky = try pipeline("sky", "sky")
         opaque = try pipeline("scene", "scene")
-        survey = try pipeline("survey", "survey")
         shadows = try pipeline("shadow",depthOnly:true)
         smoke = try pipeline("smoke", "smoke", blend:true)
         ghostMask = try pipeline("scene")
@@ -730,21 +662,15 @@ private final class RideRenderer {
             terrain.removeAll()
             revision = nil
             contextBatch = nil
-            surfaces.removeAll()
             if let next = Batch(gpu,Coast.horizon(world:world)) { backdrop = next }
         }
         let snapshot = state.scenery?.trackID == world.track?.id ? state.scenery : nil
         if drawWorld && revision != snapshot?.revision {
-            // Road treatment follows the source of the scenery, even if a
-            // photo upload failed. Retain the blocks across like pages.
-            let surveyed = snapshot?.context.photogrammetry.isEmpty == false
-            if (revision == nil) != (snapshot == nil) || surveyed != surveyedRoad {
+            if (revision == nil) != (snapshot == nil) {
                 activeBlock = nil
                 terrain.removeAll()
-                surveyedRoad = surveyed
             }
-            surfaces = SurveyBatch.page(snapshot?.context.photogrammetry ?? [],reusing:surfaces,gpu:gpu,command:cmd)
-            if surfaces.isEmpty, let snapshot, !snapshot.context.vertices.isEmpty {
+            if let snapshot, !snapshot.context.vertices.isEmpty {
                 contextBatch = Batch(gpu,snapshot.context,start:snapshot.shadowStart)
             } else {
                 contextBatch = nil
@@ -757,10 +683,7 @@ private final class RideRenderer {
         let station = trip?.roadDistance(at: state.distance) ?? Double(state.meters)
         let block = Int(floor(station / Double(Coast.block)))
         let range = (block - (trip == nil ? 1 : 5))...(block + 5)
-        // Aerial scans should show the photographed streets. The ordinary
-        // GPX lane stays cached and returns immediately at riding height.
-        let showRoad = !state.aerialPreview || surfaces.isEmpty
-        if drawWorld && showRoad && !state.isRoaming && activeBlock != block {
+        if drawWorld && !state.isRoaming && activeBlock != block {
             activeBlock = block
             terrain = terrain.filter { range.contains($0.key) }
             for i in range where terrain[i] == nil {
@@ -827,9 +750,7 @@ private final class RideRenderer {
             map.setDepthStencilState(depth)
             bind(map)
             contextBatch?.draw(map,shadow:true)
-            if showRoad {
-                for i in (block-1)...(block+1) { terrain[i]?.draw(map,shadow:true) }
-            }
+            for i in (block-1)...(block+1) { terrain[i]?.draw(map,shadow:true) }
             if !traffic.isEmpty {
                 // Articulated meshes normally use the rider's close-up light.
                 // Project the whole car into the wider roadside shadow map.
@@ -864,17 +785,7 @@ private final class RideRenderer {
             if state.ashTap != nil { smokeSources.append(.init(joints: joints, speed: drawWorld ? state.speed : 0)) }
         }
         if drawWorld {
-            if showRoad {
-                for i in range { terrain[i]?.draw(draw) }
-            }
-            if !surfaces.isEmpty {
-                // Both faces of the scan share the road and rider's reversed
-                // depth buffer. No baked-lighting triangle enters a shadow pass.
-                draw.setRenderPipelineState(survey)
-                draw.setCullMode(.none)
-                for batch in surfaces { batch.draw(draw) }
-                draw.setRenderPipelineState(opaque)
-            }
+            for i in range { terrain[i]?.draw(draw) }
             contextBatch?.draw(draw)
             backdrop.draw(draw)
             if !traffic.isEmpty {

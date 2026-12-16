@@ -26,13 +26,10 @@ enum RiderCigarette {
     static func cigarette(_ mesh: inout WorldMesh, style: Style) {
         let head = mesh.joint
         defer { mesh.joint = head }
-        // ULTRA exports a fixed 32-bone rig, so retain its head attachment.
-        if !mesh.closeUp {
-            mesh.joint = Int8(ashJoint)
-            mesh.ball(.zero, V3(0.004,0.003,0.003), 0x97918c)
-            mesh.ball(V3(0.006,0.002,0), V3(repeating: 0.002), 0xc6bdb0)
-            mesh.joint = Int8(stickJoint)
-        }
+        mesh.joint = Int8(ashJoint)
+        mesh.ball(.zero, V3(0.004,0.003,0.003), 0x97918c)
+        mesh.ball(V3(0.006,0.002,0), V3(repeating: 0.002), 0xc6bdb0)
+        mesh.joint = Int8(stickJoint)
         let radius: Float
         switch style {
         case .regular:

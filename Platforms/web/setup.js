@@ -1,6 +1,5 @@
 import { garage } from "./garage.js";
 import { shiftFields, shiftProfile, gradeTarget } from "./trainer.js";
-import { photoPack } from "./photos.js";
 import { connected, account, request, post } from "./account.js";
 import { readTrack, routeVariant, district, streetScene, saveArea, openArea } from "./routes.js";
 import { recovery, storePlan, preference, remember } from "./library.js";
@@ -31,9 +30,6 @@ export function setup(catalog, start, local) {
     if (scene?.world.id!==extra?.world.id || scene?.cells!==extra?.cells) get("weather").checked=false;
     get("weather-choice").hidden=!scene?.coordinates;
     extra=scene;
-    get("photos").hidden=!scene?.coordinates;
-    get("remove-photos").hidden=!scene?.photos;
-    get("photo-message").textContent=scene?.photos ? scene.photos.name+" · "+scene.photos.count+" tiles" : "";
     get("gpx-start").disabled=!scene?.anchor;
     get("roam").setAttribute("aria-pressed",!!scene?.world.roam);
     tracks.value=(scene?.source||scene)?.world.id||"";
@@ -146,35 +142,6 @@ export function setup(catalog, start, local) {
     } finally {working(false);}
   };
 
-  function setPhotos(photos) {
-    const original=extra.source||extra;
-    const base=original.base || original;
-    const credit=[base.world.credit,photos?.credit].filter(Boolean).join(" · ");
-    const scene=photos ? Object.assign(base.world.track ? {...base} : Object.create(base),
-      {base,photos,world:{...base.world,credit}}) : base;
-    if (scene.world.track) routes.set(scene.world.id,scene);
-    use(scene.world.track ? routeVariant(scene,!!extra.reverse,!!extra.returning) : scene);
-  }
-  get("remove-photos").onclick=()=>{generation++;setPhotos(null);};
-  for (const kind of ["pack","folder"]) {
-    const input=get("photo-"+kind);
-    get("open-"+kind).onclick=()=>input.click();
-    input.onchange=async()=>{
-      const files=Array.from(input.files);
-      input.value="";
-      if (!files.length || !extra?.coordinates) return;
-      const token=++generation;
-      const message=get("photo-message");
-      message.textContent="Checking local map…";
-      try {
-        const photos=await photoPack(files,extra);
-        if (token===generation) setPhotos(photos);
-      } catch (error) {
-        if (token===generation) message.textContent=error.message.includes("too far") ? error.message :
-          "Unable to open map. Choose a complete .photomap or a folder with manifest.json and numbered meshes and JPEGs.";
-      }
-    };
-  }
   get("roam").onclick=()=>{generation++;use(extra?.world.roam ? null : district());};
   get("open-track").onclick=()=>get("track-file").click();
   get("track-file").onchange=async e=>{

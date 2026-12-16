@@ -39,19 +39,15 @@ The builder reads both files locally. The output covers whole map tiles, so choo
 
 The [offline world builder](scripts/world_tiles/README.md) queues zoom-14 tiles from a GPX, tile list or local vector archive. Workers can add aerial colours, surveyed building shapes, tree crowns and optional local Qwen material estimates. Use [Ride a private Atlas](scripts/world_tiles/README.md#ride-a-private-atlas) to install completed cells in `~/Library/Application Support/OpenZwift/Atlas`. Repeating the export adds new areas. The app reads private Atlas cells automatically. Open **3D** to preview them. Use the info button beneath the minimap for credits.
 
-## Earlier map tools
-
-The native route picker now uses Atlas automatically. It no longer offers the assistant builder, manual tile submission or photo survey import. Existing files in `MapTiles`, `Atlas` and `PhotoMaps` are preserved. For background on these data formats see [survey conversion](Photogrammetry.md) and [community map storage](Server/Maps.md).
-
 ## Premade courses
 
-Five [RSVE courses](Resources/RSVE/Tracks/README.md) represent six archived rides. The Norden Hausrunde plan was used twice. The short Nikolausfahrt course covers the recorded section. [Hamburg’s Außenalster loop](Resources/Hamburg.gpx) adds an 8.32 km city ride. All six courses share 249 regional tiles. Each zoom-14 Web Mercator tile has a raw DEFLATE-compressed `.map`, a satellite `.jpg` for aerial colour and a [vegetation and street detail file](Resources/Vegetation/README.md). The included courses work offline.
+Five [RSVE courses](Resources/RSVE/Tracks/README.md) represent six archived rides. The Norden Hausrunde plan was used twice. The short Nikolausfahrt course covers the recorded section. [Hamburg’s Außenalster loop](Resources/Hamburg.gpx) adds an 8.32 km city ride. All six courses share 249 regional tiles. The zoom-14 Web Mercator tiles supply elevation and map geometry. A separate [vegetation and street detail layer](Resources/Vegetation/README.md) adds local detail. The included courses work offline.
 
 OpenStreetMap tree points, tree rows and hedges give individual streets their shape. The renderer uses recorded height, crown diameter and leaf type where available. It fills gaps in woodland and orchards with generated trees, keeps trunks clear of the course and limits detail at a distance. Benches, bus stops and bike parking use mapped locations. See the [extraction notes](Resources/Vegetation/README.md) to rebuild this layer.
 
-The [RSVE survey layer](RSVESurvey.md) adds roof colours sampled from aerial photographs, building heights, roof shapes and tree crowns along these courses. The same guide explains how to build a single local Realistic pack covering all five courses, including the stretches beyond Hamburg’s 3D scan.
+The [RSVE survey layer](RSVESurvey.md) adds roof colours sampled from aerial photographs, building heights, roof shapes and tree crowns along these courses.
 
-The sample was precomputed with the included builder. It clips and simplifies mapped features, prioritizes roads in dense areas and samples relief along shared edges. Aerial detail, road widths, terrain and building heights are approximate. GPX elevations on the road can differ from the surrounding terrain. The 10 m satellite mosaic shows ground cover and roof colors. Street-level photography and individual façade textures are outside this dataset.
+The sample was precomputed with the included builder. It clips and simplifies mapped features, prioritizes roads in dense areas and samples relief along shared edges. Aerial detail, road widths, terrain and building heights are approximate. GPX elevations on the road can differ from the surrounding terrain.
 
 The Hamburg sample uses a consistent elevation on both passes through the short turnaround near kilometre six. This correction changes the route fingerprint. For multiplayer, select the same premade course on each Mac. An older copy saved under **Saved** still uses its original profile.
 

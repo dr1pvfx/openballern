@@ -6,10 +6,9 @@ import CryptoKit
 actor AtlasStream {
     struct Cell: Sendable {
         let atlas: AtlasTile
-        let high: MapTile?
 
         func base(_ style: MapStyle?) -> MapTile {
-            style == .high ? high ?? atlas.tile : atlas.tile
+            style == .high ? MapLibrary.textured(atlas) ?? atlas.tile : atlas.tile
         }
     }
 
@@ -107,7 +106,7 @@ actor AtlasStream {
             guard let raw = MapLibrary.unpack(data,limit:8 << 20) else { throw RealTileError.malformed }
             let atlas = try AtlasTile.decode(raw,for:id)
             try Task.checkCancellation()
-            let cell = Cell(atlas:atlas, high:MapLibrary.textured(atlas))
+            let cell = Cell(atlas:atlas)
             recent.removeAll { $0 == url }
             recent.append(url)
             if recent.count > 8 { cells[recent.removeFirst()] = nil }

@@ -40,13 +40,7 @@ final class Game: ObservableObject {
     let devices = BikeDevices()
     let online: Multiplayer
     let roamControls = RoamControls()
-    @Published var world: RideWorld = .azure {
-        didSet {
-            if world != oldValue && (world.track == nil || world.track?.sourceRoute != oldValue.track?.sourceRoute) {
-                scenery.mapStyle = nil
-            }
-        }
-    }
+    @Published var world: RideWorld = .azure
     private var trafficVisible: Bool { !desktopActive && !preview }
     let scenery = RealScenery()
     let conditions = LocalWeather()
@@ -807,7 +801,6 @@ final class Game: ObservableObject {
             startFreeERG = false
         }
         if library.active != rider.id {
-            scenery.mapStyle = nil
             rampProtocol = .standard
             resetSteering()
             roamControls.clickSteering = false

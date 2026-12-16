@@ -19,9 +19,7 @@ final class TurnaroundTests: XCTestCase {
         game.chooseRoute(track)
         XCTAssertEqual(game.world.track?.outbound, track)
         XCTAssertEqual(game.world.length, track.length * 2 + RealTrack.turnLength)
-        game.scenery.mapStyle = .realistic
         game.chooseRoute(track, turnAround: false)
-        XCTAssertEqual(game.scenery.mapStyle, .realistic)
         XCTAssertEqual(game.world.track, track)
         game.chooseRoute(try track.reversed())
         XCTAssertEqual(game.world.track?.outbound?.id, track.reverseID)
