@@ -5,33 +5,130 @@ struct WelcomePanel: View {
     @ObservedObject var online: Multiplayer
 
     var body: some View {
+        Group {
+            if game.choosingRider {
+                RiderPicker(game: game, online: online)
+            } else {
+                signIn
+                    .task(id: game.library.active) {
+                        guard game.panel == .welcome, !game.choosingRider else { return }
+                        await online.restoreLogin()
+                    }
+            }
+        }
+        .font(.system(size: 15, weight: .medium))
+        .frame(width: 764, height: 408).padding(32).glass(25)
+        .onChange(of: online.identity?.id) { _, id in
+            if id != nil && !game.choosingRider { game.finishWelcome() }
+        }
+    }
+
+    private var signIn: some View {
         HStack(spacing: 32) {
             VStack(alignment: .leading, spacing: 10) {
                 Brand()
                 Spacer(minLength: 0)
-                Text("Join the fun")
-                    .font(.system(size: 36, weight: .black, design: .rounded))
-                Text("Sign in or sign up to ride with friends, join clubs and climb the rankings.")
-                    .fixedSize(horizontal: false, vertical: true)
-                Text("Online rides are public by default. You can enter a room code in ride setup.")
-                    .foregroundStyle(Paint.dim).fixedSize(horizontal: false, vertical: true)
-                ServerOptions(online: online)
+                Text(game.library.rider.name)
+                    .font(.system(size: 32, weight: .black, design: .rounded))
+                    .lineLimit(1).minimumScaleFactor(0.65)
+                Button { game.showRiderPicker() } label: {
+                    Label("Switch or add rider", systemImage: "person.2.fill")
+                }.buttonStyle(.plain).foregroundStyle(Paint.mint)
+                if !online.restoring {
+                    Text("Sign in to ride with friends, join clubs and climb the rankings.")
+                        .fixedSize(horizontal: false, vertical: true)
+                    Text("Online rides are public unless you enter a room code. Anyone using this device profile can choose a remembered rider.")
+                        .foregroundStyle(Paint.dim).fixedSize(horizontal: false, vertical: true)
+                    ServerOptions(online: online)
+                }
                 Spacer(minLength: 0)
                 Divider()
-                Text("Ride offline and save locally. You can sign in later from Multiplayer.")
+                Text("Ride offline and save locally. Sign in later from Multiplayer.")
                     .foregroundStyle(Paint.dim).fixedSize(horizontal: false, vertical: true)
                 Button { game.close() } label: {
                     Label("Continue offline", systemImage: "bicycle")
                         .frame(maxWidth: .infinity)
                 }.buttonStyle(Press())
+            }.lineSpacing(2).frame(width: 318).padding(.vertical, 14)
+            if online.restoring {
+                VStack(spacing: 14) {
+                    ProgressView()
+                    Text("Signing you in…").font(.title2.bold())
+                    Text("Your next ride starts offline. Turn on Ride online in Multiplayer to join others.")
+                        .foregroundStyle(Paint.dim).multilineTextAlignment(.center)
+                }.padding(24).frame(maxWidth: .infinity, maxHeight: .infinity).tile()
+            } else {
+                OnlineSignIn(online: online, membersOnly: true)
             }
-            .font(.system(size: 15, weight: .medium))
-            .lineSpacing(2).frame(width: 318).padding(.vertical, 14)
-            OnlineSignIn(online: online, membersOnly: true)
         }
-        .frame(width: 764, height: 408).padding(32).glass(25)
-        .onChange(of: online.identity?.id) { _, id in
-            if id != nil { game.finishWelcome() }
+    }
+}
+
+private struct RiderPicker: View {
+    @ObservedObject var game: Game
+    @ObservedObject var online: Multiplayer
+    @State private var adding = false
+    @State private var name = ""
+
+    private var riders: [Rider] {
+        [game.library.rider] + game.library.riders.filter { $0.id != game.library.active }
+    }
+
+    private var newName: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
+    private var duplicate: Bool {
+        riders.contains { $0.name.localizedCaseInsensitiveCompare(newName) == .orderedSame }
+    }
+
+    var body: some View {
+        HStack(spacing: 32) {
+            VStack(alignment: .leading, spacing: 14) {
+                Brand()
+                Spacer()
+                Text("Who’s riding?").font(.system(size: 36, weight: .black, design: .rounded))
+                Text("Choose a rider to load their settings, progress and saved login.")
+                    .fixedSize(horizontal: false, vertical: true)
+                Text("Sharing one account? Sign in once for each rider to keep local ride histories separate.")
+                    .foregroundStyle(Paint.dim).fixedSize(horizontal: false, vertical: true)
+                Spacer()
+                Button { adding.toggle() } label: {
+                    Label(adding ? "All riders" : "Add rider", systemImage: adding ? "person.2.fill" : "person.badge.plus")
+                        .frame(maxWidth: .infinity)
+                }.buttonStyle(Press())
+            }.lineSpacing(2).frame(width: 286).padding(.vertical, 14)
+            if adding {
+                VStack(alignment: .leading, spacing: 14) {
+                    Text("New rider").font(.title2.bold())
+                    TextField("Rider name", text: $name).fieldStyle().accessibilityLabel("Rider name")
+                    Text(duplicate ? "Choose a different name." : "Use up to 30 characters. You can set FTP and weight in Profile → Riders.")
+                        .foregroundStyle(duplicate ? Paint.gold : Paint.dim).fixedSize(horizontal: false, vertical: true)
+                    Button { game.chooseRider(Rider(name: newName)) } label: {
+                        Text("Create and continue").frame(maxWidth: .infinity)
+                    }.buttonStyle(Press(accent: true)).disabled(duplicate || !Rider(name: newName).valid)
+                }.padding(22).frame(maxWidth: .infinity, maxHeight: .infinity).tile()
+            } else {
+                ScrollView {
+                    VStack(spacing: 10) {
+                        ForEach(riders) { rider in
+                            let last = game.library.active == rider.id
+                            Button { game.chooseRider(rider) } label: {
+                                HStack(spacing: 14) {
+                                    Image(systemName: "tshirt.fill").font(.title2)
+                                        .foregroundStyle((rider.kit ?? .standard).jerseyColor)
+                                        .frame(width: 44, height: 44).background(Paint.ink, in: Circle())
+                                    VStack(alignment: .leading, spacing: 5) {
+                                        Text(rider.name).font(.system(size: 17, weight: .bold)).lineLimit(1)
+                                        Text(online.hasLogin(for: rider.id) ? "Saved login" : "Sign in or ride offline")
+                                            .font(.system(size: 13)).foregroundStyle(Paint.dim)
+                                    }
+                                    Spacer(minLength: 0)
+                                    if last { Text("LAST USED").captionStyle(Paint.mint) }
+                                    Image(systemName: "chevron.right").foregroundStyle(Paint.dim)
+                                }.padding(16).tile(last).contentShape(Rectangle())
+                            }.buttonStyle(.plain)
+                        }
+                    }.padding(2)
+                }
+            }
         }
     }
 }
@@ -234,6 +331,14 @@ struct OnlineSignIn: View {
                 }
             }.disabled(online.connecting)
             Spacer(minLength: 0)
+            if online.hasLogin && mode == .login && online.verificationEmail == nil {
+                HStack {
+                    Button("Use saved login") { Task { await online.restoreLogin() } }
+                    Spacer()
+                    Button("Forget login") { online.forgetLogin() }
+                }.buttonStyle(.plain).font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(Paint.mint).disabled(online.connecting)
+            }
             if let pending = online.verificationEmail {
                 VStack(spacing: 8) {
                     Label("Check your email", systemImage: "envelope.fill").font(.title3.bold())
@@ -278,6 +383,12 @@ struct OnlineSignIn: View {
                         }.font(.system(size: 12, weight: .semibold)).foregroundStyle(Paint.mint)
                     }
                 }.disabled(online.connecting)
+            }
+            if mode != .guest {
+                Toggle("Remember me on this device", isOn: $online.rememberLogin)
+                    .font(.system(size: 13, weight: .medium)).toggleStyle(.switch).controlSize(.small)
+                    .disabled(online.connecting)
+                    .help("Anyone using this device profile can select a remembered rider. Sign out to forget the login.")
             }
             Spacer(minLength: 0)
             if let message = online.error {

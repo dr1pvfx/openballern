@@ -24,6 +24,14 @@ A native macOS indoor cycling game built with Swift, MetalKit, SwiftUI and CoreB
 
 **Current validation limit**. Physical checks established power, cadence, heart rate, Click presses, ERG responses and simulation responses. Early testing exposed excessive resistance. The subsequent gear 1, restart, low-cadence and release changes have been tested with simulated inputs only. The new resistance feel still needs verification on the bike. See [Wahoo’s CORE firmware notes](https://support.wahoofitness.com/hc/en-us/articles/360000217839-KICKR-CORE-Firmware-Release-Notes) for device-specific issues.
 
+### Remembered riders on Mac and iPad
+
+Leave **Remember me on this device** on when signing in. The app saves the server session in Keychain for this local rider. It never saves the account password. With a single rider, the app checks the session on launch and goes straight to setup. Turn on **Ride online** in Multiplayer to join a room after returning. Auto sign-in leaves ride sharing and Companion uploads off.
+
+On a shared device, choose **Profile → Switch rider → Add rider**. Each person signs in once on their own local profile, even when sharing one online account. At launch, **Who’s riding?** lists the most recent rider first. Select a name to check just that rider’s login. Local settings, rides and progress stay separate. People using the same online account share the account’s online history.
+
+Anyone who can open the app can select a remembered rider. Turn off **Remember me** before signing in on an untrusted device. **Multiplayer → Sign out** forgets the current login. If the server is unreachable, choose **Continue offline** and retry with **Use saved login** later. Expired sessions require a fresh sign-in.
+
 ## Rider companion
 
 You can set up your rider in the browser before installing the game. Use a matching build of the website, server and Mac app. Install this release manually to enable [in-app updates](Updates.md).
@@ -33,7 +41,7 @@ You can set up your rider in the browser before installing the game. Use a match
 3. In **Garage**, choose a club bike, set the paint and select parts. Switch to **Jersey → Print** to draw or import a team logo. The browser previews the painted frame. The Mac renders all equipped parts and checks any Originals level requirements.
 4. Save intervals in **Workouts**. **Training plans** pairs each session with a date, time and route. The calendar also handles solo rides and friend invitations. For a GPX group ride, each rider needs the matching track. You can export your route from **Routes**.
 5. On the Mac, sign in at launch or under **Ride setup → Multiplayer**. From **Ride setup → Online**, open **Companion → Use website setup** to apply the web profile and kit to the active local rider and add new workouts. Review conflicting workouts individually. **Plans → Set up** loads a session, and **Routes → Use route** adds the track to Real Life for all local profiles.
-6. In **Companion → Rides**, send past ride summaries with or without the original FIT and CSV files. The optional switch for new online trainer rides lasts until sign-out. In the browser, **Ride history** exports summaries as CSV and downloads the original files when available.
+6. In **Companion → Rides**, send past ride summaries with or without the original FIT and CSV files. The optional switch for uploading new online trainer rides resets when you switch profiles, sign out or quit. In the browser, **Ride history** exports summaries as CSV and downloads the original files when available.
 
 **Privacy.** Your display name and username are visible to other riders. The server stores private companion records in your account, including any GPX geometry and ride files you send. Files can contain heart rate and location data. These transfers are separate from sharing a design or live position with other riders. Offline play works without registration. Read the [companion setup and storage guide](Server/companion.md) for local testing and retention details.
 
@@ -150,7 +158,7 @@ Choose **Ride setup → Worlds**. Select a route, then choose Free ride, a worko
 2. Sign in at launch or choose **Sign up** with your email, password and a public username, then verify your email. Open **Online** in ride setup to choose a room. To ride as a guest, choose **Continue offline → Multiplayer → Guest** for a random nickname. See [Rider companion](#rider-companion) for account setup and transfers.
 3. Pick the same world and leave the room code blank to meet in public. Enter the same code of up to 16 letters or digits for a smaller group. Anyone who knows the code can join. Use a random code or an invite-only scheduled ride for privacy. Each rider who wants group pacing should enable **Stay together**.
 4. Return to **Ride setup** and start a ride. Pair your trainer in **Devices** before starting. Riders running a development build can use a separate demo classification for sprints and group pace.
-5. The nearby list shows position gaps, power and jersey colors. Click the clapping hands to cheer. Choose **Leave** or **Sign out** to disconnect. Switching local profiles clears the online session. To keep your membership but ride offline, turn off **Ride online** before starting.
+5. The nearby list shows position gaps, power and jersey colors. Click the clapping hands to cheer. Choose **Leave** or **Sign out** to disconnect. Switching riders disconnects the current session and preserves remembered logins. To keep your membership but ride offline, turn off **Ride online** before starting.
 
 ![Multiplayer lobby](Preview/Multiplayer.png)
 
@@ -160,11 +168,11 @@ Choose **Ride setup → Worlds**. Select a route, then choose Free ride, a worko
 
 ![Synthetic riders at the sprint gate](Server/web/pack.png)
 
-**Privacy and records.** The server receives a nickname, session identity, world, room, bike model and primary jersey color, ride mode flags, position, climbing, speed, cadence and power. Sharing the full design is optional in Garage. Multiplayer telemetry excludes heart rate, FTP and your workout library. You can separately save personal data and files to [Rider companion](#rider-companion). Guests and demos earn no persistent online credit. Guests can view the leaderboard, including display names and totals. Other registered users can look you up by username. Registered trainer rides add to global distance, ascent, time, ride count, wins and per-world sprint records. Results rely on client telemetry. The app keeps the session in memory. An interrupted connection retries while the local ride continues.
+**Privacy and records.** The server receives a nickname, session identity, world, room, bike model and primary jersey color, ride mode flags, position, climbing, speed, cadence and power. Sharing the full design is optional in Garage. Multiplayer telemetry excludes heart rate, FTP and your workout library. You can separately save personal data and files to [Rider companion](#rider-companion). Guests and demos earn no persistent online credit. Guests can view the leaderboard, including display names and totals. Other registered users can look you up by username. Registered trainer rides add to global distance, ascent, time, ride count, wins and per-world sprint records. Results rely on client telemetry. Guest sessions and sign-ins with **Remember me** off last only for this run. An interrupted connection retries while the local ride continues.
 
 ### Friends and group rides
 
-Open **Ride menu → Friends**, or press **J** during a ride. Sign in with your email and password on the same server as your friends. Guest and offline rides work independently. Your friends and calendar follow your online account. Switching local profiles signs you out.
+Open **Ride menu → Friends**, or press **J** during a ride. Sign in with your email and password on the same server as your friends. Guest and offline rides work independently. Your friends and calendar follow your online account. Switch between saved logins using **Profile → Switch rider**.
 
 1. Enter a friend's **username** with or without the @ and choose **Add**. They can accept or decline in Friends. Use the menu beside a confirmed friend to plan a ride together or remove them.
 2. Turn on **Ride online** and **Let friends join** in the lobby or **Let friends join this ride** in Friends. Start or resume your ride. Friends can now see your course, progress, Demo or Trainer input and group pacing in **Riding now**. The list refreshes every five seconds while open. Pausing hides your ride. Finishing turns sharing off. Anyone who already knows an ordinary room code can still use it.

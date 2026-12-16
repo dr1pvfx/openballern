@@ -41,6 +41,11 @@ final class Multiplayer: ObservableObject {
     @Published private(set) var locations: [RealLocation] = []
     @Published private(set) var courseLocations: [CourseLocation] = []
     @Published private(set) var identity: OnlineIdentity?
+    @Published var rememberLogin = true
+    @Published private(set) var restoring = false
+    private let logins: LoginStore?
+    private var profileID: UUID?
+    var loginNotice: ((String) -> Void)?
     @Published private(set) var verificationEmail: String?
     @Published private(set) var codeResent = false
     @Published var uploadNewRides = false
@@ -111,13 +116,72 @@ final class Multiplayer: ObservableObject {
     private var lastMapPacket = 0.0
     private var now: Double { ProcessInfo.processInfo.systemUptime }
 
-    init(session: URLSession = .multiplayerSession()) { self.session = session }
+    init(session: URLSession = .multiplayerSession(), logins: LoginStore? = nil) {
+        self.session = session
+        self.logins = logins
+    }
     deinit { session.invalidateAndCancel() }
 
     func selectProfile(_ profile: UUID, defaults: UserDefaults?) {
+        if let profileID, profileID != profile { reset(keepLogin: true) }
+        profileID = profile
         voice.selectProfile(profile, defaults: defaults)
         blocks = RiderBlocks(profile: profile, defaults: defaults)
         blocks.connect(to: server)
+    }
+
+    func hasLogin(for rider: UUID) -> Bool { logins?.contains(rider) == true }
+    var hasLogin: Bool { profileID.map(hasLogin(for:)) ?? false }
+
+    func forgetLogin() {
+        guard let profileID, let logins else { return }
+        do { try logins.remove(profileID) }
+        catch { loginNotice?("Automatic sign-in is off. Couldn’t remove the saved session from Keychain.") }
+        objectWillChange.send()
+    }
+
+    /// Validate only the chosen profile's session with its issuing server.
+    /// Restoring membership never opts the rider into a public room or Companion uploads.
+    func restoreLogin() async {
+        guard let profileID, let logins, hasLogin, !connecting, identity == nil,
+              verificationEmail == nil, !Task.isCancelled else { return }
+        let current = generation
+        connecting = true
+        restoring = true
+        error = nil
+        defer {
+            if generation == current {
+                login = nil
+                connecting = false
+                restoring = false
+            }
+        }
+        do {
+            let saved = try await logins.read(profileID)
+            guard current == generation, !Task.isCancelled else { return }
+            guard let saved, let host = OnlineServer(saved.origin) else { throw OnlineError.expired }
+            address = saved.origin
+            let task = Task<AccessReply, Error> { [session] in
+                .signedIn(try await saved.validate(on: host, session: session))
+            }
+            login = task
+            let result = try await task.value
+            guard current == generation, !Task.isCancelled, case .signedIn(let account) = result else { return }
+            connect(account, to: host, participate: false)
+        } catch {
+            guard current == generation, !Task.isCancelled else { return }
+            if case OnlineError.expired = error { forgetLogin() }
+            self.error = Self.reason(error)
+        }
+    }
+
+    private func connect(_ account: OnlineIdentity, to host: OnlineServer, participate: Bool) {
+        verificationEmail = nil
+        verificationServer = nil
+        server = host
+        blocks.connect(to: host)
+        identity = account
+        self.participate = participate
     }
 
     func requestBlock(_ id: String) {
@@ -260,12 +324,15 @@ final class Multiplayer: ObservableObject {
             switch result {
             case .signedIn(let account):
                 guard account.valid else { throw OnlineError.badResponse }
-                verificationEmail = nil
-                verificationServer = nil
-                server = host
-                blocks.connect(to: host)
-                identity = account
-                participate = participateOnJoin
+                if !account.guest, let profileID, let logins {
+                    if rememberLogin {
+                        do { try logins.save(SavedLogin(server: host, account: account), for: profileID) }
+                        catch { loginNotice?("Signed in for now. Couldn’t save this login in Keychain.") }
+                    } else if hasLogin {
+                        forgetLogin()
+                    }
+                }
+                connect(account, to: host, participate: participateOnJoin)
             case .verification(let email):
                 verificationParticipation = participateOnJoin
                 verificationEmail = email
@@ -570,16 +637,20 @@ final class Multiplayer: ObservableObject {
         lastMapPacket = 0
     }
 
-    func reset() {
+    func reset(keepLogin: Bool = false) {
+        let retainSession = keepLogin && hasLogin && identity?.guest == false
+        if !keepLogin, identity?.guest == false, hasLogin { forgetLogin() }
         generation = UUID()
         login?.cancel()
         login = nil
+        restoring = false
+        rememberLogin = true
         rideUpload?.cancel()
         rideUpload = nil
         uploadNewRides = false
         uploadStatus = nil
         finish()
-        if let server, let identity {
+        if !retainSession, let server, let identity {
             var request = server.request("/v1/logout", token: identity.token)
             request.httpMethod = "POST"
             request.httpBody = Data("{}".utf8)
