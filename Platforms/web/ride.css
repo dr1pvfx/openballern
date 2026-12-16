@@ -233,3 +233,15 @@ canvas[data-sky="cloudy"] { background:linear-gradient(#657c93,#bbcad9 32%,#e0e6
 #awards { max-height:15rem; overflow:auto }
 #awards div { display:flex; flex-wrap:wrap; gap:5px; justify-content:space-between; padding:9px 0; border-top:1px solid #ffffff25; font-size:14px }
 #awards small { color:#b6ebff }
+#preview-bike { width: min(94vw, 820px) }
+#spin { position: static; display: block; height: min(60vh, 550px); touch-action: none; cursor: grab; background: radial-gradient(ellipse at 50% 70%, #495977, #161d32) }
+#spin:active { cursor: grabbing }
+#palette label { text-transform: capitalize; min-width: 0; font-size: 13px }
+#palette input[type=color] { width: 35px; margin-left: auto }
+#mission { font-size: 12px; max-width: 24ch }
+#garage .pair { margin-top: 8px; align-items: end }
+#garage button { justify-content: center }
+#garage input, #device input { min-width: 0 }
+#trial-list { white-space: pre-line }
+#trial { font-size: 13px; max-width: 32ch; padding: 5px 0 }
+#trial-rate { max-width: 12em }

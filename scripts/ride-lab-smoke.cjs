@@ -157,6 +157,29 @@ async function smoke(browser, url) {
     input.dispatchEvent(new Event("change"));
   });
   await page.locator("#clear-print").waitFor();
+  await page.selectOption("#wheels","light");
+  await page.selectOption("#gear-pack","Tour");
+  await page.check("#custom-body");
+  await page.fill("#height","171");
+  await page.check("#auto-load");
+  await page.locator("#garage summary").filter({hasText:"Print layout"}).click();
+  await page.fill("#print-name","TEAM");
+  await page.selectOption("#print-side","both");
+  await page.locator("#garage summary").filter({hasText:"Saved looks"}).click();
+  await page.fill("#look-name","Touring");
+  await page.click("#save-look");
+  await page.selectOption("#gear-pack","Bare");
+  await page.click("#undo-look");
+  assert.equal(await page.inputValue("#gear-pack"),"Tour");
+  await page.click("#redo-look");
+  assert.equal(await page.inputValue("#gear-pack"),"Bare");
+  await page.click("#apply-look");
+  assert.equal(await page.inputValue("#gear-pack"),"Tour");
+  await page.click("#inspect");
+  await page.locator("#spin").waitFor();
+  await page.waitForFunction(()=>document.querySelector("#spin").width>350);
+  if (process.env.RIDE_STUDIO_CAPTURE) await page.screenshot({path:process.env.RIDE_STUDIO_CAPTURE});
+  await page.click("#preview-close");
   await page.locator("#settings summary").filter({hasText:"Garage"}).click();
   await page.selectOption("#plan", "0");
   if (process.env.RIDE_MENU_CAPTURE) await page.screenshot({path:process.env.RIDE_MENU_CAPTURE});
@@ -280,7 +303,20 @@ async function smoke(browser, url) {
     assert.match(await page.textContent("#credit"),/Atlas 8193/);
     assert.ok((await page.getAttribute("#streets-lines","d")).includes("L"));
     assert.equal(await page.evaluate(()=>document.querySelector("canvas").getContext("webgl2").getError()),0);
-    console.log("Atlas streaming across a tile seam passed.");
+    await page.click("#menu");
+    const downloading=page.waitForEvent("download");
+    await page.click("#download-area");
+    const area=await downloading;
+    assert.equal(area.suggestedFilename(),"openballern.obarea");
+    addresses.clear();
+    await page.setInputFiles("#area-file",await area.path());
+    await page.getByText(/Local streets ready/).waitFor();
+    await page.click("#start");
+    await page.waitForFunction(()=>Number(document.querySelector("#distance").textContent)>12);
+    await page.click("#play");
+    assert.equal(addresses.size,0);
+    assert.match(await page.textContent("#credit"),/Atlas 8193/);
+    console.log("Online and offline Atlas streaming across a tile seam passed.");
   }
   if (process.env.RIDE_FULL_LAP) {
     // Exercise every block and both sides of the lap seam with the real
@@ -324,6 +360,23 @@ async function smoke(browser, url) {
     assert.equal(metrics.samples.length, 16);
     assert.ok(metrics.samples.every(n => n > 4));
     console.log("All 1000 blocks and eight lap seams passed with six GPU buffers per world.");
+  }
+  if (!process.env.RIDE_URL) {
+    await page.click("#menu");
+    await page.locator("#device > summary").click();
+    await page.fill("#new-rider","Second rider");
+    await page.click("#create-rider");
+    const switchRider=async index=>{
+      await Promise.all([page.waitForEvent("load"),page.selectOption("#riders",index)]);
+      await page.click("#menu");
+      assert.equal(await page.inputValue("#riders"),index);
+      await page.locator("#device > summary").click();
+    };
+    await switchRider("1");
+    assert.equal(await page.locator("#looks option").count(),0);
+    await switchRider("0");
+    assert.equal(await page.locator("#looks option").count(),1);
+    console.log("Local rider and saved look isolation passed.");
   }
   assert.deepEqual(errors, []);
   await page.close();

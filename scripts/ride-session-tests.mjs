@@ -388,3 +388,67 @@ assert.equal(passing.reports,1);
 assert.ok(!passing.canReport);
 const xpRide={...example,time:130,reports:1};
 assert.equal(recordCareer({},xpRide,awards).xp-recordCareer({},{...xpRide,reports:0},awards).xp,5);
+
+// A trial only counts distinct notifications and the matching settled load.
+import { ShiftTrial } from "../Platforms/web/trainer.js";
+const trial=new ShiftTrial();
+const controlled={control:true,gear:12,grade:0,options:{shifting:shiftProfile()}};
+const deviceState={running:true,appliedAt:10,applied:[17,0,0,90,0,40,20]};
+const observe=(at,watts=175)=>trial.observe(controlled,{rpm:85,watts},deviceState,at);
+for (let i=0;i<60;i++) observe(100);
+assert.ok(!trial.ready);
+for (const at of [1100,2100,3100]) observe(at);
+assert.equal(trial.ready.watts,175);
+trial.begin(13,3200);
+controlled.gear=13;
+deviceState.pending=true;
+observe(3350);
+deviceState.pending=false;
+deviceState.appliedAt=3450;
+deviceState.applied=[17,0,0,gradeTarget(0,13),0,40,20];
+for (const at of [3500,4500,5500]) observe(at,201);
+const result=observe(6500,201);
+assert.equal(result.ack,250);
+assert.equal(result.after.watts,201);
+assert.equal(result.before.gear,12);
+trial.observe(null,null,null,7000);
+assert.ok(!trial.ready && !trial.shift);
+
+const parkedRide=new Ride(scene,null,{traffic:true});
+parkedRide.speed=10;
+parkedRide.advanceCar(.1,1);
+assert.ok(parkedRide.parked.scooter && !parkedRide.canAct);
+parkedRide.advanceCar(6,60);
+assert.ok(parkedRide.canAct);
+parkedRide.arm();
+parkedRide.advanceCar(1,10);
+assert.equal(parkedRide.parked.impact,0);
+parkedRide.advanceCar(2,20);
+assert.equal(parkedRide.parked,null);
+parkedRide.advanceCar(.1,1);
+assert.equal(parkedRide.parked.scooter,false);
+assert.ok(roadStep(8,200,0,.1,84,0,.32,.004,null,{efficiency:.975,inertia:2})[0]<roadStep(8,200,0,.1,84)[0]);
+
+const {builds,colors}=JSON.parse(asset("rides.json"));
+assert.equal(builds.length,14);
+for (const [i,build] of builds.entries()) {
+  const part=gunzipSync(asset("parts-"+String(i).padStart(2,"0")+".gz"));
+  assert.equal(build.ranges.length,5);
+  assert.deepEqual(build.wheels.map(w=>w.level),[1,12,54,76]);
+  for (const piece of [...build.wheels,...build.equipment]) {
+    assert.equal(piece.count%3,0);
+    assert.ok(piece.offset+piece.count*20<=part.length);
+    assert.ok(piece.load.mass>0 && piece.load.efficiency>0);
+  }
+  assert.ok(colors.includes("rimColor"));
+}
+
+import {saveArea,openArea} from "../Platforms/web/routes.js";
+const areaFile=await saveArea(0,0,async path=>path.startsWith("atlas-") ? new Response(null,{status:404}) : new Response("reviewed"));
+const area=await openArea(areaFile);
+assert.equal(area.count,9);
+assert.equal(await (await area.fetchMap("maps/game/8192/8192")).text(),"reviewed");
+assert.equal((await area.fetchMap("maps/game/8194/8192")).status,404);
+await assert.rejects(openArea(new Blob([areaFile.slice(0,-1),"X"])));
+await assert.rejects(openArea(new Blob([areaFile,"X"])));
+console.log("Shift trials, parked vehicles, equipment and bounded offline street packs passed.");

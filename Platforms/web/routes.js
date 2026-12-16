@@ -169,7 +169,16 @@ function roadBlock(route,length,index,covered) {
   return bytes();
 }
 
-export function vehicleMesh() {
+export function scooterMesh() {
+  const {box,bytes}=geometry();
+  box(0,.11,0,.085,.075,.46,0x55ceab);
+  for (const z of [-.47,.47]) box(0,0,z,.035,.23,.112,0x191f30);
+  box(0,.15,-.44,.032,.91,.032,0x229173);
+  box(0,1.05,-.44,.28,.05,.035,0x252b37);
+  box(0,.2,.44,.08,.04,.05,0xff3d29);
+  return bytes();
+}
+export function vehicleMesh(broken=false) {
   const {box,bytes}=geometry();
   box(0,.28,0,.91,.72,2.12,0x387fb8);
   box(0,1,-.1,.76,.53,1.18,0x27405a);
@@ -177,6 +186,7 @@ export function vehicleMesh() {
   for (const side of [-1,1]) {
     for (const front of [-1,1]) box(side*.84,0,front*1.36,.13,.61,.32,0x242936);
     box(side*.63,.68,2.13,.21,.17,.02,0xff3d29);
+    if (!broken || side>0) box(side*.96,1.04,-.85,.14,.12,.08,0x273753);
   }
   return bytes();
 }
@@ -287,8 +297,7 @@ export function atlasJSON(bytes) {
 async function unpack(response) {
   const source=new Uint8Array(await response.arrayBuffer());
   if (source.byteLength>2<<20) throw Error();
-  const digest=new Uint8Array(await crypto.subtle.digest("SHA-256",source));
-  const hex=Array.from(digest,n=>n.toString(16).padStart(2,"0")).join("");
+  const hex=await checksum(source);
   if (response.headers.get("X-Atlas-SHA256")!==hex) throw Error();
   const reader=new Blob([source]).stream().pipeThrough(new DecompressionStream("deflate-raw")).getReader();
   const bytes=new Uint8Array(8<<20);
@@ -528,4 +537,63 @@ export async function streetScene(lat,lon,fetchMap,bearing) {
     return cell.elevation(px-(cell.x||0),pz-(cell.z||0));
   };
   return scene;
+}
+
+// A local pack preserves the server's compressed Atlas payloads, reviewed
+// fallback tiles and attribution. Opening one never enables network fallback.
+const addressPattern=/^(atlas-tiles|maps\/game)\/(\d{1,5})\/(\d{1,5})$/;
+async function checksum(bytes) {
+  const digest=new Uint8Array(await crypto.subtle.digest("SHA-256",bytes));
+  return Array.from(digest,n=>n.toString(16).padStart(2,"0")).join("");
+}
+export async function saveArea(lat,lon,fetchMap) {
+  if (!(Math.abs(lat)<=85 && Math.abs(lon)<180)) throw Error();
+  const x=Math.floor((lon+180)/360*16384),y=Math.floor((1-Math.asinh(Math.tan(lat*Math.PI/180))/Math.PI)*8192);
+  const items=[],chunks=[];
+  for (const i of [0,-1,1]) for (const j of [0,-1,1]) {
+    const suffix="/"+((x+i+16384)%16384)+"/"+(y+j);
+    let path="atlas-tiles"+suffix,res=await fetchMap(path);
+    if (res.status===404) {
+      path="maps/game"+suffix;
+      res=await fetchMap(path);
+    }
+    if (res.status===404 && (i || j)) continue;
+    if (!res.ok) throw Error();
+    const bytes=await res.arrayBuffer();
+    if (!bytes.byteLength || bytes.byteLength>2<<20) throw Error();
+    const hash=await checksum(bytes);
+    if (path.startsWith("atlas-") && res.headers.get("X-Atlas-SHA256")!==hash) throw Error();
+    items.push({path,hash,size:bytes.byteLength});
+    chunks.push(bytes);
+  }
+  const header=new TextEncoder().encode(JSON.stringify({version:1,lat,lon,items}));
+  const size=new DataView(new ArrayBuffer(4));
+  size.setUint32(0,header.length,true);
+  return new Blob([size,header,...chunks],{type:"application/octet-stream"});
+}
+
+export async function openArea(file) {
+  if (!file || file.size>19<<20) throw Error();
+  const size=new DataView(await file.slice(0,4).arrayBuffer()).getUint32(0,true);
+  if (!size || size>4096) throw Error();
+  let at=4+size;
+  const {version,lat,lon,items}=JSON.parse(await file.slice(4,at).text());
+  if (version!==1 || !Number.isFinite(lat) || Math.abs(lat)>85 || !Number.isFinite(lon) || Math.abs(lon)>=180 ||
+      !Array.isArray(items) || !items.length || items.length>9) throw Error();
+  const blobs=new Map();
+  for (const {path,hash,size} of items) {
+    const match=typeof path==="string" && path.match(addressPattern);
+    if (!match || +match[2]>16383 || +match[3]>16383 || blobs.has(path) ||
+        !Number.isInteger(size) || size<1 || size>2<<20 || at+size>file.size) throw Error();
+    const blob=file.slice(at,at+size);
+    if (await checksum(await blob.arrayBuffer())!==hash) throw Error();
+    blobs.set(path,{blob,hash});
+    at+=size;
+  }
+  if (at!==file.size) throw Error();
+  const fetchMap=async path=>{
+    const item=blobs.get(path);
+    return item ? new Response(item.blob,{headers:{"X-Atlas-SHA256":item.hash}}) : new Response(null,{status:404});
+  };
+  return {lat,lon,count:items.length,fetchMap};
 }

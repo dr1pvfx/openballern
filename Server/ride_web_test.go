@@ -18,6 +18,7 @@ func TestWebRideSession(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
 	proto := webRideProtocol + rider.ID
+	measured := measuredProtocol + rider.ID
 	const q = "world=azure&room=TOGETHER&demo=1"
 	dial := func(origin, protocol, query, token string) (*websocket.Conn, error) {
 		header := http.Header{"Cookie": {"openballern_dev=" + token}}
@@ -34,6 +35,9 @@ func TestWebRideSession(t *testing.T) {
 		return c, err
 	}
 	for _, tt := range [][4]string{
+		{f.URL, measured, q, rider.Token}, {f.URL, measured, "world=azure", rider.Token},
+		{f.URL, measured, "world=azure&demo=0", native.Token}, {f.URL, proto, "world=azure&demo=0", rider.Token},
+		{f.URL, measured, "world=azure&demo=0&demo=1", rider.Token},
 		{"", proto, q, rider.Token}, {"https://example.org", proto, q, rider.Token},
 		{"https" + f.URL[4:], proto, q, rider.Token}, {f.URL, "", q, rider.Token},
 		{f.URL, proto, q, ""}, {f.URL, proto, q, native.Token},
@@ -84,6 +88,24 @@ func TestWebRideSession(t *testing.T) {
 			return
 		}
 	}
+	meter, err := dial(f.URL, measured, "world=azure&room=TOGETHER&demo=0", rider.Token)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if meter.Subprotocol() != measured {
+		t.Fatal("missing measured protocol")
+	}
+	send(other, 7)
+	send(meter, 9)
+	see(other, rider.ID, false)
+	meter.CloseNow()
+	// Drain queued frames by starting a fresh observer.
+	other.CloseNow()
+	other, err = f.dial(ctx, native.Token, "world=azure&room=TOGETHER")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer other.CloseNow()
 	web := join()
 	send(other, 8)
 	send(web, 10)

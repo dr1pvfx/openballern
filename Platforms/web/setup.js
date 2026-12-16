@@ -1,8 +1,9 @@
+import { garage } from "./garage.js";
 import { shiftFields, shiftProfile, gradeTarget } from "./trainer.js";
 import { photoPack } from "./photos.js";
 import { connected, account, request, post } from "./account.js";
-import { readTrack, district, streetScene } from "./routes.js";
-import { recovery, storePlan } from "./library.js";
+import { readTrack, district, streetScene, saveArea, openArea } from "./routes.js";
+import { recovery, storePlan, preference, remember } from "./library.js";
 import { clock, targetFor } from "./session.js";
 
 const get = id => document.getElementById(id);
@@ -12,7 +13,8 @@ const svg = (name, attrs) => {
   return shape;
 };
 
-export function setup({ worlds, plans, bikes, fits=[[178,75]] }, start, local) {
+export function setup(catalog, start, local) {
+  const {worlds, plans, bikes, fits}=catalog;
   const dialog = get("setup");
   const mode = get("plan");
   const form = get("settings");
@@ -105,7 +107,8 @@ export function setup({ worlds, plans, bikes, fits=[[178,75]] }, start, local) {
   };
 
   const classic=get("classic"), atlasMessage=get("atlas-message");
-  get("atlas").hidden=!connected;
+  get("atlas").hidden=false;
+  get("streets").hidden=get("classics").hidden=get("download-area").hidden=!connected;
   const publicFile=path=>request("/v1/"+path,{credentials:"omit",signal:AbortSignal.timeout(10000)});
   get("classics").onclick=async()=>{
     atlasMessage.textContent="Loading…";
@@ -136,6 +139,35 @@ export function setup({ worlds, plans, bikes, fits=[[178,75]] }, start, local) {
     get("lat").value=extra.anchor.lat;
     get("lon").value=extra.anchor.lon;
     get("bearing").value=(Math.atan2(extra.route[3],-extra.route[5])*180/Math.PI+360)%360;
+  };
+  get("download-area").onclick=async()=>{
+    const button=get("download-area");
+    button.disabled=true;
+    atlasMessage.textContent="Downloading nearby streets…";
+    try {
+      const area=await saveArea(get("lat").valueAsNumber,get("lon").valueAsNumber,publicFile);
+      const a=document.createElement("a");
+      a.download="openballern.obarea";
+      a.href=URL.createObjectURL(area);
+      a.click();
+      setTimeout(()=>URL.revokeObjectURL(a.href),30000);
+      atlasMessage.textContent="Area downloaded. Choose Open area to use it.";
+    } catch {atlasMessage.textContent="Check the virtual start, coverage and network connection.";}
+    finally {button.disabled=false;}
+  };
+  get("open-area").onclick=()=>get("area-file").click();
+  get("area-file").onchange=async e=>{
+    const token=++generation,file=e.target.files[0];
+    e.target.value="";
+    try {
+      const {lat,lon,count,fetchMap}=await openArea(file);
+      const scene=await streetScene(lat,lon,fetchMap,get("bearing").valueAsNumber);
+      if (token!==generation) return;
+      use(scene);
+      get("lat").value=lat;
+      get("lon").value=lon;
+      atlasMessage.textContent="Local streets ready · "+count+" tiles · Online map requests off";
+    } catch {if (token===generation) atlasMessage.textContent="Invalid area or no road near the start.";}
   };
   get("streets").onclick=async()=>{
     const lat=get("lat").valueAsNumber,lon=get("lon").valueAsNumber;
@@ -189,7 +221,7 @@ export function setup({ worlds, plans, bikes, fits=[[178,75]] }, start, local) {
       if (token!==printToken) {image.close();return;}
       print=image;
       get("clear-print").hidden=false;
-      get("print-message").textContent="Back print · Visible only on this device";
+      get("print-message").textContent="Print · Visible only on this device";
     } catch {get("print-message").textContent="Select a PNG up to 2048 × 2048 and 4 MiB.";}
   };
   const model = get("model");
@@ -201,6 +233,7 @@ export function setup({ worlds, plans, bikes, fits=[[178,75]] }, start, local) {
   };
   model.onchange = selectBike;
   selectBike();
+  const build=garage(catalog,()=>print,selectBike);
 
   mode.add(new Option("Free ride", "free"));
   for (const [i, plan] of plans.entries()) {
@@ -343,6 +376,8 @@ export function setup({ worlds, plans, bikes, fits=[[178,75]] }, start, local) {
         weeklyMinutes=profile.weeklyMinutes;
         get("weight").value = profile.weight;
         if (profile.height && profile.weight) {
+          get("height").value=profile.height;
+          get("custom-body").checked=true;
           const build=(h,w)=>w/(h/100)**2;
           const score=([h,w])=>Math.hypot((profile.height-h)/10,(build(profile.height,profile.weight)-build(h,w))/4);
           fit.selectedIndex=fits.reduce((best,p,i)=>score(p)<score(fits[best]) ? i : best,0);
@@ -352,6 +387,7 @@ export function setup({ worlds, plans, bikes, fits=[[178,75]] }, start, local) {
         if (index >= 0) select(index);
       }
       mode.querySelectorAll('option[value^="saved-"]').forEach(option => option.remove());
+      build.companion(garage||{});
       imported = workouts;
       workouts.forEach((workout, i) => mode.add(new Option("Companion · " + workout.name, "saved-" + i)));
       status.textContent = (profile ? "Rider settings loaded. " : "") + workouts.length + " saved workouts in Ride mode.";
@@ -367,7 +403,7 @@ export function setup({ worlds, plans, bikes, fits=[[178,75]] }, start, local) {
     const route=record.world==="roam" ? district() : extra?.world.id===record.world ? extra : routes.get(record.world);
     if (i<0 && !route) {info.textContent="Reimport the matching GPX to resume.";return;}
     if (i>=0) select(i); else use(route);
-    start(i,{...record.config,extra:route},false,record);
+    if (form.reportValidity()) start(i,{...record.config,extra:route,shifting:profile()},false,record);
   };
   const shiftControls=new Map();
   function profile() {
@@ -393,18 +429,56 @@ export function setup({ worlds, plans, bikes, fits=[[178,75]] }, start, local) {
     for (const el of shiftControls.values()) el.value=el.defaultValue;
     previewShift();
   };
+  let trainerKey;
+  const trainers=preference("trainers")||[];
+  const refreshTrainers=()=>get("trainer-list").replaceChildren(...trainers.map(t=>new Option(t.name)));
+  refreshTrainers();
+  get("store-trainer").onclick=async()=>{
+    const name=get("trainer-name").value.trim();
+    if (!name || !form.reportValidity()) {get("trainer-name").focus();return;}
+    const previous=trainers.findIndex(t=>t.name===name);
+    if (previous>=0) trainers.splice(previous,1);
+    trainers.unshift({name,settings:profile(),key:trainerKey});
+    trainers.splice(20);
+    refreshTrainers();
+    if (await remember("trainers",trainers)) get("trainer-status").textContent="Saved locally · "+name;
+  };
+  get("use-trainer").onclick=()=>{
+    const entry=trainers[get("trainer-list").selectedIndex];
+    if (!entry) return;
+    try {
+      const settings=shiftProfile(entry.settings);
+      for (const [id,el] of shiftControls) el.value=settings[id];
+      get("trainer-name").value=entry.name;
+      get("trainer-status").textContent="Loaded for the next ride · "+entry.name;
+      previewShift();
+    } catch {get("trainer-status").textContent="Invalid trainer settings.";}
+  };
   previewShift();
   form.onsubmit = event => {
     event.preventDefault();
     const bikeKg=+get("bike-kg").value,cda=+get("cda").value,crr=+get("crr").value;
     const custom=mode.value==="custom" || mode.value.startsWith("local-") || mode.value.startsWith("saved-");
-    start(selected, {extra,custom,weeklyMinutes,fit:fit.selectedIndex,print,shifting:profile(),weather:!!extra?.coordinates && get('weather').checked,ghost:get("ghost").checked,paint:parseInt(get("paint").value.slice(1),16),traffic:get("traffic").checked,bikeKg,cda,crr,tuned:bikeKg!==9||cda!==.32||crr!==.004, model: model.selectedIndex, jersey: parseInt(get("jersey").value.slice(1),16), plan: chosen(), replay: mode.value === "replay",
+    start(selected, {extra,custom,weeklyMinutes,print,observe:get("observe-shifts").checked,shifting:profile(),weather:!!extra?.coordinates && get('weather').checked,ghost:get("ghost").checked,traffic:get("traffic").checked,bikeKg,cda,crr,tuned:bikeKg!==9||cda!==.32||crr!==.004, ...build(), plan: chosen(), replay: mode.value === "replay",
       weight: +get("weight").value, ftp: +get("ftp").value });
   };
   get("cancel").onclick = () => dialog.close();
   dialog.addEventListener("close", () => { generation++; get("sync").textContent = ""; });
   preview();
   const open=()=>{preview();dialog.showModal();};
+  // Bluetooth identifiers are scoped to the origin. A launcher may get a
+  // new identifier on restart, so always retain manual profile selection.
+  open.trainer=async device=>{
+    trainerKey=null;
+    if (!device?.id) return;
+    const digest=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(device.id));
+    trainerKey=Array.from(new Uint8Array(digest),n=>n.toString(16).padStart(2,"0")).join("");
+    const match=trainers.findIndex(t=>t.key===trainerKey);
+    if (match>=0) {
+      get("trainer-list").selectedIndex=match;
+      get("trainer-status").textContent="Matched "+trainers[match].name+" · Choose Load settings to apply.";
+    }
+  };
   open.friend=async(reply,valid)=>{
     const token=++generation;
     const scene=await streetScene(reply.roamLatitude,reply.roamLongitude,publicFile,reply.roamBearing);

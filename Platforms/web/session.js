@@ -18,12 +18,13 @@ export function targetFor(block, ftp, bias = 0) {
 
 // Keep the calm reference curve in sync with RoadLoad.step. Weather affects
 // virtual speed. The trainer control loop keeps its own limits.
-export function roadStep(v, watts, grade, dt, mass, draft = 0, cda = .32, crr = .004, air = null) {
+export function roadStep(v, watts, grade, dt, mass, draft = 0, cda = .32, crr = .004, air = null, build = {}) {
   const slope = grade / 100;
   const normal = mass * 9.80665 / Math.hypot(1, slope);
   const base = normal * (slope + crr + (air?.wet || 0)) + .091;
   if (!dt || (!v && !watts && base >= 0)) return [v, 0];
-  const inertia = mass + 1.8;
+  const inertia = mass + (build.inertia ?? 1.8);
+  watts *= build.efficiency ?? 1;
   const k = dt / (2 * inertia);
   const load = u => {
     if (!air) return base + u * (.0087 + .6125*cda*(1-draft)*u);
@@ -87,6 +88,7 @@ export class Ride {
     this.best = null;
     this.skipped = false;
     this.reports=0;
+    this.parkedCount=0;
     this.nextCar=sensor ? 120+Math.random()*120 : 8;
   }
   get block() { return this.plan?.blocks[this.index]; }
@@ -132,8 +134,27 @@ export class Ride {
     this.reports++;
     this.car.reported=true;
   }
+  get canAct() {
+    const p=this.parked;
+    return !!p && !p.armed && p.gap>=-1 && p.gap<=clamp(this.speed*1.8,9,35);
+  }
+  arm() {
+    if (this.canAct) this.parked.armed=true;
+  }
   advanceCar(dt,meters) {
     if (!this.options.traffic || this.world.roam || this.replay) return;
+    const p=this.parked;
+    if (p) {
+      p.gap-=meters;
+      if (p.impact!=null) p.impact+=dt;
+      else if (p.armed && p.gap<=(p.scooter ? .36 : 1.15)) p.impact=0;
+      if (p.gap < -18) this.parked=null;
+    } else if (meters>0) {
+      const gap=this.parkedCount ? 95+70*Math.random() : 70;
+      if (!this.world.track || this.distance+gap+3<this.scene.length) {
+        this.parked={gap,scooter:++this.parkedCount%2===1};
+      }
+    }
     if (meters>0) this.nextCar-=dt;
     if (!this.car && this.nextCar<=0 && (!this.world.track || this.distance+30<this.scene.length)) {
       this.car={age:0,gap:-12,lane:-2.8,lead:0};
@@ -162,6 +183,10 @@ export class Ride {
     if (this.world.roam) return others;
     if (this.replay) return [];
     if (this.options.traffic) {
+      if (this.parked) {
+        const {gap,scooter,impact}=this.parked;
+        others.push({gap,car:true,parked:true,lane:scooter ? .85 : 1.74,scooter,impact});
+      }
       // Stagger traffic on a repeating road and move out to pass.
       if (this.car) others.push({gap:this.car.gap,lane:this.car.lane,car:true});
       for (const [speed, spacing, start] of [[7,175,16],[9,210,47]]) {
@@ -171,8 +196,8 @@ export class Ride {
         others.push({gap, lane, color:speed===7?0xfcc149:0xef4384, distance:speed*this.time, turns:1.35*this.time});
       }
     }
-    for (const {gap,lane=0,car,ghost} of others) {
-      if (ghost || (this.world.track && this.distance+gap>this.scene.length)) continue;
+    for (const {gap,lane=0,car,ghost,parked} of others) {
+      if (ghost || parked || (this.world.track && this.distance+gap>this.scene.length)) continue;
       this.draft = Math.max(this.draft, wake(gap,lane,car));
     }
     return others;
@@ -252,7 +277,7 @@ export class Ride {
       const assisted=band || this.draft>0;
       const air=this.weather?.air(this.world.roam ? this.heading :
         Math.atan2(sample(this.scene.route,7,this.position,3),-sample(this.scene.route,7,this.position,5)));
-      if (assisted) this.soloSpeed=roadStep(this.soloSpeed,watts,this.grade,dt,this.weight+bikeKg,0,cda,crr,air)[0];
+      if (assisted) this.soloSpeed=roadStep(this.soloSpeed,watts,this.grade,dt,this.weight+bikeKg,0,cda,crr,air,this.options)[0];
       if (this.replay) {
         const t = Math.min((this.time + dt) * 10, this.scene.samples - 1);
         this.distance = Math.min(this.scene.length, sample(this.scene.trace, 4, t, 0));
@@ -265,7 +290,7 @@ export class Ride {
         this.speed = this.physics.speed(this.speed, watts, this.grade, dt);
         this.distance += this.physics.meters();
       } else {
-        const [speed, meters] = roadStep(this.speed, watts, this.grade, dt, this.weight + bikeKg,this.draft,cda,crr,air);
+        const [speed, meters] = roadStep(this.speed, watts, this.grade, dt, this.weight + bikeKg,this.draft,cda,crr,air,this.options);
         this.speed = this.brake ? Math.max(0,this.speed-dt*(air?.wet?3.8:5.5)) : speed;
         this.distance += this.world.roam ? this.roam(dt,this.brake ? this.speed*dt : meters) : meters;
       }

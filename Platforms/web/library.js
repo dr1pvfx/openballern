@@ -5,11 +5,13 @@ const get = id=>document.getElementById(id);
 const key = "openballern.rides.v1";
 const fields = ["time","started","distance","ascent","speed","turns","points","joules","peak","index","blockTime","bias",
   "best","gear","lapStart","laps","reports","lastSprint","skipped","id","saved","erg","setpoint","heading"];
-let awards=[], data = {}, saving = Promise.resolve();
+let goal, book, awards=[], data = {}, saving = Promise.resolve();
 const warning = () => { get("storage").textContent="Device storage unavailable. Export your ride before leaving."; };
 
 function write() {
-  const value = JSON.stringify(data);
+  if (!book) {warning();return Promise.resolve(false);}
+  book.riders[book.active].data=data;
+  const value = JSON.stringify(book);
   saving = saving.then(async () => {
     if (desktop) {
       const res = await request("/library",{method:"PUT",body:value});
@@ -28,6 +30,26 @@ function level(distance) {
   }
   return 100;
 }
+export function riderLevel() {return level(data.career?.distance||0);}
+export function preference(key) {return data[key];}
+export function remember(key,value) {
+  data[key]=value;
+  return write();
+}
+
+export function mission(ride) {
+  if (!goal) return;
+  let value=goal.value;
+  if (data.enabled && ride?.sensor && !ride.recorded) {
+    if (goal.id==="week.time") value+=ride.time/60;
+    if (goal.id.startsWith("hours.") || goal.id==="month.time") value+=ride.time/3600;
+    if (goal.id.startsWith("km.") || goal.id==="week.coast") value+=ride.distance/1000;
+    if (goal.id.startsWith("climb.") || goal.id==="month.climb") value+=ride.ascent;
+  }
+  const text=goal.name+" · "+(goal.earned?"Complete":Math.floor(value*10)/10+" / "+goal.target+" "+goal.unit);
+  if (get("mission").textContent!==text) get("mission").textContent=text;
+}
+
 function display() {
   const list = data.history || [];
   const {distance=0,ascent=0,seconds=0,count=0}=data.career || {};
@@ -37,13 +59,23 @@ function display() {
   get("career").textContent+=" · "+(c.xp||0)+" XP";
   get("records").textContent="Records · "+Math.round(c.peak||0)+" W · "+((c.longest||0)/1000).toFixed(2)+" km · "+
     Math.round(c.mostClimb||0)+" m up · "+clock(c.duration||0);
-  get("awards").replaceChildren(...awardsFor(awards,c).map(a=>{
+  const badges=awardsFor(awards,c);
+  const pin=badges.find(a=>a.id===data.pin && a.earned);
+  if (pin) get("career").textContent+=" · "+pin.name;
+  goal=badges.find(a=>a.id===data.goal);
+  get("mission").hidden=!goal;
+  mission();
+  get("awards").replaceChildren(...badges.map(a=>{
     const row=document.createElement("div"),name=document.createElement("strong"),detail=document.createElement("small");
     name.textContent=(a.earned?"✓ ":"")+a.name;
     const n=Math.floor(a.value*10)/10;
     detail.textContent=[a.period,n+" / "+a.target+" "+a.unit,a.xp ? a.xp+" XP" : ""].filter(Boolean).join(" · ");
     row.title=a.detail;
-    row.append(name,detail);
+    const action=document.createElement("button"),key=a.earned?"pin":"goal";
+    action.type="button";
+    action.textContent=data[key]===a.id ? "Remove" : a.earned ? "Pin" : "Track";
+    action.onclick=()=>{remember(key,data[key]===a.id ? null : a.id);display();};
+    row.append(name,detail,action);
     return row;
   }));
   get("history").replaceChildren(...list.map(row=>{
@@ -55,7 +87,7 @@ function display() {
   if (data.resume) get("recover").textContent="Resume "+data.resume.name+" · "+clock(data.resume.state.time);
   get("remember").checked=!!data.enabled;
 }
-export async function library(catalog) {
+export async function library(catalog,canSwitch) {
   awards=catalog.awards || [];
   try {
     if (desktop) {
@@ -63,8 +95,33 @@ export async function library(catalog) {
       if (!res.ok) throw Error();
       data=await res.json();
     } else data=JSON.parse(localStorage.getItem(key)||"{}");
+    book=data.version===2 ? data : {version:2,active:0,riders:[{name:"Rider 1",data}]};
+    data=book.riders[book.active].data;
+    const riders=get("riders");
+    for (const [i,rider] of book.riders.entries()) riders.add(new Option(rider.name,String(i)));
+    riders.selectedIndex=book.active;
+    async function change(index) {
+      if (!canSwitch()) {riders.selectedIndex=book.active;return;}
+      const old=book.active;
+      book.active=index;
+      const previous=data;
+      data=book.riders[index].data;
+      if (await write()) location.reload();
+      else {book.active=riders.selectedIndex=old;data=previous;}
+    }
+    riders.onchange=()=>change(riders.selectedIndex);
+    get("create-rider").onclick=async()=>{
+      const name=get("new-rider").value.trim();
+      if (!name || book.riders.some(r=>r.name===name) || book.riders.length>=12) {
+        get("storage").textContent="Choose a unique name. This library holds up to 12 riders.";
+        return;
+      }
+      book.riders.push({name,data:{}});
+      riders.add(new Option(name,String(book.riders.length-1)));
+      await write();
+    };
     display();
-  } catch { data={}; warning(); }
+  } catch { book=null;data={};warning(); }
   get("remember").onchange=async e=>{
     data.enabled=e.target.checked;
     if (!data.enabled) delete data.resume;
@@ -72,7 +129,7 @@ export async function library(catalog) {
     await write();
   };
   get("clear-library").onclick=async()=>{
-    if (!confirm("Clear all measured history, recovery data and custom workouts saved on this device?")) return;
+    if (!confirm("Clear records, looks, recovery, trainer settings and workouts for this local rider?")) return;
     data={};
     if (await write()) location.reload();
   };
@@ -96,9 +153,9 @@ export function checkpoint(ride,complete=false) {
   } else {
     if (ride.scene.terrain) return;
     const state=Object.fromEntries(fields.map(k=>[k,ride[k]]));
-    const {plan,weight,ftp,model,fit,jersey,paint,custom,weeklyMinutes,ghost,traffic,bikeKg,cda,crr,tuned}=ride.options;
+    const {plan,weight,ftp,model,fit,jersey,paint,custom,weeklyMinutes,ghost,traffic,bikeKg,cda,crr,tuned,inertia,efficiency,design,art}=ride.options;
     data.resume={world:ride.world.id,name:ride.world.name,state,
-      config:{plan,weight,ftp,model,fit,jersey,paint,custom,weeklyMinutes,ghost,traffic,bikeKg,cda,crr,tuned}, pose:ride.world.roam ? [...ride.scene.route.slice(0,7)] : null};
+      config:{plan,weight,ftp,model,fit,jersey,paint,custom,weeklyMinutes,ghost,traffic,bikeKg,cda,crr,tuned,inertia,efficiency,design,art}, pose:ride.world.roam ? [...ride.scene.route.slice(0,7)] : null};
   }
   display();
   write();

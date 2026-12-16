@@ -38,9 +38,11 @@
       </svg>
       <span id="split"></span>
       <span id="draft"></span>
+      <span id="mission" hidden></span>
       <span id="conditions"></span>
     </aside>
     <footer>
+      <button id="parked" hidden>Kick scooter</button>
       <button id="report" hidden>Report close pass</button>
       <div class="row" id="steering" hidden>
         <button id="left">← Left</button><button id="brake">Brake</button><button id="right">Right →</button>
@@ -48,6 +50,12 @@
       <div class="row" id="sensor-controls" hidden>
         <div id="signal"></div>
         <button id="control" hidden>Enable trainer</button>
+      </div>
+      <div id="trial" hidden>
+        <output id="trial-note"></output>
+        <select id="trial-rate" aria-label="Rate last shift" hidden>
+          <option value="">Rate shift</option><option>Too small</option><option>Good</option><option>Too large</option>
+        </select>
       </div>
       <div id="interval" hidden>
         <div><strong id="step"></strong><small id="next"></small></div>
@@ -95,9 +103,19 @@
       <a href="https://ballern.finn.wtf/signup" target="_blank" rel="noopener noreferrer">Create an account</a>
     </form>
   </dialog>
+  <dialog id="preview-bike" aria-label="Bike studio">
+    <div class="row"><strong>Drag to rotate</strong><button id="preview-close">Done</button></div>
+    <canvas id="spin" aria-label="Bike and rider preview"></canvas>
+    <div class="pair">
+      <label>Distance<input id="spin-distance" type="range" min="1" max="4" value="2.45" step=".05"></label>
+      <label>Cadence<input id="spin-rpm" type="range" min="0" max="140" value="72"></label>
+    </div>
+  </dialog>
   <dialog id="group" aria-labelledby="group-title">
     <div class="row"><h1 id="group-title">Ride together</h1><button id="close-group">Back</button></div>
     <div id="account"></div>
+    <output id="standings"></output>
+    <label id="share-design" class="check" hidden><input type="checkbox" id="share-colors"> Share my frame paint and component colors with nearby riders. Text, images and measurements stay private.</label>
     <button id="logout" hidden>Sign out</button>
     <form id="join" hidden>
       <label>Room code · blank for public<input id="code" maxlength="16" pattern="[A-Za-z0-9]{0,16}" autocomplete="off"></label>
@@ -105,7 +123,8 @@
       <label class="check"><input type="checkbox" id="presence"> Show this ride to friends</label>
       <label id="share-streets" class="check" hidden><input type="checkbox" id="location-share"> Share my virtual position with everyone using this room code, including while paused. A code is required. Showing this ride to friends also lets them join at my position.</label>
       <div class="note" id="share-track" hidden>Joining shares a route fingerprint. Riders with the same GPX can identify this route. No GPS coordinates are sent.</div>
-      <div class="note">Share your rider name, course position, speed, power and cadence with the room. Joining replaces any active ride on this account. Browser rides are unranked.</div>
+      <div class="note">Share your rider name, course position, speed, power and cadence with the room. Joining replaces any active ride on this account. Rides are unranked by default.</div>
+      <label id="rank-option" class="check" hidden><input type="checkbox" id="ranked"> Enter the measured class with live bike power and cadence. Results count toward account totals and public standings, including in private rooms.</label>
       <button class="primary">Join ride</button>
     </form>
     <details id="social" hidden>
@@ -168,6 +187,12 @@
           <button type="button" id="gpx-start" disabled>Use GPX start</button>
         </div>
         <button type="button" id="streets">Load streets</button>
+        <div class="pair">
+          <button type="button" id="download-area">Download area</button>
+          <button type="button" id="open-area">Open area</button>
+        </div>
+        <input hidden type="file" id="area-file" accept=".obarea">
+        <div class="note">Download up to nine map tiles around the virtual start. Open an area to ride within its coverage without requesting streets online. The file includes the start coordinates.</div>
         <output id="atlas-message"></output>
       </details>
       <label id="weather-choice" class="check" hidden><input type="checkbox" id="weather"> Live weather · Send approximate virtual coordinates to Open-Meteo during this ride</label>
@@ -177,7 +202,7 @@
         <label>FTP · W<input type="number" id="ftp" min="40" max="600" value="220" required></label>
         <label>Weight · kg<input type="number" id="weight" min="25" max="250" step="0.1" value="75" required></label>
       </div>
-      <details>
+      <details id="garage">
         <summary>Garage · <span id="bike-name"></span></summary>
         <div class="pair">
           <label>Club bike<select id="model"></select></label>
@@ -186,6 +211,42 @@
           <label>Jersey<input type="color" id="jersey" value="#ff5322"></label>
         </div>
         <div class="note">Rider fit changes the 3D model. Weight above sets the simulated mass.</div>
+        <div class="pair">
+          <button type="button" id="inspect">3D preview</button>
+          <label>Reward paint<select id="finishes"><option value="">Jersey swatches</option></select></label>
+        </div>
+        <label class="check"><input type="checkbox" id="custom-body"> Blend rider fits using measurements</label>
+        <div class="pair">
+          <label>Height · cm<input type="number" id="height" min="120" max="230" value="178" required></label>
+          <label>Body fat · optional %<input type="number" id="fat" min="1" max="75" step="any"></label>
+          <label>Wheels<select id="wheels"><option value="">Factory</option></select></label>
+          <label>Loadout<select id="gear-pack"><option value="">Factory</option></select></label>
+        </div>
+        <output id="build-info"></output>
+        <label class="check"><input type="checkbox" id="auto-load"> Use build physics in place of manual road settings</label>
+        <details><summary>Component colors</summary>
+          <div class="note">Select a color to override a part where fitted. Uncheck to restore the stock finish.</div>
+          <div id="palette" class="pair"></div>
+        </details>
+        <details><summary>Print layout</summary>
+          <div class="pair">
+            <label>Name<input id="print-name" maxlength="24"></label>
+            <label>Number<input id="print-number" maxlength="5"></label>
+            <label>Lettering<input type="color" id="ink" value="#ffffff"></label>
+            <label>PNG placement<select id="print-side"><option value="back">Back</option><option value="front">Chest</option><option value="both">Both</option></select></label>
+          </div>
+          <label>PNG size<input type="range" id="print-scale" min="10" max="100" value="100"></label>
+        </details>
+        <details><summary>Saved looks</summary>
+          <div class="note">Save your measurements, paint, parts and layout on this device. Choose the PNG again after reloading.</div>
+          <div class="pair">
+            <input id="look-name" placeholder="Look name" maxlength="32" aria-label="Look name">
+            <button type="button" id="save-look">Save look</button>
+          </div>
+          <select id="looks" aria-label="Saved looks"></select>
+          <div class="pair"><button type="button" id="apply-look">Equip</button><button type="button" id="delete-look">Delete look</button></div>
+        </details>
+        <div class="pair"><button type="button" id="undo-look">Undo</button><button type="button" id="redo-look">Redo</button></div>
         <input type="file" id="print-file" accept="image/png" hidden>
         <div class="pair">
           <button type="button" id="choose-print">Jersey print · PNG</button>
@@ -196,6 +257,12 @@
       <details>
         <summary>Road, traffic and drafting</summary>
         <label class="check"><input id="sound" type="checkbox"> Bike and wind sounds</label>
+        <div class="pair">
+          <label>Wind<input id="wind-volume" type="range" min="0" max="100" value="80"></label>
+          <label>Drivetrain<input id="bike-volume" type="range" min="0" max="100" value="80"></label>
+          <label>Weather<input id="rain-volume" type="range" min="0" max="100" value="80"></label>
+          <label>Traffic<input id="car-volume" type="range" min="0" max="100" value="80"></label>
+        </div>
         <label class="check"><input id="ghost" type="checkbox" checked> Race my fastest recorded lap</label>
         <label class="check"><input id="traffic" type="checkbox"> Traffic and pace riders</label>
         <div class="pair">
@@ -207,6 +274,12 @@
       </details>
       <details id="device">
         <summary>My rides and recovery</summary>
+        <label>Local rider<select id="riders"></select></label>
+        <div class="pair">
+          <input id="new-rider" maxlength="28" aria-label="New local rider" placeholder="Rider name">
+          <button type="button" id="create-rider">Add rider</button>
+        </div>
+        <div class="note">Switching reloads the app. Each rider has separate records, workouts and looks. Online sign-in stays the same.</div>
         <label class="check"><input type="checkbox" id="remember"> Save measured history and recovery on this device</label>
         <div class="note">Shared by everyone using this browser or desktop account. Includes power and heart rate during recovery. GPX coordinates stay in memory.</div>
         <div id="career" class="note"></div>
@@ -216,7 +289,7 @@
           <div id="awards"></div>
         </details>
         <div id="history"></div>
-        <button type="button" id="clear-library">Clear device library</button>
+        <button type="button" id="clear-library">Clear this rider’s library</button>
       </details>
       <div id="storage" role="alert"></div>
       <button type="button" id="recover" hidden>Resume</button>
@@ -244,6 +317,16 @@
       <details id="tuning" hidden>
         <summary>Trainer shifting</summary>
         <div class="note">Personalize resistance for this session. Changes take effect on a new ride after you enable trainer control. Gear 1 always unloads.</div>
+        <label class="check"><input type="checkbox" id="observe-shifts"> Measure my shifts during controlled free rides</label>
+        <div class="note">Ride steadily until ready, shift once and hold cadence. The timer measures the final trainer acknowledgement. Trials never change resistance.</div>
+        <div class="pair">
+          <input id="trainer-name" maxlength="32" aria-label="Trainer name" placeholder="Trainer name">
+          <button type="button" id="store-trainer">Save to device</button>
+          <select id="trainer-list" aria-label="Trainer profiles"></select>
+          <button type="button" id="use-trainer">Load settings</button>
+        </div>
+        <div id="trainer-status" aria-live="polite"></div>
+        <output id="trial-list"></output>
         <div class="pair" id="shift-curve"></div>
         <details><summary>Individual gear offsets</summary><div class="pair" id="gear-offsets"></div></details>
         <output id="shift-preview"></output>

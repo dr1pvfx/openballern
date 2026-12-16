@@ -32,7 +32,7 @@ func launchKey() string {
 
 var publicMap = regexp.MustCompile("^/v1/(atlas-classics(/[a-z0-9-]{1,60})?|(atlas-tiles|maps/game)/[0-9]{1,5}/[0-9]{1,5})$")
 var routePath = regexp.MustCompile("^/v1/companion/routes/[0-9a-f]{32}$")
-var riderProtocol = regexp.MustCompile("^openballern[.]demo[.][a-zA-Z0-9_-]{1,32}$")
+var riderProtocol = regexp.MustCompile("^openballern[.](demo|measured)[.][a-zA-Z0-9_-]{1,32}$")
 
 func connected(files http.Handler, host, key, storage string, testPort int) http.HandlerFunc {
 	origin := "https://ballern.finn.wtf"
@@ -64,7 +64,7 @@ func connected(files http.Handler, host, key, storage string, testPort int) http
 				h.Set("Sec-WebSocket-Protocol", protocol)
 				// Alpha 2 validates the account via X-Rider-ID. Newer servers
 				// also validate the matching WebSocket subprotocol.
-				h.Set("X-Rider-ID", strings.TrimPrefix(protocol, "openballern.demo."))
+				h.Set("X-Rider-ID", protocol[strings.LastIndexByte(protocol, '.')+1:])
 			} else if req.In.Method == "POST" {
 				h.Set("Content-Type", "application/json")
 			}
@@ -88,7 +88,7 @@ func connected(files http.Handler, host, key, storage string, testPort int) http
 				// protocol. Negotiate the browser-facing leg here.
 				offered := r.Request.Header.Get("Sec-WebSocket-Protocol")
 				selected := r.Header.Get("Sec-WebSocket-Protocol")
-				if !riderProtocol.MatchString(offered) || (selected != "" && selected != offered) {
+				if !riderProtocol.MatchString(offered) || (selected == "" && strings.HasPrefix(offered, "openballern.measured.")) || (selected != "" && selected != offered) {
 					return errors.New("unexpected ride protocol")
 				}
 				r.Header.Set("Sec-WebSocket-Protocol", offered)
@@ -123,8 +123,13 @@ func connected(files http.Handler, host, key, storage string, testPort int) http
 		proof := r.Header.Get("X-Launcher")
 		if p == "/v1/ride" {
 			protocol, part, ok := strings.Cut(r.Header.Get("Sec-WebSocket-Protocol"), ",")
-			if !ok || !riderProtocol.MatchString(protocol) || len(r.Header.Values("Sec-WebSocket-Protocol")) != 1 ||
-				!strings.EqualFold(r.Header.Get("Upgrade"), "websocket") || r.URL.Query().Get("demo") != "1" {
+			flag := "1"
+			if strings.HasPrefix(protocol, "openballern.measured.") {
+				flag = "0"
+			}
+			q, err := url.ParseQuery(r.URL.RawQuery)
+			if err != nil || len(q["demo"]) != 1 || !ok || !riderProtocol.MatchString(protocol) || len(r.Header.Values("Sec-WebSocket-Protocol")) != 1 ||
+				!strings.EqualFold(r.Header.Get("Upgrade"), "websocket") || q.Get("demo") != flag {
 				deny()
 				return
 			}

@@ -12,9 +12,10 @@ import (
 )
 
 const webRideProtocol = "openballern.demo."
+const measuredProtocol = "openballern.measured."
 
 // A browser cannot send Authorization on a WebSocket. Use its existing
-// HttpOnly session only for same-origin, unranked rides. The public rider ID
+// HttpOnly session only for same-origin rides. The public rider ID
 // pins the account shown in the join dialog even if another tab logs in.
 func (a *app) rideHandler() http.HandlerFunc {
 	authorized := a.auth(a.ride)
@@ -29,6 +30,9 @@ func (a *app) rideHandler() http.HandlerFunc {
 		}
 		protocol := r.Header.Get("Sec-WebSocket-Protocol")
 		id, ok := strings.CutPrefix(protocol, webRideProtocol)
+		if !ok {
+			id, ok = strings.CutPrefix(protocol, measuredProtocol)
+		}
 		if len(r.Header.Values("Origin")) != 1 || r.Header.Get("Origin") != scheme+r.Host ||
 			len(r.Header.Values("Sec-WebSocket-Protocol")) != 1 || !ok || id == "" ||
 			len(id) > 32 || strings.ContainsAny(id, ", ") {
@@ -89,11 +93,16 @@ func (a *app) ride(w http.ResponseWriter, r *http.Request, s session) {
 	}
 	var options *websocket.AcceptOptions
 	if webClient(r) {
-		if q.Get("demo") != "1" || (laps[world] == 0 && len(world) != 36) || s.Guest {
-			fail(w, http.StatusForbidden, "Browser sessions require a signed-in demo ride on a built-in world or complete route fingerprint.")
+		// Both the negotiated protocol and an explicit flag must agree.
+		// As with native clients, power source is self-reported.
+		protocol := r.Header.Get("Sec-WebSocket-Protocol")
+		demo := protocol == webRideProtocol+s.ID && q.Get("demo") == "1"
+		measured := protocol == measuredProtocol+s.ID && q.Get("demo") == "0" && laps[world] > 0
+		if (!demo && !measured) || (laps[world] == 0 && len(world) != 36) || s.Guest {
+			fail(w, http.StatusForbidden, "Browser sessions require a signed-in ride on a built-in world or complete route fingerprint.")
 			return
 		}
-		options = &websocket.AcceptOptions{Subprotocols: []string{webRideProtocol + s.ID}}
+		options = &websocket.AcceptOptions{Subprotocols: []string{protocol}}
 	}
 	c, err := websocket.Accept(w, r, options)
 	if err != nil {
