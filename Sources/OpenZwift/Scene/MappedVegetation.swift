@@ -47,7 +47,12 @@ private struct Tree {
         let conifer = needle ?? (evergreen || (land.material(p) == .woodland && rng.next() < 0.31))
         let h = height ?? (orchard ? rng.between(3.2,5.1) : rng.between(6.7,14.4))
         let width = radius ?? rng.between(0.21,0.33)*h*(conifer ? 0.74 : orchard ? 1.24 : 1)
-        let near = distanceSquared < 68*68, far = distanceSquared > 142*142
+        // Full crowns span the length of the upcoming route section.
+        // Narrow the bands to keep room for distant silhouettes.
+        let compact = !land.track.isRoaming
+        let nearRadius: Double = compact ? 35 : 68
+        let farRadius: Double = compact ? 95 : 142
+        let near = distanceSquared < nearRadius * nearRadius, far = distanceSquared > farRadius * farRadius
         let base = land.point(p)
         let first = m.vertices.count
         defer { m.recordTree(from: first, at: base, height: h, radius: width, fir: conifer) }
@@ -155,17 +160,18 @@ extension RealSceneryDetails {
     private func rows(_ shape: RealMapFeature, trees: inout [Tree], plants: inout [Plant]) {
         let hedge = shape.category == "hedge"
         let spacing = hedge ? 2.0 : 7.5, range = hedge ? 150.0 : 255.0
+        let search = range + land.focus.radius
         for line in shape.paths where line.count > 1 {
             var station = line.count == 2 ? min(spacing,length(line[1]-line[0]))*0.5 : spacing*0.5
             for i in 1..<line.count {
                 let delta = line[i]-line[i-1], span = length(delta)
                 guard span.isFinite, span > 0.01 else { continue }
                 let direction = delta/span
-                let along = dot(rider-line[i-1],direction)
-                let first = station+max(0,ceil((along-range-station)/spacing))*spacing
-                for t in stride(from:first,to:min(span,along+range),by:spacing) {
+                let along = dot(land.focus.middle-line[i-1],direction)
+                let first = station+max(0,ceil((along-search-station)/spacing))*spacing
+                for t in stride(from:first,to:min(span,along+search),by:spacing) {
                     let p = line[i-1]+direction*t
-                    guard length_squared(p-rider) < range*range else { continue }
+                    guard land.focus.squared(p) < range*range else { continue }
                     if hedge {
                         guard plants.count < 4096 else { return }
                         plants.append(Plant(point:p,cover:.scrub,hedgeDirection:direction))
@@ -184,20 +190,20 @@ extension RealSceneryDetails {
     /// different feature ordering must not move any tree or crop row.
     private func scatter(trees: inout [Tree], plants: inout [Plant]) {
         let step = RealSceneryTerrain.step
-        let cx = Int(floor(rider.x/step)), cy = Int(floor(rider.y/step))
-        for y in (cy-40)...(cy+40) {
-            for x in (cx-40)...(cx+40) {
+        let lo = land.focus.low / step, hi = land.focus.high / step
+        for y in (Int(floor(lo.y))-40)...(Int(floor(hi.y))+40) {
+            for x in (Int(floor(lo.x))-40)...(Int(floor(hi.x))+40) {
                 let cell = SceneryPoint(Double(x),Double(y))
                 let center = (cell+0.5)*step
                 let cover = land.material(center)
                 if cover == .orchard {
-                    if length_squared(center-rider) < 165*165 { trees.append(Tree(center,.orchard)) }
+                    if land.focus.squared(center) < 165*165 { trees.append(Tree(center,.orchard)) }
                     continue
                 }
                 var rng = LandscapeRandom(x*2521+y*8759)
                 let offset = SceneryPoint(Double(rng.between(0.1,0.9)),Double(rng.between(0.1,0.9)))
                 let p = (cell+offset)*step
-                let d = length_squared(rider-p)
+                let d = land.focus.squared(p)
                 guard d <= 255*255 else { continue }
                 let value = rng.next()
                 let material = land.material(p)
@@ -216,11 +222,11 @@ extension RealSceneryDetails {
             }
         }
         if land.hasVines {
-            let x = Int(floor(rider.x/2.5)), y = Int(floor(rider.y/3.5))
-            for j in (y-23)...(y+23) {
-                for i in (x-32)...(x+32) {
+            let lo = land.focus.low / SceneryPoint(2.5,3.5), hi = land.focus.high / SceneryPoint(2.5,3.5)
+            for j in (Int(floor(lo.y))-23)...(Int(floor(hi.y))+23) {
+                for i in (Int(floor(lo.x))-32)...(Int(floor(hi.x))+32) {
                     let p = SceneryPoint(Double(i)*2.5,Double(j)*3.5)
-                    guard length_squared(p-rider) < 78*78, land.material(p) == .vineyard else { continue }
+                    guard land.focus.squared(p) < 78*78, land.material(p) == .vineyard else { continue }
                     plants.append(Plant(point:p,cover:.vineyard))
                 }
             }
@@ -231,22 +237,22 @@ extension RealSceneryDetails {
         var trees = [Tree](), plants = [Plant]()
         for item in items where item.isMappedTree {
             if trees.count >= 8192 { break }
-            if length_squared(item.lo-rider) < 255*255 { trees.append(Tree(item.lo,.point,item.tags)) }
+            if land.focus.squared(item.lo) < 255*255 { trees.append(Tree(item.lo,.point,item.tags)) }
         }
         // A canopy center is less precise than a mapped trunk. Draw mapped
         // points first, then let the same spacing index suppress nearby rows
         // and random cover. Cull in tile space before projecting measurements.
         if !surveys.isEmpty {
-            let fix = land.track.map.unproject(rider,elevation:0)
+            let fix = land.track.map.unproject(land.focus.middle,elevation:0)
             let tile = RealTileID.position(fix,zoom:14)
-            let radius = 265 / RealTileID.width(at:fix.latitude,zoom:14)
+            let radius = (265 + land.focus.radius) / RealTileID.width(at:fix.latitude,zoom:14)
             for survey in surveys {
                 var center = tile-SceneryPoint(Double(survey.id.x),Double(survey.id.y))
                 center.x = center.x.remainder(dividingBy:16384)
                 for canopy in survey.trees where length_squared(canopy.position-center) < radius*radius {
                     if trees.count >= 8192 { break }
                     let p = survey.id.project(canopy.position,track:land.track)
-                    if length_squared(p-rider) < 255*255 { trees.append(Tree(p,canopy:canopy)) }
+                    if land.focus.squared(p) < 255*255 { trees.append(Tree(p,canopy:canopy)) }
                 }
             }
         }
@@ -255,27 +261,39 @@ extension RealSceneryDetails {
             if item.category == "hedge" || item.category == "tree_row" { rows(item,trees:&trees,plants:&plants) }
         }
         scatter(trees:&trees,plants:&plants)
-        func closer(_ a: SceneryPoint,_ b: SceneryPoint) -> Bool {
-            let x = length_squared(a-rider), y = length_squared(b-rider)
-            return x == y ? (a.x == b.x ? a.y < b.y : a.x < b.x) : x < y
+        // Measure once per candidate, outside the sort comparator.
+        func order(_ p: SceneryPoint) -> (Double, Double, Double) {
+            (land.focus.squared(p), p.x, p.y)
         }
         var index = TreeIndex()
-        trees.sort { $0.source == $1.source ? closer($0.p,$1.p) : $0.source.rawValue < $1.source.rawValue }
+        var orderedTrees = trees.map { (key: order($0.p), tree: $0) }
+        orderedTrees.sort { a,b in
+            // Keep the roadside populated before spending the vertex budget
+            // on a distant stand. Preserve survey priority within each band.
+            if !land.track.isRoaming {
+                let left = a.key.0 < 75*75
+                let right = b.key.0 < 75*75
+                if left != right { return left }
+            }
+            if a.tree.source != b.tree.source { return a.tree.source.rawValue < b.tree.source.rawValue }
+            return a.key < b.key
+        }
         // Leave room for one complete close tree or flowering shrub.
         let budget = m.vertices.count+95_000
-        for tree in trees {
+        for (key,tree) in orderedTrees {
             if m.vertices.count+300 > budget || Task.isCancelled { break }
             guard land.material(tree.p) != .pitch, clear(tree.p,1.15), index.insert(tree) else { continue }
-            tree.draw(on:land,distanceSquared:length_squared(tree.p-rider),into:&m)
+            tree.draw(on:land,distanceSquared:key.0,into:&m)
         }
 
-        plants.sort { a,b in
-            if (a.hedgeDirection == nil) != (b.hedgeDirection == nil) { return a.hedgeDirection != nil }
-            return closer(a.point,b.point)
+        var orderedPlants = plants.map { (key: order($0.point), plant: $0) }
+        orderedPlants.sort { a,b in
+            if (a.plant.hedgeDirection == nil) != (b.plant.hedgeDirection == nil) { return a.plant.hedgeDirection != nil }
+            return a.key < b.key
         }
         var hedgeCells = Set<SIMD2<Int>>()
         let undergrowth = m.vertices.count+24_000
-        for plant in plants {
+        for (_,plant) in orderedPlants {
             if m.vertices.count+192 > undergrowth || Task.isCancelled { break }
             guard land.material(plant.point) != .pitch, clear(plant.point,0.85) else { continue }
             if let side = plant.hedgeDirection {
