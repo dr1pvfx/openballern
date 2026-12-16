@@ -247,10 +247,10 @@ final class SavedLoginTests: XCTestCase {
     }
 
     func testLoopbackKeychainAndSignOut() async throws {
-        let env = ProcessInfo.processInfo.environment
-        guard env["OPENBALLERN_TEST_LOGIN_KEYCHAIN"] == "1", let address = env["OPENZWIFT_TEST_SERVER"],
+        // The multiplayer suite consumes the signup budget on its own server.
+        guard let address = ProcessInfo.processInfo.environment["OPENBALLERN_TEST_LOGIN_KEYCHAIN"],
               OnlineServer(address)?.url.host == "127.0.0.1" else {
-            throw XCTSkip("Requires a disposable loopback server and opt-in Keychain test.")
+            throw XCTSkip("Set OPENBALLERN_TEST_LOGIN_KEYCHAIN to a separate disposable loopback URL.")
         }
         let service = "local.openballern.login-test." + UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: service))
