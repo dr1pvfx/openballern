@@ -42,7 +42,10 @@ struct OfflineMapSheet: View {
             Label("Whole route", systemImage: "tree.fill")
                 .font(.system(size: 15, weight: .bold)).foregroundStyle(Paint.mint)
             Text("Save streets, terrain and buildings for the entire route. Once complete, you can ride without streaming maps. Weather is a separate choice.")
-            if !ready {
+            if ready, status?.basicAreas.isEmpty == false {
+                Text("Check Atlas for more detailed scenery. Only area IDs are requested. Your saved map stays available.")
+                    .foregroundStyle(Paint.dim)
+            } else if !ready {
                 Text("Atlas receives area IDs. Where Atlas has gaps, OpenFreeMap and Mapzen terrain on AWS receive area IDs too. Your GPX stays here.")
                     .foregroundStyle(Paint.dim)
             }
@@ -71,6 +74,9 @@ struct OfflineMapSheet: View {
                     }
                     Spacer()
                     if ready {
+                        if status?.basicAreas.isEmpty == false {
+                            Button("Check Atlas") { start(removal: false) }.buttonStyle(Press(small: true))
+                        }
                         Button("Preview in 3D") { preview(); dismiss() }.buttonStyle(Press(accent: true, small: true))
                     } else {
                         Button { start(removal: false) } label: {
@@ -103,6 +109,9 @@ struct OfflineMapSheet: View {
             do {
                 if removal {
                     try await store.remove(track, server: server)
+                } else if ready {
+                    let updated = try await store.upgrade(track, server: server)
+                    notice = updated == 0 ? "No new Atlas scenery available." : "Atlas scenery updated for both directions."
                 } else {
                     try await store.prepare(track, server: server) { update in
                         await MainActor.run { status = update }

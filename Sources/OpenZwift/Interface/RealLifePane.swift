@@ -305,7 +305,8 @@ struct RealLifePane: View {
             if inspecting {
                 MapOverview(track: course, refresh: refresh, previewWeather: game.weatherSettings.manual,
                             localServer: game.online.mapServer,
-                            liveServer: stream && !game.previewOnly ? game.online.mapServer : nil).id(course.id)
+                            liveServer: stream && !game.previewOnly ? game.online.mapServer : nil,
+                            source: game.scenery.previewSource).id(course.id)
             } else {
                 TrackMapView(track: course, distance: 0, overview: true)
             }

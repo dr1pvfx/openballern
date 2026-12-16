@@ -16,7 +16,7 @@ struct MapOverview: View {
         let refresh: Int
     }
 
-    @State private var source = RealScenerySource()
+    let source: RealScenerySource
     @State private var fraction = 0.0
     @State private var aerial = true
     @State private var revision = 0
@@ -40,8 +40,8 @@ struct MapOverview: View {
                                 .padding(8)
                         }
                         .overlay(alignment: .topLeading) {
-                            if snapshot.description.hasPrefix("Live Atlas") {
-                                Text("Live Atlas").font(.system(size: 11, weight: .semibold))
+                            if let label = snapshot.atlasLabel {
+                                Text(label).font(.system(size: 11, weight: .semibold))
                                     .padding(6).background(.black.opacity(0.7), in: Capsule()).padding(8)
                             }
                         }
@@ -76,14 +76,13 @@ struct MapOverview: View {
                 snapshot = scene
                 renderedDistance = distance
                 loading = false
-                guard let liveServer else { return }
                 do {
-                    if let scene {
-                        guard !scene.pendingAtlas.isEmpty else { return }
-                        repeat { try await Task.sleep(for:.seconds(30)) }
-                        while !(await source.hasNewAtlas(scene.pendingAtlas, server:liveServer))
+                    if scene == nil, liveServer != nil {
+                        try await Task.sleep(for: .seconds(45))
                     } else {
-                        try await Task.sleep(for:.seconds(45))
+                        let pending = liveServer == nil ? [] : scene?.pendingAtlas ?? []
+                        repeat { try await Task.sleep(for: .seconds(30)) }
+                        while !(await source.hasNewAtlas(pending, server: liveServer ?? localServer))
                     }
                 } catch { return }
             }

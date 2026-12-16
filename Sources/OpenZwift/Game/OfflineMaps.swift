@@ -6,6 +6,8 @@ struct OfflineMapStatus: Equatable, Sendable {
     var saved = 0
     var included = 0
     var bytes = 0
+    // A complete download can still consist of basic vectors + terrain.
+    fileprivate(set) var basicAreas = Set<RealTileID>()
 
     var complete: Bool { total > 0 && saved == total }
     var downloaded: Int { saved - included }
@@ -156,6 +158,7 @@ actor OfflineMaps {
                 // All street cells already include elevation.
                 status.total -= 1
             } else if let bytes = data(id) {
+                if id.z == 14 { status.basicAreas.insert(id) }
                 needsTerrain = true
                 status.saved += 1
                 status.bytes += bytes.count
@@ -185,6 +188,34 @@ actor OfflineMaps {
         }
     }
 
+    private func saveAtlas(_ id: RealTileID, server: OnlineServer, budget: inout Budget) async throws -> Int? {
+        let path = server.request("/v1/atlas-tiles/\(id.x)/\(id.y)").url!.absoluteString
+        guard let payload = try await fetch(path, cap: 2 << 20, budget: &budget, atlas: true),
+              let raw = MapLibrary.unpack(payload, limit: 8 << 20),
+              (try? AtlasTile.decode(raw, for: id)) != nil else { return nil }
+        try Task.checkCancellation()
+        try save(payload, to: atlasFile(id, server: server))
+        return payload.count
+    }
+
+    /// Explicitly refresh basic downloads without removing a working offline
+    /// map first. Opening a route or starting an offline workout never does this.
+    func upgrade(_ track: RealTrack, server: OnlineServer, library: MapLibrary = .shared) async throws -> Int {
+        guard !preparing else { throw OfflineMapError.busy }
+        preparing = true
+        defer { preparing = false }
+        let current = status(for: track, server: server)
+        try Task.checkCancellation()
+        var budget = limits
+        var count = 0
+        for id in current.basicAreas.sorted(by: { ($0.y, $0.x) < ($1.y, $1.x) }) {
+            try Task.checkCancellation()
+            if await library.atlas(id, style: .normal) != nil { continue }
+            if try await saveAtlas(id, server: server, budget: &budget) != nil { count += 1 }
+        }
+        return count
+    }
+
     /// No implicit continuation after a limit, failure, cancellation or restart.
     func prepare(_ track: RealTrack, server: OnlineServer? = nil, progress: @Sendable (OfflineMapStatus) async -> Void = { _ in }) async throws {
         guard !preparing else { throw OfflineMapError.busy }
@@ -204,14 +235,9 @@ actor OfflineMaps {
         if let server {
             for id in missing where id.z == 14 {
                 try Task.checkCancellation()
-                let path = server.request("/v1/atlas-tiles/\(id.x)/\(id.y)").url!.absoluteString
-                guard let payload = try await fetch(path, cap: 2 << 20, budget: &budget, atlas: true),
-                      let raw = MapLibrary.unpack(payload, limit: 8 << 20),
-                      (try? AtlasTile.decode(raw, for: id)) != nil else { continue }
-                try Task.checkCancellation()
-                try save(payload, to: atlasFile(id, server: server))
+                guard let size = try await saveAtlas(id, server: server, budget: &budget) else { continue }
                 status.saved += 1
-                status.bytes += payload.count
+                status.bytes += size
                 await progress(status)
             }
             try Task.checkCancellation()
@@ -240,6 +266,7 @@ actor OfflineMaps {
             } catch is RealTileError { continue }
             try Task.checkCancellation()
             try save(raw, to: file(id))
+            if id.z == 14 { status.basicAreas.insert(id) }
             status.saved += 1
             status.bytes += raw.count
             await progress(status)
