@@ -2,7 +2,7 @@ import CryptoKit
 import Foundation
 
 struct OfflineMapStatus: Equatable, Sendable {
-    let total: Int
+    var total: Int
     var saved = 0
     var included = 0
     var bytes = 0
@@ -60,7 +60,7 @@ actor OfflineMaps {
 
     // Bundled tiles already include their own height grid. A second GPX
     // through the same neighbourhood should need no extra download.
-    private static let included: Set<RealTileID> = {
+    static let included: Set<RealTileID> = {
         let root = RealResources.url("Maps", in: "RSVE")
         let files = (try? FileManager.default.contentsOfDirectory(atPath: root.path)) ?? []
         var result = Set<RealTileID>()
@@ -93,6 +93,20 @@ actor OfflineMaps {
         directory.appendingPathComponent("v1-\(id.z)-\(id.x)-\(id.y).tile")
     }
 
+    // Keep downloaded Atlas cells isolated from both other servers and the
+    // user's private Atlas. Their height grids replace separate terrain tiles.
+    private func atlasFile(_ id: RealTileID, server: OnlineServer) -> URL {
+        let key = SHA256.hash(data: Data(server.url.absoluteString.utf8)).prefix(16)
+            .map { String(format: "%02x", $0) }.joined()
+        return directory.appendingPathComponent("atlas-\(key)-\(id.x)-\(id.y).tile")
+    }
+
+    func atlas(_ id: RealTileID, server: OnlineServer) -> AtlasTile? {
+        guard id.z == 14, let data = read(atlasFile(id, server: server), cap: 2 << 20),
+              let raw = MapLibrary.unpack(data, limit: 8 << 20) else { return nil }
+        return try? AtlasTile.decode(raw, for: id)
+    }
+
     private func capacity(_ id: RealTileID) -> Int { id.z == 12 ? 1_000_000 : 6_000_000 }
 
     private var isDirectory: Bool {
@@ -110,10 +124,13 @@ actor OfflineMaps {
     }
 
     func data(_ id: RealTileID) -> Data? {
-        let url = file(id)
+        read(file(id), cap: capacity(id))
+    }
+
+    private func read(_ url: URL, cap: Int) -> Data? {
         guard isDirectory, let info = try? FileManager.default.attributesOfItem(atPath: url.path),
               info[.type] as? FileAttributeType == .typeRegular, let size = info[.size] as? Int,
-              (33...capacity(id)+32).contains(size), let handle = try? FileHandle(forReadingFrom: url) else {
+              (33...cap+32).contains(size), let handle = try? FileHandle(forReadingFrom: url) else {
             return nil
         }
         defer { try? handle.close() }
@@ -123,47 +140,59 @@ actor OfflineMaps {
         return payload
     }
 
-    private func inventory(_ ids: [RealTileID]) -> (OfflineMapStatus, [RealTileID]) {
+    private func inventory(_ ids: [RealTileID], server: OnlineServer?) -> (OfflineMapStatus, [RealTileID]) {
         var status = OfflineMapStatus(total: ids.count)
         var missing = [RealTileID]()
-        for id in ids {
+        var needsTerrain = false
+        for id in ids.reversed() {
             if Task.isCancelled { break }
             if Self.included.contains(id) {
                 status.included += 1
                 status.saved += 1
+            } else if id.z == 14, let server, let bytes = read(atlasFile(id, server: server), cap: 2 << 20) {
+                status.saved += 1
+                status.bytes += bytes.count
+            } else if id.z == 12 && !needsTerrain {
+                // All street cells already include elevation.
+                status.total -= 1
             } else if let bytes = data(id) {
+                needsTerrain = true
                 status.saved += 1
                 status.bytes += bytes.count
             } else {
+                needsTerrain = true
                 missing.append(id)
             }
         }
-        return (status, missing)
+        return (status, missing.reversed())
     }
 
-    func status(for track: RealTrack) -> OfflineMapStatus {
-        inventory(Self.plan(for: track)).0
+    func status(for track: RealTrack, server: OnlineServer? = nil) -> OfflineMapStatus {
+        inventory(Self.plan(for: track), server: server).0
     }
 
-    func remove(_ track: RealTrack) throws {
+    func remove(_ track: RealTrack, server: OnlineServer? = nil) throws {
         guard !preparing else { throw OfflineMapError.busy }
         guard isDirectory else { return }
         for id in Self.plan(for: track) {
-            let url = file(id)
-            let info = try? FileManager.default.attributesOfItem(atPath: url.path)
-            guard info?[.type] as? FileAttributeType == .typeRegular else { continue }
-            try FileManager.default.removeItem(at: url)
+            var files = [file(id)]
+            if id.z == 14, let server { files.append(atlasFile(id, server: server)) }
+            for url in files {
+                let info = try? FileManager.default.attributesOfItem(atPath: url.path)
+                guard info?[.type] as? FileAttributeType == .typeRegular else { continue }
+                try FileManager.default.removeItem(at: url)
+            }
         }
     }
 
     /// No implicit continuation after a limit, failure, cancellation or restart.
-    func prepare(_ track: RealTrack, progress: @Sendable (OfflineMapStatus) async -> Void = { _ in }) async throws {
+    func prepare(_ track: RealTrack, server: OnlineServer? = nil, progress: @Sendable (OfflineMapStatus) async -> Void = { _ in }) async throws {
         guard !preparing else { throw OfflineMapError.busy }
         preparing = true
         defer { preparing = false }
         try Task.checkCancellation()
-        let (initial, missing) = inventory(Self.plan(for: track))
-        var status = initial
+        let ids = Self.plan(for: track)
+        var (status, missing) = inventory(ids, server: server)
         try Task.checkCancellation()
         await progress(status)
         guard status.total > 0 else { throw OfflineMapError.unsupported }
@@ -172,6 +201,23 @@ actor OfflineMaps {
                                                 attributes: [.posixPermissions: 0o700])
         guard isDirectory else { throw OfflineMapError.storage }
         var budget = limits
+        if let server {
+            for id in missing where id.z == 14 {
+                try Task.checkCancellation()
+                let path = server.request("/v1/atlas-tiles/\(id.x)/\(id.y)").url!.absoluteString
+                guard let payload = try await fetch(path, cap: 2 << 20, budget: &budget, atlas: true),
+                      let raw = MapLibrary.unpack(payload, limit: 8 << 20),
+                      (try? AtlasTile.decode(raw, for: id)) != nil else { continue }
+                try Task.checkCancellation()
+                try save(payload, to: atlasFile(id, server: server))
+                status.saved += 1
+                status.bytes += payload.count
+                await progress(status)
+            }
+            try Task.checkCancellation()
+            (status, missing) = inventory(ids, server: server)
+            await progress(status)
+        }
         var planet: String?
         for id in missing {
             try Task.checkCancellation()
@@ -193,20 +239,23 @@ actor OfflineMaps {
                 }
             } catch is RealTileError { continue }
             try Task.checkCancellation()
-            let url = file(id)
-            let previous = try? FileManager.default.attributesOfItem(atPath: url.path)
-            guard isDirectory, previous == nil || previous?[.type] as? FileAttributeType == .typeRegular else {
-                throw OfflineMapError.storage
-            }
-            var stored = raw
-            stored.append(contentsOf: digest(raw, at: url))
-            try stored.write(to: url, options: .atomic)
+            try save(raw, to: file(id))
             status.saved += 1
             status.bytes += raw.count
             await progress(status)
         }
         try Task.checkCancellation()
         if !status.complete { throw OfflineMapError.incomplete }
+    }
+
+    private func save(_ raw: Data, to url: URL) throws {
+        let previous = try? FileManager.default.attributesOfItem(atPath: url.path)
+        guard isDirectory, previous == nil || previous?[.type] as? FileAttributeType == .typeRegular else {
+            throw OfflineMapError.storage
+        }
+        var stored = raw
+        stored.append(contentsOf: digest(raw, at: url))
+        try stored.write(to: url, options: .atomic)
     }
 
     private func vectorRoot(budget: inout Budget) async throws -> String {
@@ -228,7 +277,7 @@ actor OfflineMaps {
         return catalog + "/" + version
     }
 
-    private func fetch(_ path: String, cap: Int, budget: inout Budget) async throws -> Data? {
+    private func fetch(_ path: String, cap: Int, budget: inout Budget, atlas: Bool = false) async throws -> Data? {
         // Reserve headroom for the largest possible response before issuing
         // a request, even when the server omits Content-Length or uses gzip.
         guard budget.requests > 0, budget.bytes >= cap else { throw OfflineMapError.limit }
@@ -261,7 +310,12 @@ actor OfflineMaps {
             if http.expectedContentLength >= 0, http.value(forHTTPHeaderField: "Content-Encoding") == nil,
                http.expectedContentLength != data.count { throw OfflineMapError.unavailable }
             budget.bytes -= max(data.count, Int(http.expectedContentLength))
-            return http.statusCode == 200 && !data.isEmpty ? data : nil
+            guard http.statusCode == 200, !data.isEmpty else { return nil }
+            if atlas {
+                let digest = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+                guard digest == http.value(forHTTPHeaderField: "X-Atlas-SHA256") else { return nil }
+            }
+            return data
         } catch {
             try Task.checkCancellation()
             throw OfflineMapError.unavailable

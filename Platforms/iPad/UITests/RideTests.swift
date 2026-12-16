@@ -7,6 +7,10 @@ final class RideTests: XCTestCase {
         continueAfterFailure = false
         XCUIDevice.shared.orientation = .landscapeLeft
         app.launch()
+        if app.buttons["Continue offline"].waitForExistence(timeout: 10) {
+            tap("Continue offline")
+            if app.buttons["Skip guide"].waitForExistence(timeout: 3) { tap("Skip guide") }
+        }
     }
 
     private func tap(_ title: String) {
@@ -35,10 +39,26 @@ final class RideTests: XCTestCase {
         capture("Builder")
         tap("Riders")
         capture("Profile")
+        tap("More")
         tap("Coach")
         capture("Coach")
         tap("Multiplayer")
         capture("Online")
+    }
+
+    func testFirstRideGuide() {
+        tap("Worlds")
+        tap("Azure Coast")
+        tap("First ride")
+        XCTAssertTrue(app.buttons["Scan Bluetooth"].waitForExistence(timeout: 5))
+        tap("Try with simulated power")
+        tap("Suncrest Dunes")
+        tap("Review ride")
+        tap("Back")
+        tap("Review ride")
+        tap("Start demo")
+        tap("Finish ride")
+        XCTAssertTrue(app.buttons["New ride"].waitForExistence(timeout: 10))
     }
 
     func testDemoRide() {

@@ -3,6 +3,7 @@ import SwiftUI
 struct DevicesPane: View {
     @ObservedObject var game: Game
     @ObservedObject var devices: BikeDevices
+    var guided = false
     private enum DeviceSheet: Identifiable {
         case hardwareSupport
         case calibration(ShiftingCalibration)
@@ -19,25 +20,37 @@ struct DevicesPane: View {
     var body: some View {
         VStack(spacing: 12) {
             HStack {
-                Text("Bluetooth devices").font(.system(size: 20, weight: .bold))
+                Text(guided ? "Pair your trainer" : "Bluetooth devices").font(.system(size: 20, weight: .bold))
                 Spacer()
                 if devices.scanning { ProgressView().controlSize(.small) }
                 Button(devices.scanning ? "Stop scan" : "Scan Bluetooth") {
                     devices.scanning ? devices.stopScan() : devices.scan()
-                }.buttonStyle(Press(accent: true, small: true))
+                }.buttonStyle(Press(accent: !guided || !devices.canControl, small: true))
+                    .help("Look for nearby trainers, heart rate monitors and shifters.")
             }
             HStack(spacing: 9) {
                 card("Trainer", devices.trainerName, "bicycle", metric(devices.watts, " W") + "   " + metric(devices.cadence, " rpm"))
-                card("Heart rate", devices.heartName, "heart.fill", metric(devices.heartRate, " bpm"))
-                card("Shifter", devices.clickName, "plus.forwardslash.minus", game.clickStatus)
+                card(guided ? "Heart rate · optional" : "Heart rate", devices.heartName, "heart.fill", metric(devices.heartRate, " bpm"))
+                card(guided ? "Shifter · optional" : "Shifter", devices.clickName, "plus.forwardslash.minus", game.clickStatus)
             }
             HStack {
                 Text(devices.status).font(.system(size: 13, weight: .medium)).lineLimit(1)
                 Spacer()
-                Text(devices.canControl && !devices.controlling ? "FTMS ready" : devices.controlStatus)
-                    .foregroundStyle(Paint.mint).lineLimit(1)
+                if devices.trainerName != nil {
+                    Text(devices.canControl && !devices.controlling ? "Trainer ready" : devices.controlStatus)
+                        .foregroundStyle(Paint.mint).lineLimit(1)
+                        .help("The trainer must support Bluetooth FTMS control to start a ride.")
+                }
             }
-            if devices.found.isEmpty {
+            if guided && devices.found.isEmpty {
+                VStack(spacing: 9) {
+                    Image(systemName: "antenna.radiowaves.left.and.right")
+                        .font(.system(size: 30, weight: .semibold)).foregroundStyle(Paint.mint)
+                    Text("Pedal to wake your trainer.").font(.headline)
+                    Text("Close other trainer apps, then choose Scan Bluetooth and connect your trainer.")
+                        .foregroundStyle(Paint.dim)
+                }.frame(maxWidth: .infinity, maxHeight: .infinity).tile()
+            } else if devices.found.isEmpty {
                 VStack(spacing: 8) {
                     Image(systemName: "antenna.radiowaves.left.and.right")
                         .font(.system(size: 32, weight: .semibold)).foregroundStyle(Paint.mint)
@@ -68,23 +81,25 @@ struct DevicesPane: View {
                     }
                 }
             }
-            HStack(spacing: 12) {
-                Text("Pairing reads sensors only. Close other trainer apps before riding or testing.")
-                    .foregroundStyle(Paint.dim).font(.system(size: 13))
-                Spacer()
-                Button("Hardware Support") {
-                    devices.stopScan()
-                    sheet = .hardwareSupport
-                }.buttonStyle(Press(small: true))
-                    .disabled(!game.preview)
-                    .help("Finish your ride before running hardware diagnostics.")
-                Button("Fine-tune shifting") {
-                    if let id = devices.trainerID {
-                        sheet = .calibration(ShiftingCalibration(devices: devices, device: id, ftp: game.library.rider.ftp))
-                    }
-                }.buttonStyle(Press(small: true))
-                    .disabled(devices.trainerID == nil || !game.preview)
-                    .help("Pair a trainer and finish any active ride to calibrate virtual shifting.")
+            if !guided {
+                HStack(spacing: 12) {
+                    Text("Pairing reads sensors only. Close other trainer apps before riding or testing.")
+                        .foregroundStyle(Paint.dim).font(.system(size: 13))
+                    Spacer()
+                    Button("Hardware Support") {
+                        devices.stopScan()
+                        sheet = .hardwareSupport
+                    }.buttonStyle(Press(small: true))
+                        .disabled(!game.preview)
+                        .help("Finish your ride before running hardware diagnostics.")
+                    Button("Fine-tune shifting") {
+                        if let id = devices.trainerID {
+                            sheet = .calibration(ShiftingCalibration(devices: devices, device: id, ftp: game.library.rider.ftp))
+                        }
+                    }.buttonStyle(Press(small: true))
+                        .disabled(devices.trainerID == nil || !game.preview)
+                        .help("Pair a trainer and finish any active ride to calibrate virtual shifting.")
+                }
             }
         }.font(.system(size: 14))
             .rideSheet(item: $sheet) { sheet in

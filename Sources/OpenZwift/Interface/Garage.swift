@@ -112,6 +112,7 @@ struct Garage: View {
             Spacer(minLength:0)
             Button { showLooks.toggle() } label: { Label("Looks",systemImage:"square.stack.3d.up") }
                 .buttonStyle(Press(small:true))
+                .help("Save a combination of colours and parts or load a saved look.")
                 .popover(isPresented:$showLooks) { LookShelf(game:game,draft:$editor.draft) }
             IconButton(icon:"xmark",label:"Close Garage",size:36) { game.close() }
         }

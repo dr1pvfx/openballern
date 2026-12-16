@@ -20,10 +20,10 @@ A native macOS indoor cycling game built with Swift, MetalKit, SwiftUI and CoreB
 
 ## First ride
 
-1. Unzip the download, move **openballern.app** to Applications and open it. At launch, choose **Sign in** or **Sign up** to ride online, or **Continue offline** to go straight to **Ride setup** without an account. You can sign in later from **Multiplayer**. Scanning starts when you choose **Scan Bluetooth**.
+1. Unzip the download, move **openballern.app** to Applications and open it. Sign in, sign up or choose **Continue offline**. For a new local rider, the first ride guide walks through pairing, picking a loop and starting. Choose **Skip guide** for full setup. You can reopen **First ride** from a built-in free ride. The **?** button explains the current menu.
 2. Open **Riders** to set height, weight and FTP. The defaults are 178 cm, 75 kg and 220 W. Set your own before choosing an FTP-based workout.
 3. Close any other app controlling the trainer. Open **Devices → Scan Bluetooth**. Allow Bluetooth, wake the equipment and connect each device. Pair the KICKR CORE for power, cadence and resistance, the heart monitor for pulse and Click for shifting. The Cog is mechanical.
-4. Return to **Ride setup** and choose **Free ride**, **ERG workout**, **Ramp test** or **20 min test**. Starting a Bluetooth ride requests control automatically. The app requires an FTMS control point, live power and fresh cadence. It pauses if power drops out.
+4. Return to **Ride setup** and choose **Free ride**, **ERG workout** or either test under **FTP tests**. Open **Ride options** for gear range, traffic and desktop controls. Starting a Bluetooth ride requests control automatically. The app requires an FTMS control point, live power and fresh cadence. It pauses if power drops out.
 5. The trainer must acknowledge the lowest requested load. Several fresh readings at or above 45 rpm are needed before starting or resuming. Low or missing cadence returns the game to an easy start. Free shifting restarts in gear 1. If resistance feels excessive, **stop pedaling**. Use **Esc** or **End & release**. The summary reports whether the trainer acknowledged reset. A Bluetooth acknowledgment cannot verify mechanical resistance.
 
 **Current validation limit**. Physical checks established power, cadence, heart rate, Click presses, ERG responses and simulation responses. Early testing exposed excessive resistance. The subsequent gear 1, restart, low-cadence and release changes have been tested with simulated inputs only. The new resistance feel still needs verification on the bike. See [Wahoo’s CORE firmware notes](https://support.wahoofitness.com/hc/en-us/articles/360000217839-KICKR-CORE-Firmware-Release-Notes) for device-specific issues.
@@ -45,7 +45,7 @@ You can set up your rider in the browser before installing the game. Use a match
 
 Click **Speed** in the riding HUD to see a [live power breakdown](Preview/Speed-Breakdown.png). It shows wheel power, air drag, tyre and bearing losses, slope and the watts left for acceleration. A strong tailwind or descent can contribute power. **Stay together** displays group speed with your separate solo speed in the breakdown.
 
-Open the **Speed** tab beside **Ride setup**. Choose **Position & road** to set your posture, surface and Bluetooth power source. The preview shows total system weight, drag area (CdA) and rolling resistance (Crr). Move the power slider to compare steady speeds at four gradients and see how wheel power splits between air drag and rolling losses on the flat. The slider only affects the preview. Choose **Save settings** to apply your changes to the next ride.
+Open **More → Speed model** in Ride setup. Choose **Position & road** to set your posture, surface and Bluetooth power source. The preview shows total system weight, drag area (CdA) and rolling resistance (Crr). Move the power slider to compare steady speeds at four gradients and see how wheel power splits between air drag and rolling losses on the flat. The slider only affects the preview. Choose **Save settings** to apply your changes to the next ride.
 
 **Calibration** accepts optional measurements. In **Garage → Bike** and **Garage → Rider**, the same numbers update as you change parts or measurements. The info button explains each value. Gold labels identify manual overrides or a bike’s minimum drag or rolling resistance.
 
@@ -67,8 +67,8 @@ Speed follows the [road cycling power balance](https://collections.lib.utah.edu/
 
 ## Real Life · Free roam
 
-1. Open **Ride setup → Real Life → Free roam**. Choose Hamburg, Berlin or Amsterdam, enter coordinates, or select a GPX first and use **Use GPX start**. That option takes only its first point and heading. To follow the full course automatically, stay on **GPX route**.
-2. Set the preferred heading. Turn on **Allow live scenery and weather**, then choose **Use free roam**. This sends nearby map and terrain tile requests and approximate virtual coordinates for weather. The app places you on the nearest mapped street within 260 m. Choose a different start if there is no street nearby.
+1. Open **Ride setup → Real Life → Free roam**. Choose Hamburg, Berlin or Amsterdam, enter coordinates, or select a GPX first and use **Use GPX start**. That option takes only its first point and heading. To follow the full course automatically, stay on **Route**.
+2. Set the preferred heading. Enable **Allow online maps** so the app can load nearby streets as you steer. Pick **Off**, **Live** or **Manual** weather and choose **Use free roam**.
 3. Pair your trainer and start with your usual gears or ERG target. Press **V** to see nearby streets, your recent trail or friends on the world map. **F** ends the ride. Free roam has no finish line.
 
 | Input | Steer | Brake |
@@ -88,16 +88,14 @@ The rider gently follows the street direction when you release steering near the
 
 [Watch a Hamburg ride](Preview/Hamburg.mp4) · [Import screen](Preview/Real-Routes.png) · [Nearby roads](Preview/Real-Map.png) · [Friends map](Preview/World-Friends.png)
 
-1. Open **Ride setup → Real Life**. **Live scenery & weather** starts off each session and resets on profile change.
-2. Open **Premade** for five [RSVE courses](Resources/RSVE/Tracks/README.md) and Hamburg’s [Außenalster loop](Resources/Hamburg.gpx). Both **Game look** and **Realistic** are ready offline. Or choose **Import GPX** or **Strava rides** and find your own courses in **Saved**. Choose **3D** to preview the road or landscape.
+1. Open **Ride setup → Real Life → Route**. Choose a **Premade** course for offline riding or use **Import GPX**, **Strava rides** or **Atlas routes** to add a course to **Saved**.
+2. Check the [map and weather options](MapStudio.md). Missing areas stream by default when you choose **3D** or **Use route**. Select **Preload route → Download map** to save the entire course. When complete, streaming turns off for that route. **Off** gives calm, dry roads. **Live** checks current conditions. **Manual** lets you set wind direction, speed, rain and time of day.
 3. Choose **Reverse** to start at the other end or **Reverse loop** to ride a loop in the opposite direction. On the Mac you can also choose **Reverse** beside a route in **Companion**.
 4. Point-to-point routes default to **Turn around**. The map marks the far gate in gold. The preview includes both legs and the U-turn. Your rider slows at the checkered gate, turns and finishes back at the start in one activity. Switch off **Turn around** for a one-way ride. Loops finish after one circuit.
 5. Click **Use route**, then start riding with your paired trainer. The rider follows the GPX line automatically. Free shifting responds to the route and weather. ERG preserves the specified power target. A workout can end the ride early. The built-in worlds retain their repeating laps and green jersey sprints.
 6. Click the minimap or press **V** while riding. Switch between nearby streets, the full route and the world. The arrow shows travel direction on a north-up map. The weather panel shows source wind speed, compass origin, a downwind arrow and the current headwind or tailwind component.
 
-**[Download map](MapStudio.md)** saves low-poly scenery for an imported GPX. It works without an account or AI assistant. The game places roads, buildings, water and vegetation from open map data. Premade courses also include [mapped trees, hedges and street furniture](Resources/Vegetation/README.md). Scenery quality depends on local coverage. The original course controls the climb and gradient.
-
-**[AI generate map look](MapStudio.md#generate-with-your-own-assistant)** is optional. Give your local assistant a prompt and map builder, then import areas with custom details or aerial imagery. **Auto** reuses local maps across routes and checks for approved community maps when live data is enabled.
+Premade courses include [mapped trees, hedges and street furniture](Resources/Vegetation/README.md). Atlas supplies additional areas automatically. If scenery is missing, the GPX road still follows the course and its elevation profile.
 
 ![Real Life in Hamburg with public data](Preview/Real-Ride.png)
 
@@ -110,11 +108,10 @@ For invite-only GPX rides see [Friends and group rides](#friends-and-group-rides
 ### What stays local
 
 * Imports remain on this Mac in `~/Library/Application Support/OpenZwift/Tracks`. All local profiles can use them. Removing a route deletes the reusable track. Previous ride summaries and FIT files, including any maps of ridden sections, remain on the Mac. Importing a GPX does not send the file to the game server. You can separately save it to your private companion library.
-* **Download map** sends tile numbers that reveal the course area to OpenFreeMap and Mapzen terrain on AWS. This is a separate choice from live data. **Remove download** clears those tiles for all routes and profiles on this Mac.
+* **Stream missing areas** and **Preload route** request area numbers from the game server and, for gaps, OpenFreeMap and Mapzen terrain on AWS. These requests can reveal the general area. A completed preload works without map requests. **Manage download → Remove download** clears shared downloaded tiles for that area.
 * **Real Life exports** include location by default. Review the [Strava and Garmin options](#strava-and-garmin) before sharing a route that starts or finishes near home. These exports are separate from live position sharing.
-* **Live scenery & weather** requests surrounding map and elevation tiles, plus weather at virtual coordinates rounded to 0.01°. When GPX heights are missing, online import can send sampled route coordinates to the elevation provider. Offline imports interpolate available elevations or use a flat fallback. Reimport with live data enabled to fill missing heights. Online requests may reveal the general area of your route.
-* Live scenery also requests approved maps from the game server by area number, without account credentials. Generating a prompt includes area numbers that can reveal where you ride. **Share for review** sends only the selected map tiles and their credits using your signed-in account. [Review and publication](Server/Maps.md) require operator approval.
-* **Ride online** sends a route fingerprint and progress. Anyone riding with the same GPX can infer your position from progress. Sharing on the friends map also sends your virtual latitude and longitude, kept only in the live room. See [the multiplayer protocol](Multiplayer.md). For a local GPX ride, leave live data and multiplayer off.
+* **Live** weather sends virtual coordinates rounded to 0.01° to Open-Meteo. This is separate from map downloads. **Off** and **Manual** make no weather requests. File import interpolates gaps in GPX elevation or uses a flat fallback.
+* **Ride online** sends a route fingerprint and progress. Anyone riding with the same GPX can infer your position from progress. Sharing on the friends map also sends your virtual latitude and longitude, kept only in the live room. See [the multiplayer protocol](Multiplayer.md). For a local GPX ride, disable streaming and multiplayer and choose Off or Manual weather.
 
 ### Simulation and limits
 
@@ -124,7 +121,7 @@ GPX files can contain tracks or routes in UTF-8 XML, up to 32 MiB and 250,000 fi
 
 Metal builds the scene around the rider as you move. Terrain blends into the GPX road. OpenStreetMap provides mapped roads, building footprints, land cover and waterways. Building heights can be defaults where surveys are incomplete. Windows, trees, lighting and lane markings are stylized. The route has a standard road width even on paths. GPS conflicts, tunnels, bridges, intersections and tightly folded tracks can differ from the street. Detail is bounded in dense areas. Missing tiles leave a partial scene or the plain rideable GPX road.
 
-Current model weather refreshes every 15 minutes or after moving 5 km, at most once per minute in normal operation. Forecast failures retry with a delay. Samples over an hour old are dropped. Wind is projected onto the current road direction. Crosswind changes apparent airspeed, temperature and surface pressure affect air density, and rain or snow increase rolling resistance. Cloud cover, day and night, rain and snow change the view. For speed, the 10 m wind estimate is scaled by 0.75 to approximate [wind at rider height on open ground](https://www.fao.org/4/X0490E/x0490e07.htm). Buildings and trees do not shelter the rider. The weather panel shows forecast wind. Click Speed for rider-height components. The trainer uses its separate 10 m weather mapping. Weather adds at most 2.5 percentage points in either direction to the simulated slope before existing trainer limits and ramps. Gear 1 retains minimum load. The wind response has been tested with simulated power only.
+Live weather refreshes every 15 minutes or after moving 5 km, at most once per minute in normal operation. Forecast failures retry with a delay. Samples over an hour old are dropped. Wind is projected onto the current road direction. Crosswind changes apparent airspeed, temperature and surface pressure affect air density, and rain or snow increase rolling resistance. Cloud cover, day and night, rain and snow change the view. For speed, the 10 m wind estimate is scaled by 0.75 to approximate [wind at rider height on open ground](https://www.fao.org/4/X0490E/x0490e07.htm). Buildings and trees do not shelter the rider. The weather panel shows forecast wind. Click Speed for rider-height components. The trainer uses its separate 10 m weather mapping. Weather adds at most 2.5 percentage points in either direction to the simulated slope before existing trainer limits and ramps. Gear 1 retains minimum load. The wind response has been tested with simulated power only.
 
 ### Data and attribution
 
@@ -269,7 +266,7 @@ Use **Ride setup → Sound** or the speaker on the HUD to adjust [bike volume an
 
 ## Traffic
 
-Turn on **Traffic** in [Ride setup](Preview/Ride-setup.png) or press **T** while riding. The switch is off by default. Each rider keeps their own setting and can mute the horn with the speaker button. In a development build, enable Traffic and click **Start demo** to try it without a trainer. The first demo car starts its pass around eight seconds into the ride.
+Turn on **Traffic** under **Ride options** in [Ride setup](Preview/Ride-setup.png) or press **T** while riding. The switch is off by default. Each rider keeps their own setting and can mute the horn with the speaker button. In a development build, enable Traffic and click **Start demo** to try it without a trainer. The first demo car starts its pass around eight seconds into the ride.
 
 Every 2–4 minutes of pedaling, a car honks, overtakes and cuts in. Passing and parked cars each cycle through hatchbacks, wagons, SUVs, sports coupes, taxis and panel vans in a shuffled order. Click **Anzeigen** or press **A** within 12 seconds of the cut-in. Each car can earn **5 XP** once. The finish screen includes this bonus in Ride XP on saved Bluetooth rides. Demo XP is for practice only.
 
@@ -285,7 +282,7 @@ Traffic is local, even on group rides. Reports go to the fictional OZ Polizei in
 
 ## Watching a movie or using other apps
 
-Press **O** on a ride, click the overlapping rectangles on the controls bar, or enable **Desktop HUD** in Ride setup before pressing Start. Switching mid-ride preserves the active ride, workout, recording and trainer connection. The 3D window goes away and rendering stops. The stats occupy a transparent, click-through panel over the selected display. It uses no screen recording or keyboard monitoring. The center stays open and the default top placement leaves room for subtitles.
+Press **O** on a ride, click the overlapping rectangles on the controls bar, or enable **Ride options → Start over my desktop** in Ride setup before pressing Start. Switching mid-ride preserves the active ride, workout, recording and trainer connection. The 3D window goes away and rendering stops. The stats occupy a transparent, click-through panel over the selected display. It uses no screen recording or keyboard monitoring. The center stays open and the default top placement leaves room for subtitles.
 
 The **bicycle in the macOS menu bar** opens the [HUD controls](Preview/Desktop-Controls.png). Move the pointer to the top edge if the menu bar is hidden. You can change layouts and individual elements while riding, pause or resume, finish a ride, or return to the game. Selecting openballern in the Dock also brings back the main window. An automatic finish leaves a short result on the overlay until you return.
 
@@ -363,7 +360,7 @@ Career progress is calculated from eligible saved activities. Duplicate activity
 
 ### Personal lap ghost
 
-Save a full unassisted lap in a Bluetooth free ride on the selected world to unlock **Ride setup → Free ride → Lap ghost**. The switch starts off. Enable it to replay your fastest recorded free-ride lap alongside you. The translucent cyclist appears when nearby. The HUD shows the time gap at your current position. Each new lap restarts the comparison. The app stores a compact track of distance, time and cadence locally. This replay never sends trainer commands or changes your power targets.
+Save a full unassisted lap in a Bluetooth free ride on the selected world to unlock **Ride setup → Free ride → Race my best lap**. The switch starts off. Enable it to replay your fastest recorded free-ride lap alongside you. The translucent cyclist appears when nearby. The HUD shows the time gap at your current position. Each new lap restarts the comparison. The app stores a compact track of distance, time and cadence locally. This replay never sends trainer commands or changes your power targets.
 
 ![Riding with a personal lap ghost using synthetic measurements](Preview/Ghost.png)
 
@@ -375,7 +372,7 @@ Click the **W FTP** pencil at the top of Ride setup. Enter 40–600 W to preview
 
 ### Test your FTP
 
-Choose **Ride setup → Ramp test**. Both versions use fixed ERG steps, so you can test without knowing your FTP. Pick **Lite** for smaller steps. Use a looping world if a short GPX route might end before your test does.
+Choose **Ride setup → FTP tests → Ramp test**. Both versions use fixed ERG steps, so you can test without knowing your FTP. Pick **Lite** for smaller steps. Use a looping world if a short GPX route might end before your test does.
 
 | Protocol | Five-minute warm-up | First measured minute | Increase each minute |
 | --- | ---: | ---: | ---: |
@@ -414,7 +411,7 @@ Recorded rides are saved under `~/Library/Application Support/OpenZwift` as a lo
 
 ### Connect once and auto-upload
 
-1. On Mac, open **Ride setup → History → Connected apps** before your first ride. Sign in with an openballern account. Choose **Connect Strava** and sign in to the same account on the website. Select **Connect** beside Strava and approve upload access. Allow activity access too if you want to re-ride outdoor routes.
+1. On Mac, open **Ride setup → More → History → Connected apps** before your first ride. Sign in with an openballern account. Choose **Connect Strava** and sign in to the same account on the website. Select **Connect** beside Strava and approve upload access. Allow activity access too if you want to re-ride outdoor routes.
 2. Return to the app and check the athlete number. Choose **Refresh** if needed. Enable **Auto-upload to Strava** here or under **Training apps** on the [Connections page](https://ballern.finn.wtf/connections). The website setting follows the linked account until you turn it off or disconnect.
 3. Stay signed in while you ride. **Ride online** can be off. When a new Bluetooth ride finishes, the app saves locally first and sends a map-free trainer FIT through the server. It includes time, speed, distance, power, cadence and recorded heart rate. The server requests **Only Me**. Check the finished activity on Strava for its final visibility. The separate Companion backup switch is optional.
 4. Check the ride summary for status. For a pending upload use **History → Share → Connected apps → Check status**. If the connection dropped, check Strava before manually retrying. The app never sends old rides automatically.
@@ -437,7 +434,7 @@ From **History** or a ride summary, choose a destination.
 
 ## Optional AI Trainer
 
-**Ride menu → AI Trainer → Enable AI Trainer** enables coaching for a started ride. In a development build, select **Start demo** to try it without hardware. The first automatic cue is requested after 30 seconds, then every 2, 3 or 5 minutes of active riding. Each cue appears for 20 seconds. The trainer never sets resistance or issues Bluetooth commands.
+**Ride menu → More → AI Trainer → Enable AI Trainer** enables coaching for a started ride. In a development build, select **Start demo** to try it without hardware. The first automatic cue is requested after 30 seconds, then every 2, 3 or 5 minutes of active riding. Each cue appears for 20 seconds. The trainer never sets resistance or issues Bluetooth commands.
 
 **Spoken cues** defaults on once you enable AI Trainer. Choose an installed macOS voice, set volume and click **Play sample**. Workout cues announce the target and duration as each step starts, with a ten-second warning for longer blocks. Coaching messages from Codex, the local fallback and MCP are read aloud. The bike mix softens during speech. Pausing, dismissing a hint or disabling coaching interrupts playback. Turn off spoken cues for text alone.
 

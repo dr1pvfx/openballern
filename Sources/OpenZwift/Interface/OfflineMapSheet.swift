@@ -1,33 +1,10 @@
 import SwiftUI
 
-struct OfflineMapButton: View {
-    let track: RealTrack
-    let refresh: Int
-    let open: () -> Void
-    @State private var status: OfflineMapStatus?
-
-    var body: some View {
-        Button(action: open) {
-            if let status, status.complete && status.downloaded == 0 {
-                Label("Included map", systemImage: "checkmark.circle.fill").foregroundStyle(Paint.mint)
-            } else if status?.complete == true {
-                Label("Saved map", systemImage: "checkmark.circle.fill").foregroundStyle(Paint.mint)
-            } else {
-                Label((status?.downloaded ?? 0) > 0 ? "Resume download" : "Download map", systemImage: "arrow.down.circle")
-            }
-        }
-        .buttonStyle(Press(small: true))
-        .task(id: refresh) {
-            let current = await OfflineMaps.shared.status(for: track)
-            if !Task.isCancelled { status = current }
-        }
-    }
-}
-
 /// The only action that starts a route-wide download. Inspecting a GPX or
 /// a cached 3D preview must never implicitly contact a map provider.
 struct OfflineMapSheet: View {
     let track: RealTrack
+    var server: OnlineServer = .defaultMaps
     var store: OfflineMaps = .shared
     let preview: () -> Void
 
@@ -44,7 +21,7 @@ struct OfflineMapSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 15) {
             HStack {
-                Label("Offline map", systemImage: "map.fill")
+                Label("Preload route map", systemImage: "map.fill")
                     .font(.system(size: 21, weight: .heavy, design: .rounded))
                 Spacer()
                 Button("Done") { dismiss() }.buttonStyle(Press(small: true)).disabled(busy)
@@ -62,11 +39,11 @@ struct OfflineMapSheet: View {
                     } else { ProgressView("Checking local maps…").controlSize(.small) }
                 }
             }.padding(12).tile()
-            Label("Low-poly scenery", systemImage: "tree.fill")
+            Label("Whole route", systemImage: "tree.fill")
                 .font(.system(size: 15, weight: .bold)).foregroundStyle(Paint.mint)
-            Text("Save terrain, roads, water, buildings and green spaces along the course. The game places vegetation using the available map data. No AI assistant needed.")
+            Text("Save streets, terrain and buildings for the entire route. Once complete, you can ride without streaming maps. Weather is a separate choice.")
             if !ready {
-                Text("OpenFreeMap and Mapzen terrain on AWS receive tile numbers that reveal the route area. The GPX stays on this device. Live scenery and weather stay as you set them.")
+                Text("Atlas receives area IDs. Where Atlas has gaps, OpenFreeMap and Mapzen terrain on AWS receive area IDs too. Your GPX stays here.")
                     .foregroundStyle(Paint.dim)
             }
             if let notice {
@@ -74,9 +51,9 @@ struct OfflineMapSheet: View {
             } else if status?.total == 0 {
                 Text("This course is outside the available map area.").foregroundStyle(Paint.gold)
             } else if let status, ready && status.downloaded == 0 {
-                Text("This area is included with the app. Both game quality levels work offline.").foregroundStyle(Paint.mint)
+                Text("This map is included with the app.").foregroundStyle(Paint.mint)
             } else if ready {
-                Text("Ready offline in Game at Normal quality. Other routes use these tiles too.").foregroundStyle(Paint.mint)
+                Text("Ready offline. Other routes use these tiles too.").foregroundStyle(Paint.mint)
             } else {
                 Text("Up to 50 MB per download. You can stop and resume without losing saved tiles.").foregroundStyle(Paint.dim)
             }
@@ -107,13 +84,13 @@ struct OfflineMapSheet: View {
         .font(.system(size: 13)).fixedSize(horizontal: false, vertical: true)
         .padding(22).frame(width: 528).background(Paint.ink).preferredColorScheme(.dark)
         .interactiveDismissDisabled(busy)
-        .task { status = await store.status(for: track) }
+        .task { status = await store.status(for: track, server: server) }
         .onDisappear { work?.cancel() }
         .alert("Remove downloaded tiles for this area?", isPresented: $confirmRemove) {
             Button("Remove", role: .destructive) { start(removal: true) }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("Other routes and profiles on this device might need to download these tiles again. Premade maps, imported AI tiles and GPX files are kept.")
+            Text("Other routes and profiles on this device might need to download these tiles again. Included maps and GPX files are kept.")
         }
     }
 
@@ -125,9 +102,9 @@ struct OfflineMapSheet: View {
             defer { work = nil }
             do {
                 if removal {
-                    try await store.remove(track)
+                    try await store.remove(track, server: server)
                 } else {
-                    try await store.prepare(track) { update in
+                    try await store.prepare(track, server: server) { update in
                         await MainActor.run { status = update }
                     }
                 }
@@ -136,7 +113,7 @@ struct OfflineMapSheet: View {
             } catch {
                 notice = error.localizedDescription
             }
-            status = await store.status(for: track)
+            status = await store.status(for: track, server: server)
         }
     }
 }
