@@ -1,87 +1,153 @@
 import SwiftUI
 import simd
 
-/// Keep the bundled collection reachable even with a long list of imports.
-struct RouteLibrary: View {
-    let premade: [RealTrack]
-    let saved: [RealTrack]
-    let busy: Bool
-    @Binding var browsingPremade: Bool
-    @Binding var selected: RealTrack?
-    @Binding var message: String?
+/// Both directions and an out-and-back course share one row. Keep the
+/// directional files intact for invitations, ride history and multiplayer.
+struct RouteCatalog {
+    var cities = [RealTrack]()
+    var rsve = [RealTrack]()
+    var saved = [RealTrack]()
+    var classics = [AtlasStream.Route]()
 
-    private var routes: [RealTrack] { browsingPremade ? premade : saved }
+    enum Entry: Identifiable {
+        case local(RealTrack, country: String? = nil)
+        case download(AtlasStream.Route)
 
-    var body: some View {
-        VStack(spacing: 7) {
-            Picker("Routes", selection: Binding(get: { browsingPremade }, set: { value in
-                browsingPremade = value
-                selected = (value ? premade : saved).first
-                message = nil
-            })) {
-                Text("Premade · \(premade.count)").tag(true)
-                Text("Saved · \(saved.count)").tag(false)
-            }.labelsHidden().pickerStyle(.segmented).disabled(busy)
-
-            if busy {
-                ProgressView("Loading route…").controlSize(.small)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else if routes.isEmpty {
-                Text(browsingPremade ? "No bundled routes found." : "Choose Strava rides or drop a GPX here, including exports from Garmin Connect.")
-                    .multilineTextAlignment(.center).foregroundStyle(Paint.dim)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else {
-                ScrollViewReader { reader in
-                    ScrollView {
-                        LazyVStack(spacing: browsingPremade ? 3 : 5) {
-                            ForEach(routes) { route in
-                                row(route).id(route.id)
-                            }
-                        }
-                    }
-                    .onChange(of: selected?.id, initial: true) { _, _ in
-                        if let selected {
-                            let active = browsingPremade ? premade.first { $0.covers(selected) } : selected
-                            if let active { reader.scrollTo(active.id) }
-                        }
-                    }
-                }
+        var id: String {
+            switch self {
+            case .local(let track, _): return RouteCatalog.key(track)
+            case .download(let route): return "atlas/" + route.id
             }
         }
     }
 
-    private func row(_ track: RealTrack) -> some View {
-        let active = selected.map { browsingPremade ? track.covers($0) : track == $0 } ?? false
-        let route = active ? selected ?? track : track
-        return Button {
-            selected = route
-            message = nil
-        } label: {
-            HStack(spacing: 7) {
-                RouteTrace(track: route, color: active ? Paint.orange : Paint.mint)
-                    .frame(width: browsingPremade ? 30 : 42, height: browsingPremade ? 19 : 34)
-                    .accessibilityHidden(true)
-                if browsingPremade {
-                    // The two Sunday rides include the nominal length in the
-                    // title. Keep actual GPX distances in one aligned column.
-                    let name = track.name.hasSuffix(" km") ? track.name.components(separatedBy: " · ")[0] : track.name
-                    Text(name).font(.system(size: 13, weight: .semibold)).lineLimit(1)
-                    Spacer(minLength: 0)
-                    Text(RideWorld.real(route).distanceLabel).digits(12)
-                        .foregroundStyle(active ? Paint.orange : Paint.dim).fixedSize()
-                } else {
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(track.name).font(.system(size: 13, weight: .semibold)).lineLimit(1)
-                        Text(RideWorld.real(route).distanceLabel + "  ·  ↑ \(route.ascent) m")
-                            .digits(12).foregroundStyle(Paint.dim)
-                    }
-                    Spacer(minLength: 0)
+    struct Section: Identifiable {
+        let id: String
+        let entries: [Entry]
+    }
+
+    static func key(_ track: RealTrack) -> String {
+        min(track.sourceRoute.id, track.sourceRoute.reverseID)
+    }
+
+    var first: RealTrack? { cities.first ?? rsve.first ?? saved.first }
+
+    func bundled(_ track: RealTrack) -> Bool {
+        cities.contains { $0.covers(track) } || rsve.contains { $0.covers(track) }
+    }
+
+    var sections: [Section] {
+        var seen = Set<String>()
+        func unique(_ tracks: [RealTrack]) -> [RealTrack] {
+            tracks.filter { !$0.isRoaming && seen.insert(Self.key($0)).inserted }
+        }
+        let city = unique(cities)
+        let club = unique(rsve)
+        let imports = unique(saved)
+        var featured = city.map { Entry.local($0, country: "Germany") }
+        var matched = Set<String>()
+        var remote = Set<String>()
+        for route in classics {
+            if let id = route.trackID, !remote.insert(id).inserted { continue }
+            if city.contains(where: route.matches) || club.contains(where: route.matches) { continue }
+            if let track = imports.first(where: route.matches) {
+                if matched.insert(Self.key(track)).inserted {
+                    featured.append(.local(track, country: route.country))
                 }
-                if active && !browsingPremade { Image(systemName: "checkmark.circle.fill").foregroundStyle(Paint.orange) }
-            }.padding(.horizontal, 8).padding(.vertical, browsingPremade ? 2.5 : 5).tile(active)
-        }.buttonStyle(.plain)
-            .accessibilityAddTraits(active ? .isSelected : [])
-            .help(route.name + "  ·  " + RideWorld.real(route).distanceLabel + "  ·  ↑ \(route.ascent) m")
+            } else {
+                featured.append(.download(route))
+            }
+        }
+        let other = imports.filter { !matched.contains(Self.key($0)) }
+        return [
+            Section(id: "Atlas classics", entries: featured),
+            Section(id: "RSVE", entries: club.map { .local($0) }),
+            Section(id: "Saved", entries: other.map { .local($0) })
+        ].filter { !$0.entries.isEmpty }
+    }
+}
+
+private extension AtlasStream.Route {
+    func matches(_ track: RealTrack) -> Bool {
+        if let trackID { return track.id == trackID || track.reverseID == trackID }
+        // Older servers only advertise a footprint. Group previous downloads
+        // for display when title, distance and both ends of the road agree.
+        guard track.name == name || track.name == name + " · Reverse",
+              abs(track.length - Double(metres)) < Double(metres) * 0.03,
+              let cells else { return false }
+        return [0, track.length].allSatisfy { distance in
+            let point = RealTileID.position(track.coordinate(at: distance), zoom: 14)
+            return cells.contains([Int(floor(point.x)) & 16383, Int(floor(point.y))])
+        }
+    }
+}
+
+struct RouteLibrary: View {
+    let catalog: RouteCatalog
+    let selected: RealTrack?
+    let select: (RouteCatalog.Entry) -> Void
+
+    var body: some View {
+        ScrollViewReader { reader in
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 6) {
+                    ForEach(catalog.sections) { section in
+                        Text(section.id.uppercased()).captionStyle().padding(.vertical, 3)
+                            .accessibilityAddTraits(.isHeader)
+                        ForEach(section.entries) { entry in
+                            row(entry).id(entry.id)
+                        }
+                    }
+                }.padding(.trailing, 6)
+            }
+            .onChange(of: selected.map(RouteCatalog.key), initial: true) { _, key in
+                if let key { reader.scrollTo(key) }
+            }
+            .onChange(of: catalog.classics.count) { _, _ in
+                // The online catalog can arrive after the local selection.
+                if let selected { reader.scrollTo(RouteCatalog.key(selected)) }
+            }
+        }
+    }
+
+    @ViewBuilder private func row(_ entry: RouteCatalog.Entry) -> some View {
+        switch entry {
+        case .local(let track, let country):
+            let active = selected.map(track.covers) ?? false
+            let route = active ? selected ?? track : track
+            let distance = RideWorld.real(route).distanceLabel
+            let detail = [country, distance, "↑ \(route.ascent) m"].compactMap { $0 }.joined(separator: "  ·  ")
+            Button { select(.local(route, country: country)) } label: {
+                label(route.sourceRoute.name, detail, active: active) {
+                    RouteTrace(track: route, color: active ? Paint.orange : Paint.mint)
+                }
+            }.buttonStyle(.plain)
+                .accessibilityAddTraits(active ? .isSelected : [])
+                .help(route.name + "  ·  " + detail)
+        case .download(let route):
+            let distance = String(format: "%.1f km", Double(route.metres) / 1000)
+            Button { select(entry) } label: {
+                label(route.name, route.country + "  ·  " + distance, active: false) {
+                    Image(systemName: "mountain.2.fill").font(.title3).foregroundStyle(Paint.mint)
+                }
+            }.buttonStyle(.plain).help("Download \(route.name) from Atlas and save it on this device.")
+                .accessibilityHint("Downloads the route from Atlas.")
+        }
+    }
+
+    private func label(_ name: String, _ detail: String, active: Bool,
+                       @ViewBuilder icon: () -> some View) -> some View {
+        HStack(spacing: 10) {
+            icon().frame(width: 38, height: 30).accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(name).font(.system(size: 14, weight: .bold)).lineLimit(1).minimumScaleFactor(0.85)
+                Text(detail).digits(12).foregroundStyle(Paint.dim).lineLimit(1).minimumScaleFactor(0.85)
+            }
+            Spacer(minLength: 0)
+            if active {
+                Image(systemName: "checkmark.circle.fill").foregroundStyle(Paint.orange)
+            }
+        }.padding(.horizontal, 10).frame(height: 52).tile(active)
     }
 }
 

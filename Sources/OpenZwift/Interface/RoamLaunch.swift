@@ -52,7 +52,6 @@ struct RoamDraft {
 
 struct RoamLaunch: View {
     @ObservedObject var game: Game
-    var route: RealTrack?
     @State private var draft = RoamDraft()
     @State private var consent = false
     @State private var weather = RideWeatherSettings()

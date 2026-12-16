@@ -1,6 +1,10 @@
 # Route maps and weather
 
-In **Ride setup → Real Life → Route**, pick a **Premade** course, select a saved track, or choose **Import GPX**. Use **3D** to inspect the road and **Route** for the full course. The original GPX controls the grade and finish. Choose **Use route** to return to setup.
+Open **Real world → Routes**. Choose an **Atlas classic**, an **RSVE** club route or a **Saved** track. **Use own GPX** opens a file from your device. You can also drop a GPX onto the route browser.
+
+The app requests the public Atlas catalog anonymously when you open Routes. Selecting an online classic downloads the route geometry to this device. The Hamburg loop, all five RSVE routes and your saved tracks remain available offline.
+
+Choose **Map** to see the full course or **3D** to inspect the road. Open the direction menu beside the climb total (**Out & back**, **One way** or **Loop**) to reverse the route, change the turn at the finish or remove a local track. The GPX controls the grade and finish. Choose **Use route** to return to setup.
 
 ## Do I need to download the map?
 
@@ -14,9 +18,11 @@ In **Ride setup → Real Life → Route**, pick a **Premade** course, select a s
 
 The progress bar shows how much is saved. You can stop and resume. Each batch allows up to 3,000 requests or 50 MB. Select **Resume preload** for another batch. Once complete, choose **Preview in 3D** or **Done**.
 
-**Manage download → Remove download** clears downloaded tiles for the area across local profiles and overlapping routes. It keeps premade maps and GPX files. Deleting a GPX alone leaves map data installed. Downloads live in `~/Library/Application Support/OpenZwift/OfflineMaps` on Mac. Atlas tiles are specific to their game server.
+**Manage download → Remove download** clears downloaded tiles for the area across local profiles and overlapping routes. It keeps included maps and GPX files. Deleting a GPX alone leaves map data installed. Downloads live in `~/Library/Application Support/OpenZwift/OfflineMaps` on Mac. Atlas tiles are specific to their game server.
 
 ## Choose the conditions
+
+After choosing a route, open **Advanced options** to set **Weather**.
 
 - **Off** starts with calm air and dry roads.
 - **Live** requests current weather from Open-Meteo using your approximate virtual position. This works even with a preloaded map.
@@ -26,7 +32,7 @@ Free roam needs online maps because you steer beyond a fixed route. Weather rema
 
 ### Optional detailed vegetation for a personal GPX
 
-The fallback download uses public vector tile layers. These often contain woodland and park boundaries but omit individual trees. For the same level of detail as the premade courses, you can process a regional OpenStreetMap `.osm.pbf` extract locally. Preload the route to get the base scenery first. From the source checkout, install the [vegetation builder dependencies](Resources/Vegetation/README.md#rebuilding) and supply your regional extract and GPX paths.
+The fallback download uses public vector tile layers. These often contain woodland and park boundaries but omit individual trees. For the same level of detail as the included courses, you can process a regional OpenStreetMap `.osm.pbf` extract locally. Preload the route to get the base scenery first. From the source checkout, install the [vegetation builder dependencies](Resources/Vegetation/README.md#rebuilding) and supply your regional extract and GPX paths.
 
 ```sh
 scripts/heavy -- .build/veg-env/bin/python scripts/map-vegetation.py region.osm.pbf \
@@ -39,7 +45,7 @@ The builder reads both files locally. The output covers whole map tiles, so choo
 
 The [offline world builder](scripts/world_tiles/README.md) queues zoom-14 tiles from a GPX, tile list or local vector archive. Workers can add aerial colours, surveyed building shapes, tree crowns and optional local Qwen material estimates. Use [Ride a private Atlas](scripts/world_tiles/README.md#ride-a-private-atlas) to install completed cells in `~/Library/Application Support/OpenZwift/Atlas`. Repeating the export adds new areas. The app reads private Atlas cells automatically. Open **3D** to preview them. Use the info button beneath the minimap for credits.
 
-## Premade courses
+## Included courses
 
 Five [RSVE courses](Resources/RSVE/Tracks/README.md) represent six archived rides. The Norden Hausrunde plan was used twice. The short Nikolausfahrt course covers the recorded section. [Hamburg’s Außenalster loop](Resources/Hamburg.gpx) adds an 8.32 km city ride. All six courses share 249 regional tiles. The zoom-14 Web Mercator tiles supply elevation and map geometry. A separate [vegetation and street detail layer](Resources/Vegetation/README.md) adds local detail. The included courses work offline.
 
@@ -49,7 +55,7 @@ The [RSVE survey layer](RSVESurvey.md) adds roof colours sampled from aerial pho
 
 The sample was precomputed with the included builder. It clips and simplifies mapped features, prioritizes roads in dense areas and samples relief along shared edges. Aerial detail, road widths, terrain and building heights are approximate. GPX elevations on the road can differ from the surrounding terrain.
 
-The Hamburg sample uses a consistent elevation on both passes through the short turnaround near kilometre six. This correction changes the route fingerprint. For multiplayer, select the same premade course on each Mac. An older copy saved under **Saved** still uses its original profile.
+The Hamburg sample uses a consistent elevation on both passes through the short turnaround near kilometre six. This correction changes the route fingerprint. For multiplayer, select the same bundled course on each Mac. An older copy saved under **Saved** still uses its original profile.
 
 ### Sources and attribution
 
