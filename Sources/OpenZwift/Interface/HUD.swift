@@ -641,7 +641,7 @@ struct WorkoutCueCard: View {
                     VStack(alignment: .leading, spacing: 3) {
                         Text(current.title.uppercased()).captionStyle(tint)
                         Text(current.message).font(.system(size: compact ? 15 : 19, weight: .bold))
-                            .lineLimit(2).minimumScaleFactor(0.9).fixedSize(horizontal: false, vertical: true)
+                            .lineLimit(compact ? 2 : 1).minimumScaleFactor(0.84).fixedSize(horizontal: false, vertical: true)
                     }
                     Spacer(minLength: 0)
                     if let seconds = current.countdown {
