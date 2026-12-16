@@ -6,7 +6,9 @@ import simd
 enum RealSceneryMesh {
     enum MapSource: String {
         case atlas = "Atlas"
+        case atlasPro = "Atlas PRO"
         case streamed = "Live Atlas"
+        case streamedPro = "Live Atlas PRO"
         case premade = "Premade"
         case downloaded = "Offline"
         case custom = "AI"

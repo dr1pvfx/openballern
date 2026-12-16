@@ -14,9 +14,13 @@ Choose **Map** to see the full course or **3D** to inspect the road. Switch **Re
 | Stream missing areas | Previewing in 3D or riding loads missing areas as you go. Turn this off to use only local data. Where coverage ends you can still follow the GPX road. |
 | Preloaded | The whole route is available without streaming. |
 
+The 3D preview, setup and ride show **Atlas** or **Atlas PRO** when the current area uses generated scenery. **Live Atlas** means the game loaded it from the server. Your own imported edits take priority. Next come installed Atlas maps, saved Atlas downloads from the selected server, then streamed maps if enabled. A basic street download stays available as a fallback. Ride type and route direction do not change this order.
+
 **Preload route → Download map** saves the route in both directions. The app checks included and saved areas, then requests missing Atlas tiles. For gaps it fetches streets from OpenFreeMap and terrain from Mapzen on AWS. Requests use area numbers that can reveal where you ride. Importing the GPX itself stays local.
 
 The progress bar shows how much is saved. You can stop and resume. Each batch allows up to 3,000 requests or 50 MB. Select **Resume preload** for another batch. Once complete, choose **Preview in 3D** or **Done**.
+
+A complete preload can include basic streets for areas that had no Atlas coverage at the time. **Manage download → Check Atlas** looks for newer coverage there and saves it for both directions. The server receives area numbers. You can keep riding offline if an area still has no match. Maps installed on this device are picked up automatically without checking the server.
 
 **Manage download → Remove download** clears downloaded tiles for the area across local profiles and overlapping routes. It keeps included maps and GPX files. Deleting a GPX alone leaves map data installed. Downloads live in `~/Library/Application Support/OpenZwift/OfflineMaps` on Mac. Atlas tiles are specific to their game server.
 

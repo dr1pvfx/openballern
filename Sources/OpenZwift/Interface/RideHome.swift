@@ -255,7 +255,7 @@ struct RideHome: View {
                 Text("Pedal to wake your trainer, then pair it to ride.")
             }
             if let track = world.track {
-                if game.liveEarth { Text("Streaming maps") }
+                RideMapStatus(scenery: game.scenery, streaming: game.liveEarth)
                 if game.mode != .free && !track.isRoaming {
                     Text("Ends at the route finish or the end of the session.")
                 }
@@ -265,6 +265,19 @@ struct RideHome: View {
         }
         .font(.system(size: 13, weight: .medium)).foregroundStyle(Paint.dim)
         .lineLimit(2).minimumScaleFactor(0.85)
+    }
+}
+
+private struct RideMapStatus: View {
+    @ObservedObject var scenery: RealScenery
+    let streaming: Bool
+
+    var body: some View {
+        if let label = scenery.snapshot?.atlasLabel {
+            Label(label, systemImage: "map.fill").foregroundStyle(Paint.mint)
+        } else if streaming {
+            Text("Streaming maps")
+        }
     }
 }
 
