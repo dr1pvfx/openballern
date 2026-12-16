@@ -65,6 +65,7 @@ struct DesktopHUD: View {
                     }
                     Text(durationText(block.seconds - Int(floor(ride.blockElapsed + 1e-7)))).digits(19)
                 }.padding(.horizontal, 15).frame(width: 390, height: 43).desktopCard(prefs.opacity)
+                WorkoutCueCard(game: game, alerts: game.alerts, compact: true)
             }
             if hasTraces {
                 DesktopTraces(ride: ride, power: items.contains(.powerGraph),

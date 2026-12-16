@@ -136,7 +136,10 @@ private struct HUD: View {
                         Spacer()
                         VStack(spacing: 8) {
                             RideStats(ride: ride)
-                            if ride.current != nil { WorkoutPanel(game: game) }
+                            if ride.current != nil {
+                                WorkoutPanel(game: game)
+                                WorkoutCueCard(game: game, alerts: game.alerts)
+                            }
                         }
                         Spacer()
                         VStack(spacing: 10) {
@@ -598,6 +601,61 @@ private struct GearPanel: View {
             if ride.testInterrupted { Text("TEST INTERRUPTED").captionStyle(Paint.gold) }
             if ride.mode == .free { FreeERGSwitch(game: game) }
         }.padding(14).frame(width: ride.mode == .free ? 262 : 230).glass()
+    }
+}
+
+struct WorkoutCueCard: View {
+    @ObservedObject var game: Game
+    @ObservedObject var alerts: RideAlerts
+    var compact = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var cue: WorkoutCallout? {
+        guard alerts.workoutCallouts, game.active, !game.preview, !game.spinningUp,
+              !game.expandedMap, game.problem == nil, game.feedback == nil else { return nil }
+        return game.ride.workoutCallout
+    }
+
+    private func style(_ kind: WorkoutCallout.Kind) -> (String, Color) {
+        switch kind {
+        case .effort: ("bolt.fill", Paint.orange)
+        case .next: ("forward.fill", Paint.gold)
+        case .easy: ("wind", Paint.mint)
+        case .form: ("figure.outdoor.cycle", Paint.mint)
+        case .praise: ("checkmark", Paint.mint)
+        case .drink: ("drop.fill", .cyan)
+        case .pulse: ("heart.fill", Paint.pink)
+        }
+    }
+
+    var body: some View {
+        let current = cue
+        ZStack {
+            if let current {
+                let (icon, tint) = style(current.kind)
+                HStack(spacing: compact ? 9 : 13) {
+                    Image(systemName: icon).font(.system(size: compact ? 15 : 19, weight: .bold))
+                        .foregroundStyle(Paint.ink)
+                        .frame(width: compact ? 30 : 38, height: compact ? 30 : 38)
+                        .background(tint, in: Circle())
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(current.title.uppercased()).captionStyle(tint)
+                        Text(current.message).font(.system(size: compact ? 15 : 19, weight: .bold))
+                            .lineLimit(2).minimumScaleFactor(0.9).fixedSize(horizontal: false, vertical: true)
+                    }
+                    Spacer(minLength: 0)
+                    if let seconds = current.countdown {
+                        Text("\(seconds)s").digits(compact ? 20 : 26).foregroundStyle(tint)
+                    }
+                }
+                .padding(.horizontal, compact ? 12 : 16).padding(.vertical, compact ? 9 : 12)
+                .frame(width: compact ? 390 : 510).glass(15)
+                .accessibilityElement(children: .combine)
+                .transition(.opacity)
+            }
+        }
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: current != nil)
+        .allowsHitTesting(false)
     }
 }
 

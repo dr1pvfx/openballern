@@ -14,6 +14,14 @@ For automatic resistance, pair a heart sensor and an ERG-capable trainer. On por
 
 Loss of usable heart rate cancels increases and keeps any reduction. A fresh minute is required before further adjustment. The controller does not diagnose exertion or enforce a medical heart-rate limit. Reduce the load or stop if the effort feels wrong.
 
+## On-screen workout callouts
+
+Short messages follow the ride clock in library workouts, winter sessions, presets, custom intervals and FTP tests. Watch for the next target in the last eight seconds of longer intervals. The number changes with your intensity setting. Short repeats leave quiet gaps. Pausing hides the message and skipping moves straight to the new interval.
+
+On sustained efforts, pacing feedback uses the last ten seconds of recorded power and targets, cadence when available, or heart rate in a guided block. You’ll also see form tips and an occasional reminder to take a sip if you’re thirsty. Reminders wait for an easier stretch and stay out of FTP tests. Callouts run locally and don’t change resistance.
+
+Turn **Workout callouts** on or off from the speaker button on Mac and iPad, or under **Ride setup → Road, traffic and drafting** in the portable client. The switch works independently of sound and voice coaching. The Mac Desktop HUD shows callouts with the interval card.
+
 ## OpenBallern Winter Improvement Plan
 
 Select **Winter plan** under ERG workout, or **Winter Improvement** under Ride mode. The calendar repeats each year from January 1 through April 1 inclusive. That is 13 training weeks, 52 sessions and 39 hours. Each week starts on the day of the week of January 1. In a leap year the last week includes the extra day.

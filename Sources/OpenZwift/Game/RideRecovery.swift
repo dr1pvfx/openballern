@@ -60,6 +60,7 @@ struct RideRecovery {
         let roam: RoamState.Recovery?
         var finished: RideSummary?
         var pulseOffset: Int? = nil
+        var lastDrinkBreak: Double? = nil
     }
 
     struct Entry: Identifiable {
