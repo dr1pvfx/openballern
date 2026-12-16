@@ -49,6 +49,7 @@ struct RealLifePane: View {
     @State private var confirm = false
     @State private var targeted = false
     @State private var roaming = false
+    @State private var strava = false
     @State private var gpxLive = false
     @State private var classics = [AtlasStream.Route]()
     @State private var catalog = AtlasStream()
@@ -59,12 +60,12 @@ struct RealLifePane: View {
 
     var body: some View {
         VStack(spacing:10) {
-            HStack {
+            HStack(spacing: 6) {
                 Label("Real Life",systemImage:"map.fill").font(.system(size:22,weight:.heavy,design:.rounded))
                 Picker("Navigation", selection: $roaming) {
-                    Text("GPX route").tag(false)
+                    Text("Route").tag(false)
                     Text("Free roam").tag(true)
-                }.labelsHidden().pickerStyle(.segmented).frame(width: 223).disabled(busy)
+                }.labelsHidden().pickerStyle(.segmented).frame(width: 180).disabled(busy)
                 Spacer()
                 Button("Worlds") { game.panel = .worlds }.buttonStyle(Press(small:true))
                 if !roaming {
@@ -75,6 +76,8 @@ struct RealLifePane: View {
                             message = nil
                         }.buttonStyle(Press(small:true)).disabled(busy)
                     }
+                    Button("Strava rides") { strava = true }
+                        .buttonStyle(Press(small: true)).disabled(busy || game.previewOnly)
                     Button { pick() } label: { Label("Import GPX",systemImage:"square.and.arrow.down") }
                         .buttonStyle(Press(accent:true,small:true)).disabled(busy)
                 }
@@ -151,6 +154,12 @@ struct RealLifePane: View {
             OfflineMapSheet(track: route) {
                 mapStyle = .game(.normal)
                 inspecting = true
+            }
+        }
+        .sheet(isPresented: $strava) {
+            let website = OnlineServer(game.online.address)?.url.appendingPathComponent("connections")
+            StravaRidesPane(rider: game.library.active, login: game.strava, website: website) { route in
+                load { route }
             }
         }
         .onDisappear { importing?.cancel() }
@@ -365,7 +374,7 @@ struct RealLifePane: View {
                 }
                 selected = route
                 inspecting = false
-                message = browsingPremade ? nil : (liveServer == nil ? "GPX ready. Download the map for offline 3D or use live scenery." : "GPX ready. Preview in 3D or choose Use route to ride.")
+                message = browsingPremade ? nil : (liveServer == nil ? "Route ready. Download the map for offline 3D or use live scenery." : "Route ready. Preview in 3D or choose Use route to ride.")
             } catch { if !Task.isCancelled { message = error.localizedDescription } }
         }
     }

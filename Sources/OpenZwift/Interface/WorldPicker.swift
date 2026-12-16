@@ -11,7 +11,7 @@ struct WorldPicker: View {
                 Text("Choose a world").font(.system(size: 21, weight: .heavy, design: .rounded))
                 Spacer()
                 Button { game.panel = .realLife } label: {
-                    Label("Real Life  ·  Import GPX",systemImage:"map.fill")
+                    Label("Real Life  ·  Strava & GPX",systemImage:"map.fill")
                 }.buttonStyle(Press(accent:true,small:true)).disabled(!game.preview)
             }
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 4), spacing: 10) {
