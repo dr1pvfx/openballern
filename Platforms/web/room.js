@@ -291,7 +291,10 @@ export function room(read,loadFriend,colors) {
           const point=sharing && (ride.scene.cells ? ride.scene.project(rider.latitude,rider.longitude) : {x:rider.x,z:rider.z});
           const d=Math.abs(ride.distance-rider.distance), length=ride.scene.length;
           const range=sharing ? rider.range : ride.world.track ? d : Math.abs(d-length*Math.round(d/length));
-          return { ...rider, range, at:now, turns, palette,point,prior:old?.point,interval:old ? Math.min(500,now-old.at) : 0 };
+          const lateral=sharing ? (point.x-ride.scene.route[0])*Math.cos(ride.heading)+
+            (point.z-ride.scene.route[2])*Math.sin(ride.heading) : -1.2*Math.max(0,1-range/3);
+          const pan=Number.isFinite(lateral) ? Math.min(1,Math.max(-1,lateral/Math.max(2,range))) : 0;
+          return { ...rider, range, pan, at:now, turns, palette,point,prior:old?.point,interval:old ? Math.min(500,now-old.at) : 0 };
         });
         voice.state(data,latest.filter(r=>!blocked.has(r.id)));
         count = data.count;
@@ -406,6 +409,7 @@ export function room(read,loadFriend,colors) {
   return {
     leave,
     mute: voice.leave,
+    talkEnabled:voice.talkEnabled, controllerTalk:voice.controllerTalk,
     pace:now=>now-received<1500 ? pace : 0,
     nearby(ride, now) {
       const result = [];

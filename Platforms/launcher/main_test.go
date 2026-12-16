@@ -19,12 +19,13 @@ func testBundle() fstest.MapFS {
 		".private.json": {Data: []byte("hidden")},
 		"README.md":     {Data: []byte("internal")},
 	}
-	for _, name := range []string{"scene.js", "session.js", "setup.js", "bike.js", "room.js", "activity.js", "account.js", "library.js", "routes.js", "media.js", "livekit.js", "trainer.js", "photos.js", "garage.js", "Nikolausfahrt.gpx", "Hausrunde.gpx", "Deichrundfahrt.gpx", "Sonntagsrunde50.gpx", "Sonntagsrunde100.gpx", "Hamburg.gpx", "ride.css", "mark.svg"} {
+	for _, name := range []string{"scene.js", "session.js", "setup.js", "bike.js", "room.js", "activity.js", "account.js", "library.js", "routes.js", "media.js", "livekit.js", "trainer.js", "photos.js", "garage.js", "rider.gz", "studio.js", "click.js", "fitting.js", "Nikolausfahrt.gpx", "Hausrunde.gpx", "Deichrundfahrt.gpx", "Sonntagsrunde50.gpx", "Sonntagsrunde100.gpx", "Hamburg.gpx", "ride.css", "mark.svg"} {
 		files[name] = &fstest.MapFile{Data: []byte("fixture")}
 	}
 	for i := 0; i < 14; i++ {
 		files[fmt.Sprintf("bike-%02d.gz", i)] = &fstest.MapFile{Data: []byte{1}}
 		files[fmt.Sprintf("parts-%02d.gz", i)] = &fstest.MapFile{Data: []byte{1}}
+		files[fmt.Sprintf("style-%02d.gz", i)] = &fstest.MapFile{Data: []byte{1}}
 		for fit := 1; fit <= 4; fit++ {
 			files[fmt.Sprintf("fit-%d-%02d.gz", fit, i)] = &fstest.MapFile{Data: []byte{1}}
 		}

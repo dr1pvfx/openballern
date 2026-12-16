@@ -141,7 +141,20 @@ async function smoke(browser, url) {
   await page.fill("#ftp", "240");
   await page.locator("#settings summary").filter({hasText:"Garage"}).click();
   assert.equal(await page.locator("#model option").count(),14);
+  assert.equal(await page.locator("#stock-build option").count(),27);
+  assert.ok(await page.locator("#stock-build option:disabled").count()>0);
+  await page.selectOption("#stock-build","ballern67");
+  assert.ok(await page.textContent("#stock-detail"));
   await page.selectOption("#model","12");
+  assert.equal(await page.inputValue("#stock-build"),"");
+  await page.click("#designer > summary");
+  await page.locator("#styles summary").filter({hasText:"Rider · Hair"}).click();
+  await page.selectOption("#style-hair","Braid");
+  await page.locator("#styles summary").filter({hasText:"Rider · Cut"}).click();
+  await page.selectOption("#style-jerseyPattern","Raceway");
+  await page.locator("#styles summary").filter({hasText:"Bike · Gear"}).first().click();
+  await page.selectOption("#style-lights","Rear");
+  await page.click("#designer > summary");
   assert.equal(await page.locator("#rider-fit option").count(),5);
   await page.selectOption("#rider-fit","2");
   await page.evaluate(async()=>{
@@ -164,6 +177,11 @@ async function smoke(browser, url) {
   await page.check("#auto-load");
   await page.locator("#garage summary").filter({hasText:"Print layout"}).click();
   await page.fill("#print-name","TEAM");
+  await page.fill("#chest-name","CLUB");
+  await page.selectOption("#print-panel","Dark");
+  await page.selectOption("#position","Drops");
+  await page.selectOption("#surface","loose");
+  await page.selectOption("#power-source","crank");
   await page.selectOption("#print-side","both");
   await page.locator("#garage summary").filter({hasText:"Saved looks"}).click();
   await page.fill("#look-name","Touring");
@@ -175,18 +193,28 @@ async function smoke(browser, url) {
   assert.equal(await page.inputValue("#gear-pack"),"Bare");
   await page.click("#apply-look");
   assert.equal(await page.inputValue("#gear-pack"),"Tour");
+  assert.equal(await page.inputValue("#style-hair"),"Braid");
+  assert.equal(await page.inputValue("#chest-name"),"CLUB");
+  assert.equal(await page.inputValue("#position"),"Drops");
   await page.click("#inspect");
   await page.locator("#spin").waitFor();
   await page.waitForFunction(()=>document.querySelector("#spin").width>350);
   if (process.env.RIDE_STUDIO_CAPTURE) await page.screenshot({path:process.env.RIDE_STUDIO_CAPTURE});
   await page.click("#preview-close");
   await page.locator("#settings summary").filter({hasText:"Garage"}).click();
+  await page.getByText("Road, traffic and drafting").click();
+  await page.selectOption("#quality","ultra");
+  await page.getByText("Road, traffic and drafting").click();
   await page.selectOption("#plan", "0");
   if (process.env.RIDE_MENU_CAPTURE) await page.screenshot({path:process.env.RIDE_MENU_CAPTURE});
   await page.click("#start");
   await page.waitForFunction(() => document.getElementById("length").textContent === "24000" &&
     document.getElementById("elapsed").textContent === "00:01");
   await page.click("#play");
+  assert.equal(await page.getAttribute("body > canvas","data-quality"),"ultra");
+  await page.locator("#trends").waitFor();
+  assert.match(await page.textContent("#mean-power"),/ W$/);
+  if (process.env.RIDE_ULTRA_CAPTURE) await page.screenshot({path:process.env.RIDE_ULTRA_CAPTURE});
   assert.equal(await page.textContent("#watts"), "132");
   await page.click("#up");
   assert.equal(await page.textContent("#watts"), "139");
@@ -263,12 +291,15 @@ async function smoke(browser, url) {
   await page.locator("#remove-photos").waitFor();
   await page.getByText("Road, traffic and drafting").click();
   await page.check("#traffic");
+  await page.selectOption("#quality","ultra");
   await page.check("#sound");
   assert.ok(await page.isChecked("#sound"));
   await page.click("#start");
   await page.waitForFunction(()=>document.getElementById("course").textContent==="Hill" &&
     Number(document.getElementById("distance").textContent)>2);
   assert.equal(await page.textContent("#grade"),"2.7");
+  assert.equal(await page.getAttribute("body > canvas","data-quality"),"ultra");
+  assert.equal(await page.evaluate(()=>document.querySelector("canvas").getContext("webgl2").getError()),0);
   await page.keyboard.press("v");
   await page.waitForFunction(()=>document.querySelector("#course-line").getAttribute("d")?.includes("L"));
   assert.equal(await page.isVisible("#course-map"),true);
@@ -278,6 +309,7 @@ async function smoke(browser, url) {
   assert.equal(await page.textContent("#credit"),"Fixture");
   if (process.env.RIDE_TRACK_CAPTURE) await page.screenshot({path:process.env.RIDE_TRACK_CAPTURE});
   await page.click("#menu");
+  await page.selectOption("#quality","balanced");
   await page.click("#roam");
   await page.click("#start");
   await page.locator("#left").waitFor();

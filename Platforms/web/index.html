@@ -26,6 +26,13 @@
       <div><small>Grade</small><b id="grade">0.0</b> %</div>
       <div><small>Time</small><b id="elapsed">00:00</b></div>
       <div><small>Climbed</small><b id="ascent">0</b> m</div>
+      <div id="trends" hidden title="Training zones by power. Dashed line marks FTP. Pink shows heart rate.">
+        <small id="span"></small>
+        <div><strong id="mean-power"></strong> <span id="mean-pulse"></span></div>
+        <svg id="trend-chart" viewBox="0 0 360 92" aria-label="Recent power and heart rate">
+          <g id="zones"></g><path id="threshold"/><path id="pulse"/>
+        </svg>
+      </div>
     </section>
     <aside>
       <span>Lap <b id="lap">1</b> · <b id="distance">0</b> / <span id="length"></span> m</span>
@@ -258,15 +265,34 @@
           <button type="button" id="inspect">3D preview</button>
           <label>Reward paint<select id="finishes"><option value="">Jersey swatches</option></select></label>
         </div>
-        <label class="check"><input type="checkbox" id="custom-body"> Blend rider fits using measurements</label>
+        <label class="check"><input type="checkbox" id="custom-body"> Fit rider and saddle to my measurements</label>
         <div class="pair">
-          <label>Height · cm<input type="number" id="height" min="120" max="230" value="178" required></label>
+          <label>Height · cm<input type="number" id="height" min="120" max="225" value="178" required></label>
           <label>Body fat · optional %<input type="number" id="fat" min="1" max="75" step="any"></label>
           <label>Wheels<select id="wheels"><option value="">Factory</option></select></label>
           <label>Loadout<select id="gear-pack"><option value="">Factory</option></select></label>
         </div>
+        <label>Reward bike<select id="stock-build"><option value="">Custom club bike</option></select></label>
+        <output id="stock-detail"></output>
+        <details id="designer">
+          <summary>Designer · clothing, rider and bike parts</summary>
+          <div class="note">Select a section and preview your changes in 3D. A part change returns a reward bike to a custom build on its base frame.</div>
+          <div id="styles"></div>
+          <button type="button" id="reset-style">Restore factory parts</button>
+        </details>
         <output id="build-info"></output>
         <label class="check"><input type="checkbox" id="auto-load"> Use build physics in place of manual road settings</label>
+        <label>Riding position for build physics<select id="position">
+          <option value="auto">Automatic</option><option>Upright</option><option>Hoods</option><option>Drops</option><option>Aero</option>
+        </select></label>
+        <div class="pair">
+          <label>Road surface<select id="surface">
+            <option value="rolling">Paved</option><option value="hardpack">Hardpack</option><option value="loose">Loose</option>
+          </select></label>
+          <label>Power measured at<select id="power-source">
+            <option value="hub">Trainer / hub</option><option value="crank">Pedals / crank</option>
+          </select></label>
+        </div>
         <details><summary>Component colors</summary>
           <div class="note">Select a color to override a part where fitted. Uncheck to restore the stock finish.</div>
           <div id="palette" class="pair"></div>
@@ -274,6 +300,9 @@
         <details><summary>Print layout</summary>
           <div class="pair">
             <label>Name<input id="print-name" maxlength="24"></label>
+            <label>Chest name<input id="chest-name" maxlength="24" placeholder="Same as back"></label>
+            <label>Text placement<select id="text-side"><option value="both">Both</option><option value="back">Back</option><option value="front">Chest</option></select></label>
+            <label>Backing<select id="print-panel"><option>None</option><option>Light</option><option>Dark</option></select></label>
             <label>Number<input id="print-number" maxlength="5"></label>
             <label>Lettering<input type="color" id="ink" value="#ffffff"></label>
             <label>PNG placement<select id="print-side"><option value="back">Back</option><option value="front">Chest</option><option value="both">Both</option></select></label>
@@ -299,6 +328,13 @@
       </details>
       <details>
         <summary>Road, traffic and drafting</summary>
+        <label>Rendering quality<select id="quality">
+          <option value="balanced">Balanced</option>
+          <option value="ultra">Ultra · WebGL 2</option>
+        </select></label>
+        <div class="note">Ultra adds dynamic shadows, atmospheric sky, surface detail and wet reflections. Choose Balanced for lower GPU use.</div>
+        <label class="check"><input type="checkbox" id="pin-controls"> Keep ride controls visible</label>
+        <label class="check"><input type="checkbox" id="show-trends" checked> Recent power and heart rate</label>
         <label class="check"><input id="sound" type="checkbox"> Bike and wind sounds</label>
         <div class="pair">
           <label>Wind<input id="wind-volume" type="range" min="0" max="100" value="80"></label>
@@ -329,7 +365,8 @@
         <details id="achievements" hidden>
           <summary>Badges, missions and records</summary>
           <div class="note" id="records"></div>
-          <div id="awards"></div>
+          <details><summary>Level rewards</summary><div id="level-rewards"></div></details>
+        <div id="awards"></div>
         </details>
         <div id="history"></div>
         <button type="button" id="clear-library">Clear this rider’s library</button>
@@ -351,6 +388,18 @@
       <svg id="chart" viewBox="0 0 480 54" preserveAspectRatio="none" hidden aria-label="Workout targets"></svg>
       <div id="preview"></div>
       <div id="bike-tools" hidden>
+        <details>
+          <summary>Click controller</summary>
+          <label>Controller<select id="click-mode">
+            <option value="auto">Click v1 or right pod</option>
+            <option value="left">Click v2 pair via left pod</option>
+          </select></label>
+          <button type="button" id="click-connect">Connect Click</button>
+          <output id="click-status" aria-live="polite"></output>
+          <label><input id="click-steer" type="checkbox" checked> Steer with v2 arrows in free roam</label>
+          <label><input id="click-talk" type="checkbox" autocomplete="off"> Enable push-to-talk after joining voice</label>
+          <div class="note">Wake the controller and pair it directly. Shift with + and − (B on a single right pod). Hold both v1 buttons or v2 A to talk. Keep this window focused.</div>
+        </details>
         <button type="button" id="bike">Connect bike</button>
         <button type="button" id="meter">Connect power meter</button>
         <button type="button" id="cadence" hidden>Pair cadence</button>

@@ -76,7 +76,8 @@ enum RideAssets {
     }
 
     struct Load: Encodable {
-        let mass, inertia, efficiency, drag, rolling: Double
+        let mass, inertia, efficiency, drag, rolling, hardpack, loose: Double
+        let novelty: Bool
         init(_ kit: RiderKit) {
             let b = BikePhysics(kit: kit)
             mass = b.mass
@@ -84,6 +85,9 @@ enum RideAssets {
             efficiency = b.efficiency
             drag = b.dragArea
             rolling = b.rolling(on: .paved)
+            hardpack = b.rolling(on: .hardpack)
+            loose = b.rolling(on: .loose)
+            novelty = kit.catalogueBike?.spec.profile.isNovelty == true
         }
     }
     struct Part: Encodable {
@@ -141,8 +145,150 @@ enum RideAssets {
         return build
     }
 
+    struct Rig: Encodable {
+        let seat, saddle, hip, crank, grip: [Float]
+        let crankLength, pedalOffset: Float
+        let flatBar: Bool
+        let bikeVertices: Int
+        init(_ bike: ClubBike) {
+            func xyz(_ v: V3) -> [Float] { [v.x,v.y,v.z] }
+            let f = bike.fit
+            flatBar = bike.flatBar
+            seat = xyz(f.seat); saddle = xyz(f.saddle); hip = xyz(f.hip)
+            crank = xyz(f.crank); grip = xyz(f.grip)
+            crankLength = f.crankLength; pedalOffset = f.pedalOffset
+            var kit = RiderKit()
+            kit.select(bike)
+            var mesh = WorldMesh()
+            BikeMesh.append(to: &mesh, kit: kit)
+            bikeVertices = mesh.vertices.count
+        }
+    }
+
+    struct RewardBike: Encodable {
+        let id, name, detail: String
+        let level, model: Int
+        let paint: UInt32
+        let load: Load
+        init(_ bike: CatalogueBike) {
+            var kit = RiderKit()
+            kit.select(bike)
+            id = bike.rawValue; name = bike.name; detail = bike.spec.detail
+            level = bike.level; model = ClubBike.allCases.firstIndex(of: kit.model)!
+            paint = kit.paintRGB; load = Load(kit)
+        }
+    }
+
+    struct StyleField: Encodable {
+        let key, label, group: String
+        let options: [String]
+        let levels: [String:Int]
+        init(_ field: DesignField) {
+            key = field.key; label = field.label; group = field.group
+            options = field.options; levels = field.levels
+        }
+    }
+
+    // Store only changed triangles. All offsets are relative to the stock bike
+    // or to the start of the rider, never to the other component.
+    struct Triangle: Hashable {
+        let a, b, c: Point
+        let colors: SIMD3<UInt32>
+        init(_ v: [WorldVertex], _ i: Int) {
+            a = Point(v[i]); b = Point(v[i+1]); c = Point(v[i+2])
+            colors = .init(v[i].rgb,v[i+1].rgb,v[i+2].rgb)
+        }
+    }
+    struct Change: Encodable {
+        let remove: [Int]
+        let offset, count: Int
+        let load: Load?
+    }
+
+    static func stylePack(_ stock: RiderKit, fields: [DesignField], rider: Bool, to url: URL) throws {
+        func mesh(_ kit: RiderKit) -> [WorldVertex] {
+            var m = WorldMesh()
+            if rider { RiderMesh(kit: kit).append(to: &m) }
+            else { BikeMesh.append(to: &m, kit: kit) }
+            return m.vertices
+        }
+        let base = mesh(stock)
+        var lookup = [Triangle:Int]()
+        for i in stride(from: 0, to: base.count, by: 3) { lookup[Triangle(base,i)] = i }
+        var changes = [String:[String:Change]]()
+        var bytes = Data()
+        func record(_ key: String, _ option: String, _ kit: RiderKit) {
+            let vertices = mesh(kit)
+            guard vertices.allSatisfy({ (4..<36).contains($0.normal.w) }) else { return }
+            var keep = [Bool](repeating: false, count: base.count/3)
+            var extra = [WorldVertex]()
+            for i in stride(from: 0, to: vertices.count, by: 3) {
+                if let j = lookup[Triangle(vertices,i)], !keep[j/3] { keep[j/3] = true }
+                else { extra.append(contentsOf: vertices[i..<i+3]) }
+            }
+            var remove = [Int]()
+            for (i,same) in keep.enumerated() where !same {
+                if let n = remove.last, remove[remove.count-2]+n == i*3 { remove[remove.count-1] += 3 }
+                else { remove += [i*3,3] }
+            }
+            changes[key, default: [:]][option] = Change(remove: remove, offset: bytes.count,
+                count: extra.count, load: rider && key != "aeroSocks" ? nil : Load(kit))
+            if !extra.isEmpty {
+                let taggedVertices = tagged(kit,extra,render:mesh)
+                append(taggedVertices, to:&bytes)
+            }
+        }
+        for f in fields {
+            for option in f.options {
+                let kit = try DesignCatalog.applying([f.key:option], to:stock)
+                record(f.key,option,kit)
+            }
+        }
+        // The native mesh omits the eyes under opaque lenses. Replace
+        // glasses, eyes and brows together to avoid drawing two pairs.
+        if rider {
+            let eyes = fields.first { $0.key == "eyeStyle" }!.options
+            let brows = fields.first { $0.key == "browStyle" }!.options
+            for lens in ["None", "Round"] {
+                for eye in [""] + eyes {
+                    for brow in [""] + brows {
+                        let values = ["glasses":lens, "eyeStyle":eye, "browStyle":brow].filter { !$0.value.isEmpty }
+                        let kit = try DesignCatalog.applying(values, to:stock)
+                        record("eyewear", [lens,eye,brow].joined(separator:"/"), kit)
+                    }
+                }
+            }
+        } else {
+            for reward in CatalogueBike.allCases where reward.spec.base == stock.model {
+                var kit = stock
+                kit.select(reward)
+                record("catalogueBike",reward.rawValue,kit)
+            }
+        }
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        let json = try encoder.encode(changes)
+        var data = Data()
+        withUnsafeBytes(of: UInt32(json.count).littleEndian) { data.append(contentsOf:$0) }
+        data.append(json)
+        data.append(bytes)
+        try data.write(to:url)
+    }
+
+    static let riderChoices = (DesignCatalog.base[0]+DesignCatalog.base[1]+DesignCatalog.jerseyFields+DesignCatalog.riderFields+DesignCatalog.buildFields.filter { $0.key == "aeroSocks" }).filter {
+        $0.kind == .choice && !["jersey","helmet","socks","shorts","skin","cigarette","printPlacement","printPanel"].contains($0.key)
+    }
+    static let bikeChoices = (DesignCatalog.base[2]+DesignCatalog.buildFields).filter {
+        $0.kind == .choice && !["clubBike","catalogueBike","bonusBike","frame","wheels","aeroSocks"].contains($0.key)
+    }
 
     struct Catalog: Encodable {
+        let rigs = ClubBike.allCases.map(Rig.init)
+        let unlocks = (1...100).map { RiderKit.unlocks(at:$0) }
+        let rewardBikes = CatalogueBike.allCases.map(RewardBike.init)
+        let riderChoices = RideAssets.riderChoices.map(StyleField.init)
+        let bikeChoices = RideAssets.bikeChoices.map(StyleField.init)
+
         let colors = RideAssets.swatches
         var builds = [Build]()
         let finishes = RiderKit.Finish.allCases.map { ["name":$0.rawValue,"color":String(format:"#%06x",$0.rgb),"level":String($0.level)] }
@@ -166,7 +312,14 @@ enum RideAssets {
         }
         catalog.plans.append(Plan(Mode.twenty.rawValue, Mode.twenty.plan(.sweetSpot), test: true))
         precondition(ClubBike.allCases.count == 14)
+        var reference = RiderKit()
+        reference.select(ClubBike.allCases[0])
+        try stylePack(reference, fields:riderChoices, rider:true, to:output.appendingPathComponent("rider"))
         for (index, bike) in ClubBike.allCases.enumerated() {
+            var stock = RiderKit()
+            stock.select(bike)
+            try stylePack(stock, fields:bikeChoices, rider:false,
+                          to:output.appendingPathComponent(String(format:"style-%02d",index)))
             var build = try parts(bike, index: index, to: output)
             for (fit, measurements) in catalog.fits.enumerated() {
                 let body = RiderBody(height: Double(measurements[0]), weight: Double(measurements[1]))

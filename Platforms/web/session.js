@@ -26,10 +26,16 @@ export function roadStep(v, watts, grade, dt, mass, draft = 0, cda = .32, crr = 
   const inertia = mass + (build.inertia ?? 1.8);
   watts *= build.efficiency ?? 1;
   const k = dt / (2 * inertia);
+  // Canopies and novelty bodywork resist forward motion even in a draft.
+  // They collapse in a tailwind instead of acting as sails.
+  const diameter=build.design?.physics ? Number(build.design.styles?.windbreakDiameter)||0 : 0;
+  const novelty=build.design?.physics && build.design.novelty ? Math.max(0,cda-.25) : 0;
+  const rearward=novelty+1.15*Math.PI*(diameter/200)**2;
+  const area=(cda-novelty)*(1-draft);
   const load = u => {
-    if (!air) return base + u * (.0087 + .6125*cda*(1-draft)*u);
+    if (!air) return base + u * (.0087 + .6125*(area+rearward)*u);
     const axial=u+air.head;
-    return base+.0087*u+.5*air.density*cda*(1-draft)*axial*Math.hypot(axial,air.cross);
+    return base+.0087*u+.5*air.density*(area+(axial>0?rearward:0))*axial*Math.hypot(axial,air.cross);
   };
   function advance(u, scale) {
     const b = v - scale * load(u);
@@ -516,4 +522,19 @@ export function recordCareer(c,ride,catalog) {
   const xp=traffic+Math.floor(seconds/30)+Math.floor(distance/500)+Math.floor(ascent/20)+awards.reduce((sum,a)=>sum+a.xp,0);
   c.xp=(c.xp||0)+xp;
   return {xp,awards};
+}
+
+// Use ride time so pauses do not create gaps or discard recovered points.
+export function rideTrends(points,ftp) {
+  const end=points.at(-1)?.[0]||0,span=end<=30?30:end<=60?60:180;
+  const samples=points.slice(-span).filter(p=>p[0]>end-span);
+  const mean=a=>a.length ? Math.round(a.reduce((s,n)=>s+n,0)/a.length) : null;
+  const power=samples.map(p=>p[1]),heart=samples.map(p=>p[3]).filter(n=>n>0);
+  const ceiling=50*Math.ceil(Math.max(Math.floor(1.5*ftp),...power)/50);
+  const maxHeart=Math.max(200,...heart);
+  return {end,span,watts:mean(power),bpm:mean(heart),threshold:ftp/ceiling,
+    bars:samples.map(([time,w,,hr])=>({
+      right:1-(end-time)/span,height:w/ceiling,pulse:hr>0?hr/maxHeart:null,
+      zone:[.55,.75,.9,1.05,1.2,1.5,Infinity].findIndex(x=>w/ftp<x)
+    }))};
 }

@@ -12,14 +12,40 @@ export function media() {
   let generation=0, enabled=false, lastState=0, requested=0, room=null, ready=false;
   let nearby=new Set();
   const levels=new Map();
-  function adjust({id,element}) {
-    // Match VoiceChat's ten-metre plateau and linear falloff to silence at 50 m.
-    if (element.tagName==="AUDIO") element.volume=levels.get(id)??0;
+  let context;
+  function adjust(entry) {
+    const {id,element}=entry;
+    if (element.tagName!=="AUDIO") return;
+    const {volume=0,pan=0}=levels.get(id)||{};
+    // Route the remote stream through one stereo graph. Keep the attached
+    // element as the fallback for browsers with restricted Web Audio.
+    if (!entry.source && context?.state==="running" && element.srcObject) {
+      try {
+        entry.source=context.createMediaStreamSource(element.srcObject);
+        entry.balance=context.createStereoPanner();
+        entry.level=context.createGain();
+        entry.level.gain.value=0;
+        entry.source.connect(entry.balance).connect(entry.level).connect(context.destination);
+      } catch {
+        entry.source?.disconnect();
+        entry.source=null;
+      }
+    }
+    const stereo=entry.source && context?.state==="running";
+    element.volume=stereo ? 0 : volume;
+    if (stereo) {
+      entry.level.gain.setTargetAtTime(volume,context.currentTime,.025);
+      entry.balance.pan.setTargetAtTime(pan,context.currentTime,.05);
+    }
   }
   const attached=new Map(), local=new Map(), pending=new Map();
 
   function remove(track) {
-    attached.get(track)?.element.remove();
+    const entry=attached.get(track);
+    entry?.source?.disconnect();
+    entry?.balance?.disconnect();
+    entry?.level?.disconnect();
+    entry?.element.remove();
     for (const element of track.detach()) element.remove();
     attached.delete(track);
   }
@@ -54,6 +80,8 @@ export function media() {
       current.disconnect().catch(()=>{});
     }
     for (const track of attached.keys()) remove(track);
+    context?.close().catch(()=>{});
+    context=null;
     nearby.clear();
     levels.clear();
     controls.hidden=true;
@@ -97,6 +125,10 @@ export function media() {
   video.onclick=()=>pending.has("video") ? stop("video") : capture("video");
   toggle.onclick=()=>{
     if (enabled) { leave(); return; }
+    try {
+      context=new AudioContext();
+      context.resume().catch(()=>{});
+    } catch { context=null; }
     enabled=true;
     status.textContent="Connecting…";
     toggle.textContent="Leave media";
@@ -106,6 +138,8 @@ export function media() {
   setInterval(()=>{if (enabled && performance.now()-lastState>3000) leave("Media stopped. Ride updates lost.");},500);
 
   return {
+    talkEnabled:()=>ready,
+    controllerTalk(down){if (down) capture("talk"); else stop("talk");},
     leave(){leave();panel.hidden=true;},
     state(data,riders) {
       lastState=performance.now();
@@ -113,7 +147,7 @@ export function media() {
       if (panel.hidden && enabled) leave();
       levels.clear();
       for (const rider of riders) if (rider.voiceID && Number.isFinite(rider.range) && rider.range<50)
-        levels.set(rider.voiceID,Math.min(1,Math.max(0,(50-rider.range)/40)));
+        levels.set(rider.voiceID,{volume:Math.min(1,Math.max(0,(50-rider.range)/40)),pan:rider.pan});
       for (const entry of attached.values()) adjust(entry);
       const next=new Set(levels.keys());
       if (next.size!==nearby.size || [...next].some(id=>!nearby.has(id))) {
