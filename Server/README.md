@@ -72,7 +72,7 @@ The optional `-site` points to a real directory containing only public files. Co
 
 The opt-in [browser ride](../Platforms/README.md) is served at `/ride/`. Stage the generated bundle under `ride/` in the site directory. Only its document allows WebAssembly compilation. The release packager takes `OPENBALLERN_RIDE_BUNDLE` pointing at the tested export.
 
-For local downloads place `openballern-macOS-arm64.zip` at the site root. Publish a finished archive by atomic rename to that exact filename. `GET` and `HEAD` on `/download` support HTTP byte ranges. With no local archive they redirect to the matching asset on GitHub release `v0.2.0-alpha.1`. Update the fallback tag in `site.go` before shipping a new release. The service opens its site root once, so restart after replacing the directory itself.
+For local downloads place `openballern-macOS-arm64.zip` at the site root. Publish a finished archive by atomic rename to that exact filename. `GET` and `HEAD` on `/download` support HTTP byte ranges. With no local archive they redirect to the matching asset on GitHub release `v0.2.1-alpha.2`. Update the fallback tag in `site.go` before shipping a new release. The service opens its site root once, so restart after replacing the directory itself.
 
 ### Optional LiveKit voice and video
 

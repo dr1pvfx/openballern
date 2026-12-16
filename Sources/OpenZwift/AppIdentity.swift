@@ -6,9 +6,9 @@ enum AppIdentity {
     static let name = "openballern"
     static let version: String = {
         let bundle = Bundle.main
-        guard bundle.bundleIdentifier == "local.openzwift.ride" || bundle.bundleIdentifier == "local.openzwift.ride.ultra",
+        guard bundle.bundleIdentifier == "local.openzwift.ride",
               let version = bundle.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String else {
-            return "0.2.0"
+            return "0.2.1"
         }
         return version
     }()
