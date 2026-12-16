@@ -20,8 +20,6 @@ targets:
           - Interface/Desktop*.swift
           - Interface/DesignPreview.swift
           - Interface/WorldPreview.swift
-          - Scene/UltraRide.swift
-          - Scene/UltraScenery.swift
       - path: .
         includes:
           - "*.swift"
