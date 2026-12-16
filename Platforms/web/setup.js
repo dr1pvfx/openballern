@@ -54,6 +54,74 @@ export function setup(catalog, start, local) {
     tracks.hidden=false;
     use(scene);
   }
+  const activity=get("strava-route"),notice=get("import-message"),save=get("import-ride");
+  const browse=get("browse-rides"),older=get("older-rides");
+  get("strava").hidden=!connected;
+  let provider,member,nextPage,choices=[];
+  function clearActivities() {
+    choices=[];
+    provider=member=null;
+    activity.replaceChildren();
+    save.hidden=older.hidden=activity.hidden=true;
+    notice.textContent="";
+  }
+  dialog.addEventListener("close",clearActivities);
+  function working(busy) {
+    browse.disabled=older.disabled=save.disabled=activity.disabled=busy;
+  }
+  async function activities(page) {
+    const token=++generation;
+    if (page===1) clearActivities();
+    working(true);
+    try {
+      if (!member) {
+        const user=await account();
+        if (!user || token!==generation) return;
+        const res=await request("/v1/connections",{headers:{"X-Rider-ID":user.id}});
+        if (!res.ok) throw Error("Connections unavailable.");
+        const {providers}=await res.json();
+        if (token!==generation) return;
+        provider=providers.find(p=>p.id==="strava" && p.connected && p.available && p.readRides);
+        if (!provider) throw Error("Connect Strava with activity access in Companion first.");
+        member=user;
+      }
+      notice.textContent="Loading outdoor rides…";
+      const result=await post(member,"connections/strava/rides",{account:provider.account,page});
+      if (token!==generation) return;
+      choices=result.rides;
+      activity.replaceChildren(...choices.map((ride,i)=>new Option(
+        [ride.date,ride.name,(ride.distance/1000).toFixed(1)+" km"].filter(Boolean).join(" · "),String(i))));
+      save.hidden=activity.hidden=!choices.length;
+      older.hidden=!result.more;
+      nextPage=page+1;
+      notice.textContent=choices.length?"":"No eligible rides on this page.";
+    } catch (error) {
+      if (token===generation) {clearActivities();notice.textContent=error.message;}
+    } finally {working(false);}
+  }
+  browse.onclick=()=>activities(1);
+  older.onclick=()=>activities(nextPage);
+  save.onclick=async()=>{
+    const choice=choices[activity.selectedIndex];
+    if (!choice || !member || !confirm("Save "+choice.name+" with GPS and elevation to Companion?")) return;
+    const token=++generation,user=member;
+    working(true);
+    let saved=false;
+    try {
+      const result=await post(user,"connections/strava/rides",{account:provider.account,selection:choice.selection});
+      if (token!==generation) return;
+      saved=true;
+      if (!/^[a-f0-9]{32}$/.test(result.id)) throw Error();
+      const response=await request("/v1/companion/routes/"+result.id,{headers:{"X-Rider-ID":user.id}});
+      if (!response.ok) throw Error();
+      const route=await response.json();
+      await addTrack(route.gpx,route.name,token);
+      if (token===generation) notice.textContent="Saved to Companion · Route ready";
+    } catch (error) {
+      if (token===generation) notice.textContent=saved ? "Saved. Reload the route from Companion." : error.message;
+    } finally {working(false);}
+  };
+
   function setPhotos(photos) {
     const base=extra.base || extra;
     const credit=[base.world.credit,photos?.credit].filter(Boolean).join(" · ");

@@ -192,6 +192,26 @@ async function check(browser) {
   await a.selectOption("#tracks",route);
   await a.getByText(/Hill · 1.11 km/).waitFor();
   assert.equal(await a.inputValue("#tracks"),"gpx-"+route.slice(7));
+  await a.route("**/v1/connections",r=>r.fulfill({json:{providers:[
+    {id:"strava",connected:true,available:true,readRides:true,account:"fixture"}
+  ]}}));
+  await a.route("**/v1/connections/strava/rides",r=>{
+    const body=r.request().postDataJSON();
+    assert.ok(r.request().headers()["x-rider-id"]);
+    assert.equal(body.account,"fixture");
+    if (body.page===1) return r.fulfill({json:{rides:[],more:true}});
+    if (body.page===2) return r.fulfill({json:{rides:[{name:"Hill",distance:1110,selection:"choice"}],more:false}});
+    assert.equal(body.selection,"choice");
+    return r.fulfill({json:{id:route.slice(7)}});
+  });
+  await a.click("#strava summary");
+  await a.click("#browse-rides");
+  await a.click("#older-rides");
+  a.once("dialog", dialog=>dialog.accept());
+  await a.click("#import-ride");
+  await a.locator("#import-message").filter({hasText:"Route ready"}).waitFor();
+  assert.equal(await a.inputValue("#tracks"),"gpx-"+route.slice(7));
+  console.log("Strava pagination and route import with a synthetic provider passed.");
   await a.selectOption("#plan","custom");
   await a.fill("#plan-name","Saved from ride");
   a.once("dialog", dialog=>dialog.accept());

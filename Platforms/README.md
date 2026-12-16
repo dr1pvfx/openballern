@@ -18,6 +18,10 @@ After selecting a GPX or loading Atlas streets, choose **Local 3D photo map** to
 
 **Live weather** is optional on GPS courses and Atlas streets. It sends the virtual position rounded to two decimal places to Open-Meteo without account cookies. Temperature, pressure, wind direction, rain and snow affect simulated resistance. The trainer keeps its separate load settings. Conditions refresh about every 15 minutes or after another 5 km. A failed request uses a recent reading or calm air.
 
+### Re-ride an outdoor activity
+
+On a compatible server, connect Strava with activity access in Companion under **Connections**. In ride setup choose **Re-ride a Strava activity → Browse rides**. Select a ride and choose **Save and load route**. Confirm to save the coordinates and elevation as a private route and load it for riding. Use **Older rides** to page back. The server connection excludes private activities and hidden sections. You can also import your own GPX.
+
 ### Garage and saved streets
 
 - Open **3D preview** to rotate the rider, adjust camera distance or watch the pedal stroke. Choose component colors and a wheelset or equipment loadout. The preview uses the same geometry as the ride. **Use build physics** applies native equipment weight, rolling resistance, drivetrain efficiency, rotating inertia and drag with a standard riding position. Leave it off to keep manual settings.

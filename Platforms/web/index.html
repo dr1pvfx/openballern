@@ -161,6 +161,17 @@
       </div>
       <input id="track-file" type="file" accept=".gpx,application/gpx+xml" hidden>
       <select id="tracks" aria-label="Loaded routes" hidden></select>
+      <details id="strava" hidden>
+        <summary>Re-ride a Strava activity</summary>
+        <div class="note">Connect Strava in Companion → Connections with activity access. Saving a route adds its GPS track and elevation to your private Companion library.</div>
+        <div class="pair">
+          <button type="button" id="browse-rides">Browse rides</button>
+          <button type="button" id="older-rides" hidden>Older rides</button>
+        </div>
+        <select id="strava-route" aria-label="Outdoor activities" hidden></select>
+        <button type="button" id="import-ride" hidden>Save and load route</button>
+        <output id="import-message"></output>
+      </details>
       <details id="photos" hidden>
         <summary>Local 3D photo map</summary>
         <div class="note">Select a survey covering this GPX or your Atlas start. Files stay on this device. Choose them again after reloading.</div>
