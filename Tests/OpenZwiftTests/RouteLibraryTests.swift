@@ -19,6 +19,42 @@ final class RouteLibraryTests: XCTestCase {
                                  trackID: legacy ? nil : track.id, cells: footprint)
     }
 
+    func testDirectionSwitchReusesOriginalAndKeepsReturnLegIndependent() throws {
+        let original = try local(String(repeating: "A", count: 77))
+        let reverse = try original.reversed()
+        let catalog = RouteCatalog(saved: [reverse, original], classics: [remote(original, slug: "col")])
+        XCTAssertTrue(reverse.isReversed)
+        XCTAssertTrue(reverse.rideRoute().isReversed)
+        XCTAssertTrue(catalog.storedDirection(true, of: original.rideRoute()) === reverse)
+        XCTAssertTrue(catalog.storedDirection(true, of: reverse.rideRoute()) === reverse)
+        XCTAssertTrue(catalog.storedDirection(false, of: reverse) === original)
+        XCTAssertEqual(catalog.sections.flatMap(\.entries).count, 1)
+        let bundled = try XCTUnwrap(RealTrack.rsveRoutes().first)
+        let library = RouteCatalog(rsve: [bundled])
+        XCTAssertNil(library.storedDirection(true, of: bundled))
+        XCTAssertTrue(try library.storedDirection(false, of: bundled.reversed()) === bundled)
+    }
+
+    func testOverviewMarkersDescribeWhereTheRideActuallyEnds() throws {
+        let track = try local("Pass")
+        let oneWay = RouteMarker.stops(for: track)
+        XCTAssertEqual(oneWay.map(\.marker), [.start, .finish])
+        XCTAssertEqual(oneWay.map(\.distance), [0, track.length])
+        let reversed = try track.reversed()
+        let back = RouteMarker.stops(for: reversed.rideRoute())
+        XCTAssertEqual(back.map(\.marker), [.shared, .turn])
+        XCTAssertEqual(back.map(\.distance), [0, reversed.length])
+        let loop = try RealTrack(name: "Loop", coordinates: [
+            .init(latitude: 51, longitude: 8, elevation: 10),
+            .init(latitude: 51.001, longitude: 8, elevation: 10),
+            .init(latitude: 51, longitude: 8.002, elevation: 10),
+            .init(latitude: 51, longitude: 8, elevation: 10)
+        ])
+        XCTAssertEqual(RouteMarker.stops(for: loop).map(\.marker), [.shared])
+        XCTAssertEqual(try RouteMarker.stops(for: loop.reversed()).map(\.marker), [.shared])
+        XCTAssertTrue(try RouteMarker.stops(for: RealTrack(roam: RoamDraft.presets[0])).isEmpty)
+    }
+
     func testBundledCoursesAndTheirSavedCopiesOnlyAppearOnceOffline() throws {
         let city = RealTrack.cityRoutes(), club = RealTrack.rsveRoutes()
         let imported = try local("Ride")

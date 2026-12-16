@@ -37,6 +37,7 @@ struct RideHome: View {
     let showGuide: () -> Void
     @State private var cursor: RideChoice?
     @State private var hover: RideChoice?
+    @State private var editingWeather = false
 
     private var world: RideWorld { game.world }
     private var ftp: Int { game.library.rider.ftp }
@@ -63,7 +64,14 @@ struct RideHome: View {
                         choice(.worlds, "Worlds", "globe.americas.fill", world.track == nil)
                         choice(.realWorld, "Real world", "map.fill", world.track != nil)
                     }
-                    Spacer(minLength: 18)
+                    Spacer(minLength: 16)
+                    if world.track != nil {
+                        WeatherPicker(settings: $game.weatherSettings) { editingWeather = $0 }
+                            .padding(12)
+                            .background(Paint.panel.opacity(0.94), in: RoundedRectangle(cornerRadius: 14))
+                            .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(Paint.line))
+                        Spacer(minLength: 6)
+                    }
                     Button { pick(.advanced) } label: {
                         Label("Advanced options", systemImage: "slider.horizontal.3")
                             .font(.system(size: 16, weight: .semibold))
@@ -77,7 +85,7 @@ struct RideHome: View {
             }
             .frame(width: geo.size.width, height: geo.size.height)
         }
-        .modifier(RideMenuInput(game: game, panel: .setup, enabled: inputEnabled) { action in
+        .modifier(RideMenuInput(game: game, panel: .setup, enabled: inputEnabled && !editingWeather) { action in
             switch action {
             case .back: cursor = nil
             case .confirm:
@@ -229,11 +237,6 @@ struct RideHome: View {
         }
     }
 
-    private var mapStatus: String {
-        if !game.liveEarth { return "Live weather" }
-        return game.weatherSettings.mode == .live ? "Streaming maps · Live weather" : "Streaming maps"
-    }
-
     @ViewBuilder private var status: some View {
         VStack(alignment: .leading, spacing: 4) {
             if let roam = game.ride.roam, !roam.ready {
@@ -252,9 +255,7 @@ struct RideHome: View {
                 Text("Pedal to wake your trainer, then pair it to ride.")
             }
             if let track = world.track {
-                if game.liveEarth || game.weatherSettings.mode == .live {
-                    Text(mapStatus)
-                }
+                if game.liveEarth { Text("Streaming maps") }
                 if online.enabled {
                     Label("Sharing position · \(online.roomLabel)", systemImage: "person.2.fill")
                         .foregroundStyle(Paint.mint)

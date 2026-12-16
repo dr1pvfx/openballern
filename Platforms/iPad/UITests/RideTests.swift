@@ -31,6 +31,44 @@ final class RideTests: XCTestCase {
         add(attachment)
     }
 
+    func testRouteDirectionAndWeather() {
+        tap("Real world")
+        let reverse = app.switches["Reverse"].firstMatch
+        XCTAssertTrue(reverse.waitForExistence(timeout: 10))
+        func toggleReverse() {
+            // The accessibility frame includes the label. Tap the switch itself.
+            reverse.coordinate(withNormalizedOffset: CGVector(dx: 0.78, dy: 0.5)).tap()
+        }
+        func waitForDirection(_ value: String) {
+            let matches = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", value), object: reverse)
+            wait(for: [matches], timeout: 10)
+        }
+        let original = reverse.value as? String ?? ""
+        XCTAssertTrue(original == "0" || original == "1")
+        let changed = original == "0" ? "1" : "0"
+        toggleReverse()
+        waitForDirection(changed)
+        capture("Direction")
+        tap("Use route")
+        XCTAssertTrue(app.buttons["Manual"].waitForExistence(timeout: 5))
+        tap("Real world")
+        waitForDirection(changed)
+        toggleReverse()
+        waitForDirection(original)
+        tap("Use route")
+        tap("Manual")
+        tap("Done")
+        XCTAssertTrue(app.buttons["Edit manual weather"].waitForExistence(timeout: 5))
+        capture("RideWeather")
+        tap("Advanced options")
+        XCTAssertTrue(app.buttons["Edit manual weather"].waitForExistence(timeout: 5))
+        app.buttons["Off"].tap()
+        tap("Ride setup")
+        XCTAssertTrue(app.buttons["Off"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Off"].isSelected)
+        XCTAssertFalse(app.buttons["Edit manual weather"].exists)
+    }
+
     #if !DEBUG
     func testProductionSetupRequiresTrainer() {
         tap("Worlds")

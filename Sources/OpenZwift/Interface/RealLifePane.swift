@@ -254,18 +254,16 @@ struct RealLifePane: View {
         let track = course.sourceRoute
         let key = RouteCatalog.key(track)
         let direction = track.isLoop ? "Loop" : course.outbound == nil ? "One way" : "Out & back"
+        let removable = !library.bundled(track) && library.saved.contains(track)
         return Menu {
-            Button { reverse(track) } label: {
-                Label(track.isLoop ? "Reverse loop" : "Reverse", systemImage: "arrow.left.arrow.right")
-            }
             if !track.isLoop {
                 Toggle("Turn around", isOn: Binding(
                     get: { !oneWay.contains(key) },
                     set: { if $0 { oneWay.remove(key) } else { oneWay.insert(key) } }
                 )).help("Turn at the checkered gate and ride back to the start.")
             }
-            if !library.bundled(track), library.saved.contains(track) {
-                Divider()
+            if removable {
+                if !track.isLoop { Divider() }
                 Button(role: .destructive) { confirm = true } label: {
                     Label("Remove local route", systemImage: "trash")
                 }
@@ -273,23 +271,31 @@ struct RealLifePane: View {
         } label: {
             HStack(spacing: 5) {
                 Text(direction)
-                Image(systemName: "chevron.down").font(.caption.bold())
+                if !track.isLoop || removable { Image(systemName: "chevron.down").font(.caption.bold()) }
             }
             .font(.system(size: 13, weight: .semibold)).foregroundStyle(Paint.mint)
             .padding(.horizontal, 9).frame(height: 27)
             .background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 7))
         }.menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+            .disabled(track.isLoop && !removable)
             .accessibilityLabel("Route actions").accessibilityValue(direction)
-            .help("Route actions · Change direction or remove a local route")
+            .help("Choose a return trip or remove a local route.")
     }
 
     private func details(_ course: RealTrack) -> some View {
         let track = course.sourceRoute
         return VStack(alignment: .leading, spacing: 9) {
             HStack {
-                Text(track.name).font(.system(size: 19, weight: .bold, design: .rounded))
+                Text(track.routeTitle).font(.system(size: 19, weight: .bold, design: .rounded))
                     .lineLimit(1).minimumScaleFactor(0.8).help(track.name)
-                Spacer(minLength: 0)
+                Spacer(minLength: 12)
+                Toggle("Reverse", isOn: Binding(
+                    get: { track.isReversed },
+                    set: { setReversed($0, for: track) }
+                )).toggleStyle(.switch).controlSize(.small).fixedSize()
+                    .font(.system(size: 13, weight: .semibold))
+                    .tint(Paint.mint).disabled(track.id == track.reverseID)
+                    .help(track.isLoop ? "Ride the loop in the opposite direction." : "Swap the start and end of the route.")
                 Picker("Preview", selection: $inspecting) {
                     Text("Map").tag(false)
                     Text("3D").tag(true)
@@ -297,9 +303,9 @@ struct RealLifePane: View {
                     .help("See the route from above or preview the streets in 3D.")
             }.frame(height: 30)
             if inspecting {
-                MapOverview(track: track, refresh: refresh, previewWeather: game.weatherSettings.manual,
+                MapOverview(track: course, refresh: refresh, previewWeather: game.weatherSettings.manual,
                             localServer: game.online.mapServer,
-                            liveServer: stream && !game.previewOnly ? game.online.mapServer : nil).id(track.id)
+                            liveServer: stream && !game.previewOnly ? game.online.mapServer : nil).id(course.id)
             } else {
                 TrackMapView(track: course, distance: 0, overview: true)
             }
@@ -363,7 +369,15 @@ struct RealLifePane: View {
         load { try await RealResources.read(url, online: false) }
     }
 
-    private func reverse(_ t: RealTrack) { load { try t.reversed() } }
+    private func setReversed(_ reversed: Bool, for track: RealTrack) {
+        guard !busy, track.isReversed != reversed else { return }
+        if let stored = library.storedDirection(reversed, of: track) {
+            selected = stored
+            message = nil
+        } else {
+            load { try track.reversed() }
+        }
+    }
 
     private func load(_ operation: @escaping @Sendable () async throws -> RealTrack) {
         guard !busy else { return }
