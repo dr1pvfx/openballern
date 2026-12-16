@@ -2,11 +2,12 @@ import Combine
 import Foundation
 import GameController
 
-/// The ride loop samples only while the user is steering. No global keyboard
-/// hooks, controller discovery sessions or background input handlers.
+/// Sample only for active steering and visible ride choices. No global
+/// keyboard hooks, controller discovery sessions or background handlers.
 @MainActor
 final class RoamControls: ObservableObject {
     var controllerName: String? { readPad(false)?.name }
+    var menuPad: Pad? { focused ? readPad(true) : nil }
     @Published var clickSteering = false {
         didSet { pulseUntil = 0 }
     }
@@ -116,6 +117,9 @@ final class RoamControls: ObservableObject {
         let name: String
         var stick = 0.0, dpad = 0.0, trigger = 0.0
 
+        var stickY = 0.0, dpadY = 0.0
+        var confirm = false, back = false
+
         var axes: (steer: Double, brake: Double) {
             func scale(_ value: Double, deadZone: Double) -> Double {
                 guard value.isFinite, abs(value) > deadZone else { return 0 }
@@ -140,11 +144,14 @@ final class RoamControls: ObservableObject {
                 if let pad = device.extendedGamepad {
                     return Self(id: id, name: name, stick: Double(pad.leftThumbstick.xAxis.value),
                                 dpad: Double(pad.dpad.xAxis.value),
-                                trigger: Double(max(pad.leftTrigger.value, pad.rightTrigger.value)))
+                                trigger: Double(max(pad.leftTrigger.value, pad.rightTrigger.value)),
+                                stickY: Double(pad.leftThumbstick.yAxis.value), dpadY: Double(pad.dpad.yAxis.value),
+                                confirm: pad.buttonA.isPressed, back: pad.buttonB.isPressed)
                 }
                 if let pad = device.microGamepad {
                     return Self(id: id, name: name, dpad: Double(pad.dpad.xAxis.value),
-                                trigger: Double(pad.buttonA.value))
+                                trigger: Double(pad.buttonA.value), dpadY: Double(pad.dpad.yAxis.value),
+                                confirm: pad.buttonA.isPressed, back: pad.buttonX.isPressed)
                 }
                 return nil
             }

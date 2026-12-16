@@ -2,35 +2,45 @@ import SwiftUI
 
 struct WorldPicker: View {
     @ObservedObject var game: Game
+    var inputEnabled = true
+    @State private var cursor: RideWorld?
     private var current: RideWorld { game.preview ? game.world : game.ride.world }
 
     var body: some View {
-        VStack(spacing: 10) {
-            HStack {
-                Text("Choose a world").font(.system(size: 21, weight: .heavy, design: .rounded))
-                Spacer()
-                Button { game.panel = .realLife } label: {
-                    Label("Real Life  ·  Strava & GPX",systemImage:"map.fill")
-                }.buttonStyle(Press(accent:true,small:true)).disabled(!game.preview)
-            }
-            WorldGrid(current: current, select: game.chooseWorld)
+        VStack(alignment: .leading, spacing: 18) {
+            Text("Choose a world").font(.system(size: 24, weight: .heavy, design: .rounded))
+            WorldGrid(current: current, cursor: cursor, select: game.chooseWorld)
                 .disabled(!game.preview)
         }
+        .modifier(RideMenuInput(game: game, panel: .worlds, enabled: inputEnabled) { action in
+            let worlds = WorldGrid.courses
+            let i = worlds.firstIndex(of: cursor ?? current) ?? 0
+            switch action {
+            case .up: cursor = worlds[i >= 4 ? i - 4 : i]
+            case .down: cursor = worlds[i + 4 < worlds.count ? i + 4 : i]
+            case .left: cursor = worlds[max(i - 1, 0)]
+            case .right: cursor = worlds[min(i + 1, worlds.count - 1)]
+            case .confirm: game.chooseWorld(worlds[i])
+            case .back: game.panel = .setup
+            }
+        })
     }
 }
 
 struct WorldGrid: View {
+    static let courses = RideWorld.allCases.sorted { $0.length < $1.length }
     let current: RideWorld
+    var cursor: RideWorld? = nil
     let select: (RideWorld) -> Void
     @State private var hovered: RideWorld?
 
     var body: some View {
         LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 4), spacing: 10) {
-            ForEach(RideWorld.allCases.sorted { $0.length < $1.length }) { world in
+            ForEach(Self.courses) { world in
                 Button { select(world) } label: {
                     card(world)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.plain).rideCursor(cursor == world)
                 .onHover { inside in hovered = inside ? world : nil }
                 .accessibilityAddTraits(world == current ? .isSelected : [])
                 .accessibilityLabel("\(world.name), \(Int(world.length / 1000)) kilometers, \(world.ascent) meters ascent")
@@ -87,10 +97,10 @@ struct OnlineButton: View {
     @ObservedObject var online: Multiplayer
     var body: some View {
         Button { game.open(.online) } label: {
-            Label(online.enabled ? (online.inScheduledRide ? "Group ride" : online.room.isEmpty ? "Online" : "In room") : "Multiplayer", systemImage: online.enabled ? "person.2.fill" : "person.2")
-                .lineLimit(1).font(.system(size: 13, weight: .bold))
+            Label(online.enabled ? (online.inScheduledRide ? "Group ride" : online.room.isEmpty ? "Online" : "In room") : "Multiplayer", systemImage: "network")
+                .lineLimit(1).font(.system(size: 14, weight: .bold))
                 .foregroundStyle(online.enabled ? Paint.mint : .white)
-                .padding(.horizontal,10).frame(height:32).tile(game.panel == .online)
+                .padding(.horizontal, 6).frame(height: 44).contentShape(Rectangle())
         }.buttonStyle(.plain).help(online.enabled ? (online.inScheduledRide ? "Scheduled group ride" : online.status) + "  ·  L" : "Multiplayer lobby  ·  L")
     }
 }

@@ -14,8 +14,11 @@ enum SimulatorCheck {
         precondition(WorldPicker.pictures.count == 8)
         guard let scene = game.scene else { fatalError("No ride view") }
         for world in RideWorld.allCases {
+            RideChoice.free.select(in: game)
+            RideChoice.worlds.select(in: game)
+            precondition(game.panel == .worlds)
             game.chooseWorld(world)
-            game.start()
+            RideChoice.start.select(in: game)
             game.advancePreview(seconds: 5)
             precondition(game.active && game.ride.distance > 0 && game.ride.world == world)
             game.updateScene(moving: true)
@@ -36,10 +39,16 @@ enum SimulatorCheck {
             game.changeRide()
             print("Checked", world.name)
         }
-        for mode in [Mode.workout, .ramp, .twenty] {
-            game.chooseWorld(.real(tracks[0]))
-            game.mode = mode
-            game.start()
+        let sessions: [(RideSession, Mode)] = [(.workout(.endurance), .workout), (.ramp(.lite), .ramp), (.twenty, .twenty)]
+        for (session, mode) in sessions {
+            RideChoice.workouts.select(in: game)
+            precondition(game.panel == .training)
+            session.select(in: game)
+            RideChoice.realWorld.select(in: game)
+            precondition(game.panel == .realLife)
+            game.chooseRoute(tracks[0])
+            precondition(game.mode == mode && game.panel == .setup && game.world.track?.sourceRoute == tracks[0])
+            RideChoice.start.select(in: game)
             game.advancePreview(seconds: 10)
             game.updateScene(moving: true)
             precondition(game.ride.mode == mode && game.ride.distance > 0 && game.ride.target != nil)

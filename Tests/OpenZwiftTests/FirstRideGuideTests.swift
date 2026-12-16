@@ -83,6 +83,16 @@ final class FirstRideGuideTests: XCTestCase {
             try await checkPanel(guide, name: step.title)
         }
         try await checkPanel(SetupPanel(game: game, devices: game.devices), name: "Setup")
+        game.open(.worlds)
+        try await checkPanel(SetupPanel(game: game, devices: game.devices), name: "Worlds")
+        game.open(.training)
+        try await checkPanel(SetupPanel(game: game, devices: game.devices), name: "Workouts")
+        game.mode = .ramp
+        try await checkPanel(SetupPanel(game: game, devices: game.devices), name: "Tests")
+        game.open(.setup)
+        game.source = .bluetooth
+        try await checkPanel(SetupPanel(game: game, devices: game.devices), name: "Ramp")
+        game.mode = .free
         let route = try RealTrack(name: "Morning loop", coordinates: [
             GeoPoint(latitude: -0.011, longitude: 0.011, elevation: 10),
             GeoPoint(latitude: -0.009, longitude: 0.011, elevation: 12)
@@ -90,6 +100,8 @@ final class FirstRideGuideTests: XCTestCase {
         game.chooseRoute(route)
         game.weatherSettings.mode = .manual
         try await checkPanel(SetupPanel(game: game, devices: game.devices), name: "GPX")
+        game.open(.advanced)
+        try await checkPanel(SetupPanel(game: game, devices: game.devices), name: "Advanced")
         game.open(.realLife)
         try await checkPanel(SetupPanel(game: game, devices: game.devices), name: "Routes")
         let manual = RideWeatherSettings(mode: .manual, windKPH: 23, fromDegrees: 315, rainMM: 2, hour: 18)

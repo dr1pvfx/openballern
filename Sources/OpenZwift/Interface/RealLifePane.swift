@@ -31,6 +31,9 @@ enum RealResources {
 
 struct RealLifePane: View {
     @ObservedObject var game: Game
+    let inputEnabled: Bool
+    @State private var cursor: String?
+    @State private var focusUse = false
     @State private var library = RouteCatalog()
     @State private var catalog = AtlasStream()
     @State private var catalogFailed = false
@@ -49,8 +52,9 @@ struct RealLifePane: View {
     @State private var roaming: Bool
     @State private var oneWay = Set<String>()
 
-    init(game: Game) {
+    init(game: Game, inputEnabled: Bool = true) {
         self.game = game
+        self.inputEnabled = inputEnabled
         _roaming = State(initialValue: game.world.track?.isRoaming == true)
     }
 
@@ -65,6 +69,8 @@ struct RealLifePane: View {
         VStack(spacing: 12) {
             HStack(spacing: 16) {
                 Text("Real world").font(.system(size: 22, weight: .heavy, design: .rounded))
+                    .modifier(RideMenuInput(game: game, panel: .realLife, enabled: inputEnabled && roaming,
+                                            backOnly: true) { _ in game.panel = .setup })
                 Picker("Navigation", selection: $roaming) {
                     Text("Routes").tag(false)
                     Text("Free roam").tag(true)
@@ -80,7 +86,9 @@ struct RealLifePane: View {
             if roaming {
                 RoamLaunch(game: game)
             } else {
-                routes
+                routes.modifier(RideMenuInput(game: game, panel: .realLife,
+                                              enabled: inputEnabled && !busy && download == nil && !confirm,
+                                              handle: navigate))
             }
             if !roaming, let message {
                 Text(message).font(.system(size: 12, weight: .medium)).foregroundStyle(Paint.gold).lineLimit(2)
@@ -115,7 +123,11 @@ struct RealLifePane: View {
                 selected = library.first
             }
         }
-        .onChange(of: selected?.id) { _, _ in inspecting = false }
+        .onChange(of: selected?.id) { _, _ in
+            inspecting = false
+            if cursor != nil { cursor = nil; focusUse = true }
+        }
+        .onChange(of: roaming) { _, _ in cursor = nil; focusUse = false }
         .task(id: "\(selected?.id ?? "")-\(refresh)") {
             guard let route = selected else { return }
             let check = await OfflineMaps.shared.status(for: route, server: game.online.mapServer)
@@ -150,12 +162,52 @@ struct RealLifePane: View {
         } message: { Text("Past ride summaries and FIT files stay on this device, including any route maps saved with those rides.") }
     }
 
+    private var course: RealTrack? {
+        selected.map { $0.rideRoute(turnAround: !oneWay.contains(RouteCatalog.key($0))) }
+    }
+
+    private func useRoute() {
+        guard game.preview, game.panel == .realLife, let course, status != nil, !busy else { return }
+        game.chooseRoute(course.sourceRoute, turnAround: course.outbound != nil)
+        if game.world.track == course { game.liveEarth = stream }
+    }
+
+    // Moving the highlight never fetches a route. Confirm the row for its
+    // preview, then confirm Use route separately after checking map coverage.
+    private func navigate(_ action: RideMenuAction) {
+        if action == .back { game.panel = .setup; return }
+        guard !busy, !roaming else { return }
+        let rows = library.sections.flatMap(\.entries)
+        guard !rows.isEmpty else { return }
+        let current = cursor ?? selected.map(RouteCatalog.key)
+        let i = rows.firstIndex { $0.id == current } ?? 0
+        if action == .confirm {
+            if focusUse { useRoute() }
+            else if rows[i].id == selected.map(RouteCatalog.key) {
+                cursor = nil
+                focusUse = true
+            } else {
+                cursor = rows[i].id
+                choose(rows[i])
+            }
+        } else if action == .right && selected != nil {
+            cursor = nil
+            focusUse = true
+        } else {
+            let offset = action == .up ? -1 : action == .down ? 1 : 0
+            cursor = rows[min(rows.count - 1, max(0, i + offset))].id
+            focusUse = false
+        }
+    }
+
     private var routes: some View {
-        let course = selected.map { $0.rideRoute(turnAround: !oneWay.contains(RouteCatalog.key($0))) }
         return HStack(alignment: .top, spacing: 18) {
             VStack(spacing: 8) {
-                RouteLibrary(catalog: library, selected: course, select: choose)
-                    .disabled(busy)
+                RouteLibrary(catalog: library, selected: course, cursor: cursor) { entry in
+                    cursor = nil
+                    focusUse = false
+                    choose(entry)
+                }.disabled(busy)
                 if catalogFailed {
                     Button { catalogRefresh &+= 1 } label: {
                         Label("Atlas unavailable · Retry", systemImage: "arrow.clockwise")
@@ -268,10 +320,9 @@ struct RealLifePane: View {
                     }.buttonStyle(Press(small: true)).fixedSize()
                         .help("Save all missing map areas for this route before riding.")
                 }
-                Button("Use route") {
-                    game.chooseRoute(track, turnAround: course.outbound != nil)
-                    if game.world.track == course { game.liveEarth = stream }
-                }.buttonStyle(Press(accent: true)).fixedSize().disabled(status == nil)
+                Button("Use route", action: useRoute)
+                    .buttonStyle(Press(accent: true)).fixedSize().disabled(status == nil)
+                    .rideCursor(focusUse)
                     .help("Return to ride setup with this route.")
             }
         }
