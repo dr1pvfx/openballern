@@ -1,4 +1,5 @@
 import Foundation
+import CryptoKit
 import simd
 
 struct GeoPoint: Codable, Equatable, Sendable {
@@ -68,6 +69,50 @@ final class RealTrack: Hashable, Identifiable, Sendable {
     let map: TrackMap
     let samples: [SIMD3<Double>]
     private let spacing: Double
+    // A return trip reuses the same physical road. Only the course clock and
+    // direction change, so scenery, exports and recovery share one set of fixes.
+    let outbound: RealTrack?
+    var sourceRoute: RealTrack { outbound ?? self }
+    let isLoop: Bool
+    static let turnLength = Double.pi * Drafting.lane
+
+    static func returnID(for id: String) -> String {
+        let digest = SHA256.hash(data: Data(("return-v1/" + id).utf8))
+        return digest.prefix(16).map { String(format: "%02x", $0) }.joined()
+    }
+
+    private init(returningOn route: RealTrack) {
+        outbound = route
+        isLoop = false
+        roamStart = nil
+        id = Self.returnID(for: route.id)
+        reverseID = Self.returnID(for: route.reverseID)
+        name = String(route.name.prefix(66)) + " · Out & back"
+        elevationNote = route.elevationNote
+        length = 2 * route.length + Self.turnLength
+        minElevation = route.minElevation
+        maxElevation = route.maxElevation
+        ascent = route.roundTripAscent
+        roundTripAscent = ascent
+        map = route.map
+        samples = route.samples
+        spacing = route.spacing
+    }
+
+    private let roundTripAscent: Int
+
+    func rideRoute(turnAround: Bool = true) -> RealTrack {
+        guard turnAround, !isLoop, !isRoaming else { return sourceRoute }
+        return outbound == nil ? RealTrack(returningOn: self) : self
+    }
+
+    /// Convert the increasing odometer to the position on the original road.
+    /// The bike follows a semicircle from the right lane into the opposite lane.
+    func roadDistance(at meters: Double) -> Double {
+        guard let outbound else { return meters }
+        return min(meters, outbound.length, length - meters)
+    }
+
     let roamStart: RoamStart?
     var isRoaming: Bool { roamStart != nil }
 
@@ -80,6 +125,9 @@ final class RealTrack: Hashable, Identifiable, Sendable {
     init(roam: RoamStart, recoveryID: String? = nil) throws {
         guard roam.valid else { throw RealTrackError.coordinates }
         if let recoveryID, !Self.validID(recoveryID) { throw RealTrackError.storage }
+        outbound = nil
+        isLoop = false
+        roundTripAscent = 0
         roamStart = roam
         map = TrackMap(latitude: roam.latitude, longitude: roam.longitude)
         name = "Free roam · " + roam.name
@@ -115,6 +163,7 @@ final class RealTrack: Hashable, Identifiable, Sendable {
     }
 
     func reversed() throws -> RealTrack {
+        if let outbound { return try outbound.reversed().rideRoute() }
         let suffix = " · Reverse"
         let title = name.hasSuffix(suffix) ? String(name.dropLast(suffix.count)) : String(name.prefix(70)) + suffix
         return try RealTrack(name: title, note: elevationNote, map: map, ids: (reverseID, id),
@@ -122,6 +171,7 @@ final class RealTrack: Hashable, Identifiable, Sendable {
     }
 
     init(name: String, note: String, map: TrackMap, ids: (String, String), length: Double, samples: [SIMD3<Double>]) throws {
+        outbound = nil
         roamStart = nil
         guard (20...500_000).contains(length), (6...125_001).contains(samples.count) else { throw RealTrackError.distance }
         let step = length / Double(samples.count - 1)
@@ -136,6 +186,10 @@ final class RealTrack: Hashable, Identifiable, Sendable {
         self.name = title.isEmpty ? "GPX route" : String(title.unicodeScalars.prefix(80))
         elevationNote = note
         self.samples = samples
+        // Allow GPS drift at a loop closure without classifying a short
+        // straight course as a loop just because it is less than 50 m long.
+        let delta = samples[samples.count - 1] - samples[0]
+        isLoop = hypot(delta.x, delta.z) <= min(50, length * 0.1)
         var gain = 0.0, low = samples[0].y, high = low
         for i in samples.indices {
             let p = samples[i]
@@ -152,6 +206,7 @@ final class RealTrack: Hashable, Identifiable, Sendable {
         minElevation = low
         maxElevation = high
         ascent = Int(gain.rounded())
+        roundTripAscent = Int((2 * gain - delta.y).rounded())
     }
 
     func project(latitude: Double, longitude: Double) -> SIMD2<Double> {
@@ -201,6 +256,20 @@ final class RealTrack: Hashable, Identifiable, Sendable {
         if let roamStart {
             let a = roamStart.bearing * .pi / 180
             return (.zero, .init(sin(a), 0, -cos(a)), 0)
+        }
+        if let outbound {
+            let at = meters.isFinite ? meters : 0
+            let sample = outbound.evaluate(roadDistance(at: at))
+            if at < outbound.length { return sample }
+            if at >= outbound.length + Self.turnLength {
+                return (sample.point, -sample.tangent, -sample.risePerMeter)
+            }
+            // The camera and cyclist both use this frame. Rotating the lane
+            // offset around the endpoint sweeps a continuous left U-turn.
+            let angle = (at - outbound.length) / Drafting.lane
+            let axis = simd_normalize(SIMD3(sample.tangent.x, 0, sample.tangent.z))
+            let right = SIMD3(-axis.z, 0, axis.x)
+            return (sample.point, axis * cos(angle) - right * sin(angle), 0)
         }
         let u = (meters.isFinite ? max(0, min(length, meters)) : 0) / spacing
         let i = min(Int(u), samples.count - 2)

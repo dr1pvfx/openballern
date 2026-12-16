@@ -377,7 +377,7 @@ final class MapStudioTests: XCTestCase {
             GeoPoint(latitude: 52.51892, longitude: 13.3891, elevation: 36)
         ])
         let imported = Game(previewOnly: true)
-        imported.chooseWorld(.real(personal))
+        imported.chooseRoute(personal)
         imported.panel = .realLife
         let offline = OfflineMapSheet(track: personal, store: OfflineMaps(directory: directory), preview: {})
         let photo = PhotoMapSheet(track: track, store: PhotoMapLibrary(directory: directory), apply: { _ in })

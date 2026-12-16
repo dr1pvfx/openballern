@@ -145,14 +145,27 @@ struct RealScenerySnapshot: Sendable {
 
     /// The GPX line is the authoritative surface under the tyres, including
     /// on bridges, at intersections, or when the map and GPS disagree.
-    private static func road(_ index: Int,track: RealTrack,offline: Bool, survey: Bool = false) -> (WorldMesh,Int) {
+    private static func road(_ index: Int,track course: RealTrack,offline: Bool, survey: Bool = false) -> (WorldMesh,Int) {
+        let track = course.sourceRoute
         var mesh = WorldMesh()
         guard !track.isRoaming else { return (mesh,0) }
-        mesh.vertices.reserveCapacity(9400)
         let start = Float(index)*100
-        var a = track.sample(start)
+        if course.outbound != nil && (index < -1 || start > Float(track.length) + 6) { return (mesh,0) }
+        mesh.vertices.reserveCapacity(9400)
+        // Leave a level landing beyond the turnaround stripe. The lane
+        // arc turns on this apron even when the approach is a steep climb.
+        func surface(_ meters: Float) -> RoadPoint {
+            guard course.outbound != nil, meters > Float(track.length) else { return track.sample(meters) }
+            let end = track.sample(Float(track.length))
+            let forward = cross(up, end.right)
+            return RoadPoint(p: end.p + forward * (meters - Float(track.length)), forward: forward,
+                             right: end.right, phase: end.phase)
+        }
+        var a = surface(start)
         for i in 0..<100 {
-            let b = track.sample(start+Float(i+1))
+            let meters = start + Float(i + 1)
+            if course.outbound != nil && meters > Float(track.length) + 6 { break }
+            let b = surface(meters)
             func lane(_ lo: Float,_ hi: Float,_ tint: UInt32,_ low: Float = 0,_ high: Float = 0) {
                 mesh.quad(a.point(lo,low),a.point(hi,high),b.point(hi,high),b.point(lo,low),tint)
             }
@@ -186,11 +199,63 @@ struct RealScenerySnapshot: Sendable {
             }
             a = b
         }
+        if offline, course.outbound != nil, index == Int(track.length) / 100 {
+            // Continue the verge past the paved apron in the GPX-only view.
+            // Live or downloaded tiles already supply the surrounding ground.
+            let edge = surface(floor(Float(track.length) + 6))
+            let far = edge.forward * 80 - up * 8
+            for sign: Float in [-1, 1] {
+                var previous = edge.p
+                for (width, drop) in [(3.62, 0.0), (3.97, 0.025), (4.68, 0.49), (12, 0.82), (80, 8.2)] {
+                    let next = edge.point(sign * Float(width), -Float(drop))
+                    mesh.quad(previous, next, next + far, previous + far, width > 12 ? 0x71987e : 0x82a981)
+                    previous = next
+                }
+            }
+        }
         let shadowStart = mesh.vertices.count
         if index == Int(track.length) / 100 {
-            mesh.sprintGate(track.sample(Float(track.length)),finish:true)
+            let gate = track.sample(Float(track.length))
+            mesh.sprintGate(gate,finish:true)
+            if course.outbound != nil { turnaroundSign(gate, into: &mesh) }
+        }
+        if course.outbound != nil && index == 0 {
+            mesh.sprintGate(course.sample(Float(course.length)), finish: true)
         }
         return (mesh,shadowStart)
+    }
+
+    private static func turnaroundSign(_ gate: RoadPoint, into mesh: inout WorldMesh) {
+        // A roadside U-turn arrow remains visible below the checkered arch.
+        let right = gate.right, front = -cross(up, right)
+        // A low chevron board marks the far edge of the paved turning area.
+        let board = gate.point(0, 0.82) - front * 4.8
+        for sign: Float in [-1, 1] {
+            mesh.box(board + right * (2.12 * sign) - up * 0.42, V3(0.10, 0.88, 0.10), 0x474e59, right: right)
+        }
+        mesh.box(board, V3(5.2, 0.68, 0.12), 0x152637, right: right)
+        for i in -3...3 {
+            let arrow = board + right * (Float(i) * 0.72 - 0.23) + front * 0.07
+            for side: Float in [-1, 1] {
+                let tail = arrow + right * 0.24 + up * (side * 0.28)
+                mesh.quad(arrow, tail, tail + right * 0.22, arrow + right * 0.22, 0xfff5df, front)
+            }
+        }
+        let center = gate.point(3.96, 2.8) + front * 0.46
+        mesh.box(center, V3(1.34, 1.48, 0.12), 0xff6328, right: right)
+        func point(_ x: Float, _ y: Float) -> V3 { center + front * 0.10 + right * x + up * y }
+        func line(_ a: V3, _ b: V3) { mesh.tube(a, b, 0.075, 0xffffff, n: 8, caps: true) }
+        line(point(0.30,-0.46), point(0.30,0.12))
+        var previous = point(0.30,0.12)
+        for i in 1...12 {
+            let angle = Float(i) * .pi / 12
+            let next = point(0.30*cos(angle), 0.12 + 0.30*sin(angle))
+            line(previous, next)
+            previous = next
+        }
+        let tip = point(-0.30,-0.38)
+        line(previous, tip)
+        for x: Float in [-0.51,-0.09] { line(tip, point(x,-0.14)) }
     }
 }
 

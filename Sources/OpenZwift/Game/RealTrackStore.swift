@@ -11,7 +11,7 @@ extension RealTrack {
     }
     static func saved() -> [RealTrack] { store.saved() }
     func save() throws { try Self.store.save(self) }
-    func delete() throws { try Self.delete(id: id) }
+    func delete() throws { try Self.delete(id: sourceRoute.id) }
     static func delete(id: String) throws { try store.delete(id: id) }
 }
 
@@ -38,8 +38,9 @@ final class RealTrackStore: @unchecked Sendable {
         let length: Double
         let road: Data
 
-        init(_ track: RealTrack) {
-            version = 1
+        init(_ course: RealTrack) {
+            let track = course.sourceRoute
+            version = course.outbound == nil ? 1 : 2
             id = track.id
             reverseID = track.reverseID
             name = track.name
@@ -59,7 +60,7 @@ final class RealTrackStore: @unchecked Sendable {
         }
 
         func decode() throws -> RealTrack {
-            guard version == 1, name.utf8.count <= 1024, note.utf8.count <= 256,
+            guard (version == 1 || version == 2), name.utf8.count <= 1024, note.utf8.count <= 256,
                   (-900_000_000...900_000_000).contains(latitude),
                   (-1_800_000_000...1_800_000_000).contains(longitude),
                   road.count % 24 == 0, (6...125_001).contains(road.count / 24) else { throw RealTrackError.storage }
@@ -73,7 +74,8 @@ final class RealTrackStore: @unchecked Sendable {
                     SIMD3(number($0), number($0+8), number($0+16))
                 }
             }
-            return try RealTrack(name: name, note: note, map: map, ids: (id,reverseID), length: length, samples: points)
+            let base = try RealTrack(name: name, note: note, map: map, ids: (id,reverseID), length: length, samples: points)
+            return base.rideRoute(turnAround: version == 2)
         }
     }
 
@@ -93,13 +95,16 @@ final class RealTrackStore: @unchecked Sendable {
         let payload = bytes.dropLast(32)
         guard SHA256.hash(data: payload).elementsEqual(bytes.suffix(32)),
               let item = try? PropertyListDecoder().decode(Archive.self, from: payload),
-              item.id == id, RealTrack.validID(item.reverseID) else {
+              RealTrack.validID(item.id), RealTrack.validID(item.reverseID) else {
             throw RealTrackError.storage
         }
-        return try item.decode()
+        let track = try item.decode()
+        guard track.id == id else { throw RealTrackError.storage }
+        return track
     }
 
-    func save(_ track: RealTrack) throws {
+    func save(_ course: RealTrack) throws {
+        let track = course.sourceRoute
         let data = try Self.encodeArchive(track)
         let fm = FileManager.default
         try fm.createDirectory(at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
@@ -110,6 +115,19 @@ final class RealTrackStore: @unchecked Sendable {
 
     func load(id: String) -> RealTrack? {
         guard RealTrack.validID(id) else { return nil }
+        // Return trips have their own multiplayer and history ID but share
+        // their source file. Resolve by filename without loading every road.
+        if !FileManager.default.fileExists(atPath: url(id).path) {
+            let files = try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
+            guard let base = files?.first(where: {
+                $0.pathExtension == suffix && RealTrack.returnID(for: $0.deletingPathExtension().lastPathComponent) == id
+            }), let trip = read(base.deletingPathExtension().lastPathComponent)?.rideRoute(), trip.id == id else { return nil }
+            return trip
+        }
+        return read(id)
+    }
+
+    private func read(_ id: String) -> RealTrack? {
         let file = url(id)
         guard let attrs = try? FileManager.default.attributesOfItem(atPath: file.path),
               attrs[.type] as? FileAttributeType == .typeRegular,

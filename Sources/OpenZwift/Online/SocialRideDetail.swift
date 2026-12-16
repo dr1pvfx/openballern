@@ -143,10 +143,13 @@ struct SocialRideDetail: View {
             }
             Text("You need the same GPX on this device. Ask for the file and import it here. We’ll check the route and direction.")
                 .foregroundStyle(Paint.dim).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
-            if let other = tracks.first(where: { "gpx-" + $0.reverseID == target.routeID }) {
+            if let other = tracks.first(where: {
+                "gpx-" + $0.reverseID == target.routeID ||
+                    (!$0.isLoop && "gpx-" + RealTrack.returnID(for: $0.reverseID) == target.routeID)
+            }) {
                 Button("Use local route in reverse") {
                     do {
-                        tracks.append(try other.reversed())
+                        tracks.append(try SocialRoute.matching(other, id: target.routeID))
                     } catch { game.problem = error.localizedDescription }
                 }.buttonStyle(Press(small: true))
             } else {
