@@ -74,7 +74,7 @@ struct UltraRoad {
         // chain, cleats and breath. Only the local transforms cross the boundary.
         let model = (ride.rider.kit ?? .standard).model
         let bend = steering.map { Float($0.curvature) }
-            ?? dot(course.sample(header[1] + 5).forward, course.sample(header[1]).right) / 5
+            ?? course.riderTurn(at: header[1]).bend
         let load = bend * header[2] * header[2] / 9.81
         let lean = steering == nil ? min(0.23, max(-0.23, load)) : min(0.43, max(-0.43, atan(load)))
         var joints = Cyclist.skeleton(spin(-lean, south), phase: Float(phase),

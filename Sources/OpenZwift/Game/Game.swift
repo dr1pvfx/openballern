@@ -403,7 +403,7 @@ final class Game: ObservableObject {
         if panel == nil {
             horn.stop()
             coach.suspend()
-            if usesControl { devices.pause(); resetGate() }
+            if usesControl { devices.pause(); resetGate(returningFromMenu: !paused) }
             wasPaused = paused
             if !preview { ride.invalidateInterruptedTest() }
         }
@@ -532,9 +532,8 @@ final class Game: ObservableObject {
         if recovered == nil && startOnDesktop { requestDesktop?() }
     }
 
-    private func resetGate() {
-        startGate = SpinUp()
-        ride.gear = 1
+    private func resetGate(returningFromMenu: Bool = false) {
+        startGate.reset(ride: &ride, returningFromMenu: returningFromMenu)
         spinningUp = true
         lastControl = 0
     }

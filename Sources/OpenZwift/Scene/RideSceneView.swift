@@ -337,9 +337,8 @@ private struct RideCamera {
         guard (-7...100).contains(gap) else { return nil }
         // Keep both models in the same scene coordinates while crossing a lap seam.
         let s = meters + Float(gap)
-        let r = world.sample(s)
+        let (r, bend) = world.riderTurn(at: s)
         let normal = normalize(cross(r.right, r.forward))
-        let bend = dot(world.sample(s+5).forward, r.right) / 5
         let speed = Float(ghost.speed)
         let lean = min(0.23,max(-0.23,bend * speed * speed / 9.81))
         let bike = pose(r.point(-0.48), x:r.right, y:normal, z:-r.forward) * spin(-lean,south)
@@ -380,13 +379,16 @@ private struct RideCamera {
     func transforms(_ aspect: Float, projectionOnly: Bool = false) -> (SceneFrame, [simd_float4x4]) {
         if mode == 3 { return showroom(aspect) }
         let steering = isRoaming ? roam : nil
-        let r = steering?.roadPoint ?? world.sample(meters)
+        let r: RoadPoint, bend: Float
+        if isRoaming {
+            r = steering?.roadPoint ?? world.sample(meters)
+            bend = Float(steering?.curvature ?? 0)
+        } else {
+            (r, bend) = world.riderTurn(at: meters)
+        }
         let fwd = r.forward
         let rider = isRoaming ? r.p : r.point(Float(Drafting.lane))
         let terrainUp = normalize(cross(r.right, fwd))
-        let bend: Float
-        if isRoaming { bend = Float(steering?.curvature ?? 0) }
-        else { bend = dot(world.sample(meters+5).forward,r.right) / 5 }
         let load = bend * speed * speed / 9.81
         let lean = isRoaming ? min(0.43,max(-0.43,atan(load))) : min(0.23,max(-0.23,load))
         let bike = pose(rider, x:r.right, y:terrainUp, z:-fwd) * spin(-lean,south)
