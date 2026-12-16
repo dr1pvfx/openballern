@@ -180,8 +180,12 @@ func (a *app) saveItem(w http.ResponseWriter, r *http.Request, s session, kind s
 		fail(w, 503, "Mapping unavailable. Import privately instead.")
 		return
 	}
+	a.storeItem(w, r, s, kind, item)
+}
+
+func (a *app) storeItem(w http.ResponseWriter, r *http.Request, s session, kind string, item libraryItem) {
 	revision := randomID(12)
-	err = a.db.writeAttachments(r.Context(), s.ID, item, func(tx *sql.Tx, keys fileKeys) error {
+	err := a.db.writeAttachments(r.Context(), s.ID, item, func(tx *sql.Tx, keys fileKeys) error {
 		// Preserve settings that older Mac clients don't know how to send.
 		version := r.URL.Query().Get("version")
 		if profile, ok := item.record.(riderProfile); ok && version != "" && (profile.SpeedSettings == nil || profile.ShowGhost == nil) {

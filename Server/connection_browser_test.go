@@ -25,6 +25,13 @@ func TestConnectionWebsite(t *testing.T) {
 				t.Error("missing grant")
 			}
 			return 200, `{"token_type":"Bearer","access_token":"example","refresh_token":"example","expires_at":4102444800,"athlete":{"id":27}}`
+		case "/api/v3/athlete/activities":
+			if r.URL.Query().Get("page") == "2" {
+				return 200, "[]"
+			}
+			return 200, `[{"id":91,"name":"River loop","sport_type":"Ride","distance":820,"start_latlng":[52,9],"start_date_local":"2026-03-16T08:00:00Z"}]`
+		case "/api/v3/activities/91/streams":
+			return 200, `{"latlng":{"data":[[52,9],[52,9.012]]},"altitude":{"data":[23,35]}}`
 		case "/api/v3/uploads":
 			return 201, `{"id":93}`
 		case "/api/v3/uploads/93":

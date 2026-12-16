@@ -40,7 +40,7 @@ struct StravaUpload: Sendable {
     func upload(fit: Data, name: String, externalID: String, accessToken: String,
                 kind: RideExportKind = .virtual, freeRoam: Bool = false) async throws -> Status {
         guard !fit.isEmpty else { throw CocoaError(.fileReadCorruptFile) }
-        var request = try authorized(Self.endpoint, token: accessToken)
+        var request = try StravaRequest.authorized(Self.endpoint, token: accessToken)
         request.httpMethod = "POST"
         let boundary = "openballern-\(UUID().uuidString)"
         request.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
@@ -75,21 +75,9 @@ struct StravaUpload: Sendable {
     func check(uploadID: Int64, accessToken: String) async throws -> Status {
         guard uploadID > 0 else { throw Failure.invalidResponse }
         let url = Self.endpoint.appendingPathComponent(String(uploadID))
-        let status = try await perform(authorized(url, token: accessToken))
+        let status = try await perform(StravaRequest.authorized(url, token: accessToken))
         guard status.uploadID == uploadID else { throw Failure.invalidResponse }
         return status
-    }
-
-    private func authorized(_ url: URL, token: String) throws -> URLRequest {
-        guard !token.isEmpty, token.utf8.allSatisfy({ (33...126).contains($0) }) else {
-            throw Failure.unauthorized
-        }
-        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData)
-        request.httpShouldHandleCookies = false
-        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-        request.setValue("application/json", forHTTPHeaderField: "Accept")
-        request.setValue("no-store", forHTTPHeaderField: "Cache-Control")
-        return request
     }
 
     private struct Envelope: Decodable {
@@ -101,7 +89,7 @@ struct StravaUpload: Sendable {
     }
 
     private func perform(_ request: URLRequest) async throws -> Status {
-        let (data, response) = try await session.data(for: request, delegate: NoRedirect())
+        let (data, response) = try await session.data(for: request, delegate: StravaRequest.NoRedirect())
         guard let http = response as? HTTPURLResponse else { throw Failure.invalidResponse }
         switch http.statusCode {
         case 200...299: break
@@ -145,9 +133,23 @@ struct StravaUpload: Sendable {
         guard period > 0 else { return nil }
         return period - now.timeIntervalSince1970.truncatingRemainder(dividingBy: period)
     }
+}
+
+enum StravaRequest {
+    static func authorized(_ url: URL, token: String) throws -> URLRequest {
+        guard !token.isEmpty, token.utf8.allSatisfy({ (33...126).contains($0) }) else {
+            throw StravaUpload.Failure.unauthorized
+        }
+        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData)
+        request.httpShouldHandleCookies = false
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        request.setValue("no-store", forHTTPHeaderField: "Cache-Control")
+        return request
+    }
 
     /// Keep the bearer token and FIT body on the configured endpoint.
-    private final class NoRedirect: NSObject, URLSessionTaskDelegate {
+    final class NoRedirect: NSObject, URLSessionTaskDelegate {
         func urlSession(_ session: URLSession, task: URLSessionTask,
                         willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest,
                         completionHandler: @escaping (URLRequest?) -> Void) {

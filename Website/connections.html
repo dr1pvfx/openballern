@@ -21,7 +21,7 @@
     <div class="wrap headline">
       <div class="label eyebrow"><i class="stripes"></i> Online account</div>
       <h1>Connections.</h1>
-      <p>Share rides with Strava, Intervals.icu or Ride with GPS. Add group rides to your calendar.</p>
+      <p>Re-ride Strava routes and share rides with your training apps. Add group rides to your calendar.</p>
     </div>
   </header>
   <main class="light">
@@ -56,10 +56,20 @@
             <h2>Training apps</h2>
             <button class="link" id="refresh">Refresh</button>
           </div>
-          <p>Linking opens a new tab. You choose each upload. Your connections stay linked when you sign out.</p>
+          <p>Linking opens a new tab. You choose each import and upload. Your connections stay linked when you sign out.</p>
           <div id="providers"></div>
         </div>
         <p role="status" id="notice"></p>
+        <section id="strava-rides" hidden>
+          <div class="row">
+            <h2>Re-ride with Strava</h2>
+            <button class="secondary" id="browse-rides">Browse rides</button>
+          </div>
+          <p>Save a GPS ride to your private Companion routes. In the app, open Online → Companion → Routes and choose Use route.</p>
+          <div id="ride-list"></div>
+          <button class="link" id="older-rides" hidden>Load older rides</button>
+          <p role="status" id="ride-status"></p>
+        </section>
         <form id="upload" method="post" hidden>
           <h2>Upload a ride</h2>
           <label>Send to<select id="destination" required></select></label>
@@ -98,6 +108,7 @@
             <li><a href="https://intervals.icu/activities" target="_blank" rel="noopener noreferrer">Intervals.icu</a>Use Upload on the calendar.</li>
             <li><a href="https://ridewithgps.com/upload" target="_blank" rel="noopener noreferrer">Ride with GPS</a>Add a mapped ride to My Activities.</li>
           </ul>
+          <p>To re-ride a Strava or Garmin Connect activity, export its GPX and choose Real Life → Import GPX in the app.</p>
           <p>Planning a route? <a href="https://support.komoot.com/hc/en-us/articles/10115477099674-Export-and-import-Routes-and-Activities" target="_blank" rel="noopener noreferrer">Export GPX from komoot</a> and import it in Real Life.</p>
         </section>
       </div>
