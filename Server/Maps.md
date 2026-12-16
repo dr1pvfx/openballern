@@ -1,6 +1,6 @@
 # Community maps
 
-Only **Game** tiles can be shared. The version 1 API stores Normal as `game` and High as `realistic` for compatibility with existing satellite tiles. **Realistic** in the app now uses a separate local photogrammetry format. The app has no upload path for these survey packs.
+The version 1 API stores low-poly tiles as `game` and retains `realistic` for existing satellite tiles. Rides use the vector geometry and elevation grid from either format.
 
 A rider can submit a single region for review. Each Web Mercator zoom 14 tile has one public version per style. Every new version enters a private queue, including the first proposal for a region. An operator compares it with the current version and decides whether to publish.
 

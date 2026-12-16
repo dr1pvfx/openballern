@@ -6,7 +6,7 @@ src=$1
 dest=$2
 install -d -m 755 "$dest"
 install -m 644 "$src"/{index.html,ride.css,mark.svg,rides.json} \
-    "$src"/{ride,scene,session,setup,bike,room,activity,account,library,routes,media,livekit,trainer,photos,garage,fitting,click,studio}.js \
+    "$src"/{ride,scene,session,setup,bike,room,activity,account,library,routes,media,livekit,trainer,garage,fitting,click,studio}.js \
     "$src"/{Nikolausfahrt,Hausrunde,Deichrundfahrt,Sonntagsrunde50,Sonntagsrunde100,Hamburg}.gpx \
     "$src"/world-{0..7}.gz "$src"/rider.gz "$src"/{bike,parts,style}-{0{0..9},1{0..3}}.gz "$src"/fit-{1..4}-{0{0..9},1{0..3}}.gz \
     "$src"/road-{0..9}{0..9}{0..9}.gz "$dest/"

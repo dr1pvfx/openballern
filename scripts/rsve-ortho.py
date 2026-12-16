@@ -33,7 +33,7 @@ def latitude(y):
     return math.degrees(math.atan(math.sinh(math.pi * (1 - 2 * y / N))))
 
 
-def plan(tracks, radius):
+def plan(tracks, radius, *, detail=False):
     if not 0 <= radius <= 500:
         raise ValueError('Choose a corridor radius between 0 and 500 metres')
     cells = {}
@@ -49,19 +49,20 @@ def plan(tracks, radius):
                     raise ValueError(f'Outside the RSVE area in {path.name}')
                 found = True
                 end = xyz(lat, lon)
-                for cell in corridor(previous or end, end, radius):
+                for cell in corridor(previous or end, end, radius, detail=detail):
                     cells.setdefault(cell, set()).add(path.stem)
                 previous = end
         if not found:
             raise ValueError(f'No GPX track points in {path.name}')
-    if not cells or len(cells) > 1000:
-        raise ValueError('Expected between 1 and 1000 tiles for the bundled courses')
+    limit = 25000 if detail else 1000
+    if not 1 <= len(cells) <= limit:
+        raise ValueError(f'Expected between 1 and {limit} tiles for the bundled courses')
     return cells
 
 
-def corridor(start, end, radius):
-    # Match the Hamburg photo mesh footprint. Sample every half z18 cell,
-    # pad centres by whole z18 cells (~90 m each), then group 8 by 8.
+def corridor(start, end, radius, *, detail=False):
+    # Sample every half of a zoom-18 cell and pad by whole cells.
+    stride = 1 if detail else 8
     x0, y0 = start
     x1, y1 = end
     steps = max(1, math.ceil(16 * math.hypot(x1-x0, y1-y0)))
@@ -69,8 +70,8 @@ def corridor(start, end, radius):
     for i in range(1, steps+1):
         u = int(8 * (x0 + (x1-x0)*i/steps))
         v = int(8 * (y0 + (y1-y0)*i/steps))
-        for y in range((v-pad)//8, (v+pad)//8 + 1):
-            for x in range((u-pad)//8, (u+pad)//8 + 1):
+        for y in range((v-pad)//stride, (v+pad)//stride + 1):
+            for x in range((u-pad)//stride, (u+pad)//stride + 1):
                 yield x, y
 
 
@@ -79,14 +80,14 @@ def check_coverage(path, cells):
         raise ValueError('Coverage report exceeds 8 MiB')
     report = json.loads(path.read_bytes())
     if not isinstance(report, dict) or report.get('zoom') != 18 or not isinstance(report.get('requested'), list):
-        raise ValueError('Expected a zoom-18 photo-map coverage report')
+        raise ValueError('Expected a zoom-18 coverage report')
     tiles = set()
     for pair in report['requested']:
         if not (isinstance(pair, list) and len(pair) == 2 and all(type(v) is int for v in pair)):
             raise ValueError('Expected integer zoom-18 tile pairs')
         tiles.add((pair[0] // 8, pair[1] // 8))
     if tiles != set(cells):
-        raise ValueError('GPX corridor differs from the requested photo tiles. Check --radius and GPX inputs')
+        raise ValueError('GPX corridor differs from the requested imagery tiles. Check --radius and GPX inputs')
 
 
 def service_order(x, y):
@@ -237,7 +238,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--cache', type=Path, default=CACHE)
     parser.add_argument('--radius', type=int, default=270, help='metres around the route, default 270')
-    parser.add_argument('--coverage', type=Path, help='verify the plan against a photo-map.py coverage JSON')
+    parser.add_argument('--coverage', type=Path, help='verify the plan against a zoom-18 coverage JSON')
     action = parser.add_mutually_exclusive_group()
     action.add_argument('--fetch', action='store_true', help='download missing imagery serially')
     action.add_argument('--audit', action='store_true', help='fully decode tiles locally and write sources.json')

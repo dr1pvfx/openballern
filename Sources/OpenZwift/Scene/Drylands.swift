@@ -26,23 +26,6 @@ extension RideWorld {
                 let mid = q+d*(length*0.51)+up*rng.between(0.21,1.38)
                 let tip = q+d*length+up*rng.between(-1.3,0.98)
                 let tint = rng.pick([0x548443,0x8db348,0x498c52,0x768c37])
-                if m.closeUp {
-                    // A bowed spine and individually drooping leaflets.
-                    func stem(_ t: Float) -> V3 {
-                        q*(1-t)*(1-t) + mid*(2*t*(1-t)) + tip*t*t
-                    }
-                    for j in 0..<18 {
-                        let t = Float(j)/18
-                        let a = stem(t), b = stem(t+1/18)
-                        m.face(a-w*0.06, a+w*0.06, b, tint)
-                        for side: Float in [-1,1] {
-                            let extent = sin((0.07 + 0.9*t) * .pi)
-                            let reach = w * (side*extent) + d*0.4 - up*(0.62*extent)
-                            m.quad(a,b,b+reach*0.75,a+reach,tint)
-                        }
-                    }
-                    continue
-                }
                 for s: Float in [-1,1] {
                     let e = mid+s*w-up*0.31
                     m.face(q,mid,e,tint)

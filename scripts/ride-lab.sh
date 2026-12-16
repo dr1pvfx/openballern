@@ -50,7 +50,7 @@ if [[ $target != desktop ]]; then
     "$stage/export" "$stage/web"
     gzip -n -6 "$stage"/web/{world-?,bike-??,parts-??,rider,style-??,fit-?-??,road-???}
     cp Resources/RSVE/Tracks/{Nikolausfahrt,Hausrunde,Deichrundfahrt,Sonntagsrunde50,Sonntagsrunde100}.gpx Resources/Hamburg.gpx "$stage/web/"
-    cp Platforms/web/{ride.css,ride.js,scene.js,session.js,setup.js,bike.js,room.js,activity.js,account.js,library.js,routes.js,media.js,trainer.js,photos.js,garage.js,fitting.js,click.js,studio.js} Website/assets/mark.svg "$stage/web/"
+    cp Platforms/web/{ride.css,ride.js,scene.js,session.js,setup.js,bike.js,room.js,activity.js,account.js,library.js,routes.js,media.js,trainer.js,garage.js,fitting.js,click.js,studio.js} Website/assets/mark.svg "$stage/web/"
     if [[ -n ${OPENBALLERN_PHYSICS_WASM:-} ]]; then
         node Platforms/physics/check.cjs "$OPENBALLERN_PHYSICS_WASM"
         cp "$OPENBALLERN_PHYSICS_WASM" "$stage/web/physics.wasm"

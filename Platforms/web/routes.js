@@ -104,10 +104,10 @@ export function buildTrack(points,length,id,name) {
   const loop=Math.hypot(route[7*length],route[7*length+2])<=Math.min(50,length*.1);
   const descent=Math.max(0,climb-height+anchor.ele);
   return {world,route,length,anchor,coordinates,project,loop,descent,climb,vertices:new Uint8Array(),
-    block:(index,covered)=>roadBlock(route,length,index,covered)};
+    block:index=>roadBlock(route,length,index)};
 }
 
-// Keep the coordinate origin fixed so local photo meshes stay registered in both directions.
+// Keep the coordinate origin fixed when reversing a route.
 export function routeVariant(source,reverse,returning) {
   returning=returning && !source.loop;
   if (!reverse && !returning) return source;
@@ -139,7 +139,7 @@ export function routeVariant(source,reverse,returning) {
   const gate=Math.floor(end/100);
   return {...source,source,reverse,returning,length,route,world:{...source.world,id,name,ascent,length},
     startGPS:{lat:start.latitude,lon:start.longitude},turnAt:returning ? end : null,
-    block:(index,covered)=>roadBlock(route,end,returning && index>gate ? 2*gate-index : index,covered,returning)};
+    block:index=>roadBlock(route,end,returning && index>gate ? 2*gate-index : index,returning)};
 }
 
 // Build only visible low-poly terrain. Colors and normals use OB03 packing.
@@ -186,7 +186,7 @@ function geometry() {
   }
   return {face,box,tree,bytes:()=>new Uint8Array(words.buffer,0,used*4)};
 }
-function roadBlock(route,length,index,covered,returning=false) {
+function roadBlock(route,length,index,returning=false) {
   const {face,tree,bytes}=geometry();
   const point=(d,lane,y=0) => {
     const at = Math.max(0,Math.min(length,d));
@@ -197,17 +197,6 @@ function roadBlock(route,length,index,covered,returning=false) {
     const strip=(a,b,h,color)=>face(point(d,a,h),point(d,b,h),point(d+2,b,h),point(d+2,a,h),color);
     if (returning && d===length-length%2) {
       for (let k=0;k<14;k++) strip(-5+k*.5,-4.5+k*.5,.035,k%2 ? 0xffffff : 0x191f30);
-    }
-    if (covered?.(...point(d,0))) {
-      if (returning) {
-        strip(-5,2,0,0x57595b);
-        strip(-1.55,-1.45,.02,0xfffcde);
-        continue;
-      }
-      strip(-1.9,1.9,0,0x57595b);
-      strip(-1.9,-1.81,.02,0xfffcde);
-      strip(1.81,1.9,.02,0xfffcde);
-      continue;
     }
     strip(-5,2,0,0x555966);
     strip(-5,-4.86,.02,0xfffcde);

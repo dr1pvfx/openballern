@@ -4,7 +4,6 @@ import SwiftUI
 /// request the same nearby tile IDs as a ride.
 struct MapOverview: View {
     let track: RealTrack
-    let style: RideMapLook?
     let refresh: Int
     var initialDistance: Double = 0
     var previewWeather: RideWeather?
@@ -12,7 +11,6 @@ struct MapOverview: View {
     var liveServer: OnlineServer?
 
     private struct Position: Hashable {
-        let style: RideMapLook?
         let server: URL?
         let meters: Int
         let refresh: Int
@@ -41,22 +39,9 @@ struct MapOverview: View {
                                 .padding(4).background(Paint.ink.opacity(0.85), in: RoundedRectangle(cornerRadius: 9))
                                 .padding(8)
                         }
-                        .overlay(alignment: .bottomLeading) {
-                            if !snapshot.context.photogrammetry.isEmpty, let credit = snapshot.mapCredits.first {
-                                Text(credit).font(.system(size: 10)).foregroundStyle(.white)
-                                    .fixedSize(horizontal: false, vertical: true)
-                                    .padding(4).background(.black.opacity(0.7))
-                            } else if snapshot.mapCredits.contains(where: { $0.contains(MapLibrary.satelliteCredit) }) {
-                                Text(MapLibrary.satelliteCredit).font(.system(size: 10)).foregroundStyle(.white)
-                                    .padding(4).background(.black.opacity(0.7))
-                            }
-                        }
                         .overlay(alignment: .topLeading) {
                             if snapshot.description.hasPrefix("Live Atlas") {
                                 Text("Live Atlas").font(.system(size: 11, weight: .semibold))
-                                    .padding(6).background(.black.opacity(0.7), in: Capsule()).padding(8)
-                            } else if style == .realistic && snapshot.context.photogrammetry.isEmpty {
-                                Text("Outside scan · Game").font(.system(size: 11, weight: .semibold))
                                     .padding(6).background(.black.opacity(0.7), in: Capsule()).padding(8)
                             }
                         }
@@ -64,8 +49,7 @@ struct MapOverview: View {
                 } else if !loading, liveServer != nil {
                     Text("Waiting for map coverage. Retrying…").foregroundStyle(Paint.dim)
                 } else if !loading {
-                    Text(style == .realistic ? "No local survey here. Open Local 3D maps to import one." :
-                        "Preload this route or allow streaming to see the map here.")
+                    Text("Preload this route or allow streaming to see the map here.")
                         .foregroundStyle(Paint.dim).multilineTextAlignment(.center).padding(12)
                 }
                 if loading { ProgressView().controlSize(.small).padding(10).glass(10) }
@@ -80,14 +64,14 @@ struct MapOverview: View {
         }
         .onAppear { fraction = initialDistance / track.length }
         .onChange(of: initialDistance) { _, value in fraction = value / track.length }
-        .task(id: Position(style: style, server: liveServer?.url, meters: Int(fraction * track.length), refresh: refresh)) {
+        .task(id: Position(server: liveServer?.url, meters: Int(fraction * track.length), refresh: refresh)) {
             loading = true
             let distance = fraction * track.length
             do { try await Task.sleep(nanoseconds: 160_000_000) } catch { return }
             while !Task.isCancelled {
                 revision &+= 1
                 let scene = await source.load(track: track, distance: distance, revision: revision,
-                                              online: liveServer != nil, look: style, server: liveServer ?? localServer)
+                                              online: liveServer != nil, server: liveServer ?? localServer)
                 guard !Task.isCancelled else { return }
                 snapshot = scene
                 renderedDistance = distance

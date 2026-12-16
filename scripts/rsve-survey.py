@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build a local RSVE photo map and small game scenery hints from public surveys."""
+"""Build low-poly RSVE scenery details from public surveys."""
 import argparse
 from collections import defaultdict
 from functools import lru_cache
@@ -7,8 +7,6 @@ import json
 import math
 from pathlib import Path
 import runpy
-import shutil
-import struct
 import tempfile
 import time
 from urllib.parse import urlparse
@@ -99,7 +97,7 @@ def fetch(cells, dest):
 
 CHM = 'https://dataforgood-fb-data.s3.amazonaws.com/forests/v1/alsgedi_global_v6_float/chm/'
 CREDIT = ('Freie und Hansestadt Hamburg, Landesbetrieb Geoinformation und Vermessung (LGV), '
-          '3D-Mesh 2022 + DOP 2024 dl-de/by-2-0 · ©GeoBasis-DE/LVermGeo SH/CC BY 4.0 (Quelle verändert) · '
+          'DOP 2024 dl-de/by-2-0 · ©GeoBasis-DE/LVermGeo SH/CC BY 4.0 (Quelle verändert) · '
           '© GeoBasis-DE/LGLN 2026 CC BY 4.0 · WRI & Meta canopy 2024 CC BY 4.0 (imagery © 2016 Maxar) · '
           'https://creativecommons.org/licenses/by/4.0/ · '
           'OpenFreeMap © OpenMapTiles © OpenStreetMap contributors ODbL · Mapzen EU-DEM · '
@@ -212,28 +210,6 @@ def game(x, y):
     return np.asarray(data['heights']).reshape(65, 65), data['objects']
 
 
-def elevation(samples, x, y):
-    # A zoom-18 tile spans four intervals of the game height grid.
-    u = np.clip(x * 4, 0, 64)
-    v = np.clip(y * 4, 0, 64)
-    i = np.minimum(u.astype(int), 63)
-    j = np.minimum(v.astype(int), 63)
-    a, b = u - i, v - j
-    return ((1 - b) * ((1 - a) * samples[j, i] + a * samples[j, i + 1])
-            + b * ((1 - a) * samples[j + 1, i] + a * samples[j + 1, i + 1]))
-
-
-def axes(x, y):
-    """Centre of a 2×2 group, plus true east and south metres per zoom-18 cell."""
-    lon = (2 * x + 1) / SIZE * 360 - 180
-    lat = math.atan(math.sinh(math.pi * (1 - 2 * (2 * y + 1) / SIZE)))
-    e2 = 0.00669437999014
-    k = 1 - e2 * math.sin(lat)**2
-    east = UNIT * math.cos(lat) / math.sqrt(k)
-    south = east * (1 - e2) / k
-    return dict(latitude=math.degrees(lat), longitude=lon, altitude=0), east, south
-
-
 class Survey:
     def __init__(self, ortho, canopy, solids):
         self.ortho, self.canopy, self.solids = ortho, canopy, solids
@@ -304,157 +280,6 @@ class Survey:
 
 
 
-# 2x2 groups are about 181 m wide at these latitudes. Each terrain vertex
-# references an ortho pixel. A separate strip supplies walls hidden from above.
-STEPS = 96
-PAD = 32
-WIDTH = 512 + 2 * PAD
-WALL_BOTTOM = WIDTH + 128
-HEIGHT = WALL_BOTTOM + 96
-
-
-def atlas(survey, x, y):
-    result = np.pad(survey.image(x, y), ((PAD, PAD + HEIGHT - WIDTH), (PAD, PAD), (0, 0)), mode='edge')
-    for dy in (-1, 0, 1):
-        for dx in (-1, 0, 1):
-            if dx == dy == 0:
-                continue
-            try:
-                photo = survey.image(x + dx, y + dy)
-            except FileNotFoundError:
-                continue
-            a = [slice(-PAD, None), slice(None), slice(PAD)]
-            b = [slice(PAD), slice(PAD, WIDTH-PAD), slice(WIDTH-PAD, WIDTH)]
-            result[b[dy+1], b[dx+1]] = photo[a[dy+1], a[dx+1]]
-    # Restrained brick and plaster elevations. Wall UVs scale by metres.
-    j, i = np.indices((128, WIDTH))
-    swatch = i // (WIDTH // 8)
-    wall = np.array([[155, 94, 74], [212, 204, 187], [128, 83, 67], [184, 176, 163]])[swatch % 4]
-    wall = wall - (j % 16 == 0)[..., None] * 10
-    glass = (abs(i % 12 - 6) <= 3) & (abs(j % 16 - 8) <= 4)
-    wall[glass] = (173, 175, 166)
-    glass &= (abs(i % 12 - 6) <= 2) & (abs(j % 16 - 8) <= 3) & (i % 12 != 6)
-    wall[glass] = (65, 75, 82)
-    # The unlit photo shader expects illumination in the texture. Give each
-    # material a sunlit and a shaded side, with a darker plinth at ground level.
-    light = np.where(swatch < 4, 0.94, 0.73) * np.clip(1 - (j-106)/24, 0.6, 1)
-    result[WIDTH:WALL_BOTTOM] = wall * light[..., None]
-    result[WALL_BOTTOM:] = (86, 66, 50)
-    return result
-
-
-@lru_cache(maxsize=16)
-def terrain_indices(cells):
-    row, col = np.indices((STEPS, STEPS))
-    keep = np.zeros_like(row, dtype=bool)
-    for dx, dy in cells:
-        keep |= ((row // (STEPS // 2) == dy) & (col // (STEPS // 2) == dx))
-    nw = (row[keep] * (STEPS + 1) + col[keep]).ravel()
-    sw = nw + STEPS + 1
-    return np.vstack((np.stack((nw, sw, nw+1), axis=1), np.stack((sw, sw+1, nw+1), axis=1)))
-
-
-def ortho_uv(x, y):
-    return np.clip(PAD + x * 256, 1, WIDTH-1) / WIDTH, np.clip(PAD + y * 256, 1, WIDTH-1) / HEIGHT
-
-
-def terrain(x, y, cells, gaps):
-    import cv2
-    from scipy.ndimage import map_coordinates
-    _, east, south = axes(x, y)
-    u, v = np.meshgrid(*[np.linspace(0, 2, STEPS+1)] * 2)
-    ground = elevation(game(x//8, y//8)[0], x % 8 * 2 + u, y % 8 * 2 + v)
-    z = ground
-    faces = terrain_indices(tuple(sorted(cells)))
-    if gaps:
-        # Keep a low underlay only where the Hamburg scan actually has holes.
-        # Overlap by one grid step so a coarse mask doesn't leave cracks.
-        heights = np.load(gaps / f'{x}-{y}.npy', allow_pickle=False)
-        hole = cv2.dilate((~np.isfinite(heights)).astype('uint8'), np.ones((5, 5), 'uint8'))
-        keep = map_coordinates(hole, [v*64-0.5, u*64-0.5], mode='nearest', order=0).astype(bool)
-        faces = faces[keep.ravel()[faces].any(axis=1)]
-        z = ground - 2
-    s, t = ortho_uv(u, v)
-    vertices = np.stack(((u-1)*east, (1-v)*south, z, s, t), axis=2).reshape(-1, 5)
-    # Crop vertex bounds, too. The app uses them to choose a visible page.
-    if len(cells) < 4 or gaps:
-        used, indices = np.unique(faces, return_inverse=True)
-        return vertices[used], indices.reshape(-1, 3)
-    return vertices, faces
-
-
-def facet(polygon, roof, base, east, south, material):
-    import mapbox_earcut
-    coords = np.concatenate(polygon)
-    x, y, z = coords.T
-    e, n = (x - 1) * east, (1 - y) * south
-    if roof:
-        projection = np.column_stack((e, n))
-        u, v = ortho_uv(x, y)
-    else:
-        # Project a vertical face along its longest horizontal direction.
-        along = e if np.ptp(e) >= np.ptp(n) else n
-        along = (along - along.min()) * math.hypot(np.ptp(e), np.ptp(n)) / max(0.001, np.ptp(along))
-        z = np.where(z < 0.1, z - 2, z)
-        projection = np.column_stack((along, z))
-        shade = 4 if np.ptp(n) > np.ptp(e) else 0
-        bays = min(5, max(1, round(float(along.max()) / 2.8)))
-        # A narrow return wall gets uninterrupted brickwork.
-        scale = bays * 12 / along.max() if along.max() >= 1.8 else 0
-        u = ((material + shade) * WIDTH / 8 + 1 + along * scale) / WIDTH
-        v = (WALL_BOTTOM - 16 - np.clip(z * 5, -12, 108)) / HEIGHT
-    ends = np.cumsum([len(ring) for ring in polygon], dtype=np.uint32)
-    faces = mapbox_earcut.triangulate_float64(projection, ends).reshape(-1, 3)
-    return np.column_stack((e, n, z + base, u, v)), faces
-
-
-def mesh(vertices, faces):
-    vertices = np.ascontiguousarray(vertices, dtype='<f4')
-    faces = np.ascontiguousarray(faces, dtype='<u4')
-    # The loader rejects an entire pack on a single zero-area triangle.
-    a, b, c = vertices[faces, :3].transpose(1, 0, 2)
-    faces = faces[(np.cross(b-a, c-a)**2).sum(axis=1) > 1e-12]
-    if (not 3 <= len(vertices) <= 350000 or not 1 <= len(faces) <= 500000
-            or not np.isfinite(vertices).all() or np.any(abs(vertices[:, :3]) > [600, 600, 1000])
-            or np.any((vertices[:, 3:] < 0) | (vertices[:, 3:] > 1))):
-        raise ValueError('Invalid photo tile')
-    return struct.pack('<II', len(vertices), len(faces)) + vertices.tobytes() + faces.tobytes()
-
-
-def model(survey, x, y, cells, folder, index, gaps=None):
-    origin, east, south = axes(x, y)
-    houses = [] if gaps else list(survey.houses(x, y))
-    land, faces = terrain(x, y, cells, gaps)
-    if not len(faces):
-        return None, 0
-    vertices, triangles = [land], [faces]
-    count = len(land)
-    included = 0
-    heights = game(x//8, y//8)[0]
-    for i, house in enumerate(houses):
-        cx, cy = np.asarray(house['outline'])[:, :2].mean(axis=0)
-        if (int(cx), int(cy)) not in cells:
-            continue
-        base = elevation(heights, x % 8 * 2 + cx, y % 8 * 2 + cy)
-        for key in ('roofs', 'walls'):
-            for poly in house[key]:
-                points, indices = facet(poly, key == 'roofs', base, east, south, i % 4)
-                vertices.append(points)
-                triangles.append(indices + count)
-                count += len(points)
-        included += 1
-    image = atlas(survey, x, y)
-    if not gaps:
-        trees = grove(survey.trees(x, y), image, x, y, cells, houses, heights)
-        if trees is not None:
-            vertices.append(trees[0])
-            triangles.append(trees[1] + count)
-    (folder / f'{index}.mesh').write_bytes(mesh(np.concatenate(vertices), np.concatenate(triangles)))
-    Image.fromarray(image).save(folder / f'{index}.jpg', quality=92, subsampling=0)
-    return origin, included
-
-
-
 def crowns(cover, x, y, cells, window=17):
     """Sparse local maxima from canopy heights, in the parent game tile."""
     from scipy.ndimage import gaussian_filter, maximum_filter, uniform_filter
@@ -473,83 +298,6 @@ def crowns(cover, x, y, cells, window=17):
         width = max(1.7, min(12, 0.64 * height, 11 * math.sqrt(max(0, density))))
         yield [round((x % 8 + (i + 0.5)/256)/8, 7), round((y % 8 + (j + 0.5)/256)/8, 7),
                round(height, 1), round(width, 1)]
-
-
-@lru_cache(maxsize=4)
-def band_faces(rows, sides):
-    a = np.arange((rows - 1) * sides)
-    b = a + 1 - (a % sides == sides - 1) * sides
-    return np.vstack((np.stack((a, b, b+sides), axis=1), np.stack((a, b+sides, a+sides), axis=1)))
-
-
-def grove(cover, image, x, y, cells, houses, heights):
-    """Keep the ground continuous and put the leaves on freestanding crowns."""
-    import cv2
-    for house in houses:
-        ring = np.asarray(house['outline'])[:, :2]
-        cv2.fillPoly(cover, [np.rint(ring * 128 + 7.5).astype(np.int32)], 0)
-    trees = list(crowns(cover, x, y, cells, window=13))
-    if not trees:
-        return None
-    _, east, south = axes(x, y)
-    u, v, h, diameter = np.asarray(trees).T
-    h = np.minimum(h, 38)
-    base = elevation(heights, u*16, v*16)
-    px, py = u*16 - x % 8 * 2, v*16 - y % 8 * 2
-    count = len(trees)
-    rng = np.random.default_rng((y << 17) + x)
-    # Each swatch uses the aerial pixels around one measured crown. Reuse
-    # swatches in dense woodland, reserving the first square for trunk bark.
-    swatch = np.arange(count) % (3 * (WIDTH//32) - 1) + 1
-    sx, sy = (swatch % (WIDTH//32))*32, WALL_BOTTOM + (swatch // (WIDTH//32))*32
-    for i in range(min(count, swatch.max())):
-        a, b = round(PAD + px[i]*256), round(PAD + py[i]*256)
-        r = max(4, round(diameter[i] * 1.15))
-        patch = image[b-r:b+r, a-r:a+r].astype(float)
-        red, green, blue = patch.transpose(2, 0, 1)
-        foliage = (green > blue * 1.1) & (green > red * 0.96) & (green < 180)
-        patch[~foliage] = np.median(patch[foliage], axis=0) if foliage.any() else [76, 91, 56]
-        color = cv2.resize(patch, (32, 32))
-        light = np.linspace(1.12, 0.54, 32)[:, None] * rng.uniform(0.78, 1.19, (32, 32))
-        image[sy[i]:sy[i]+32, sx[i]:sx[i]+32] = np.clip(color * light[:, :, None], 0, 255)
-
-    vertices, triangles = [], []
-    offset = 0
-
-    def band(e, n, z, s, t):
-        nonlocal offset
-        data = np.stack(np.broadcast_arrays(e, n, z, s, t), axis=-1)
-        rows, sides = data.shape[1:3]
-        indices = band_faces(rows, sides)
-        triangles.append((indices + (offset + np.arange(count) * rows * sides)[:, None, None]).reshape(-1, 3))
-        vertices.append(data.reshape(-1, 5))
-        offset += count * rows * sides
-
-    cx = ((px - 1) * east)[:, None, None]
-    cy = ((1 - py) * south)[:, None, None]
-    floor, height, radius = (m[:, None, None] for m in (base, h, diameter/2))
-    theta = np.arange(5) * math.tau / 5
-    trunk = height * np.array([0.019, 0.009])[None, :, None]
-    band(cx + trunk*np.cos(theta), cy + trunk*np.sin(theta),
-         floor + np.stack((-np.ones_like(height), height * 0.65), axis=1).reshape(count, 2, 1),
-         16/WIDTH, (WALL_BOTTOM+16)/HEIGHT)
-    # Irregular overlapping clusters give the crown a silhouette when seen
-    # from the saddle. The lower branches stay well above the road surface.
-    phase = rng.uniform(0, math.tau, (count, 1, 1))
-    for i in range(3):
-        azimuth = phase + i * 2.4
-        angle = np.arange(9) * math.tau / 9 + azimuth
-        width = radius * (0.87 if not i else 0.61)
-        span = width * np.array([0, 0.76, 1, 0.73, 0])[None, :, None] * rng.uniform(0.72, 1.18, (count, 5, 9))
-        reach = radius * (0.47 if i else 0)
-        z = np.array([0.31, 0.42, 0.64, 0.86, 1])[None, :, None]
-        z = z + rng.uniform(-0.06, 0.06, span.shape) * (span > 0)
-        band(cx + reach*np.cos(azimuth) + span*np.cos(angle),
-             cy + reach*np.sin(azimuth) + span*np.sin(angle),
-             floor + height * (z if not i else z*0.75 + 0.02*i),
-             (sx[:, None, None] + 16 + 13*np.cos(angle)) / WIDTH,
-             (sy[:, None, None] + 2 + 28*(1-z)/0.69) / HEIGHT)
-    return np.concatenate(vertices), np.concatenate(triangles)
 
 
 class Footprints:
@@ -615,28 +363,6 @@ def roof_rgb(pixels, points):
     return r * 65536 + g * 256 + b
 
 
-def scan_height(scan, points):
-    """Robust local estimates from the Hamburg mesh, excluding the roof margin."""
-    import cv2
-    area, mask = sample_region(scan, points, 7)
-    roof = cv2.erode(mask, np.ones((3, 3), np.uint8)).astype(bool)
-    outside = ~cv2.dilate(mask, np.ones((5, 5), np.uint8)).astype(bool)
-    inside = area[roof & np.isfinite(area)]
-    around = area[outside & np.isfinite(area)]
-    if len(inside) < 12 or len(around) < 16:
-        return None
-    low, high = map(float, np.percentile(inside, [15, 90]))
-    ground = float(np.percentile(around, 15))
-    height = high - ground
-    if not (2 <= low - ground and height <= 180):
-        return None
-    if high - low <= 0.8:
-        return 0, round(height, 2), 0
-    if 1.35 <= high - low <= min(8, height * 0.55):
-        return 1, round(height, 2), round(high - low, 2)
-    return -1, round(height, 2), 0
-
-
 def packed(value):
     raw = json.dumps(value, separators=(',', ':'), ensure_ascii=False, allow_nan=False).encode()
     writer = zlib.compressobj(9, wbits=-15)
@@ -647,7 +373,7 @@ def packed(value):
 
 
 
-def game_tile(survey, gx, gy, tiles, scans, stats):
+def game_tile(survey, gx, gy, tiles, stats):
     import cv2
     roofs, trees = [], []
     buildings_by_tile = defaultdict(list)
@@ -668,8 +394,6 @@ def game_tile(survey, gx, gy, tiles, scans, stats):
         if (x, y) not in buildings_by_tile:
             continue
         photo = survey.image(x, y)
-        source = scans / f'{x}-{y}.npy'
-        scan = np.load(source, allow_pickle=False) if source.exists() else None
         index = Footprints(survey, x, y)
         for i, mid, points in buildings_by_tile[x, y]:
             if (int(mid[0]*16) % 2, int(mid[1]*16) % 2) not in cells:
@@ -678,10 +402,6 @@ def game_tile(survey, gx, gy, tiles, scans, stats):
             shape = index.match(points)
             if shape:
                 stats['solids'] += 1
-            elif scan is not None:
-                shape = scan_height(scan, points)
-                if shape:
-                    stats['scan'] += 1
             color = roof_rgb(photo, points)
             if color != -1:
                 stats['colors'] += 1
@@ -697,13 +417,13 @@ def game_tile(survey, gx, gy, tiles, scans, stats):
     return None
 
 
-def details(survey, cells, scans, folder):
+def details(survey, cells, folder):
     tiles = defaultdict(dict)
     for (x, y), parts in groups(cells).items():
         tiles[x // 8, y // 8][x, y] = parts
     stats = defaultdict(int)
     for i, ((gx, gy), pieces) in enumerate(sorted(tiles.items())):
-        data = game_tile(survey, gx, gy, pieces, scans, stats)
+        data = game_tile(survey, gx, gy, pieces, stats)
         if data:
             (folder / f'{gx}-{gy}.detail').write_bytes(data)
             stats['files'] += 1
@@ -712,97 +432,19 @@ def details(survey, cells, scans, folder):
     print(dict(stats))
 
 
-def finish_pack(folder, tiles):
-    if not 1 <= len(tiles) <= 8192:
-        raise ValueError('Unexpected pack length')
-    manifest = dict(version=1, name='RSVE · Hamburg & Umgebung', credit=CREDIT, tiles=tiles)
-    data = json.dumps(manifest, ensure_ascii=False).encode()
-    size = len(data) + sum(p.stat().st_size for p in folder.iterdir())
-    if size > 8 * 1024**3 or len(data) > 2 * 1024**2:
-        raise ValueError('Photo pack too large')
-    (folder / 'manifest.json').write_bytes(data)
-    print(f'{len(tiles)} photo tiles, {size / 1024**2:.1f} MiB')
-
-
-def add_models(survey, cells, folder, tiles, gaps=None):
-    todo = groups(cells)
-    count = 0
-    for i, (x, y) in enumerate(sorted(todo, key=lambda p: (p[0]//4, p[1]//4, p))):
-        origin, buildings = model(survey, x, y, todo[x, y], folder, len(tiles), gaps)
-        if origin:
-            tiles.append(origin)
-            count += buildings
-        if i % 250 == 0:
-            print(f'Terrain {i+1}/{len(todo)} · {count} solids', flush=True)
-    print(f'Added {count} building solids')
-
-
-def check_surface(folder, cells):
-    """Intersect the actual output triangles with the GPX at most 5 m apart."""
-    heights = runpy.run_path(str(Path(__file__).with_name('rsve-heights.py')))
-    index = defaultdict(list)
-    for i, tile in enumerate(json.loads((folder / 'manifest.json').read_bytes())['tiles']):
-        u, v = heights['PHOTO']['project'](tile['longitude'], tile['latitude'])
-        key = int(u // 2), int(v // 2)
-        index[key].append((folder / f'{i}.mesh', tile['altitude']))
-    paths = sorted((ROOT / 'Resources' / 'RSVE' / 'Tracks').glob('*.gpx'))
-    samples = heights['course_samples'](paths, set(map(tuple, cells)))
-    misses = []
-    for key, points in samples.items():
-        faces = np.concatenate([heights['triangles'](key, *pair) for pair in index[key]])
-        x0, y0 = faces[:, :, :2].min(axis=1).T
-        x1, y1 = faces[:, :, :2].max(axis=1).T
-        for cell, x, y in points:
-            ids = np.flatnonzero((x0 <= x) & (x <= x1) & (y0 <= y) & (y <= y1))
-            if not np.isfinite(heights['interpolate'](faces, ids, x, y)).any():
-                misses.append(cell)
-    if misses or not samples:
-        raise ValueError(f'Check survey coverage: {len(misses)} missed samples, cells {sorted(set(misses))[:16]}')
-    print(f'{sum(map(len, samples.values()))} GPX samples on a surface across {len(paths)} courses')
-
-
-def combine(survey, sources, gaps, scans, folder):
-    # The app pages one active pack at a time. Keep both sides of the border
-    # resident by appending both in a single manifest. Copy only local outputs.
-    tiles = []
-    for source in sources:
-        manifest = json.loads((source / 'manifest.json').read_bytes())
-        if manifest['version'] != 1 or not 1 <= len(manifest['tiles']) <= 8192:
-            raise ValueError('Invalid photo pack')
-        for i, origin in enumerate(manifest['tiles']):
-            for suffix in ('mesh', 'jpg'):
-                path = source / f'{i}.{suffix}'
-                if path.is_symlink() or not path.is_file() or path.stat().st_size > 16 * 1024**2:
-                    raise ValueError('Invalid tile file')
-                shutil.copyfile(path, folder / f'{len(tiles)}.{suffix}')
-            tiles.append(origin)
-    add_models(survey, gaps, folder, tiles, scans)
-    finish_pack(folder, tiles)
-
-
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('stage', choices=['fetch', 'index', 'canopy', 'regional', 'combine', 'details'])
+    parser.add_argument('stage', choices=['fetch', 'index', 'canopy', 'details'])
     parser.add_argument('--work', type=Path, default=ROOT / '.build' / 'survey')
-    parser.add_argument('--coverage', type=Path, required=True)
+    parser.add_argument('--radius', type=int, default=270, help='metres around the route, default 270')
     cache = Path.home() / '.cache' / 'openballern'
     parser.add_argument('--ortho', type=Path, default=cache / 'rsve-ortho')
-    parser.add_argument('--heights', type=Path, default=cache / 'rsve-heights')
-    parser.add_argument('--hamburg', type=Path)
-    parser.add_argument('--gaps', type=Path)
     parser.add_argument('--output', type=Path)
     args = parser.parse_args()
-    report = json.loads(args.coverage.read_bytes())
-    if report['zoom'] != 18 or not report['requested'] or len(report['requested']) > 25000:
-        parser.error('Expected an RSVE zoom-18 coverage report')
-    expected, _ = runpy.run_path(str(Path(__file__).with_name('photo-map.py')))['courses'](
-        sorted((ROOT / 'Resources' / 'RSVE' / 'Tracks').glob('*.gpx')), report['radius'], True)
-    covered = set(map(tuple, report['covered']))
-    missing = set(map(tuple, report['missing']))
-    if expected != set(map(tuple, report['requested'])) or covered & missing or covered | missing != expected:
-        parser.error('Recreate the coverage report for the five bundled courses')
+    tracks = sorted((ROOT / 'Resources' / 'RSVE' / 'Tracks').glob('*.gpx'))
+    imagery = runpy.run_path(str(Path(__file__).with_name('rsve-ortho.py')))
+    cells = imagery['plan'](tracks, args.radius, detail=True)
     survey = Survey(args.ortho, args.work / 'chm', args.work / 'solids')
-    cells = report['requested']
     if args.stage == 'fetch':
         fetch(cells, args.work / 'lod')
         fetch_canopy(cells, survey.canopy)
@@ -817,30 +459,15 @@ def main():
         return
     import cv2
     cv2.setNumThreads(1)
-    if args.stage != 'combine' and not survey.solids.is_dir():
+    if not survey.solids.is_dir():
         parser.error('Index buildings first')
-    if args.stage in ('combine', 'details'):
-        for x, y in groups(report['covered']):
-            if not (args.heights / f'{x}-{y}.npy').is_file():
-                parser.error('Generate Hamburg height tiles first')
-    regional = args.work / 'regional'
-    output = regional if args.stage == 'regional' else args.output
+    output = args.output
     if not output or output.exists() or output.is_symlink():
         parser.error('Choose an unused output path')
     output.parent.mkdir(exist_ok=True, parents=True)
     with tempfile.TemporaryDirectory(dir=output.parent) as temp:
         folder = Path(temp)
-        if args.stage == 'regional':
-            tiles = []
-            add_models(survey, report['missing'], folder, tiles)
-            finish_pack(folder, tiles)
-        elif args.stage == 'details':
-            details(survey, cells, args.heights, folder)
-        else:
-            if not args.hamburg or not args.gaps:
-                parser.error('Supply --hamburg and --gaps')
-            combine(survey, [args.hamburg, regional], json.loads(args.gaps.read_bytes()), args.heights, folder)
-            check_surface(folder, cells)
+        details(survey, cells, folder)
         folder.rename(output)
 
 

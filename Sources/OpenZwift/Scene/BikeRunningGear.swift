@@ -104,7 +104,7 @@ enum BikeRunningGear {
             (w*0.68, seat + depth * 0.04, alloy ? steel : rubber),
             (0, seat, 0)
         ]
-        let segments = m.closeUp ? 360 : 72
+        let segments = 72
         let cycles = Float(segments / 6)
         for i in 0..<segments {
             let a = radial(Float(i) * tau / Float(segments)), b = radial(Float(i + 1) * tau / Float(segments))

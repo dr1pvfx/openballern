@@ -225,7 +225,7 @@ struct RealLifePane: View {
                         }
                     }
                     if inspecting {
-                        MapOverview(track: t, style: nil, refresh: refresh, previewWeather: weather.manual,
+                        MapOverview(track: t, refresh: refresh, previewWeather: weather.manual,
                                     localServer: game.online.mapServer, liveServer: stream ? atlas : nil).id(t.id)
                     } else {
                         TrackMapView(track:course,distance:0,overview:true)
@@ -255,7 +255,6 @@ struct RealLifePane: View {
                         Button("Use route") {
                             game.chooseRoute(t, turnAround: course.outbound != nil)
                             if game.world.track == course {
-                                game.scenery.mapStyle = nil
                                 game.liveEarth = stream
                                 game.weatherSettings = weather
                             }
