@@ -89,7 +89,7 @@ async function bikeRide(page) {
   await page.click("#menu");
   await page.click("#bike");
   await page.getByText("191 W · 86 rpm").waitFor();
-  await page.locator("#device summary").click();
+  await page.locator("#device > summary").click();
   await page.check("#remember");
   await page.click("#start");
   await page.waitForFunction(() => document.getElementById("elapsed").textContent === "00:01");
@@ -109,6 +109,7 @@ async function bikeRide(page) {
   assert.equal(await page.textContent("#play"), "Play");
   assert.equal(await page.isVisible("#power"),false);
   await page.click("#finish");
+  await page.locator("#results").getByText("First spin").waitFor();
   const download = page.waitForEvent("download");
   await page.click("#fit");
   const file = await require("node:fs/promises").readFile(await (await download).path());
@@ -124,7 +125,34 @@ async function bikeRide(page) {
   assert.equal(ride.average,191);
   const saved = await page.request.get(target.origin+"/v1/companion/rides/"+ride.id+"/fit",{headers:{"X-Companion":"web"}});
   assert.deepEqual(await saved.body(),file);
-  console.log("Read-only bike notifications, stale pause and private FIT/CSV upload passed.");
+  await page.click("#again");
+  await page.evaluate(()=>{
+    navigator.bluetooth.requestDevice=async ({filters})=>{
+      const primary=filters[0].services[0];
+      if (![0x1818,0x1816].includes(primary)) throw Error();
+      const meter=primary===0x1818,device=new EventTarget(),channel=new EventTarget();
+      device.gatt={
+        async connect(){return this;},
+        async getPrimaryService(id){if (id!==primary) throw Error();return this;},
+        async getCharacteristic(id){if(id!==(meter?0x2a63:0x2a5b)) throw Error();return channel;},
+        disconnect(){}
+      };
+      channel.startNotifications=async()=>{
+        for(const bytes of meter ? [[0,0,204,0]] : [[2,0,0,0,0],[2,1,0,0,3]]) {
+          channel.value=new DataView(Uint8Array.from(bytes).buffer);
+          channel.dispatchEvent(new Event("characteristicvaluechanged"));
+        }
+      };
+      return device;
+    };
+  });
+  await page.click("#meter");
+  await page.click("#cadence");
+  await page.getByText("204 W · 80 rpm").waitFor();
+  await page.click("#start");
+  await page.waitForFunction(()=>document.querySelector("#watts").textContent==="204");
+  assert.equal(await page.isVisible("#control"),false);
+  console.log("Bike notifications, recovery, rewards, FIT/CSV upload and independent power and cadence passed.");
 }
 
 async function check(browser) {
@@ -139,6 +167,10 @@ async function check(browser) {
   await a.click("#companion");
   await a.locator('button[data-id="dunes"][aria-pressed=true]').waitFor();
   assert.equal(await a.inputValue("#ftp"), "275");
+  assert.equal(await a.inputValue("#rider-fit"),"1");
+  await a.getByText(/Garage ·/).click();
+  await a.selectOption("#model","3");
+  await a.getByText(/Garage ·/).click();
   const route=await a.locator("#tracks option").last().getAttribute("value");
   await a.selectOption("#tracks",route);
   await a.getByText(/Hill · 1.11 km/).waitFor();
@@ -172,6 +204,59 @@ async function check(browser) {
   await b.locator("#events").getByText(/Crossplay/).waitFor();
   await b.click("#close-group");
   console.log("Matching native GPX fingerprint, workout save, friends and scheduled ride passed.");
+  for (const p of [a,b]) {
+    await p.route("**/v1/atlas-tiles/**",async route=>{
+      const [x,y]=route.request().url().split("/").slice(-2).map(Number);
+      const tile={version:1,x,y,style:"game",credit:"Fixture",heights:Array(4225).fill(10),
+        objects:[{kind:"road",points:[[0,.5],[1,.5]]}]};
+      const body=require("node:zlib").deflateRawSync(JSON.stringify({version:1,tile}));
+      const hash=require("node:crypto").createHash("sha256").update(body).digest("hex");
+      await route.fulfill({body,headers:{"X-Atlas-SHA256":hash}});
+    });
+  }
+  await a.click("#menu");
+  await a.click("#atlas summary");
+  await a.fill("#lat","-0.010986328");
+  await a.fill("#lon","0.01");
+  await a.click("#streets");
+  await a.getByText(/Ready · Nearby/).waitFor();
+  await a.click("#start");
+  await a.getByText("Atlas streets",{exact:true}).waitFor();
+  await a.click("#online");
+  await a.fill("#code",code);
+  assert.equal(await a.locator("#join").evaluate(el=>el.checkValidity()),false);
+  await a.check("#location-share");
+  await a.check("#presence");
+  await a.click("#join button");
+  await a.waitForFunction(()=>document.querySelector("#online").textContent==="1 in ride");
+  await b.click("#online");
+  await b.locator("#social summary").click();
+  b.on("dialog",acceptDialog);
+  function acceptDialog(d) {return d.accept();}
+  await b.click("#friends button:text('Join')");
+  await b.locator("#setup").waitFor();
+  b.off("dialog",acceptDialog);
+  await b.click("#start");
+  await b.getByText("Atlas streets",{exact:true}).waitFor();
+  await b.click("#online");
+  await b.locator("#location-share").waitFor();
+  assert.equal((await b.inputValue("#code")).toLowerCase(),code);
+  assert.equal(await b.isChecked("#location-share"),false);
+  await b.check("#location-share");
+  await b.click("#join button");
+  for (const p of [a,b]) {
+    await p.waitForFunction(()=>document.querySelector("#online").textContent==="2 in ride" &&
+      document.getElementById("map-peers").getAttribute("d")?.includes("M"));
+  }
+  for (const p of [a,b]) {
+    await p.click("#online");
+    await p.click("#leave");
+    await p.click("#menu");
+    await p.click('[data-id="azure"]');
+    await p.click("#start");
+    await p.waitForFunction(()=>document.body.dataset.world==="azure");
+  }
+  console.log("Opt-in street positions, friend join and map markers passed.");
   await join(a);
   await join(b);
   await a.waitForFunction(() => document.getElementById("online").textContent === "2 in ride");

@@ -48,8 +48,8 @@ if [[ $target != desktop ]]; then
         tar -xzOf "$sdk" package/dist/livekit-client.umd.js
     } > "$stage/web/livekit.js"
     "$stage/export" "$stage/web"
-    gzip -n -6 "$stage"/web/{world-?,bike-??,road-???}
-    cp Platforms/web/{ride.css,ride.js,scene.js,session.js,setup.js,bike.js,room.js,activity.js,account.js,library.js,routes.js,media.js,trainer.js} Website/assets/mark.svg "$stage/web/"
+    gzip -n -6 "$stage"/web/{world-?,bike-??,fit-?-??,road-???}
+    cp Platforms/web/{ride.css,ride.js,scene.js,session.js,setup.js,bike.js,room.js,activity.js,account.js,library.js,routes.js,media.js,trainer.js,photos.js} Website/assets/mark.svg "$stage/web/"
     if [[ -n ${OPENBALLERN_PHYSICS_WASM:-} ]]; then
         node Platforms/physics/check.cjs "$OPENBALLERN_PHYSICS_WASM"
         cp "$OPENBALLERN_PHYSICS_WASM" "$stage/web/physics.wasm"

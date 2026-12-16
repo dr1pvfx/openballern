@@ -1,14 +1,49 @@
-// Standard ShiftingTuning and FTMS Control Point procedures from the
-// native trainer. No connection or read alone can initiate control.
-export function gradeTarget(grade,gear) {
+// Mirror ShiftingTuning.swift while retaining the portable transport's
+// conservative first-write interval and rise limit for all shifts.
+export const shiftFields=[
+  ["base", "Gear 12 offset (% grade)", -2, 4, 0.9, 0.05],
+  ["spread", "Gear curve scale", 0, 7, 3.65, 0.05],
+  ["progression", "Gear curve multiplier per gear", 1, 1.2, 1.12, 0.001],
+  ["gain", "Positive gear offset gain", 0.25, 1.5, 1, 0.01],
+  ["uphill", "Uphill grade gain", 0, 1, 0.55, 0.01],
+  ["uphillProgression", "Uphill multiplier per gear", 1, 1.08, 1.032, 0.001],
+  ["downhill", "Downhill grade gain", 0, 0.6, 0.25, 0.01],
+  ["taper", "Gears over which low-load taper fades", 1, 12, 8, 1],
+  ["relief", "Low-gear relief (% grade)", 0, 4, 2, 0.05],
+  ["minimum", "Minimum load (% grade)", -3.9, 0, -3.9, 0.05],
+  ["maximum", "Maximum load (% grade)", 0, 14, 14, 0.05],
+  ["rampStep", "Subsequent rise limit (% grade)", 0.05, 0.5, 0.5, 0.05],
+  ["rampInterval", "Subsequent write interval (s)", 0.4, 1.5, 0.4, 0.05],
+  ["rolling", "Rolling resistance (×0.0001)", 0, 40, 40, 1],
+  ["windDrag", "Air drag (×0.01 kg/m)", 0, 20, 20, 1],
+  ...Array.from({length:23},(_,i)=>["gear"+(i+2),"Gear "+(i+2)+" correction (% grade)",-4,4,0,.05])
+];
+export function shiftProfile(changes={}) {
+  const values={};
+  for (const [id,,min,max,initial,step] of shiftFields) {
+    const n=changes[id]??initial;
+    if (!Number.isFinite(n) || n<min || n>max) throw Error("Invalid trainer setting");
+    values[id]=Math.round(1000*(min+Math.round((n-min)/step)*step))/1000;
+  }
+  return Object.freeze(values);
+}
+const standard=shiftProfile();
+export function gradeTarget(grade,gear,profile=standard) {
   if (gear<=1) return -400;
-  const n=gear-12, low=Math.min(1,(gear-1)/8);
-  const road=grade>0 ? .55*grade*1.032**n : grade*.25;
-  const load=road*low+.9+3.65*(1.12**n-1)-(1-low)*2;
-  return 5*Math.round(20*Math.max(-3.9,Math.min(14,load)));
+  const p=profile;
+  let load=p.minimum;
+  // A downshift must never increase load, even for custom corrections.
+  for (let i=2;i<=Math.min(24,gear);i++) {
+    const n=i-12,low=Math.min(1,(i-1)/p.taper);
+    const road=grade>0 ? p.uphill*grade*p.uphillProgression**n : grade*p.downhill;
+    const offset=p.base+p.spread*(p.progression**n-1);
+    load=Math.max(load,road*low+(offset>0?offset*p.gain:offset)-(1-low)*p.relief+p["gear"+i]);
+  }
+  const value=20*Math.min(p.maximum,load);
+  return 5*Math.sign(value)*Math.round(Math.abs(value));
 }
 const easy=[17,0,0,112,254,0,0];
-export function loadPacket(target,previous=easy) {
+export function loadPacket(target,previous=easy,profile=standard) {
   if (!target || target.grade===-400) return easy;
   if (target.watts!=null) {
     const before=previous[0]===5 ? previous[1]+256*previous[2] : 35;
@@ -16,8 +51,8 @@ export function loadPacket(target,previous=easy) {
     return [5,watts&255,watts>>8];
   }
   const last=previous[0]===17 ? (previous[3]+256*previous[4])<<16>>16 : -400;
-  const grade=Math.min(last+50,target.grade);
-  return [17,0,0,grade&255,(grade>>8)&255,40,20];
+  const grade=Math.min(last+Math.round(profile.rampStep*100),target.grade);
+  return [17,0,0,grade&255,(grade>>8)&255,profile.rolling,profile.windDrag];
 }
 
 export class Controller {
@@ -79,10 +114,11 @@ export class Controller {
       this.release();return;
     }
     if (this.acquiring || this.pending || !this.running) return;
+    const profile=ride.options?.shifting || standard;
     const target=sample.rpm<35 ? null : ride.target ?
-      {watts:ride.target} : {grade:gradeTarget(ride.grade,ride.gear)};
-    if (target && now-this.last<400) return;
-    const packet=loadPacket(target,this.applied);
+      {watts:ride.target} : {grade:gradeTarget(ride.grade,ride.gear,profile)};
+    if (target && now-this.last<(target.watts ? 400 : profile.rampInterval*1000)) return;
+    const packet=loadPacket(target,this.applied,profile);
     if (packet.every((n,i)=>this.applied[i]===n)) return;
     this.last=now;
     try { await this.command(packet); } catch { this.fail(); }

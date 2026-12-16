@@ -21,7 +21,20 @@ async function smoke(browser, url) {
   page.on("pageerror", e => errors.push(e.message));
   page.on("console", m => { if (m.type() === "error") errors.push(m.text()); });
   page.on("request", r => {
+    // WebKit reports same-origin blob reads for local JPEGs and downloads.
+    if (r.url().startsWith("https://api.open-meteo.com/v1/forecast?")) return;
+    if (r.url().startsWith("blob:"+new URL(url).origin+"/")) return;
     if (!r.url().startsWith(url.split("#")[0])) errors.push("Unexpected request to " + r.url());
+  });
+  let weatherRequests=0;
+  await page.route("https://api.open-meteo.com/v1/forecast?*",async route=>{
+    const params=new URL(route.request().url()).searchParams;
+    assert.equal(params.get("latitude"),"-0.01");
+    assert.equal(params.get("longitude"),"0.02");
+    weatherRequests++;
+    const current={time:Date.now()/1000,temperature_2m:8,surface_pressure:1007,precipitation:1,
+      wind_speed_10m:5,wind_direction_10m:180,weather_code:61,is_day:1,cloud_cover:95};
+    await route.fulfill({json:{current},headers:{"Access-Control-Allow-Origin":"*"}});
   });
   await page.goto(url);
   await page.waitForFunction(() => !document.querySelector("main").hidden ||
@@ -129,6 +142,21 @@ async function smoke(browser, url) {
   await page.locator("#settings summary").filter({hasText:"Garage"}).click();
   assert.equal(await page.locator("#model option").count(),14);
   await page.selectOption("#model","12");
+  assert.equal(await page.locator("#rider-fit option").count(),5);
+  await page.selectOption("#rider-fit","2");
+  await page.evaluate(async()=>{
+    const canvas=document.createElement("canvas");
+    canvas.width=canvas.height=64;
+    const c=canvas.getContext("2d");
+    c.fillStyle="#33ffcc";
+    c.fillRect(0,0,64,64);
+    const files=new DataTransfer();
+    files.items.add(new File([await new Promise(r=>canvas.toBlob(r))],"club.png"));
+    const input=document.querySelector("#print-file");
+    input.files=files.files;
+    input.dispatchEvent(new Event("change"));
+  });
+  await page.locator("#clear-print").waitFor();
   await page.locator("#settings summary").filter({hasText:"Garage"}).click();
   await page.selectOption("#plan", "0");
   if (process.env.RIDE_MENU_CAPTURE) await page.screenshot({path:process.env.RIDE_MENU_CAPTURE});
@@ -177,6 +205,28 @@ async function smoke(browser, url) {
   await page.setInputFiles("#track-file",{name:"Hill.gpx",mimeType:"application/gpx+xml",
     buffer:Buffer.from('<gpx><trk><trkseg><trkpt lat="52" lon="9"><ele>8</ele></trkpt><trkpt lat="52.01" lon="9"><ele>38</ele></trkpt></trkseg></trk></gpx>')});
   await page.getByText(/Hill · 1.11 km/).waitFor();
+  await page.click("#photos summary");
+  // Exercise an actual mesh upload and JPEG sample, with no network access.
+  await page.evaluate(async()=>{
+    const canvas=document.createElement("canvas");
+    canvas.width=canvas.height=32;
+    const ctx=canvas.getContext("2d");
+    ctx.fillStyle="#ff0099";ctx.fillRect(0,0,32,32);
+    const jpeg=await new Promise(resolve=>canvas.toBlob(resolve,"image/jpeg"));
+    const mesh=new ArrayBuffer(8+4*20+2*12);
+    new Uint32Array(mesh,0,2).set([4,2]);
+    new Float32Array(mesh,8,20).set([-30,5,0,0,1,30,5,0,1,1,30,5,18,1,0,-30,5,18,0,0]);
+    new Uint32Array(mesh,88,6).set([0,1,2,2,3,0]);
+    const manifest={version:1,name:"Survey",credit:"Fixture",tiles:[{latitude:52,longitude:9,altitude:8}]};
+    const files=new DataTransfer();
+    files.items.add(new File([JSON.stringify(manifest)],"manifest.json"));
+    files.items.add(new File([mesh],"0.mesh"));
+    files.items.add(new File([jpeg],"0.jpg"));
+    const input=document.querySelector("#photo-folder");
+    input.files=files.files;
+    input.dispatchEvent(new Event("change"));
+  });
+  await page.locator("#remove-photos").waitFor();
   await page.getByText("Road, traffic and drafting").click();
   await page.check("#traffic");
   await page.check("#sound");
@@ -185,20 +235,53 @@ async function smoke(browser, url) {
   await page.waitForFunction(()=>document.getElementById("course").textContent==="Hill" &&
     Number(document.getElementById("distance").textContent)>2);
   assert.equal(await page.textContent("#grade"),"2.7");
+  await page.waitForFunction(()=>document.querySelector("#draft").textContent.includes("3D map · 1 tile"));
+  assert.equal(await page.textContent("#credit"),"Fixture");
   if (process.env.RIDE_TRACK_CAPTURE) await page.screenshot({path:process.env.RIDE_TRACK_CAPTURE});
   await page.click("#menu");
   await page.click("#roam");
   await page.click("#start");
   await page.locator("#left").waitFor();
   await page.keyboard.down("a");
-  await page.waitForFunction(()=>document.getElementById("split").textContent!=="Heading 0°");
+  await page.waitForFunction(()=>!document.getElementById("split").textContent.endsWith("Heading 0°"));
   await page.keyboard.up("a");
   await page.keyboard.down("b");
   await page.waitForFunction(()=>document.getElementById("speed").textContent==="0.0");
   await page.keyboard.up("b");
   await page.click("#play");
   if (process.env.RIDE_ROAM_CAPTURE) await page.screenshot({path:process.env.RIDE_ROAM_CAPTURE});
-  console.log("Workout storage, GPX, traffic and free roam controls passed.");
+  console.log("Workout storage, GPX, photo mesh, traffic and free roam controls passed.");
+  if (!process.env.RIDE_URL) {
+    const addresses=new Set();
+    await page.route("**/v1/atlas-tiles/**",async route=>{
+      const [x,y]=route.request().url().split("/").slice(-2).map(Number);
+      addresses.add(x);
+      const tile={version:1,x,y,style:"game",credit:"Atlas "+x,heights:Array(4225).fill(11),
+        objects:[{kind:"road",points:[[0,.5],[1,.5]]}]};
+      const body=require("node:zlib").deflateRawSync(JSON.stringify({version:1,tile,trees:[[.5,.51,12,4]]}));
+      const hash=require("node:crypto").createHash("sha256").update(body).digest("hex");
+      await route.fulfill({body,headers:{"X-Atlas-SHA256":hash}});
+    });
+    await page.click("#menu");
+    await page.click("#atlas summary");
+    await page.fill("#lat","-0.010986328");
+    await page.fill("#lon","0.02196");
+    await page.click("#streets");
+    await page.getByText(/Ready · Nearby/).waitFor();
+    assert.equal(weatherRequests,0);
+    await page.check("#weather");
+    await page.click("#start");
+    await page.waitForFunction(()=>document.querySelector("#course").textContent==="Atlas streets" &&
+      Number(document.querySelector("#distance").textContent)>12);
+    await page.click("#play");
+    assert.deepEqual([...addresses],[8192,8193]);
+    assert.equal(weatherRequests,1);
+    assert.match(await page.textContent("#conditions"),/Rain/);
+    assert.match(await page.textContent("#credit"),/Atlas 8193/);
+    assert.ok((await page.getAttribute("#streets-lines","d")).includes("L"));
+    assert.equal(await page.evaluate(()=>document.querySelector("canvas").getContext("webgl2").getError()),0);
+    console.log("Atlas streaming across a tile seam passed.");
+  }
   if (process.env.RIDE_FULL_LAP) {
     // Exercise every block and both sides of the lap seam with the real
     // renderer. A second canvas avoids touching the running ride's state.

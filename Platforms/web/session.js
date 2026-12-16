@@ -16,16 +16,20 @@ export function targetFor(block, ftp, bias = 0) {
   return clamp(Math.round(watts * (100 + bias) / 100), 30, 800);
 }
 
-// Standard air, no wind. Mirror RoadLoad.step for builds without the Swift
-// module and for rider masses outside its fixed 84 kg reference setup.
-export function roadStep(v, watts, grade, dt, mass, draft = 0, cda = .32, crr = .004) {
+// Keep the calm reference curve in sync with RoadLoad.step. Weather affects
+// virtual speed. The trainer control loop keeps its own limits.
+export function roadStep(v, watts, grade, dt, mass, draft = 0, cda = .32, crr = .004, air = null) {
   const slope = grade / 100;
   const normal = mass * 9.80665 / Math.hypot(1, slope);
-  const base = normal * (slope + crr) + .091;
+  const base = normal * (slope + crr + (air?.wet || 0)) + .091;
   if (!dt || (!v && !watts && base >= 0)) return [v, 0];
   const inertia = mass + 1.8;
   const k = dt / (2 * inertia);
-  const load = u => base + u * (.0087 + .6125*cda*(1-draft)*u);
+  const load = u => {
+    if (!air) return base + u * (.0087 + .6125*cda*(1-draft)*u);
+    const axial=u+air.head;
+    return base+.0087*u+.5*air.density*cda*(1-draft)*axial*Math.hypot(axial,air.cross);
+  };
   function advance(u, scale) {
     const b = v - scale * load(u);
     if (!watts) return b;
@@ -56,6 +60,9 @@ export class Ride {
     if (scene.world.roam) {
       const {x,z,angle}=scene.start || {x:0,z:0,angle:0};
       this.heading=angle;
+      this.px=x;this.pz=z;
+      this.turn=this.assist=this.assistIn=0;
+      this.filteredHeight=this.climbBase=scene.elevation?.(x,z)??0;
       scene.route.set([x,scene.elevation?.(x,z)??0,z,Math.sin(angle),0,-Math.cos(angle),0]);
     }
     this.scene = scene;
@@ -79,6 +86,8 @@ export class Ride {
     this.sprint = null;
     this.best = null;
     this.skipped = false;
+    this.reports=0;
+    this.nextCar=sensor ? 120+Math.random()*120 : 8;
   }
   get block() { return this.plan?.blocks[this.index]; }
   get target() { return this.erg ? this.setpoint : targetFor(this.block, this.ftp, this.bias); }
@@ -115,16 +124,51 @@ export class Ride {
     if (this.testing) this.assessment.interrupted = true;
     this.sprint = null;
   }
+  get canReport() {
+    return this.car && !this.car.reported && this.car.age>=3.2 && this.car.age<15.2;
+  }
+  report() {
+    if (!this.canReport) return;
+    this.reports++;
+    this.car.reported=true;
+  }
+  advanceCar(dt,meters) {
+    if (!this.options.traffic || this.world.roam || this.replay) return;
+    if (meters>0) this.nextCar-=dt;
+    if (!this.car && this.nextCar<=0 && (!this.world.track || this.distance+30<this.scene.length)) {
+      this.car={age:0,gap:-12,lane:-2.8,lead:0};
+      this.nextCar=120+Math.random()*120;
+    }
+    const car=this.car;
+    if (!car) return;
+    car.age+=dt;
+    if (car.age<3.2) {
+      const t=clamp((car.age-2.6)/.6,0,1);
+      car.gap=car.age<2.6 ? 6*(car.age-2) : 3.6+.05*t;
+      car.lane=-2.8*(1-t*t*(3-2*t));
+      return;
+    }
+    car.speed??=Math.max(3,1.3*this.speed);
+    car.lead+=meters;
+    if (car.lead>=500 || car.gap>=55) car.leaving=true;
+    if (car.leaving) car.speed=Math.max(this.speed+5,car.speed+3*dt);
+    car.gap=Math.max(3.65,car.gap+car.speed*dt-meters);
+    car.lane=0;
+    if (car.gap<=3.65) car.speed=Math.max(this.speed,car.speed);
+    if (car.gap>100 && car.age>=15.2) this.car=null;
+  }
   traffic(others) {
     this.draft = 0;
-    if (this.replay || this.world.roam) return [];
+    if (this.world.roam) return others;
+    if (this.replay) return [];
     if (this.options.traffic) {
       // Stagger traffic on a repeating road and move out to pass.
-      for (const [speed, spacing, start, car] of [[13,290,-28,true],[7,175,16,false],[9,210,47,false]]) {
+      if (this.car) others.push({gap:this.car.gap,lane:this.car.lane,car:true});
+      for (const [speed, spacing, start] of [[7,175,16],[9,210,47]]) {
         const gap = ((start+speed*this.time-this.distance+12)%spacing+spacing)%spacing-12;
         if (gap>115) continue;
-        const lane = -(car ? 2.8 : 1.15)*clamp((8-Math.abs(gap))/5,0,1);
-        others.push({gap, lane, car, color:speed===7?0xfcc149:0xef4384, distance:speed*this.time, turns:1.35*this.time});
+        const lane = -1.15*clamp((8-Math.abs(gap))/5,0,1);
+        others.push({gap, lane, color:speed===7?0xfcc149:0xef4384, distance:speed*this.time, turns:1.35*this.time});
       }
     }
     for (const {gap,lane=0,car,ghost} of others) {
@@ -135,23 +179,52 @@ export class Ride {
   }
   roam(dt,meters) {
     const p = this.scene.route;
-    this.heading += this.steer * Math.min(meters*.32,dt*1.6);
+    let x,z;
+    if (this.scene.cells) {
+      this.scene.stream(this.px,this.pz);
+      this.turn+=(this.steer-this.turn)*(1-Math.exp(-dt*10));
+      this.assistIn-=dt;
+      if (this.steer || Math.abs(this.turn)>.04) {
+        this.assistIn=.25;
+        this.assist=0;
+      } else if (this.assistIn<=0) {
+        this.assistIn=.08;
+        this.assist=this.scene.align(this.px,this.pz,p[3],p[5]);
+      }
+      const v=Math.max(.1,meters/dt);
+      const limit=Math.min(.4,1.3/v,(this.weather?.intensity?3.4:5.3)/(v*v));
+      const yaw=this.obstructed || (this.brake && v<.5) ? this.turn*dt*1.6 :
+        clamp(this.turn*limit+this.assist,-limit,limit)*meters;
+      const mid=this.heading+yaw*.5,run=meters/Math.hypot(1,p[4]);
+      this.heading+=yaw;
+      x=this.px+Math.sin(mid)*run;
+      z=this.pz-Math.cos(mid)*run;
+    } else {
+      this.heading+=this.steer*Math.min(meters*.32,dt*1.6);
+      x=p[0]+Math.sin(this.heading)*meters;
+      z=p[2]-Math.cos(this.heading)*meters;
+    }
     p[3]=Math.sin(this.heading); p[5]=-Math.cos(this.heading);
-    const x = p[0]+p[3]*meters, z=p[2]+p[5]*meters;
     const street = v=>Math.abs(v-Math.round(v/80)*80)<4.8;
-    this.obstructed = this.scene.passable ? !this.scene.passable(x,z) : !street(x) && !street(z);
+    this.obstructed = this.scene.passable ? !this.scene.passable(x,z) || !this.scene.passable(x+.84*p[3],z+.84*p[5]) : !street(x) && !street(z);
     if (this.obstructed) {
       // Allow a low-speed turn back toward the road edge.
-      this.heading += this.steer * dt;
+      if (!this.scene.cells) this.heading += this.steer * dt;
       this.speed = 0;
       return 0;
     }
     if (this.scene.elevation) {
       const h=this.scene.elevation;
       const y=h(x,z);
-      this.ascent+=Math.max(0,y-p[1]);
+      this.px=x;this.pz=z;
+      this.filteredHeight+=(y-this.filteredHeight)*(1-Math.exp(-meters/2));
+      if (Math.abs(this.filteredHeight-this.climbBase)>=.4) {
+        this.ascent+=Math.max(0,this.filteredHeight-this.climbBase);
+        this.climbBase=this.filteredHeight;
+      }
       p[1]=y;
-      p[6]=clamp((h(x+4*p[3],z+4*p[5])-y)*25,-30,30);
+      const slope=(h(x+6*p[3],z+6*p[5])-h(x-6*p[3],z-6*p[5]))*100/12;
+      p[6]+=(clamp(slope,-18,18)-p[6])*(1-Math.exp(-dt*2.5));
       p[4]=p[6]/100;
     }
     p[0]=x; p[2]=z;
@@ -177,7 +250,9 @@ export class Ride {
       if (neutral) this.speed=this.soloSpeed;
       const {bikeKg=9,cda=.32,crr=.004}=this.options;
       const assisted=band || this.draft>0;
-      if (assisted) this.soloSpeed=roadStep(this.soloSpeed,watts,this.grade,dt,this.weight+bikeKg,0,cda,crr)[0];
+      const air=this.weather?.air(this.world.roam ? this.heading :
+        Math.atan2(sample(this.scene.route,7,this.position,3),-sample(this.scene.route,7,this.position,5)));
+      if (assisted) this.soloSpeed=roadStep(this.soloSpeed,watts,this.grade,dt,this.weight+bikeKg,0,cda,crr,air)[0];
       if (this.replay) {
         const t = Math.min((this.time + dt) * 10, this.scene.samples - 1);
         this.distance = Math.min(this.scene.length, sample(this.scene.trace, 4, t, 0));
@@ -186,14 +261,15 @@ export class Ride {
         const v=this.speed+clamp(1.6*(Math.min(30,this.pace)-this.speed),-4,4)*dt;
         this.distance+=(this.speed+v)*.5*dt;
         this.speed=v;
-      } else if (this.physics && this.weight === 75 && !this.world.roam && !this.draft && !this.options.tuned) {
+      } else if (this.physics && this.weight === 75 && !this.world.roam && !this.draft && !this.options.tuned && !air) {
         this.speed = this.physics.speed(this.speed, watts, this.grade, dt);
         this.distance += this.physics.meters();
       } else {
-        const [speed, meters] = roadStep(this.speed, watts, this.grade, dt, this.weight + bikeKg,this.draft,cda,crr);
-        this.speed = this.brake ? Math.max(0,this.speed-dt*6) : speed;
+        const [speed, meters] = roadStep(this.speed, watts, this.grade, dt, this.weight + bikeKg,this.draft,cda,crr,air);
+        this.speed = this.brake ? Math.max(0,this.speed-dt*(air?.wet?3.8:5.5)) : speed;
         this.distance += this.world.roam ? this.roam(dt,this.brake ? this.speed*dt : meters) : meters;
       }
+      this.advanceCar(dt,this.distance-old);
       if (!assisted) this.soloSpeed=this.speed;
       if (this.world.track) this.distance = Math.min(this.scene.length,this.distance);
       this.turns += dt * rpm / 60;
@@ -279,4 +355,116 @@ export class Assessment {
     const ftp=Math.round((ramp ? this.best/60*.75 : this.joules/1200*.95)+1e-8);
     return ftp>=40 && ftp<=600 ? ftp : null;
   }
+}
+
+// Same units, freshness window and precipitation curve as RideWeather.swift.
+export function conditions(sample,now) {
+  const {time,temperature_2m:temp,surface_pressure:pressure,precipitation,wind_speed_10m:wind,
+    wind_direction_10m:from,weather_code:code,is_day:day,cloud_cover:clouds,interval=900}=sample;
+  for (const [value,min,max] of [[now-time,-900,3600],[interval,1,3600],[temp,-95,65],[pressure,250,1100],
+    [precipitation,0,500],[wind,0,80],[from,0,360],[code,0,99],[day,0,1],[clouds,0,100]]) {
+    if (!Number.isFinite(value) || value<min || value>max) throw Error();
+  }
+  const snow=(code>=71 && code<=77) || code===85 || code===86;
+  const rain=[51,53,55,56,57,61,63,65,66,67,80,81,82].includes(code);
+  const intensity=Math.max(precipitation || snow || rain ? .08 : 0,Math.min(1,Math.sqrt(precipitation*300/interval)));
+  const wet=snow ? .003 : intensity ? .00055+.00155*intensity : 0;
+  const density=clamp(pressure*100/(287.05*(temp+273.15)),.55,1.55);
+  const compass=["N","NE","E","SE","S","SW","W","NW"][Math.round(from/45)%8];
+  return {time,snow,intensity,east:-wind*Math.sin(from*Math.PI/180),south:wind*Math.cos(from*Math.PI/180),sky:!day?"night":intensity || clouds>70?"cloudy":"clear",
+    text:Math.round(temp)+" °C · "+compass+" "+Math.round(wind*3.6)+" km/h"+(snow?" · Snow":intensity?" · Rain":"")+" · Open-Meteo",
+    air(heading) {
+      const angle=from*Math.PI/180-heading;
+      return {head:wind*Math.cos(angle),cross:wind*Math.sin(angle),density,wet};
+    }
+  };
+}
+
+export async function refreshWeather(ride) {
+  if (!ride.options.weather || !ride.scene.coordinates || ride.pendingWeather) return;
+  const now=Date.now()/1000,age=now-(ride.weatherAt || 0),moved=Math.abs(ride.distance-(ride.weatherDistance || 0));
+  if (ride.weather && (now-ride.weather.time>3600 || moved>15000)) {
+    ride.weather=null;
+    ride.conditions="Weather unavailable · Calm";
+  }
+  if (age<(ride.weatherFailed?120:moved>=5000?60:900)) return;
+  ride.weatherAt=now;
+  ride.pendingWeather=true;
+  const {route,coordinates}=ride.scene;
+  const i=ride.world.roam ? 0 : 7*Math.floor(ride.position);
+  const {latitude,longitude}=coordinates(route[i],route[i+2]);
+  const params=new URLSearchParams({latitude:latitude.toFixed(2),longitude:longitude.toFixed(2),
+    current:"temperature_2m,precipitation,weather_code,cloud_cover,surface_pressure,wind_speed_10m,wind_direction_10m,is_day",
+    wind_speed_unit:"ms",timeformat:"unixtime"});
+  ride.conditions="Updating weather…";
+  try {
+    const res=await fetch("https://api.open-meteo.com/v1/forecast?"+params,
+      {credentials:"omit",referrerPolicy:"no-referrer",redirect:"error",cache:"no-store",signal:AbortSignal.timeout(12000)});
+    if (!res.ok) throw Error();
+    const text=await res.text();
+    if (text.length>65536) throw Error();
+    ride.weather=conditions(JSON.parse(text).current,now);
+    ride.weatherDistance=ride.distance;
+    ride.conditions=ride.weather.text;
+    ride.weatherFailed=false;
+  } catch {
+    ride.weatherFailed=true;
+    ride.conditions=ride.weather ? ride.weather.text+" · Last update" : "Weather unavailable · Calm";
+  } finally {ride.pendingWeather=false;}
+}
+
+// Use local ISO weeks. A local calendar day expressed as a UTC day number
+// keeps the difference between adjacent Mondays at seven across DST.
+function periodKeys(date) {
+  const d=new Date(date);
+  const day=Date.UTC(d.getFullYear(),d.getMonth(),d.getDate())/86400000;
+  return {day,week:day-(d.getDay()+6)%7,month:12*d.getFullYear()+d.getMonth()};
+}
+export function awardsFor(catalog,c,now=Date.now()) {
+  const {week,month}=periodKeys(now);
+  const w=c.week?.key===week ? c.week : {},m=c.month?.key===month ? c.month : {};
+  const scores={
+    rides:c.count,km:c.distance/1000,climb:c.ascent,hours:c.seconds/3600,weeks:c.streak,
+    "workout.custom":c.custom,"workout.10":c.workouts,test:c.tests,variety:[c.free,c.tests,c.workouts].filter(Boolean).length,
+    "week.time":w.seconds/60,"week.coast":w.distance/1000,"week.days":w.days?.length,
+    "month.time":m.seconds/3600,"month.climb":m.ascent,"month.custom":m.custom
+  };
+  return catalog.map(item=>{
+    const value=scores[item.id] || scores[item.id.split(".")[0]] || 0;
+    const target=item.id==="week.time" && c.weeklyMinutes || item.target;
+    return {...item,value,target,earned:value>=target};
+  });
+}
+export function recordCareer(c,ride,catalog) {
+  if (!ride.sensor || !(ride.time>=1) || !(ride.distance>0 || ride.average>0 || ride.joules>0)) return null;
+  const {day,week,month}=periodKeys(ride.started);
+  const previous=awardsFor(catalog,c,ride.started);
+  const seconds=Math.floor(ride.time),{distance,ascent}=ride;
+  const workout=!!ride.plan && !ride.plan.test && !ride.block && !ride.skipped;
+  const custom=workout && ride.options.custom;
+  if (c.week?.key!==week) {
+    const streak=c.week?.key===week-7 ? c.week.streak+1 : 1;
+    c.streak=Math.max(streak,c.streak||0);
+    c.week={key:week,streak,days:[]};
+  }
+  if (c.month?.key!==month) c.month={key:month};
+  if (!c.week.days.includes(day)) c.week.days.push(day);
+  if (ride.options.weeklyMinutes) c.weeklyMinutes=ride.options.weeklyMinutes;
+  for (const volume of [c,c.week,c.month]) {
+    for (const [key,n] of Object.entries({seconds,distance,ascent,count:1,custom:Number(!!custom)})) {
+      volume[key]=(volume[key]||0)+n;
+    }
+  }
+  if (workout) c.workouts=(c.workouts||0)+1;
+  if (!ride.plan) c.free=true;
+  if (ride.plan?.test && ride.assessment.estimate(ride.ramp)) c.tests=(c.tests||0)+1;
+  c.longest=Math.max(distance,c.longest||0);
+  c.mostClimb=Math.max(ascent,c.mostClimb||0);
+  c.peak=Math.max(ride.peak,c.peak||0);
+  c.duration=Math.max(seconds,c.duration||0);
+  const awards=awardsFor(catalog,c,ride.started).filter((a,i)=>a.earned && !previous[i].earned);
+  const traffic=5*Math.min(Math.floor(seconds/120),ride.reports || 0);
+  const xp=traffic+Math.floor(seconds/30)+Math.floor(distance/500)+Math.floor(ascent/20)+awards.reduce((sum,a)=>sum+a.xp,0);
+  c.xp=(c.xp||0)+xp;
+  return {xp,awards};
 }

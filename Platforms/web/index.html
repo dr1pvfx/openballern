@@ -33,10 +33,15 @@
         <path/><line y1="0" y2="48"/><circle r="4"/>
       </svg>
       <progress aria-label="Distance ridden" value="0"></progress>
+      <svg id="streets-map" viewBox="-120 -90 240 180" aria-label="Nearby streets and recent trail, north up">
+        <path id="streets-lines"/><path id="trail"/><path id="map-peers"/><path id="direction" d="M0 -9L6 6 0 3 -6 6Z"/>
+      </svg>
       <span id="split"></span>
       <span id="draft"></span>
+      <span id="conditions"></span>
     </aside>
     <footer>
+      <button id="report" hidden>Report close pass</button>
       <div class="row" id="steering" hidden>
         <button id="left">← Left</button><button id="brake">Brake</button><button id="right">Right →</button>
       </div>
@@ -98,6 +103,7 @@
       <label>Room code · blank for public<input id="code" maxlength="16" pattern="[A-Za-z0-9]{0,16}" autocomplete="off"></label>
       <label class="check"><input type="checkbox" id="band"> Stay together at group pace</label>
       <label class="check"><input type="checkbox" id="presence"> Show this ride to friends</label>
+      <label id="share-streets" class="check" hidden><input type="checkbox" id="location-share"> Share my virtual position with everyone using this room code, including while paused. A code is required. Showing this ride to friends also lets them join at my position.</label>
       <div class="note" id="share-track" hidden>Joining shares a route fingerprint. Riders with the same GPX can identify this route. No GPS coordinates are sent.</div>
       <div class="note">Share your rider name, course position, speed, power and cadence with the room. Joining replaces any active ride on this account. Browser rides are unranked.</div>
       <button class="primary">Join ride</button>
@@ -136,18 +142,35 @@
       </div>
       <input id="track-file" type="file" accept=".gpx,application/gpx+xml" hidden>
       <select id="tracks" aria-label="Loaded routes" hidden></select>
+      <details id="photos" hidden>
+        <summary>Local 3D photo map</summary>
+        <div class="note">Select a survey covering this GPX or your Atlas start. Files stay on this device. Choose them again after reloading.</div>
+        <div class="pair">
+          <button type="button" id="open-pack">Open .photomap</button>
+          <button type="button" id="open-folder">Open folder</button>
+        </div>
+        <input type="file" id="photo-pack" accept=".photomap" hidden>
+        <input type="file" id="photo-folder" webkitdirectory multiple hidden>
+        <output id="photo-message"></output>
+        <button type="button" id="remove-photos" hidden>Remove map</button>
+      </details>
       <details id="atlas" hidden>
         <summary>Atlas routes and real streets</summary>
-        <div class="note">Choose a featured GPX or enter a virtual start for free roam. Loading streets shares that map tile address with the game server. The game never requests your device location.</div>
+        <div class="note">Choose a featured GPX or enter a virtual start for free roam. Loading streets shares nearby tile addresses with the game server as you ride. The game never requests your device location.</div>
         <button type="button" id="classics">List featured routes</button>
         <select id="classic" aria-label="Featured route" hidden></select>
         <div class="pair">
           <label>Latitude<input id="lat" type="number" step="any" min="-85" max="85"></label>
           <label>Longitude<input id="lon" type="number" step="any" min="-180" max="179.99999"></label>
         </div>
+        <div class="pair">
+          <label>Direction in degrees<input id="bearing" type="number" min="0" max="360" step="any" placeholder="Auto"></label>
+          <button type="button" id="gpx-start" disabled>Use GPX start</button>
+        </div>
         <button type="button" id="streets">Load streets</button>
         <output id="atlas-message"></output>
       </details>
+      <label id="weather-choice" class="check" hidden><input type="checkbox" id="weather"> Live weather · Send approximate virtual coordinates to Open-Meteo during this ride</label>
       <div id="route-info" class="note"></div>
       <div id="sync" role="alert"></div>
       <div class="pair">
@@ -159,8 +182,16 @@
         <div class="pair">
           <label>Club bike<select id="model"></select></label>
           <label>Frame paint<input type="color" id="paint" value="#244587"></label>
+          <label>Rider fit<select id="rider-fit"></select></label>
           <label>Jersey<input type="color" id="jersey" value="#ff5322"></label>
         </div>
+        <div class="note">Rider fit changes the 3D model. Weight above sets the simulated mass.</div>
+        <input type="file" id="print-file" accept="image/png" hidden>
+        <div class="pair">
+          <button type="button" id="choose-print">Jersey print · PNG</button>
+          <button type="button" id="clear-print" hidden>Remove print</button>
+        </div>
+        <output id="print-message"></output>
       </details>
       <details>
         <summary>Road, traffic and drafting</summary>
@@ -178,7 +209,13 @@
         <summary>My rides and recovery</summary>
         <label class="check"><input type="checkbox" id="remember"> Save measured history and recovery on this device</label>
         <div class="note">Shared by everyone using this browser or desktop account. Includes power and heart rate during recovery. GPX coordinates stay in memory.</div>
-        <div id="career" class="note"></div><div id="history"></div>
+        <div id="career" class="note"></div>
+        <details id="achievements" hidden>
+          <summary>Badges, missions and records</summary>
+          <div class="note" id="records"></div>
+          <div id="awards"></div>
+        </details>
+        <div id="history"></div>
         <button type="button" id="clear-library">Clear device library</button>
       </details>
       <div id="storage" role="alert"></div>
@@ -199,9 +236,19 @@
       <div id="preview"></div>
       <div id="bike-tools" hidden>
         <button type="button" id="bike">Connect bike</button>
+        <button type="button" id="meter">Connect power meter</button>
+        <button type="button" id="cadence" hidden>Pair cadence</button>
         <button type="button" id="heart" hidden>Pair heart rate</button>
         <span id="reading" aria-live="polite"></span>
       </div>
+      <details id="tuning" hidden>
+        <summary>Trainer shifting</summary>
+        <div class="note">Personalize resistance for this session. Changes take effect on a new ride after you enable trainer control. Gear 1 always unloads.</div>
+        <div class="pair" id="shift-curve"></div>
+        <details><summary>Individual gear offsets</summary><div class="pair" id="gear-offsets"></div></details>
+        <output id="shift-preview"></output>
+        <button type="button" id="reset-shifting">Restore standard shifting</button>
+      </details>
       <div id="notice">Simulated power. No trainer control or FTP updates.</div>
       <button class="primary" id="start">Start new ride</button>
     </form>

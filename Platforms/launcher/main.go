@@ -43,7 +43,7 @@ func handler(files fs.FS, host string, test ...bool) http.HandlerFunc {
 	csp := policy
 	media := " wss: https:"
 	if len(test) > 0 && test[0] {
-		media = " ws://127.0.0.1:* http://127.0.0.1:*"
+		media = " ws://127.0.0.1:* http://127.0.0.1:* https://api.open-meteo.com"
 	}
 	csp = strings.Replace(csp, "connect-src 'self'", "connect-src 'self'"+media, 1)
 	if info, err := fs.Stat(files, "physics.wasm"); err == nil && info.Mode().IsRegular() {
@@ -91,9 +91,12 @@ func handler(files fs.FS, host string, test ...bool) http.HandlerFunc {
 
 func checkAssets(base string) error {
 	client := &http.Client{Timeout: 10 * time.Second, Transport: &http.Transport{DisableKeepAlives: true}}
-	names := []string{"index.html", "rides.json", "ride.js", "scene.js", "session.js", "setup.js", "bike.js", "room.js", "activity.js", "account.js", "library.js", "routes.js", "media.js", "livekit.js", "trainer.js", "ride.css", "mark.svg"}
+	names := []string{"index.html", "rides.json", "ride.js", "scene.js", "session.js", "setup.js", "bike.js", "room.js", "activity.js", "account.js", "library.js", "routes.js", "media.js", "livekit.js", "trainer.js", "photos.js", "ride.css", "mark.svg"}
 	for i := 0; i < 14; i++ {
 		names = append(names, fmt.Sprintf("bike-%02d.gz", i))
+		for fit := 1; fit <= 4; fit++ {
+			names = append(names, fmt.Sprintf("fit-%d-%02d.gz", fit, i))
+		}
 	}
 	for i := 0; i < 8; i++ {
 		names = append(names, fmt.Sprintf("world-%d.gz", i))
