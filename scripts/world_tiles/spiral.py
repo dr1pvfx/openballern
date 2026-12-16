@@ -173,7 +173,22 @@ def unload():
     raise RuntimeError("Model still resident")
 
 
-def supervise(db, origin):
+def upcoming(db, origin, batch):
+    """The next two ordinary batches, subject to higher-priority requests."""
+    from .pair import next_job
+
+    jobs = []
+    cursor = batch[-1][0]
+    while cursor is not None and len(jobs) < 4:
+        cell = next_job(db, origin, cursor + 1)
+        if not cell or cell[0] is None:
+            break
+        jobs.append(cell)
+        cursor = cell[0]
+    return jobs
+
+
+def supervise(db, origin, activity=None):
     from . import dispatch
     from .pair import next_job
 
@@ -203,6 +218,8 @@ def supervise(db, origin):
             previous, last = message, time.monotonic()
 
     def stop():
+        if activity:
+            activity.update()
         while workers:
             process, pipe = workers.pop()
             process.terminate()
@@ -256,9 +273,12 @@ def supervise(db, origin):
                     workers.append((process, pipe))
                 for (_, pipe), (_, x, y) in zip(workers, batch):
                     pipe.send((x, y))
+                if activity:
+                    queued = upcoming(db, origin, batch)
+                    activity.update(batch, queued, bool(requested))
                 # Only this supervisor commits. Keep cursor order even when the
                 # second lane returns first or a pause discards in-flight work.
-                for (_, pipe), cell in zip(workers, batch):
+                for lane, ((_, pipe), cell) in enumerate(zip(workers, batch)):
                     _, x, y = cell
                     started = time.monotonic()
                     message = f"Mapping {x} / {y}"
@@ -280,6 +300,8 @@ def supervise(db, origin):
                     if error:
                         raise RuntimeError(error)
                     save(db, cell, raw, used, requested=bool(requested))
+                    if activity:
+                        activity.update(batch[lane + 1:], queued, bool(requested))
                     failures = 0
                 if not workers:
                     continue
@@ -329,10 +351,11 @@ def run():
             raise ValueError("Expected fractional zoom 14 tile coordinates")
         with closing(sqlite3.connect(DB, timeout=30)) as db:
             init(db, origin)
+            activity = None
             if (ROOT / "writer.json").exists():
                 from . import sync
-                sync.start(db)
-            supervise(db, origin)
+                activity = sync.start(db)
+            supervise(db, origin, activity)
 
 
 def control(action):

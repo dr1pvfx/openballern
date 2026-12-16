@@ -24,15 +24,19 @@ import (
 // A dedicated operator can add immutable scenery. By default only sorted tile
 // addresses leave this store. It never writes to the community review tables.
 type atlasArchive struct {
-	streaming bool
-	root      string
-	key       [32]byte
-	writing   chan struct{}
-	mu        sync.Mutex
-	size      int64
-	cells     map[[2]int]bool
-	cached    []byte
-	tag       string
+	streaming    bool
+	publicJobs   map[[2]int]bool
+	classicCells [][2]int
+	recent       [][2]int
+	activity     atlasActivity
+	root         string
+	key          [32]byte
+	writing      chan struct{}
+	mu           sync.Mutex
+	size         int64
+	cells        map[[2]int]bool
+	cached       []byte
+	tag          string
 }
 
 const atlasMaxBytes = 8 << 30
@@ -87,6 +91,17 @@ func (a *app) atlasRoutes() {
 	}
 	a.atlasEnabled = true
 	a.atlasQueue(s, routes)
+	s.publicJobs = make(map[[2]int]bool)
+	for _, route := range routes {
+		for _, cell := range route.Cells {
+			if !s.publicJobs[cell] {
+				s.publicJobs[cell] = true
+				s.classicCells = append(s.classicCells, cell)
+			}
+		}
+	}
+	a.HandleFunc("GET /v1/atlas-status", s.status)
+	a.HandleFunc("POST /v1/atlas-status", s.reportActivity)
 	s.streaming = os.Getenv("OPENBALLERN_ATLAS_STREAM") == "1"
 	if s.streaming {
 		a.HandleFunc("GET /v1/atlas-tiles/{x}/{y}", a.streamAtlas(s))
@@ -215,6 +230,11 @@ func (s *atlasArchive) store(cell [2]int, data []byte) int {
 		return 503
 	}
 	s.cells[cell] = true
+	// Bridge the interval between full coverage refreshes in the browser.
+	s.recent = append(s.recent, cell)
+	if len(s.recent) > 32 {
+		s.recent = s.recent[1:]
+	}
 	s.size += int64(len(data))
 	s.cached = nil
 	return 201
