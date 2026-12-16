@@ -305,8 +305,8 @@ private struct SetupPane: View {
                 HStack(spacing:5) {
                     Text("POWER SOURCE").captionStyle()
                     Spacer(minLength:0)
-                    BikeSoundButton(audio:game.bikeAudio,compact:true)
-                        .help("Adjust freehub, drivetrain, tyre and wind sounds.")
+                    RideAlertButton(alerts:game.alerts,compact:true)
+                        .help("Adjust sprint and workout alerts.")
                 }
                 if game.allowsDemoRides {
                     input(.demo, "play.circle.fill", "Simulated power and heart rate.")

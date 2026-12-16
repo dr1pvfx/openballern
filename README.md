@@ -237,32 +237,11 @@ The native game and Go server run independently. A server hosts the [landing pag
 
 The 24 software gears adjust the Bluetooth FTMS simulation load on a fixed cog. Gear 1 always requests downhill coasting with zero simulated drag. Higher gears use the selected Light, Standard or Strong range. Terrain changes and ERG increases ramp gradually. Click presses get a faster response. Course speed uses measured power, body weight, gradient, rolling resistance and aerodynamic drag. Trainer firmware, the physical drivetrain and flywheel inertia all affect pedal feel. This implementation uses its own gear curve.
 
-## Bike sounds
+## Ride alerts
 
-Press **B → Hubs**, pick a hub and click **Listen**. The wheel spins for six seconds with the pedals still. Drag the speed control from 5 to 60 km/h, switch hubs to compare them at the same speed, then choose **Save kit** to equip one. Nightglass Silent has no ratchet clicks. The Garage works without a trainer or an active ride.
+Use **Ride setup → Sound** or the speaker on the HUD to turn ride alerts on or off and set their volume. Three quick notes mark the start of a sprint. Two rising or falling notes tell you when the workout target goes up or down, including when you skip a block or adjust the workout intensity. Changes in measured power are silent.
 
-[Compare six hubs at 30 km/h](Preview/Freehubs.m4a) · [Hear an earlier ride mix with shifts and a spoken cue](Preview/Bike-Audio.m4a)
-
-![Garage hub selector](Preview/Freehubs.png)
-
-Each contact plays one of 16 recorded bicycle freewheel clicks per hub. Wheel speed changes the spacing between clicks while the recordings keep their pitch. The five audible presets use different cuts, layers and filtering from three CC0 recordings on Freesound. They represent different mechanisms without claiming to reproduce specific commercial hubs.
-
-The comparison plays each model for 2.5 seconds in this order.
-
-| Start | Hub | Sound |
-| --- | --- | --- |
-| 0 s | Stock | 24 light clicks per turn |
-| 2.5 s | Crownline 72 | High, singing 72-point buzz |
-| 5 s | Tervik Star 36 | Hollow 36-tooth star ratchet |
-| 7.5 s | Echoforge 108 | 108 engagements from alternating pawl groups |
-| 10 s | Nightglass Silent | Silent sprag clutch |
-| 12.5 s | Ironbark 40 | Five pawls on a 40-tooth ring |
-
-[Freehub.wav](Resources/Freehub.wav) uses [Freewheeling](https://freesound.org/people/johnmknowles65/sounds/361921/) by johnmknowles65, [Freewheel clicks](https://freesound.org/people/donkpow/sounds/156996/) by donkpow and [Bike freewheel](https://freesound.org/people/Ian_G/sounds/547410/) by Ian_G. Each bank contains 16 consecutive 768-frame mono clips at 48 kHz, in the order above with the silent hub omitted.
-
-In a development build, select **Start demo** to hear the full mix. Build speed, shift, then lower power to zero with **S** to coast. **W** brings the drive back in. The moving launch preview stays quiet. During a ride, coasting follows rear wheel speed relative to the cassette. Pedalling under load stops new ratchet strikes. Chain articulation follows cadence and torque. The mix also responds to shifts, GPX corner braking, tread, surface, wet roads and apparent wind.
-
-Use **Ride setup → Sound** or the speaker on the HUD to adjust [bike volume and individual effects](Preview/Bike-Mix.png). The Mac remembers these settings. Bike effects start muted in Desktop HUD unless you opt in. Traffic horns and spoken coaching each have their own switch.
+The Mac remembers your volume and mute settings. Desktop HUD alerts are opt-in. Traffic horns, spoken coaching and proximity chat have separate controls.
 
 ## Traffic
 
@@ -436,7 +415,7 @@ From **History** or a ride summary, choose a destination.
 
 **Ride menu → More → AI Trainer → Enable AI Trainer** enables coaching for a started ride. In a development build, select **Start demo** to try it without hardware. The first automatic cue is requested after 30 seconds, then every 2, 3 or 5 minutes of active riding. Each cue appears for 20 seconds. The trainer never sets resistance or issues Bluetooth commands.
 
-**Spoken cues** defaults on once you enable AI Trainer. Choose an installed macOS voice, set volume and click **Play sample**. Workout cues announce the target and duration as each step starts, with a ten-second warning for longer blocks. Coaching messages from Codex, the local fallback and MCP are read aloud. The bike mix softens during speech. Pausing, dismissing a hint or disabling coaching interrupts playback. Turn off spoken cues for text alone.
+**Spoken cues** defaults on once you enable AI Trainer. Choose an installed macOS voice, set volume and click **Play sample**. Workout cues announce the target and duration as each step starts, with a ten-second warning for longer blocks. Coaching messages from Codex, the local fallback and MCP are read aloud. Pausing, dismissing a hint or disabling coaching interrupts playback. Turn off spoken cues for text alone.
 
 Speech synthesis runs on this Mac. To hear workout instructions without automatic Codex requests, enable the trainer and turn off **Automatic Codex cues**. Choosing a different voice changes the delivery and keeps the original text language.
 

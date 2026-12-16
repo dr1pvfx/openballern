@@ -134,7 +134,7 @@ final class Trainer: ObservableObject {
         }
         voiceUnavailable = !started
         guard started else { silence(); return }
-        // Release game audio ducking even if the system voice is removed or
+        // Clear speaking state even if the system voice is removed or
         // the audio route disappears without a delegate callback.
         DispatchQueue.main.asyncAfter(deadline: .now() + 24) { [weak self] in
             if self?.speechID == token { self?.silence() }

@@ -121,7 +121,6 @@ final class RideSceneView: MTKView, MTKViewDelegate {
     }
 
     private var lastStudioFrame: CFTimeInterval?
-    var studioCoastRPS = 0.0
     var studioRPM = 90
     var studioPlaying = false {
         didSet {
@@ -252,12 +251,7 @@ final class RideSceneView: MTKView, MTKViewDelegate {
             let dt = min(0.1, time - (lastStudioFrame ?? time))
             lastStudioFrame = time
             frameState.time += Float(dt)
-            if studioCoastRPS > 0 {
-                let angle = frameState.coastAngle + Float(dt * studioCoastRPS * 2 * .pi)
-                frameState.coastAngle = angle.truncatingRemainder(dividingBy:2 * .pi)
-            } else {
-                frameState.studioPhase = PedalPreview.advance(phase: frameState.studioPhase, seconds: dt, rpm: studioRPM)
-            }
+            frameState.studioPhase = PedalPreview.advance(phase: frameState.studioPhase, seconds: dt, rpm: studioRPM)
         }
         guard let renderer, let pass = currentRenderPassDescriptor, let display = currentDrawable,
               let cmd = renderer.draw(frameState, pass, drawableSize) else { return }
@@ -316,7 +310,6 @@ private struct RideCamera {
     var ashTap: AshTap?
     var body = RiderBody.standard
     var studioPhase: Float = 1.84
-    var coastAngle: Float = 0
     var bikeOnly = false
     var effort: Float = 0.5
     var distance: Double = 0
@@ -354,7 +347,7 @@ private struct RideCamera {
 
     private func showroom(_ aspect: Float) -> (SceneFrame, [simd_float4x4]) {
         let bike = spin(-azimuth,up) * pose(south*0.045)
-        let roll = PedalPreview.roll(phase:studioPhase, model:model) + coastAngle
+        let roll = PedalPreview.roll(phase:studioPhase, model:model)
         let skeleton = Cyclist.skeleton(bike, phase:studioPhase, roll:roll, activity:bikeOnly ? 0 : 0.67, model:model, body:body, time:time, ashTap:ashTap)
         let shot = focus.shot(bikeOnly:bikeOnly, fit:model.fit, skeleton:skeleton, angle:azimuth, cosmetics:cosmetics)
         let eye = shot.target + V3(0,sin(shot.pitch),cos(shot.pitch))*StudioFocus.eyeDistance

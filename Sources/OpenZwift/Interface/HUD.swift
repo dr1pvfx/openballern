@@ -275,7 +275,7 @@ private struct HUD: View {
                 IconButton(icon: "eye.slash", label: "Hide HUD") { game.minimal = true }
             }
             #endif
-            BikeSoundButton(audio:game.bikeAudio) { soundOpen = $0 }
+            RideAlertButton(alerts:game.alerts) { soundOpen = $0 }
             IconButton(icon: "camera.fill", label: "Change camera  ·  C") { game.nextCamera() }
             IconButton(icon: game.paused ? "play.fill" : "pause.fill", label: "Pause or resume  ·  Space") { game.pause() }
             IconButton(icon: "flag.checkered", label: "Finish ride  ·  F") { game.finish() }

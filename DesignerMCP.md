@@ -55,7 +55,7 @@ Logo fields accept named symbols or an original one-bit mask. Prefix the standar
 
 Equipping a bike, tyres, wheels, bars or accessories can affect the [road speed model](README.md#road-speed) on the next ride. The active ride keeps its starting setup. Rider calibration values stay local and outside the designer catalogue.
 
-The `hubs` field also selects the [freewheel sound](README.md#bike-sounds). For example, patch `{"hubs":"Echoforge 108"}` or reset to stock with `{"hubs":""}`. In **Bike → Hubs**, click **Listen** to audition the draft before equipping it. A patch can change an active sample. It cannot initiate audio playback by itself.
+The `hubs` field changes the hub design. Patch `{"hubs":"Echoforge 108"}` or reset to stock with `{"hubs":""}`. Hub choice has no effect on [ride alerts](README.md#ride-alerts).
 
 ## Privacy and lifecycle
 
