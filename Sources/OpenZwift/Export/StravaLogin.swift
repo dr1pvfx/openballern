@@ -17,7 +17,7 @@ enum StravaLoginError: LocalizedError {
         case .callback: return "Couldn’t start a local Strava callback."
         case .timeout: return "Strava sign-in timed out. Connect again to retry."
         case .denied: return "Strava sign-in was declined."
-        case .scope: return "Strava didn’t grant permission to upload activities. Connect again and allow uploads."
+        case .scope: return "Strava didn’t grant the requested activity permissions. Reconnect and allow access."
         case .disconnected: return "Connect Strava for this rider first."
         case .network: return "Couldn’t reach Strava. Check your internet connection and retry."
         case .rejected: return "Strava rejected the sign-in. Check the client ID and secret, then reconnect."
@@ -77,11 +77,41 @@ private struct StravaKeychain: StravaCredentialStore {
     }
 }
 
+struct StravaAccess: OptionSet {
+    let rawValue: Int
+    static let read = Self(rawValue: 1)
+    static let readAll = Self(rawValue: 3) // Also allows reading public rides.
+    static let write = Self(rawValue: 4)
+
+    var scope: String {
+        var result = [String]()
+        if contains(.read) { result.append(contains(.readAll) ? "activity:read_all" : "activity:read") }
+        if contains(.write) { result.append("activity:write") }
+        return result.joined(separator: ",")
+    }
+
+    static func granted(_ scope: String) -> Self {
+        var result = Self()
+        for value in scope.split(whereSeparator: { $0.isWhitespace || $0 == "," || $0 == "+" }) {
+            switch value {
+            case "activity:read": result.insert(.read)
+            case "activity:read_all": result.insert(.readAll)
+            case "activity:write": result.insert(.write)
+            default: break
+            }
+        }
+        return result
+    }
+}
+
 private struct StravaTokens: Codable {
     let access_token: String
     let refresh_token: String
     let expires_at: TimeInterval
-    let scope: String?
+    var scope: String?
+
+    // Before ride import, only upload-authorized accounts could be saved.
+    var access: StravaAccess { scope.map(StravaAccess.granted) ?? .write }
 }
 
 private struct StravaAccount: Codable {
@@ -140,7 +170,23 @@ final class StravaLogin {
 
     func connected(rider: UUID) -> Bool { store.contains(rider) }
 
-    func connect(rider: UUID, clientID: String, secret: String) async throws {
+    private func account(_ rider: UUID) throws -> StravaAccount {
+        guard let payload = try store.read(rider) else { throw StravaLoginError.disconnected }
+        guard let account = try? JSONDecoder().decode(StravaAccount.self, from: payload) else {
+            throw StravaLoginError.keychain
+        }
+        return account
+    }
+
+    func access(rider: UUID) throws -> StravaAccess { try account(rider).tokens.access }
+
+    func reconnect(rider: UUID, adding access: StravaAccess) async throws {
+        let saved = try account(rider)
+        try await connect(rider: rider, clientID: saved.clientID, secret: saved.secret,
+                          access: saved.tokens.access.union(access))
+    }
+
+    func connect(rider: UUID, clientID: String, secret: String, access: StravaAccess = .write) async throws {
         guard login == nil, refreshes[rider] == nil else { throw StravaLoginError.busy }
         let id = clientID.trimmingCharacters(in: .whitespacesAndNewlines)
         let key = secret.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -149,13 +195,13 @@ final class StravaLogin {
 
         let task = Task {
             try Task.checkCancellation()
-            let callback = try StravaCallback()
+            let callback = try StravaCallback(required: access)
             #if os(iOS)
             defer { iPadFiles.closeAuthorization() }
             #endif
             let code = try await callback.authorize(clientID: id, open: open)
             try Task.checkCancellation()
-            _ = try await exchange(rider, clientID: id, secret: key, code: code, refresh: nil)
+            _ = try await exchange(rider, clientID: id, secret: key, code: code, refresh: nil, access: access)
         }
         login = (rider, task)
         defer { login = nil }
@@ -170,26 +216,24 @@ final class StravaLogin {
         try store.remove(rider)
     }
 
-    func token(rider: UUID, refresh: Bool = false) async throws -> String {
+    func token(rider: UUID, refresh: Bool = false, requiring access: StravaAccess = .write) async throws -> String {
         try Task.checkCancellation()
         guard login?.rider != rider else { throw StravaLoginError.busy }
+        let account = try account(rider)
+        guard account.tokens.access.contains(access) else { throw StravaLoginError.scope }
         if let pending = refreshes[rider] {
             let token = try await pending.value
             try Task.checkCancellation()
             return token
         }
-        guard let payload = try store.read(rider) else { throw StravaLoginError.disconnected }
-        guard let account = try? JSONDecoder().decode(StravaAccount.self, from: payload) else {
-            throw StravaLoginError.keychain
-        }
         if !refresh && account.tokens.expires_at > Date().timeIntervalSince1970 + 60 {
             return account.tokens.access_token
         }
         // Strava can invalidate the previous refresh token immediately. Share
-        // one rotation even if multiple uploads start together.
+        // one rotation even if multiple requests start together.
         let task = Task {
             try await exchange(rider, clientID: account.clientID, secret: account.secret,
-                               code: nil, refresh: account.tokens.refresh_token)
+                               code: nil, refresh: account.tokens.refresh_token, access: account.tokens.access)
         }
         refreshes[rider] = task
         defer { refreshes[rider] = nil }
@@ -199,7 +243,7 @@ final class StravaLogin {
     }
 
     private func exchange(_ rider: UUID, clientID: String, secret: String,
-                          code: String?, refresh: String?) async throws -> String {
+                          code: String?, refresh: String?, access: StravaAccess) async throws -> String {
         var fields = ["client_id": clientID, "client_secret": secret,
                       "grant_type": code == nil ? "refresh_token" : "authorization_code"]
         fields["code"] = code
@@ -222,10 +266,12 @@ final class StravaLogin {
             throw (error as? StravaLoginError) ?? StravaLoginError.network
         }
         try Task.checkCancellation() // Local logout may have happened during the request.
-        guard let tokens = try? JSONDecoder().decode(StravaTokens.self, from: bytes),
+        guard var tokens = try? JSONDecoder().decode(StravaTokens.self, from: bytes),
               !tokens.access_token.isEmpty, !tokens.refresh_token.isEmpty,
               tokens.expires_at > Date().timeIntervalSince1970 else { throw StravaLoginError.rejected }
-        if let scope = tokens.scope, !StravaCallback.canWrite(scope) { throw StravaLoginError.scope }
+        if let scope = tokens.scope, !StravaAccess.granted(scope).contains(access) { throw StravaLoginError.scope }
+        // The callback verified these grants. Rotation responses can omit scope.
+        tokens.scope = access.scope
         let account = StravaAccount(clientID: clientID, secret: secret, tokens: tokens)
         try store.save(JSONEncoder().encode(account), for: rider)
         return tokens.access_token
@@ -243,7 +289,10 @@ final class StravaCallback {
     private var clients: [ObjectIdentifier: NWConnection] = [:]
     private var host = ""
 
-    init() throws {
+    private let required: StravaAccess
+
+    init(required: StravaAccess = .write) throws {
+        self.required = required
         var nonce = [UInt8](repeating: 0, count: 32)
         guard SecRandomCopyBytes(kSecRandomDefault, nonce.count, &nonce) == errSecSuccess else {
             throw StravaLoginError.callback
@@ -275,7 +324,7 @@ final class StravaCallback {
                                 URLQueryItem(name: "client_id", value: clientID),
                                 URLQueryItem(name: "response_type", value: "code"),
                                 URLQueryItem(name: "redirect_uri", value: "http://\(self.host)/strava/callback"),
-                                URLQueryItem(name: "scope", value: "activity:write"),
+                                URLQueryItem(name: "scope", value: self.required.scope),
                                 URLQueryItem(name: "approval_prompt", value: "force"),
                                 URLQueryItem(name: "state", value: self.state)
                             ]
@@ -333,7 +382,7 @@ final class StravaCallback {
                 }
                 self.clients.removeValue(forKey: ObjectIdentifier(client))
                 let header = String(decoding: data[..<end.lowerBound], as: UTF8.self)
-                let result = Self.parse(header, host: self.host, state: self.state)
+                let result = Self.parse(header, host: self.host, state: self.state, required: self.required)
                 let message = result == nil ? "Invalid request." : "Return to openballern to check your Strava connection."
                 let body = "<!doctype html><meta charset=utf-8><title>openballern</title><p>\(message)</p>"
                 let response = "HTTP/1.1 \(result == nil ? "400 Bad Request" : "200 OK")\r\n" +
@@ -346,11 +395,8 @@ final class StravaCallback {
         }
     }
 
-    static func canWrite(_ scope: String) -> Bool {
-        scope.split(whereSeparator: { $0.isWhitespace || $0 == "," || $0 == "+" }).contains("activity:write")
-    }
-
-    static func parse(_ header: String, host: String, state: String) -> Result<String, Error>? {
+    static func parse(_ header: String, host: String, state: String,
+                      required: StravaAccess = .write) -> Result<String, Error>? {
         let lines = header.components(separatedBy: "\r\n")
         let hosts = lines.dropFirst().filter { $0.lowercased().hasPrefix("host:") }
         guard hosts.count == 1, hosts[0].dropFirst(5).trimmingCharacters(in: .whitespaces) == host,
@@ -362,7 +408,7 @@ final class StravaCallback {
         guard parameter("state") == state else { return nil }
         if parameter("error") != nil { return .failure(StravaLoginError.denied) }
         guard let code = parameter("code"), !code.isEmpty else { return nil }
-        guard canWrite(parameter("scope") ?? "") else { return .failure(StravaLoginError.scope) }
+        guard StravaAccess.granted(parameter("scope") ?? "").contains(required) else { return .failure(StravaLoginError.scope) }
         return .success(code)
     }
 }

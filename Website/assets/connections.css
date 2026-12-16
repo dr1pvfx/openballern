@@ -28,6 +28,12 @@ h2 { font-size: clamp(2rem, 3.8vw, 2.8rem); margin: 0; font-style: italic; line-
 #providers strong, #manual li a { display: block; font-size: 1.12rem; font-weight: 700; color: var(--ink); letter-spacing: -.025em }
 #providers span, #manual li, small { color: #505568; font-size: .93rem; font-weight: 400 }
 #providers span { display: block; max-width: 36ch; overflow-wrap: anywhere }
+#strava-rides { margin-top: 2rem }
+#strava-rides h2 { font-size: clamp(1.7rem, 3vw, 2.2rem) }
+#ride-list { max-height: 22rem; overflow: auto; margin-block: 1rem }
+#ride-list .row { padding: .8rem .35rem; border-top: 1px solid var(--line) }
+#ride-list .row div { flex: 1 1 10rem; overflow-wrap: anywhere }
+#ride-list small { display: block }
 #providers .connected { color: #106442 }
 #manual ul { list-style: none; padding: 0; margin-block: 1.25rem; border-bottom: 1px solid var(--line) }
 #manual li { border-top: 1px solid var(--line); padding-block: .7rem }

@@ -14,6 +14,7 @@ struct ConnectedUpload {
     struct Provider: Decodable, Identifiable {
         let id, name, account: String
         let available, connected: Bool
+        var importOnly: Bool?
 
         var valid: Bool {
             (1...40).contains(id.utf8.count) &&
@@ -89,7 +90,7 @@ struct ConnectedUpload {
     /// The caller explicitly selects either upload or check. Never fall
     /// through from a failed GET (including an expired ID) to another POST.
     func submit(_ ride: RideSummary, provider: Provider, name: String, check: Bool) async throws -> Receipt {
-        guard provider.valid, provider.available, provider.connected else { throw OnlineError.badResponse }
+        guard provider.valid, provider.available, provider.connected, provider.importOnly != true else { throw OnlineError.badResponse }
         let file = receiptFile(ride, provider)
         let path = "/v1/connections/\(provider.id)/uploads"
         let result: Receipt

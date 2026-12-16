@@ -236,7 +236,11 @@ struct CompanionPane: View {
 
     @ViewBuilder private func routes(_ data: CompanionLibrary) -> some View {
         Text("Use a website route to save its GPX geometry in Real Life, available to all local riders.").foregroundStyle(Paint.dim)
-        if data.routes.isEmpty { Text("Import a GPX file on the website first.") }
+        if let client = online.companion {
+            Link("Re-ride with Strava ↗", destination: client.server.url.appendingPathComponent("connections"))
+                .foregroundStyle(Paint.mint)
+        }
+        if data.routes.isEmpty { Text("Save a Strava route or import GPX on the website, then refresh here.") }
         ForEach(data.routes) { route in
             HStack {
                 Text(route.name).fontWeight(.bold).lineLimit(1)

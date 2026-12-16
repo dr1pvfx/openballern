@@ -20,14 +20,14 @@ struct RouteLibrary: View {
                 message = nil
             })) {
                 Text("Premade · \(premade.count)").tag(true)
-                Text("My GPX · \(saved.count)").tag(false)
+                Text("Saved · \(saved.count)").tag(false)
             }.labelsHidden().pickerStyle(.segmented).disabled(busy)
 
             if busy {
-                ProgressView("Reading GPX…").controlSize(.small)
+                ProgressView("Loading route…").controlSize(.small)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if routes.isEmpty {
-                Text(browsingPremade ? "No bundled routes found." : "Drop a GPX here or choose Import GPX.")
+                Text(browsingPremade ? "No bundled routes found." : "Choose Strava rides or drop a GPX here, including exports from Garmin Connect.")
                     .multilineTextAlignment(.center).foregroundStyle(Paint.dim)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {

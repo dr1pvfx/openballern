@@ -86,7 +86,9 @@ struct ConnectionsPane: View {
                     .font(.system(size: 13)).foregroundStyle(Paint.dim)
             }.lineLimit(1)
             Spacer()
-            if provider.connected && provider.available {
+            if provider.importOnly == true && provider.available {
+                Text("Ride import only").foregroundStyle(Paint.mint)
+            } else if provider.connected && provider.available {
                 if let receipt, receipt.status != .processing {
                     Text(receipt.status == .duplicate ? "Already shared" : "Uploaded").foregroundStyle(Paint.mint)
                     if let link = receipt.link(for: provider) {

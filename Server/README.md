@@ -97,25 +97,35 @@ Ticket storage contains the receipt ID, submission time and report. Keep package
 
 Serve `Website/` with `-site` and open `/connections` on the same origin. Sign in with an openballern account. Each authorization opens a provider tab. Approve access, then return to the first tab. Use **Refresh** if necessary. Connect and disconnect are independent for each provider. Signing out ends the browser session and leaves the connections available to the same account on the Mac. Guests cannot manage links or upload.
 
-In the Mac development build, choose **Share → Connected apps** from History or the ride summary. Use the same server and account as on the website. **Manage connections** opens its website without passing any credentials in the link. After linking, choose **Refresh** on the Mac and select **Upload** beside one destination. Use **Check status** for a pending job. **Share → Strava on this Mac** still supports the personal Strava setup. These options work independently, so check the provider before sending the same ride another way.
+In the Mac development build, choose **Share → Connected apps** from History or the ride summary. Use the same server and account as on the website. **Manage connections** opens its website without passing any credentials in the link. After linking, choose **Refresh** on the Mac and select **Upload** beside one destination. Use **Check status** for a pending job. **Share → Strava on this device** still supports the personal Strava setup. These options work independently, so check the provider before sending the same ride another way.
 
-Providers are disabled by default. Manual import links and the group calendar work without provider credentials. For hosted uploads, set these environment variables on the server only.
+Providers are disabled by default. Manual import links and the group calendar work without provider credentials. For hosted connections, set these environment variables on the server only. The supplied systemd units read them from `/etc/openballern/connections.env`. Keep that file private.
 
 - `OPENBALLERN_ORIGIN` is the canonical HTTPS origin without a path. Plain HTTP is accepted only for localhost, 127.0.0.1 and ::1 development. Keep the port if nonstandard. The proxy must preserve the host.
-- `OPENBALLERN_CONNECTION_KEY` is 32 random bytes in standard base64. Generate it once with `openssl rand -base64 32`. Back it up separately from SQLite. Keep it stable across restarts. Losing it requires disconnecting the unreadable links, revoking app access with the providers and reconnecting.
+- `OPENBALLERN_CONNECTION_KEY` is 32 random bytes in standard base64. Generate it once with `openssl rand -base64 32`. Back it up separately from the database. Keep it stable across restarts. Losing it requires disconnecting the unreadable links, revoking app access with the providers and reconnecting.
 - For each enabled service set both `<PREFIX>_CLIENT_ID` and `<PREFIX>_CLIENT_SECRET` from its own registered OAuth application. Register the exact origin plus callback path below. For Strava set the authorization callback domain to the website host. Missing pairs or invalid shared configuration with an enabled service stop startup.
 
 | Service | Prefix | Callback path | Authorization |
 | --- | --- | --- | --- |
-| [Strava](https://developers.strava.com/docs/authentication/) | `OPENBALLERN_STRAVA` | `/v1/connections/strava/callback` | `activity:write`. Check the application's athlete capacity before inviting others. |
+| [Strava](https://developers.strava.com/docs/authentication/) | `OPENBALLERN_STRAVA` | `/v1/connections/strava/callback` | `activity:read` for routes and `activity:write` for uploads. Check the application's athlete capacity before inviting others. |
 | [Intervals.icu](https://forum.intervals.icu/t/intervals-icu-oauth-support/2759) | `OPENBALLERN_INTERVALS` | `/v1/connections/intervals/callback` | [Apply for approval](https://intervals.icu/oauth/apply) first. Use a confidential client with `ACTIVITY:WRITE` and S256 PKCE. |
 | [Ride with GPS](https://ridewithgps.com/api/v1/doc/authentication) | `OPENBALLERN_RIDEWITHGPS` | `/v1/connections/ridewithgps/callback` | Standard read and modify permission. The service uses trip upload and task status. |
 
 Keep secrets out of client builds, website files, shell history, logs and source control. Configure a dedicated application for each service and environment. A browser starts the flow with an authenticated POST. The server requires the matching browser cookie, provider, single-use state and a live session within ten minutes. It stores the external account ID and encrypts access and refresh tokens with AES-256-GCM bound to that account, provider and rider. One external account can belong to one openballern account per server. Disconnect removes credentials and receipts locally even if upstream revocation fails. In that case also remove access in the provider's settings.
 
-### Upload protocol
+### Re-ride a Strava activity
+
+On **Connections → Training apps**, connect Strava and approve activity access. Upload permission is optional. For an existing upload-only connection, disconnect and reconnect to grant access. Choose **Browse rides**, then **Save route** beside an outdoor ride. On the Mac, sign in with the same account and open **Online → Companion → Routes → Use route**. Refresh the list if it was already open.
+
+The website requests `activity:read`, which excludes private activities and hidden map sections. **Browse rides** reads summaries in pages. Saving a selection requests its coordinates and elevation, then saves a private Companion route with the same size, length, duplicate and storage checks as other routes. This does not add a completed ride, submit a map for processing or retain the activity's sensor streams. Saved routes remain in the library after disconnecting. Remove them separately in Companion.
+
+If **Unavailable on this server** appears, the operator needs to configure the provider above. The Mac app also offers **Ride setup → Real Life → Strava rides** with a personal [Strava API application](https://www.strava.com/settings/api) and `localhost` as callback domain. This separate connection stores credentials per rider in Keychain. Private activities and hidden map sections require an explicit opt-in on this device. **Import** adds a route to **Saved** for all local profiles. Preview the map, then choose **Use route**. For a GPX exported from Garmin Connect or Strava, choose **Real Life → Import GPX**.
+
+### Connection and upload protocol
 
 Native clients use the registered rider's bearer token. The website sends the existing session cookie with `X-Companion: web` and `X-Rider-ID`. `GET /v1/connections` returns a `providers` array with `id`, `name`, `available`, `connected` and `account`. An unlinked destination has an empty account ID. On the website, POST an empty JSON object to `/v1/connections/{provider}/connect` for an authorization URL or `/v1/connections/{provider}/disconnect` to remove access.
+
+For Strava, POST `{"readRides":true}` to the connect endpoint to request both scopes. The provider status includes `readRides` when authorized and `importOnly` when uploads are disabled. POST the linked `account` and a one-based `page` to `/v1/connections/strava/rides`. Each entry in `rides` has a name, local date, distance in meters and an opaque `selection` valid for 20 minutes. Use `more` to enable the next page, including when a page contains no eligible rides. POST the `account` and `selection` to the same endpoint to save the route.
 
 Only send a ride after explicit selection. POST multipart fields `file` (one FIT up to 8 MiB), `name` (1–200 characters) and `account` (the selected provider's linked ID) to `/v1/connections/{provider}/uploads`. The server passes through the entire file in memory. It can contain heart rate and location, including simulated starts and finishes. The Mac connected-app export omits the map. Strava uploads request Only Me and trainer classification. Check the destination's privacy settings before sharing. Neither linking nor finishing a ride uploads automatically.
 
