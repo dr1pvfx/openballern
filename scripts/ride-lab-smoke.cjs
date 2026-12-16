@@ -323,7 +323,7 @@ async function smoke(browser, url) {
   assert.equal(await page.getAttribute("#streets-map","viewBox"),"-240 -180 480 360");
   await page.click("#play");
   if (process.env.RIDE_ROAM_CAPTURE) await page.screenshot({path:process.env.RIDE_ROAM_CAPTURE});
-  console.log("Workout storage, GPX, photo mesh, traffic and free roam controls passed.");
+  console.log("Workout storage, GPX, traffic and free roam controls passed.");
   if (!process.env.RIDE_URL) {
     const addresses=new Set();
     await page.route("**/v1/atlas-tiles/**",async route=>{
