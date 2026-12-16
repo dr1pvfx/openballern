@@ -214,13 +214,27 @@ actor MapLibrary {
         return tile
     }
 
-    func atlas(_ id: RealTileID, style: MapStyle) -> (MapTile, AtlasTile)? {
+    // A generator can install or replace a cell while the rider is stopped.
+    // Compare file metadata without expanding the whole tile on every poll.
+    private func atlasFile(_ id: RealTileID) -> (URL, String)? {
         guard id.z == 14, let file = atlasDirectory?.appendingPathComponent("\(id.x)/\(id.y).atlas"),
               let info = try? FileManager.default.attributesOfItem(atPath:file.path),
               info[.type] as? FileAttributeType == .typeRegular,
               let date = info[.modificationDate] as? Date, let size = info[.size] as? Int,
               (1...2_097_152).contains(size) else { return nil }
-        let key = "atlas-\(id.x)-\(id.y)-\(date.timeIntervalSinceReferenceDate.bitPattern)-\(size)" as NSString
+        let inode = info[.systemFileNumber] as? NSNumber
+        return (file, "atlas-\(id.x)-\(id.y)-\(date.timeIntervalSinceReferenceDate.bitPattern)-\(size)-\(inode?.stringValue ?? "")")
+    }
+
+    func atlasVersions(_ ids: [RealTileID]) -> [RealTileID: String] {
+        var versions = [RealTileID: String]()
+        for id in ids { versions[id] = atlasFile(id)?.1 }
+        return versions
+    }
+
+    func atlas(_ id: RealTileID, style: MapStyle) -> (MapTile, AtlasTile)? {
+        guard let (file, version) = atlasFile(id) else { return nil }
+        let key = version as NSString
         let atlas: AtlasTile
         if let hit = atlasTiles.object(forKey:key) {
             atlas = hit

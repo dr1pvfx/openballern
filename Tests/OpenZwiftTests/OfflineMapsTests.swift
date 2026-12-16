@@ -1,3 +1,4 @@
+import CryptoKit
 import ImageIO
 import os
 import XCTest
@@ -12,6 +13,7 @@ private final class OfflineFixture: URLProtocol {
         var elevation = Data()
         var catalog = OfflineFixture.catalog
         var vector = OfflineFixture.vector
+        var atlas: Data?
         var status = 200
         var declaredLength: String?
     }
@@ -31,6 +33,9 @@ private final class OfflineFixture: URLProtocol {
         var status = current.status
         switch (url.host, url.pathExtension) {
         case ("atlas.invalid", "") where url.path == "/v1/atlas-tiles/8193/8193":
+            data = current.atlas ?? Data()
+            status = current.atlas == nil ? 404 : 200
+        case ("atlas.invalid", "") where url.path == "/v1/maps/auto/8193/8193":
             data = Data()
             status = 404
         case ("tiles.openfreemap.org", "") where url.path == "/planet": data = current.catalog
@@ -41,6 +46,9 @@ private final class OfflineFixture: URLProtocol {
             data = Data()
         }
         var headers = [String:String]()
+        if url.path.hasPrefix("/v1/atlas-tiles/") {
+            headers["X-Atlas-SHA256"] = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+        }
         headers["Content-Length"] = current.declaredLength
         let response = HTTPURLResponse(url: url, statusCode: status, httpVersion: nil, headerFields: headers)!
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
@@ -116,13 +124,63 @@ final class OfflineMapsTests: XCTestCase {
         let source = RealScenerySource(library: MapLibrary(directory: directory),
                                        community: CommunityMaps(session: URLSession(configuration: config)),
                                        offline: maps, stream: AtlasStream(session: URLSession(configuration: config)))
-        let frame = await source.load(track: route, distance: 0, revision: 1, online: true, server: server)
+        let frame = await source.load(track: route, distance: 0, revision: 1, online: false, server: server)
         XCTAssertEqual(frame?.pendingAtlas, [])
         XCTAssertEqual(frame?.partial, false)
         let requests = OfflineFixture.state.withLock { $0.requests }
         XCTAssertEqual(requests.count, 4)
         XCTAssertEqual(requests.first?.url?.host, "atlas.invalid")
         XCTAssertTrue(requests.allSatisfy { $0.value(forHTTPHeaderField: "Authorization") == nil })
+        let online = await source.load(track: route, distance: 0, revision: 2, online: true, server: server)
+        XCTAssertEqual(online?.pendingAtlas, [streets])
+        XCTAssertEqual(online?.partial, false)
+        XCTAssertEqual(OfflineFixture.state.withLock { $0.requests.count }, 6)
+    }
+
+    func testNewAtlasWinsOverBasicDownloadAndCanBeSavedWithoutDeletingIt() async throws {
+        let route = try track()
+        let reverse = try route.reversed()
+        let server = try XCTUnwrap(OnlineServer("https://atlas.invalid"))
+        let maps = store()
+        // A legacy preload contains only the original streets and elevation.
+        try await maps.prepare(route)
+        let basic = await maps.status(for: route, server: server)
+        XCTAssertEqual(basic.basicAreas, [streets])
+        let library = MapLibrary(directory: directory)
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [OfflineFixture.self]
+        let source = RealScenerySource(library: library,
+                                       community: CommunityMaps(session: URLSession(configuration: config)),
+                                       offline: maps, stream: AtlasStream(session: URLSession(configuration: config)))
+        let grid = Array(repeating: "10", count: 4225).joined(separator: ",")
+        let bytes = Data("""
+        {"version":1,"credits":["Survey"],"look":[],"trees":[],"lamps":[],"solids":[],"ways":[],
+         "tile":{"x":8193,"y":8193,"style":"game","version":1,"credit":"Fixture","heights":[\(grid)],
+         "objects":[{"kind":"road","points":[[0.5,0.2],[0.5,0.8]]}]}}
+        """.utf8)
+        let atlas = try (bytes as NSData).compressed(using: .zlib) as Data
+        OfflineFixture.state.withLock { $0.atlas = atlas }
+        let online = await source.load(track: reverse, distance: 0, revision: 1, online: true, server: server)
+        XCTAssertEqual(online?.atlasLabel, "Live Atlas")
+        XCTAssertEqual(online?.mapRoads.count, 1)
+        let offline = await source.load(track: reverse, distance: 0, revision: 2, online: false, server: server)
+        XCTAssertNil(offline?.atlasLabel)
+        XCTAssertEqual(offline?.partial, false)
+        let updated = try await maps.upgrade(route, server: server, library: library)
+        XCTAssertEqual(updated, 1)
+        let saved = await maps.status(for: reverse, server: server)
+        XCTAssertTrue(saved.complete)
+        XCTAssertTrue(saved.basicAreas.isEmpty)
+        let upgraded = await source.load(track: reverse, distance: 0, revision: 3, online: false, server: server)
+        XCTAssertEqual(upgraded?.atlasLabel, "Atlas")
+        XCTAssertEqual(upgraded?.mapRoads.count, 1)
+        let other = await source.load(track: reverse, distance: 0, revision: 4, online: false, server: .defaultMaps)
+        XCTAssertNil(other?.atlasLabel)
+        XCTAssertEqual(other?.partial, false)
+        XCTAssertEqual(OfflineFixture.state.withLock { $0.requests.compactMap { $0.url?.path } }, [
+            "/elevation-tiles-prod/terrarium/12/2048/2048.png", "/planet", "/planet/20261213_001/14/8193/8193.pbf",
+            "/v1/atlas-tiles/8193/8193", "/v1/atlas-tiles/8193/8193"
+        ])
     }
 
     func testPlanDownloadAndReverseFromDiskWithoutAnotherNetworkCall() async throws {
