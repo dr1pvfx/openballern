@@ -28,7 +28,11 @@ private final class OfflineFixture: URLProtocol {
             return state
         }
         let data: Data
+        var status = current.status
         switch (url.host, url.pathExtension) {
+        case ("atlas.invalid", "") where url.path == "/v1/atlas-tiles/8193/8193":
+            data = Data()
+            status = 404
         case ("tiles.openfreemap.org", "") where url.path == "/planet": data = current.catalog
         case ("tiles.openfreemap.org", "pbf"): data = current.vector
         case ("s3.amazonaws.com", "png"): data = current.elevation
@@ -38,7 +42,7 @@ private final class OfflineFixture: URLProtocol {
         }
         var headers = [String:String]()
         headers["Content-Length"] = current.declaredLength
-        let response = HTTPURLResponse(url: url, statusCode: current.status, httpVersion: nil, headerFields: headers)!
+        let response = HTTPURLResponse(url: url, statusCode: status, httpVersion: nil, headerFields: headers)!
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
         client?.urlProtocol(self, didLoad: data)
         client?.urlProtocolDidFinishLoading(self)
@@ -96,6 +100,29 @@ final class OfflineMapsTests: XCTestCase {
         XCTAssertEqual(status.downloaded, 0)
         XCTAssertTrue(OfflineFixture.state.withLock { $0.requests.isEmpty })
         XCTAssertTrue(try FileManager.default.contentsOfDirectory(atPath: directory.path).isEmpty)
+    }
+
+    func testAtlasGapUsesOfflineStreetAndTerrainFallback() async throws {
+        let route = try track()
+        let server = try XCTUnwrap(OnlineServer("https://atlas.invalid"))
+        let maps = store()
+        try await maps.prepare(route, server: server)
+        let saved = await maps.status(for: route, server: server)
+        XCTAssertTrue(saved.complete)
+        XCTAssertEqual(saved.downloaded, 2)
+        try await maps.prepare(route, server: server)
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [OfflineFixture.self]
+        let source = RealScenerySource(library: MapLibrary(directory: directory),
+                                       community: CommunityMaps(session: URLSession(configuration: config)),
+                                       offline: maps, stream: AtlasStream(session: URLSession(configuration: config)))
+        let frame = await source.load(track: route, distance: 0, revision: 1, online: true, server: server)
+        XCTAssertEqual(frame?.pendingAtlas, [])
+        XCTAssertEqual(frame?.partial, false)
+        let requests = OfflineFixture.state.withLock { $0.requests }
+        XCTAssertEqual(requests.count, 4)
+        XCTAssertEqual(requests.first?.url?.host, "atlas.invalid")
+        XCTAssertTrue(requests.allSatisfy { $0.value(forHTTPHeaderField: "Authorization") == nil })
     }
 
     func testPlanDownloadAndReverseFromDiskWithoutAnotherNetworkCall() async throws {

@@ -457,7 +457,14 @@ private struct RideCamera {
         // Reversed infinite projection for stable details at the road surface.
         let projection = simd_float4x4(.init(1/(tangent*aspect),0,0,0), .init(0,1/tangent,0,0),
                                         .init(0,0,0,-1), .init(0,0,0.03,0))
-        let sun = normalize(V3(-0.69,1,-0.53))
+        let sun: V3
+        if let hour = weather?.manualHour, world.track != nil {
+            // East at dawn, west at dusk. Keep a low fill light at night.
+            let angle = Float(hour - 6) * .pi / 12
+            sun = normalize(V3(cos(angle), max(0.18, sin(angle)), -0.53))
+        } else {
+            sun = normalize(V3(-0.69,1,-0.53))
+        }
         let target = rider + fwd*14
         let lightX = normalize(cross(up,sun))
         let lightY = cross(sun,lightX)
@@ -514,7 +521,18 @@ private struct SceneFrame {
                 horizon = .init(0.24,0.30,0.46,night)
                 zenith = .init(0.025,0.06,0.14,0)
             }
-            atmosphere = .init(clouds,night,Float(weather.precipitationIntensity),1)
+            if let hour = weather.manualHour {
+                // Use the same dusk and night channels as the built-in worlds.
+                let daylight = max(0, sin((Float(hour) - 6) * .pi / 12))
+                let twilight = max(0, 1 - Float(min(abs(hour - 6), abs(hour - 18))) / 2.5)
+                let warm = twilight * (1 - 0.65 * clouds)
+                let dim = 1 - daylight
+                horizon = .init(0.94 - 0.70 * dim + 0.71 * warm, 0.98 - 0.68 * dim + 0.19 * warm,
+                                0.99 - 0.53 * dim, dim * (1 - 0.6 * twilight))
+                zenith = .init(0.025 + 0.035 * daylight + 0.32 * warm + 0.38 * clouds * daylight,
+                               0.06 + 0.53 * daylight, 0.14 + (0.83 - 0.29 * clouds) * daylight + 0.17 * warm, warm)
+            }
+            atmosphere = .init(clouds,horizon.w,Float(weather.precipitationIntensity),1)
         case .azure: break
         case .dunes: horizon = .init(1,0.84,0.59,0); zenith = .init(0.16,0.64,0.86,0.18)
         case .fjord: horizon = .init(0.76,0.98,1,0); zenith = .init(0.10,0.37,0.64,0)

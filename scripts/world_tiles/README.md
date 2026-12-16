@@ -7,7 +7,7 @@ A coordinator holds a local SQLite database. Workers claim one zoom-14 tile at a
 Choose an output for the completed cells.
 
 * Use **ride** for private, detailed native game scenery. See [Ride a private Atlas](#ride-a-private-atlas).
-* Import the **Game → Normal** JSON using [Map Studio](../../MapStudio.md#generate-with-your-own-assistant). It contains terrain, simplified mapped features, building heights and available roof colours. A ride's GPX still controls its gradient.
+* The **Game → Normal** JSON is for tools that read the [earlier map format](../../MapStudio.md#earlier-map-tools). It contains terrain, simplified mapped features, building heights and available roof colours. A ride's GPX still controls its gradient.
 * Open the **HTML** in a current WebGL 2 browser. It embeds Three.js, the scene and any supplied GPX. The browser builds indexed meshes in 180 m blocks, skips distant blocks and stops drawing while stationary. The viewer includes the survey faces, additional vegetation, aerial texture, individual road widths and model-assisted facade choices. No server, model or internet connection is needed to explore.
 
 ## Ride a private Atlas

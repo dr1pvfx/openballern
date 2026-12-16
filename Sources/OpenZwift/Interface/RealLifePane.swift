@@ -35,11 +35,9 @@ struct RealLifePane: View {
     @State private var premade = [RealTrack]()
     @State private var browsingPremade = true
     @State private var download: RealTrack?
-    @State private var studio: RealTrack?
-    @State private var mapStyle: RideMapLook?
-    @State private var survey: RealTrack?
-    @State private var coverage: (trackID: String, meters: Double)?
-    @State private var lastQuality: MapStyle?
+    @State private var weather = RideWeatherSettings()
+    @State private var inventory: (id: String, status: OfflineMapStatus)?
+    @State private var allowStreaming = true
     @State private var inspecting = false
     @State private var refresh = 0
     @State private var selected: RealTrack?
@@ -51,12 +49,18 @@ struct RealLifePane: View {
     @State private var roaming = false
     @State private var strava = false
     @State private var oneWay = Set<String>()
-    @State private var gpxLive = false
-    @State private var classics = [AtlasStream.Route]()
+    @State private var browseAtlas = false
     @State private var catalog = AtlasStream()
 
-    private var liveServer: OnlineServer? {
-        gpxLive && !roaming && mapStyle != .realistic && !game.previewOnly ? game.online.mapServer : nil
+    private var status: OfflineMapStatus? {
+        guard let selected, inventory?.id == selected.id else { return nil }
+        return inventory?.status
+    }
+
+    private var stream: Bool { allowStreaming && status?.complete == false }
+
+    private var atlas: OnlineServer? {
+        !roaming && !game.previewOnly ? game.online.mapServer : nil
     }
 
     var body: some View {
@@ -67,20 +71,26 @@ struct RealLifePane: View {
                     Text("Route").tag(false)
                     Text("Free roam").tag(true)
                 }.labelsHidden().pickerStyle(.segmented).frame(width: 180).disabled(busy)
+                    .help("Follow a fixed route automatically or steer through streets in free roam.")
                 Spacer()
-                Button("Worlds") { game.panel = .worlds }.buttonStyle(Press(small:true))
                 if !roaming {
-                    if let hamburg = premade.first(where: { $0.name == "Hamburg · Außenalster" }) {
-                        Button("Try Hamburg") {
-                            browsingPremade = true
-                            selected = hamburg
-                            message = nil
-                        }.buttonStyle(Press(small:true)).disabled(busy)
-                    }
+                    Button("Atlas routes") { browseAtlas = true }
+                        .buttonStyle(Press(small: true)).disabled(busy || atlas == nil)
+                        .help("Browse featured routes from the game server.")
+                        .popover(isPresented: $browseAtlas) {
+                            if let atlas {
+                                AtlasRouteList(server: atlas, catalog: catalog) { route in
+                                    browseAtlas = false
+                                    let client = catalog
+                                    load { try await client.track(route, server: atlas) }
+                                }
+                            }
+                        }
                     Button("Strava rides") { strava = true }
                         .buttonStyle(Press(small: true)).disabled(busy || game.previewOnly)
                     Button { pick() } label: { Label("Import GPX",systemImage:"square.and.arrow.down") }
-                        .buttonStyle(Press(accent:true,small:true)).disabled(busy)
+                        .buttonStyle(Press(small:true)).disabled(busy)
+                        .help("Open a GPX file on this device. Choose map and weather options before you ride.")
                 }
             }
             if roaming {
@@ -97,16 +107,12 @@ struct RealLifePane: View {
         .overlay(RoundedRectangle(cornerRadius:16).stroke(targeted ? Paint.mint : Color.clear,lineWidth:2))
         .dropDestination(for:URL.self) { urls,_ in
             guard let url = urls.first, !busy else { return false }
-            if roaming { gpxLive = false }
             roaming = false
             read(url); return true
         } isTargeted: { targeted = $0 }
         .task {
             roaming = game.world.track?.isRoaming == true
-            // Roaming consent does not grant permission to upload GPX elevation samples.
-            gpxLive = !roaming && game.liveEarth
-            mapStyle = game.scenery.mapStyle
-            lastQuality = mapStyle?.quality
+            weather = game.conditions.settings
             selected = roaming ? nil : game.world.track?.sourceRoute
             if let selected, game.world.track?.outbound == nil {
                 oneWay.insert(min(selected.id, selected.reverseID))
@@ -126,37 +132,22 @@ struct RealLifePane: View {
                 browsingPremade = !builtIn.isEmpty
             }
         }
-        .task(id: liveServer?.url) {
-            classics = []
-            guard let server = liveServer else { return }
-            let routes = try? await catalog.routes(server:server)
-            if !Task.isCancelled { classics = routes ?? [] }
-        }
-        .onChange(of: gpxLive) { _, allow in
-            if !allow && game.ride.roam == nil { game.liveEarth = false }
-        }
-        #if os(macOS)
-        .task(id: selected?.id) { await checkCoverage() }
-        .rideSheet(item: $survey, onDismiss: {
-            refresh &+= 1
-            Task { await checkCoverage() }
-        }) { route in
-            PhotoMapSheet(track: route) { distance in
-                coverage = (route.id, distance)
-                mapStyle = .realistic
-                inspecting = true
+        .onChange(of: selected?.id) { _, _ in inspecting = false }
+        .task(id: "\(selected?.id ?? "")-\(refresh)") {
+            guard let route = selected else { return }
+            let check = await OfflineMaps.shared.status(for: route, server: game.online.mapServer)
+            guard !Task.isCancelled else { return }
+            inventory = (route.id, check)
+            if check.complete, game.preview, game.liveEarth, game.world.track?.sourceRoute == route {
+                game.liveEarth = false
             }
         }
-        #endif
-        .rideSheet(item: $studio, onDismiss: { refresh &+= 1 }) { route in
-            MapStudio(track: route, online: game.online, premade: isPremade(route), apply: { look in
-                mapStyle = look.map(RideMapLook.game)
-                inspecting = true
-            }, style: mapStyle?.quality ?? .normal)
-        }
-        .rideSheet(item: $download, onDismiss: { refresh &+= 1 }) { route in
-            OfflineMapSheet(track: route) {
-                mapStyle = .game(.normal)
+        .rideSheet(item: $download, onDismiss: {
+            inventory = nil
+            refresh &+= 1
+        }) { route in
+            OfflineMapSheet(track: route, server: game.online.mapServer) {
+                inventory = nil
                 inspecting = true
             }
         }
@@ -185,59 +176,21 @@ struct RealLifePane: View {
 
     private func isPremade(_ route: RealTrack) -> Bool { premade.contains { $0.covers(route) } }
 
-    private var scanStart: Double? {
-        guard let coverage, coverage.trackID == selected?.id else { return nil }
-        return coverage.meters
-    }
-
-    private func checkCoverage() async {
-        guard let route = selected else { coverage = nil; return }
-        let start = await PhotoMapLibrary.shared.firstDistance(on: route)
-        guard !Task.isCancelled, selected == route else { return }
-        coverage = start.map { (route.id, $0) }
-    }
-
-    private var lookPicker: some View {
-        HStack(spacing: 7) {
-            #if os(macOS)
-            Picker("Map look", selection: Binding(get: { mapStyle == .realistic }, set: { realistic in
-                if realistic {
-                    lastQuality = mapStyle?.quality
-                    mapStyle = .realistic
-                    if scanStart == nil { survey = selected }
-                    else { inspecting = true }
-                } else {
-                    mapStyle = lastQuality.map(RideMapLook.game)
-                }
-            })) {
-                Text("Game").tag(false)
-                Text("Realistic").tag(true)
-            }.labelsHidden().pickerStyle(.segmented)
-            #else
-            Text("Game quality").font(.caption.bold())
-            #endif
-            if mapStyle == .realistic {
-                Label("Local", systemImage: "lock.fill").foregroundStyle(Paint.mint)
-                    .frame(width: 96)
+    @ViewBuilder private var mapOptions: some View {
+        if let status {
+            if status.complete {
+                Label(status.downloaded == 0 ? "Included offline" : "Preloaded · No streaming",
+                      systemImage: "checkmark.circle.fill").foregroundStyle(Paint.mint)
             } else {
-                Picker("Game quality", selection: $mapStyle) {
-                    Text("Auto").tag(RideMapLook?.none)
-                    Text("Normal").tag(RideMapLook?.some(.game(.normal)))
-                    Text("High").tag(RideMapLook?.some(.game(.high)))
-                }.labelsHidden().pickerStyle(.menu).frame(width: 96)
+                Toggle("Stream missing areas", isOn: $allowStreaming)
+                    .toggleStyle(.switch).help(MapHelp.maps)
+                Text(allowStreaming ? "3D preview and riding load missing streets and terrain from Atlas and map providers using area IDs." :
+                        "Only saved areas appear in 3D. Preload the route for full coverage.")
+                    .font(.system(size: 12)).foregroundStyle(Paint.dim).fixedSize(horizontal: false, vertical: true)
             }
-        }.disabled(busy)
-    }
-
-    private var lookHint: String {
-        if mapStyle == .realistic {
-            return scanStart == nil ? "Import a survey in Local 3D maps." :
-                "Local scan · Offline scenery fills gaps."
+        } else {
+            ProgressView("Checking map…").controlSize(.small)
         }
-        if liveServer != nil { return "Live Atlas loads nearby scenery as you ride. High adds imagery where available." }
-        if selected.map(isPremade) == true { return "Normal and High are ready offline." }
-        return mapStyle == .game(.high) ? "High uses satellite imagery where available." :
-            "Turn on Live scenery for Atlas routes and automatic tile streaming."
     }
 
     private var routes: some View {
@@ -245,28 +198,11 @@ struct RealLifePane: View {
             VStack(alignment:.leading,spacing:8) {
                 RouteLibrary(premade: premade, saved: tracks, busy: busy, browsingPremade: $browsingPremade,
                              selected: $selected, message: $message)
-                if selected != nil { lookPicker }
-                Text(lookHint)
-                    .font(.system(size: 11.5)).foregroundStyle(Paint.dim).fixedSize(horizontal: false, vertical: true)
-                Toggle(mapStyle == .realistic ? "Live data" : (!gpxLive && game.useRealWeather ? "Live scenery & weather" : "Live scenery"),isOn:$gpxLive)
-                    .toggleStyle(.switch).font(.system(size:14,weight:.bold)).disabled(busy)
-                if let server = liveServer, !classics.isEmpty {
-                    Menu {
-                        ForEach(classics) { route in
-                            Button("\(route.name) · \(route.country) · \(String(format:"%.1f", Double(route.metres)/1000)) km") {
-                                let client = catalog
-                                load { try await client.track(route, server:server) }
-                            }
-                        }
-                    } label: {
-                        Label("Atlas routes", systemImage:"globe.europe.africa")
-                    }.disabled(busy).help("Save a featured GPX to this Mac. Live scenery streams nearby tiles as you ride.")
+                if selected != nil {
+                    Divider()
+                    mapOptions.font(.system(size: 13, weight: .semibold)).disabled(busy)
+                    WeatherPicker(settings: $weather).disabled(busy)
                 }
-                if gpxLive { RealWeatherToggle(game:game).disabled(busy) }
-                Text(mapStyle == .realistic ?
-                     "Live can send positions to Open-Meteo for weather and missing GPX heights. 3D surveys stay local." :
-                     "Live previews and rides send nearby tile IDs to map services and the game server. Open-Meteo gets positions for weather and missing GPX heights.")
-                    .font(.system(size:11.5)).foregroundStyle(Paint.dim).fixedSize(horizontal:false,vertical:true)
             }.frame(width:263)
             if let t = selected {
                 let key = min(t.id, t.reverseID)
@@ -279,6 +215,7 @@ struct RealLifePane: View {
                             Text("Route").tag(false)
                             Text("3D").tag(true)
                         }.pickerStyle(.segmented).labelsHidden().frame(width: 110)
+                            .help("See the route from above or preview the streets in 3D.")
                         Button { reverse(t) } label: {
                             Label(t.isLoop ? "Reverse loop" : "Reverse", systemImage: "arrow.left.arrow.right")
                         }.buttonStyle(Press(small:true)).disabled(busy)
@@ -288,8 +225,8 @@ struct RealLifePane: View {
                         }
                     }
                     if inspecting {
-                        MapOverview(track: t, style: mapStyle, refresh: refresh,
-                                    initialDistance: mapStyle == .realistic ? scanStart ?? 0 : 0, liveServer:liveServer).id(t.id)
+                        MapOverview(track: t, style: nil, refresh: refresh, previewWeather: weather.manual,
+                                    localServer: game.online.mapServer, liveServer: stream ? atlas : nil).id(t.id)
                     } else {
                         TrackMapView(track:course,distance:0,overview:true)
                     }
@@ -307,33 +244,23 @@ struct RealLifePane: View {
                     }
                     ProfileGraph(distance:0,world:.real(course),marker:false).frame(height:44)
                     HStack {
-                        if mapStyle == .realistic {
-                            Button { survey = t } label: {
-                                Label("Local 3D maps", systemImage: "cube.transparent.fill")
-                            }.buttonStyle(Press(accent: scanStart == nil, small: true)).disabled(busy)
-                            if scanStart != nil {
-                                Label("Installed", systemImage: "checkmark.circle.fill")
-                                    .foregroundStyle(Paint.mint).font(.system(size:12,weight:.semibold))
-                            }
-                        } else {
-                            if isPremade(t) {
-                                Label("Offline 3D", systemImage: "checkmark.circle.fill")
-                                    .foregroundStyle(Paint.mint).font(.system(size:12,weight:.semibold))
-                            } else {
-                                OfflineMapButton(track: t, refresh: refresh) { download = t }.id(t.id).disabled(busy)
-                            }
-                            Button { studio = t } label: {
-                                Label("AI generate map look", systemImage: "sparkles")
-                            }.buttonStyle(Press(small:true)).disabled(busy)
+                        if let status, !status.complete || status.downloaded > 0 {
+                            Button { download = t } label: {
+                                Label(status.complete ? "Manage download" : status.downloaded > 0 ? "Resume preload" : "Preload route",
+                                      systemImage: "arrow.down.circle")
+                            }.buttonStyle(Press(small: true)).disabled(busy)
+                                .help("Save all missing map areas for this route before riding.")
                         }
                         Spacer()
                         Button("Use route") {
                             game.chooseRoute(t, turnAround: course.outbound != nil)
                             if game.world.track == course {
-                                game.scenery.mapStyle = mapStyle
-                                game.liveEarth = gpxLive
+                                game.scenery.mapStyle = nil
+                                game.liveEarth = stream
+                                game.conditions.settings = weather
                             }
-                        }.buttonStyle(Press(accent:true,small:true)).disabled(busy || (mapStyle == .realistic && scanStart == nil))
+                        }.buttonStyle(Press(accent:true,small:true)).disabled(busy || status == nil)
+                            .help("Return to ride setup with this route, map and weather.")
                     }
                 }
             } else {
@@ -361,8 +288,7 @@ struct RealLifePane: View {
     }
 
     private func read(_ url: URL) {
-        let live = gpxLive
-        load { try await RealResources.read(url,online:live) }
+        load { try await RealResources.read(url, online: false) }
     }
 
     private func reverse(_ t: RealTrack) { load { try t.reversed() } }
@@ -390,9 +316,47 @@ struct RealLifePane: View {
                 }
                 selected = route
                 inspecting = false
-                message = browsingPremade ? nil : (liveServer == nil ? "Route ready. Download the map for offline 3D or use live scenery." : "Route ready. Preview in 3D or choose Use route to ride.")
+                message = browsingPremade ? nil : "Route ready. Choose your weather, then select Use route."
             } catch { if !Task.isCancelled { message = error.localizedDescription } }
         }
+    }
+}
+
+private struct AtlasRouteList: View {
+    let server: OnlineServer
+    let catalog: AtlasStream
+    let select: (AtlasStream.Route) -> Void
+    @State private var routes: [AtlasStream.Route]?
+    @State private var failed = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Atlas routes").font(.headline)
+            if let routes {
+                if routes.isEmpty { Text("No featured routes yet.") }
+                ScrollView {
+                    LazyVStack(spacing: 6) {
+                        ForEach(routes) { route in
+                            Button { select(route) } label: {
+                                HStack {
+                                    Text(route.name + " · " + route.country).lineLimit(2)
+                                    Spacer()
+                                    Text(String(format: "%.1f km", Double(route.metres) / 1000)).digits(13)
+                                }.padding(10).tile()
+                            }.buttonStyle(.plain)
+                        }
+                    }
+                }.frame(maxHeight: 300)
+            } else if failed {
+                Text("Couldn’t load Atlas. Check your connection and reopen this list.")
+            } else {
+                ProgressView("Loading routes…")
+            }
+        }.padding(16).frame(width: 370).preferredColorScheme(.dark)
+            .task {
+                do { routes = try await catalog.routes(server: server) }
+                catch { failed = true }
+            }
     }
 }
 
@@ -414,29 +378,11 @@ struct EarthCredits: View {
     }
 }
 
-struct RealWeatherToggle: View {
-    @ObservedObject var game: Game
-    var live = true
+struct RideConditionsPicker: View {
+    @ObservedObject var conditions: LocalWeather
 
     var body: some View {
-        Toggle(live ? "Use real weather" : "Weather when live",isOn:$game.useRealWeather)
-            .toggleStyle(.switch).fontWeight(.semibold)
-            .help("With live scenery on, Open-Meteo receives your approximate virtual position. Wind affects speed. Rain slows the bike and reduces grip.")
-    }
-}
-
-/// Show the preference before live requests can start. Choosing scenery
-/// alone must be possible even when already previewing a mapped course.
-struct LiveRideSettings: View {
-    @ObservedObject var game: Game
-
-    var body: some View {
-        HStack {
-            Toggle("Live scenery",isOn:$game.liveEarth)
-                .help("Share nearby tile IDs with map providers and the game server.")
-            Spacer()
-            RealWeatherToggle(game:game,live:game.liveEarth)
-        }.toggleStyle(.switch)
+        WeatherPicker(settings: $conditions.settings)
     }
 }
 
@@ -462,7 +408,7 @@ struct EarthSettings: View {
                             .frame(width: 92, height: 52)
                     }
                     VStack(alignment: .leading, spacing: 4) {
-                        Text("Live map on").fontWeight(.semibold).foregroundStyle(Paint.mint)
+                        Text("Streaming streets").fontWeight(.semibold).foregroundStyle(Paint.mint)
                         if let point = game.ride.location, let roam = game.ride.roam {
                             Text(String(format: "%.5f°, %.5f°  ·  ", point.latitude, point.longitude)
                                  + RoamCompass.label(roam.pose.bearing * 180 / .pi)).digits(12)
@@ -471,7 +417,7 @@ struct EarthSettings: View {
                 }
                 RoamControlsGuide(controls: game.roamControls)
                     .onChange(of: game.roamControls.clickSteering) { _, _ in game.objectWillChange.send() }
-                RealWeatherToggle(game:game)
+                RideConditionsPicker(conditions: game.conditions)
             } else {
                 HStack(spacing:15) {
                     TrackMapView(track:track,distance:0,overview:true).frame(width:171,height:84)
@@ -489,22 +435,30 @@ struct EarthSettings: View {
                         }
                     }
                 }
-                LiveRideSettings(game:game)
+                HStack {
+                    Label(game.liveEarth ? "Streaming missing areas" : "Local maps only", systemImage: "map")
+                        .foregroundStyle(Paint.mint).help(MapHelp.maps)
+                    Spacer()
+                    if game.liveEarth {
+                        Button("Stop streaming") { game.liveEarth = false }
+                            .buttonStyle(.plain).help("Keep using local maps and the selected weather.")
+                    }
+                }.font(.system(size: 12, weight: .semibold))
+                RideConditionsPicker(conditions: game.conditions)
             }
             if online.riding || (game.preview && online.enabled) {
-                Label("Live map · \(online.roomLabel)", systemImage: "person.2.fill")
-                    .foregroundStyle(Paint.mint)
-                    .help("Online Real Life rides share your virtual position automatically.")
-                if online.room.isEmpty, online.identity?.guest == false, game.source != .demo,
-                   game.preview || online.state?.mapDemand == true {
-                    Toggle("Share tile counts for this ride", isOn: $online.suggestMapImprovements)
-                        .toggleStyle(.switch).font(.system(size: 13, weight: .medium))
-                        .help("Let this server count visited map tiles for scenery improvements. Only tile totals are saved. No route or rider ID is kept.")
-                }
-            } else if game.preview {
-                Button { game.open(.online) } label: {
-                    Label("Ride online to share your position", systemImage: "person.2.fill").foregroundStyle(Paint.mint)
-                }.buttonStyle(.plain)
+                HStack {
+                    Label("Sharing position · \(online.roomLabel)", systemImage: "person.2.fill")
+                        .foregroundStyle(Paint.mint)
+                        .help("Online Real Life rides share your virtual position automatically.")
+                    if online.room.isEmpty, online.identity?.guest == false, game.source != .demo,
+                       game.preview || online.state?.mapDemand == true {
+                        Spacer()
+                        Toggle("Share tile counts", isOn: $online.suggestMapImprovements)
+                            .toggleStyle(.switch).controlSize(.small)
+                            .help("Count visited map areas for this ride. The server saves only totals without route or rider IDs.")
+                    }
+                }.font(.system(size: 12, weight: .medium))
             }
         }.padding(16).tile()
     }

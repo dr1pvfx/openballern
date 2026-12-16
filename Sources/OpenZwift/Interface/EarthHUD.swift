@@ -49,7 +49,11 @@ struct EarthHUD: View {
                     Text(abs(wind.head) < 0.6 ? (weather.wind < 0.6 ? "Calm" : "Crosswind") : String(format:"%.0f km/h ",abs(wind.head)*3.6)+(wind.head > 0 ? "headwind" : "tailwind"))
                         .foregroundStyle(Paint.mint)
                     Spacer()
-                    Text(weather.time,style:.time).foregroundStyle(Paint.dim)
+                    if let hour = weather.manualHour {
+                        Text(String(format: "Manual · %02d:00", hour)).foregroundStyle(Paint.dim)
+                    } else {
+                        Text(weather.time,style:.time).foregroundStyle(Paint.dim)
+                    }
                 }.font(.system(size:12,weight:.semibold))
                 if weather.precipitationIntensity > 0 {
                     let loss = ride.roadLoad(at:ride.routeDistance).wetRolling * ride.speed
@@ -65,7 +69,7 @@ struct EarthHUD: View {
                     .font(.system(size:12,weight:.semibold)).foregroundStyle(.cyan)
                     .help("Extra rolling resistance at your current speed.")
                 }
-            } else if game.liveEarth {
+            } else if conditions.settings.mode == .live {
                 Text(conditions.status).foregroundStyle(Paint.dim).font(.system(size:12))
             }
             HStack(spacing:5) {
