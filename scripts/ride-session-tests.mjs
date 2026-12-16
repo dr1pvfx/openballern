@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { gunzipSync } from "node:zlib";
-import { Ride, rideTrends, gamepadInput, roadStep, targetFor } from "../Platforms/web/session.js";
+import { Ride, rideTrends, gamepadInput, roadStep, targetFor, workoutCallout } from "../Platforms/web/session.js";
 import { Bike, indoorBike } from "../Platforms/web/bike.js";
 import { fit } from "../Platforms/web/activity.js";
 import { readScene, readBike } from "../Platforms/web/scene.js";
@@ -94,6 +94,61 @@ const scenes = worlds.map((world, i) => {
 });
 assert.equal(offset,1000);
 const scene = scenes[0];
+assert.equal(workoutCallout(new Ride(scene,null)),null);
+const repeated = new Ride(scene,null,{plan:plans[2],ftp:200});
+repeated.skip();
+assert.equal(workoutCallout(repeated).title,"Hard effort · 1 of 5");
+repeated.skip();
+repeated.skip();
+assert.equal(workoutCallout(repeated).title,"Hard effort · 2 of 5");
+repeated.assessment.interrupted = true; // Restored rides cannot earn a test result.
+assert.ok(workoutCallout(repeated));
+for (const plan of [...plans,...training,...winter]) {
+  const guided = new Ride(scene,null,{plan,ftp:200,thresholdHR:170});
+  assert.ok(workoutCallout(guided),plan.name);
+  for (const [index,block] of plan.blocks.entries()) {
+    guided.index = index;
+    if (block.seconds < 20) continue;
+    const cue = workoutCallout(guided);
+    if (guided.heartGoal) assert.ok(cue.title.includes(guided.heartGoal+" bpm"));
+    else if (guided.target) assert.ok(cue.message.includes(guided.target+" W"),plan.name);
+    else assert.equal(cue.title,"Self-paced");
+  }
+}
+const coached = new Ride(scene,null,{sensor:true,ftp:200,plan:{blocks:[
+  {seconds:750,percent:92},{seconds:90,percent:100,absolute:true},
+  {seconds:12,percent:150},{seconds:10,percent:45},{seconds:60,percent:50}
+]}});
+const measuredPower = {watts:184,rpm:86,bpm:145};
+coached.advance(40,measuredPower);
+assert.equal(workoutCallout(coached).kind,"praise");
+coached.advance(6,{watts:0,rpm:0});
+assert.equal(workoutCallout(coached).kind,"praise");
+coached.advance(84,{watts:145,rpm:85});
+assert.equal(workoutCallout(coached).title,"Below target");
+coached.advance(90,{watts:184,rpm:45});
+assert.equal(workoutCallout(coached).title,"Reset");
+coached.advance(90,{watts:210,rpm:90});
+assert.equal(workoutCallout(coached).title,"Above target");
+coached.advance(410,measuredPower);
+assert.equal(workoutCallout(coached),null);
+assert.equal(coached.lastDrinkBreak,0);
+coached.advance(22,measuredPower);
+assert.equal(workoutCallout(coached).countdown,8);
+coached.shift(1);
+assert.equal(workoutCallout(coached).message,"Ease to 105 W for 1 min 30 s.");
+coached.advance(24,measuredPower);
+assert.equal(workoutCallout(coached).kind,"drink");
+coached.skip();
+assert.equal(workoutCallout(coached).title,"Quick effort");
+coached.advance(5,measuredPower);
+assert.equal(workoutCallout(coached),null);
+coached.skip();
+assert.equal(workoutCallout(coached),null);
+coached.skip();
+assert.equal(workoutCallout(coached).title,"Cool down");
+coached.skip();
+assert.equal(workoutCallout(coached),null);
 assert.equal(targetFor(plans[0].blocks[2],240),216);
 assert.equal(targetFor(plans[6].blocks[0],300),80);
 assert.equal(targetFor(plans[7].blocks[1],300),50);
@@ -116,6 +171,7 @@ test.skip();
 assert.equal(test.index,0);
 test.advance(1200,0);
 assert.equal(test.target,null);
+assert.equal(workoutCallout(test).title,"Self-paced");
 test.advance(1200,275);
 assert.equal(test.points.at(-1)[1],275);
 assert.equal(test.target,99);
@@ -435,6 +491,16 @@ for (const [slot, plan] of winter.entries()) {
 assert.equal(winterDate(2028,51).getTime(),new Date(2028,3,1).getTime());
 assert.equal(winterWeek(new Date(2027,3,2)),null);
 const hrPlan = training.find(p => p.heartPercent === 79);
+const guidedHeart = new Ride(scene,null,{sensor:true,plan:hrPlan,thresholdHR:170,ftp:200});
+guidedHeart.skip();
+guidedHeart.skip();
+assert.match(workoutCallout(guidedHeart).title,/134 bpm/);
+guidedHeart.advance(40,{watts:136,rpm:85,bpm:134});
+assert.equal(workoutCallout(guidedHeart).kind,"praise");
+guidedHeart.advance(90,{watts:136,rpm:85,bpm:null});
+assert.equal(workoutCallout(guidedHeart).title,"Check heart rate");
+guidedHeart.advance(90,{watts:123,rpm:85,bpm:155});
+assert.equal(workoutCallout(guidedHeart).kind,"pulse");
 const adaptive = new Ride(scene,null,{sensor:true,plan:hrPlan,thresholdHR:170,ftp:200});
 const sensor = {watts:135,rpm:85,bpm:120};
 adaptive.advance(539,sensor);

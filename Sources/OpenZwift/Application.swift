@@ -205,6 +205,15 @@ enum OpenballernApp {
             try capture("Free-ERG")
             game.toggleFreeERG()
             try capture("Free-Gears")
+            game.feedback = nil
+            var coached = Ride(rider: game.library.rider, source: .bluetooth, mode: .workout, workout: .endurance)
+            for (name, seconds) in [("Workout-Next", 294), ("Workout-Pacing", 48), ("Workout-Drink", 380)] {
+                for _ in 0..<seconds {
+                    coached.advance(seconds: 1, sample: .init(watts: coached.target, rpm: 87, bpm: 132))
+                }
+                game.showPreviewRide(coached)
+                try capture(name)
+            }
             return
         }
         if CommandLine.arguments[1] == "--traffic-previews" {

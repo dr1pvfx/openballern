@@ -275,6 +275,7 @@ struct Ride {
     var peak = 0
     var index = 0
     var blockElapsed = 0.0
+    var lastDrinkBreak: Double?
     var points = [RidePoint]()
     private var assessment = FTPAssessment()
     private var customWorkout = false
@@ -353,7 +354,8 @@ struct Ride {
                            index: index, bias: bias, freeERGWatts: freeERGWatts, trafficReports: traffic.reports,
                            blockElapsed: blockElapsed, lapStart: lapStart, previousLap: previousLap,
                            freeERGEnabled: freeERGEnabled, skipped: skipped, assisted: assisted,
-                           sprint: sprint, roam: roam?.recovery, finished: nil, pulseOffset: pulse.offset)
+                           sprint: sprint, roam: roam?.recovery, finished: nil, pulseOffset: pulse.offset,
+                           lastDrinkBreak: lastDrinkBreak)
     }
 
     init(recovery: RideRecovery) throws {
@@ -381,6 +383,7 @@ struct Ride {
         peak = state.peak
         index = state.index
         blockElapsed = state.blockElapsed
+        lastDrinkBreak = state.lastDrinkBreak
         bias = state.bias
         freeERGWatts = state.freeERGWatts
         lapStart = state.lapStart
@@ -623,6 +626,7 @@ struct Ride {
                 elapsed = elapsed.rounded()
                 if points.count < Int(elapsed) {
                     record()
+                    checkDrinkBreak()
                     if let goal = heartGoal {
                         pulse.sample(bpm: heart, goal: goal, ftp: rider.ftp, pedalling: watts > 0 && (rpm ?? 0) >= 55)
                     }

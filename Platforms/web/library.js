@@ -4,7 +4,7 @@ import { clock, recordCareer, awardsFor } from "./session.js";
 const get = id=>document.getElementById(id);
 const key = "openballern.rides.v1";
 const fields = ["time","started","distance","ascent","speed","turns","points","joules","peak","index","blockTime","bias",
-  "best","gear","lapStart","laps","reports","lastSprint","skipped","id","saved","erg","setpoint","heading"];
+  "best","gear","lapStart","laps","reports","lastSprint","skipped","id","saved","erg","setpoint","heading","lastDrinkBreak"];
 let goal, book, awards=[], unlocks=[], data = {}, saving = Promise.resolve();
 const warning = () => { get("storage").textContent="Device storage unavailable. Export your ride before leaving."; };
 

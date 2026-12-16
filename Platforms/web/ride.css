@@ -48,6 +48,28 @@ aside { right: var(--edge); left: auto; top: calc(var(--edge) + 76px); padding: 
 aside b { font-size: 19px }
 progress { accent-color: var(--orange); width: 100%; height: 6px }
 footer { bottom: var(--edge); gap: 8px; flex-direction: column }
+#workout-callout {
+  --accent: #60efce;
+  position: fixed; top: calc(var(--edge) + 76px); left: 50%; transform: translateX(-50%);
+  width: min(460px, 42vw); display: flex; align-items: center; justify-content: space-between;
+  padding: 14px 18px; gap: 12px; pointer-events: none; font-size: clamp(16px, 1.55vw, 21px);
+  border: 1px solid #ffffff36; border-left: 5px solid var(--accent); border-radius: 14px;
+  background: linear-gradient(110deg, #162840fa, #0b1426f5); box-shadow: 0 6px 20px #0e172433;
+}
+#workout-callout[data-kind="effort"] { --accent: #ff9559 }
+#workout-callout[data-kind="next"] { --accent: #ffce75 }
+#workout-callout[data-kind="drink"] { --accent: #63deff }
+#workout-callout[data-kind="pulse"] { --accent: #ff92ac }
+#callout-title, #callout-count { color: var(--accent) }
+#callout-count { font-size: 1.4em; font-weight: 800 }
+#callout-count:empty { display: none }
+@media (max-width: 990px), (max-height: 540px) {
+  #workout-callout { position: static; transform: none; width: min(400px, 94vw); padding: 8px 12px; font-size: 15px }
+}
+@media (prefers-reduced-motion:no-preference) {
+  #workout-callout { animation: cue-in .16s ease-out }
+  @keyframes cue-in { from { opacity: 0 } }
+}
 .controls { padding: 5px; gap: 4px }
 button {
   background: transparent; padding: 0 12px; height: 42px; border: 0; gap: 8px;

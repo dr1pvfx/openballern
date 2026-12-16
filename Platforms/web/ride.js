@@ -1,13 +1,13 @@
 import { ShiftTrial } from "./trainer.js";
 import { buildModel, applyLoads, printSheet } from "./garage.js";
 import { cameras, load, readScene, renderer, sample } from "./scene.js";
-import { Ride, rideTrends, gamepadInput, refreshWeather, clamp, clock, targetFor } from "./session.js";
+import { Ride, rideTrends, gamepadInput, refreshWeather, clamp, clock, targetFor, workoutCallout } from "./session.js";
 import { clickController } from "./click.js";
 import { Bike } from "./bike.js";
 import { fit, saveRide } from "./activity.js";
 import { connected, welcome } from "./account.js";
 import { room } from "./room.js";
-import { library, mission, checkpoint, restore, ghostPose } from "./library.js";
+import { library, mission, checkpoint, restore, ghostPose, preference, remember } from "./library.js";
 import { setup } from "./setup.js";
 
 const get = id => document.getElementById(id);
@@ -220,6 +220,9 @@ async function start() {
   ]);
   const physics = wasm?.instance?.exports;
   const local = await library(catalog,()=>canDiscard());
+  const callouts = get("show-callouts"), banner = get("workout-callout");
+  callouts.checked = preference("workoutCallouts") !== false;
+  callouts.onchange = () => remember("workoutCallouts", callouts.checked);
   const sound=rideSound();
   let scene, model, draw, profile, ride, options, frame, last;
   let nextHUD = 0, buffering = false, loading = false, view = 0;
@@ -533,6 +536,15 @@ async function start() {
     update("level", ride.erg ? ride.target + " W target" : ride.target ?
       (100 + ride.bias) + "% intensity" : "Power · Gear " + ride.gear);
     const block = ride.block;
+    const cue = callouts.checked && !paused && !loading && !buffering && (!ride.sensor || value)
+      ? workoutCallout(ride) : null;
+    banner.hidden = !cue;
+    if (cue) {
+      if (banner.dataset.kind !== cue.kind) banner.dataset.kind = cue.kind;
+      update("callout-title", cue.title);
+      update("callout-text", cue.message);
+      update("callout-count", cue.countdown ? cue.countdown+"s" : "");
+    }
     get("interval").hidden = !block;
     if (block) {
       const blocks = ride.plan.blocks;
