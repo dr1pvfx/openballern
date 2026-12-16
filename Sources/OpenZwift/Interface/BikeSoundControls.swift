@@ -3,6 +3,7 @@ import SwiftUI
 struct BikeSoundButton: View {
     @ObservedObject var audio: BikeAudio
     var compact = false
+    var onPresentation: (Bool) -> Void = { _ in }
     @State private var showMix = false
 
     private var symbol: String {
@@ -22,6 +23,7 @@ struct BikeSoundButton: View {
                 IconButton(icon:symbol,label:"Bike sound settings") { showMix.toggle() }
             }
         }
+        .onChange(of: showMix) { _, open in onPresentation(open) }
         .popover(isPresented:$showMix) { BikeSoundControls(audio:audio) }
     }
 }
