@@ -49,6 +49,15 @@ class Publisher:
             raise RuntimeError(f"Queue HTTP {response.status}")
         return json.loads(data)
 
+    def report(self, snapshot):
+        self.conn.request("POST", "/v1/atlas-status", json.dumps(snapshot), {
+            "Authorization": "Bearer " + self.token, "Content-Type": "application/json",
+        })
+        response = self.conn.getresponse()
+        response.read(4096)
+        if response.status != 204:
+            raise RuntimeError(f"Status HTTP {response.status}")
+
     def send(self, x, y, tile):
         checksum = hashlib.sha256(tile).hexdigest()
         self.conn.request("POST", "/v1/atlas-sync", tile, {
@@ -85,6 +94,43 @@ def deliver(db, publisher, credit):
     return True
 
 
+class Activity:
+    """One replaceable snapshot. Never delay tile delivery or replay old work."""
+
+    def __init__(self):
+        self.snapshot = {}
+        self.changed = threading.Event()
+
+    def update(self, batch=(), queued=(), requested=False):
+        # Local reservations can be private. Only indexed spiral jobs are
+        # public. The server checks its own requests against public classics.
+        snapshot = {}
+        if requested and batch:
+            snapshot["requested"] = [(x, y) for _, x, y in batch]
+        elif not requested:
+            for name, rows in (("active", batch), ("queued", queued)):
+                cells = [(x, y) for index, x, y in rows if index is not None]
+                if cells:
+                    snapshot[name] = cells
+        if self.snapshot != snapshot:
+            self.snapshot = snapshot
+            self.changed.set()
+
+    def publish(self, config):
+        writer = Publisher(config)
+        writer.conn.timeout = 6
+        while True:
+            self.changed.clear()
+            snapshot = self.snapshot
+            try:
+                writer.report(snapshot)
+            except (OSError, http.client.HTTPException, RuntimeError):
+                writer.conn.close()
+                time.sleep(10)
+                continue
+            self.changed.wait(6 if snapshot else None)
+
+
 def run(config):
     credit = " ".join((spiral.SOURCE / "ride-credits.txt").read_text(encoding="utf-8-sig").split())
     with closing(sqlite3.connect(spiral.DB, timeout=30)) as db:
@@ -100,7 +146,7 @@ def run(config):
                 try:
                     dispatch.refresh(db, publisher.jobs())
                     poll = time.monotonic() + 30
-                except (OSError, http.client.HTTPException, ValueError, sqlite3.Error):
+                except (OSError, http.client.HTTPException, RuntimeError, ValueError, sqlite3.Error):
                     # An unavailable queue must never stop tile delivery.
                     publisher.conn.close()
                     poll = time.monotonic() + 120
@@ -127,3 +173,7 @@ def start(db):
         setup(db, config["origin"])
         dispatch.setup(db)
         threading.Thread(target=run, args=(config,), daemon=True).start()
+        if db.execute("SELECT 1 FROM sqlite_master WHERE name='solo'").fetchone():
+            activity = Activity()
+            threading.Thread(target=activity.publish, args=(config,), daemon=True).start()
+            return activity

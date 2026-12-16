@@ -50,3 +50,35 @@ class AtlasDispatchTests(unittest.TestCase):
         res.status = 302
         with self.assertRaises(RuntimeError):
             writer.jobs()
+
+    def test_activity_separates_spiral_requests_and_local_reservations(self):
+        activity = sync.Activity()
+        batch = [(0, 10, 10), (1, 11, 10)]
+        queued = spiral.upcoming(self.db, (10, 10), batch)
+        self.assertEqual([row[0] for row in queued], [2, 3, 4, 5])
+        activity.update(batch, queued)
+        self.assertEqual(activity.snapshot["active"], [(10, 10), (11, 10)])
+        self.assertEqual(len(activity.snapshot["queued"]), 4)
+        activity.update(batch[1:], queued)
+        self.assertEqual(activity.snapshot["active"], [(11, 10)])
+        reserved = [(None, 42, 43)]
+        self.assertEqual(spiral.upcoming(self.db, (10, 10), reserved), [])
+        activity.update(reserved)
+        self.assertEqual(activity.snapshot, {})
+        activity.update(reserved, requested=True)
+        self.assertEqual(activity.snapshot, {"requested": [(42, 43)]})
+        activity.update()
+        self.assertEqual(activity.snapshot, {})
+
+    def test_writer_reports_activity(self):
+        writer = sync.Publisher(dict(origin="https://example.org", token="a" * 64))
+        writer.conn = Mock()
+        res = writer.conn.getresponse.return_value
+        res.status = 204
+        writer.report({"active": [(1, 2)]})
+        writer.conn.request.assert_called_once_with("POST", "/v1/atlas-status", '{"active": [[1, 2]]}', {
+            "Authorization": "Bearer " + "a" * 64, "Content-Type": "application/json",
+        })
+        res.status = 503
+        with self.assertRaises(RuntimeError):
+            writer.report({})

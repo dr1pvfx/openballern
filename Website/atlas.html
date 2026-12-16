@@ -4,11 +4,11 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Ride atlas — openballern</title>
-  <meta name="description" content="Explore built low-poly cycling scenery worldwide. See what ships with openballern, what the community has published and what’s in preview.">
+  <meta name="description" content="Explore built low-poly cycling scenery worldwide. See playable tiles, live mapping progress and upcoming scenery.">
   <link rel="icon" type="image/svg+xml" href="/assets/mark.svg">
   <link rel="stylesheet" href="/style.css">
-  <link rel="stylesheet" href="/assets/atlas.css">
-  <script type="module" src="/assets/atlas.js"></script>
+  <link rel="stylesheet" href="/assets/atlas.css?v=availability">
+  <script type="module" src="/assets/atlas.js?v=availability"></script>
 </head>
 <body>
   <header><div class="wrap top">
@@ -19,8 +19,8 @@
     <div class="intro-row">
       <h1 class="display">Ride <em>atlas</em></h1>
       <dl>
-        <div><dt>Unique tiles</dt><dd id="total">–</dd></div>
-        <div><dt>Preview routes</dt><dd id="routes">–</dd></div>
+        <div><dt>Playable tiles</dt><dd id="total">–</dd></div>
+        <div><dt>Routes</dt><dd id="routes">–</dd></div>
         <div><dt>Route km</dt><dd id="distance">–</dd></div>
       </dl>
     </div>
@@ -33,20 +33,20 @@
           <button id="plus" aria-label="Zoom in">+</button>
         </div>
         <div class="report" hidden><strong id="focus"></strong><span id="detail"></span><a id="classic" download hidden>Download GPX ↓</a></div>
-        <div class="legend"><span>In game</span><span>Preview</span></div>
+        <div class="legend"><span>Playable</span><span>Generating</span><span>Queued</span></div>
       </section>
       <section class="index" aria-label="Mapped locations">
         <div class="search"><input type="search" placeholder="Find a route or country" aria-label="Find a route or country"></div>
         <div id="places"><p>Loading coverage…</p></div>
       </section>
     </div>
-    <div class="status"><span id="status" role="status">Checking coverage…</span><span id="counts"></span></div>
+    <div class="status"><span id="status" role="status">Checking coverage…</span><button id="now" hidden></button><span id="counts"></span></div>
     <noscript>Enable JavaScript to explore the map.</noscript>
     <div class="notes">
-      <p><b>In game</b> includes bundled scenery and approved community tiles. Import a GPX route to ride real roads.</p>
-      <p><b>Atlas previews</b> show completed scenery for upcoming routes. Live mapping shows tiles received from the background mapper. These may overlap existing maps.</p>
+      <p><b>Playable</b> tiles are bundled with the game, published by the community or available through Live Atlas. Each tile counts once, even when several routes cross it.</p>
+      <p><b>Generating</b> means the mapper is working on a tile. <b>Queued</b> shows upcoming public work. Blank areas have no playable scenery or reported work. White outlines mark the selected route.</p>
       <p id="stream" hidden><b>Live Atlas</b> streams completed tiles on demand in compatible Mac builds. In Real Life, turn on Live scenery and choose an Atlas route, your own GPX or Free roam. New tiles become available as they finish. The current public Mac download predates streaming.</p>
-      <p><b>Featured routes</b> show live mapping progress. Outlines mark missing tiles. Select a route to download its GPX, then import it in <a href="/companion#routes">Companion</a>. Virtual tracks use OpenStreetMap roads via FOSSGIS and estimated elevations via <a href="https://github.com/tilezen/joerd/blob/master/docs/attribution.md">Mapzen</a>.</p>
+      <p><b>Featured routes</b> show the number of playable tiles along each ride. Select a route to download its GPX, then import it in <a href="/companion#routes">Companion</a>. Virtual tracks use OpenStreetMap roads via FOSSGIS and estimated elevations via <a href="https://github.com/tilezen/joerd/blob/master/docs/attribution.md">Mapzen</a>.</p>
       <p>Each square covers one zoom 14 tile. Route distances include shared roads. The map shows tile locations. Personal ride files, rider identities and pending rider requests stay private. Roads via OpenFreeMap, OpenMapTiles and Protomaps. © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>.</p>
     </div>
   </main>

@@ -69,11 +69,11 @@ The database holds one row per visited tile with lifetime and completed counts. 
 
 ## Coverage
 
-Open `/atlas` to see the union of bundled, community and public preview scenery. Each address is one XYZ tile at zoom 14. The page revalidates every minute while visible and on return. `GET /v1/coverage` sends sorted, distinct approved `[x,y]` pairs with an ETag. The service caches the query for one minute. Current clients retain the last successful view on transient errors.
+Open `/atlas` to see playable scenery and public work in progress. Bundled, approved and streamable coverage take precedence over generating and queued work. Route catalogs provide outlines and details independently of availability. Each address is one XYZ tile at zoom 14. The page revalidates every minute while visible and on return. `GET /v1/coverage` sends sorted, distinct approved `[x,y]` pairs with an ETag. The service caches the query for one minute. Current clients retain the last successful view on transient errors.
 
 The server package regenerates `assets/atlas.json` from the Mac bundle's RSVE maps and world outline. For a local site, run `python3 -B -m scripts.world_tiles.coverage "$SITE/assets/atlas.json"` in the repository root, pointing SITE at your disposable website directory.
 
-### Publish a preview collection
+### Publish a route collection
 
 Use a dedicated **public** catalog and its completed hotspot export. Review every listed course for privacy and redistribution rights. The export contains course labels, distances, tile addresses, generalized public road linework, building and tree counts. Keep user activity, local worker directories, GPX files and source imagery private. Only approved community submissions appear automatically.
 
@@ -83,7 +83,7 @@ python3 -B -m scripts.world_tiles.coverage "$OUT/previews.json" \
 OPENBALLERN_PUBLIC_ATLAS_INDEX="$OUT/previews.json" GOARCH=amd64 scripts/package-server.sh
 ```
 
-Use the hotspot Python environment for the first command. Missing, damaged or mismatched tiles abort the export before replacement. Inspect the result before including it in a public package. To refresh after a new public build without restarting the website, atomically replace `assets/previews.json` in the live site with the reviewed file (mode 0644). Keep production changes within the approved deployment scope. The installer preserves this index on upgrades without a new one. An explicitly empty catalog withdraws the previews. Generated indexes stay out of version control.
+Use the hotspot Python environment for the first command. Missing, damaged or mismatched tiles abort the export before replacement. Inspect the result before including it in a public package. To refresh after a new public build without restarting the website, atomically replace `assets/previews.json` in the live site with the reviewed file (mode 0644). Keep production changes within the approved deployment scope. The installer preserves this index on upgrades without a new one. An explicitly empty catalog withdraws the route collection. Generated indexes stay out of version control.
 
 ## Operator Atlas archive
 
@@ -93,6 +93,8 @@ Set `OPENBALLERN_ATLAS_DIRECTORY` to an existing absolute, private, writable dir
 
 * `POST /v1/atlas-sync` accepts one native cell of at most 2 MiB over HTTPS with the dedicated bearer token and a lowercase `X-Atlas-SHA256` digest. The trusted mapper validates geometry and packs credits. The archive checks the digest and compressed envelope, reads the address from the payload and writes an immutable file. A matching retry returns 200, a new cell returns 201 and a different payload at an occupied address returns 409. This is a trusted writer interface. The game validates geometry again before rendering.
 * `GET /v1/atlas-coverage` returns the sorted address pairs and an ETag. It includes no file paths, imagery, rider data or job timestamps. The site refreshes once per minute.
+* The solo writer reports the two active spiral lanes and up to four upcoming addresses to authenticated `POST /v1/atlas-status`. Local reservations are omitted. Dispatched jobs travel separately as `requested` and the server retains only addresses in the public featured catalog. Never put rider jobs in `active` or `queued`. Activity expires after 20 seconds without a report.
+* Public `GET /v1/atlas-status` returns deduplicated active and queued cells (including unfinished public classics) and up to 32 recent completed addresses. The page polls every three seconds while visible. This endpoint never queries rider libraries. Completion immediately supersedes pending work.
 * At 8 GiB of payloads or 180,000 cells the server returns 507 for new cells. Monitor storage, retry counts and free space. Plan an archive move or retention policy before reaching the cap. No existing files are evicted. Restart after any offline maintenance to rebuild the index. This archive is independent of PostgreSQL backups. Keep the mapper database backed up. To restore an empty server from the worker, stop the worker and insert missing addresses with `INSERT OR IGNORE INTO outbox(x,y,fresh) SELECT x,y,0 FROM results` in a transaction, then restart.
 
 ### GPX queue and featured routes
