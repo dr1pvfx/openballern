@@ -293,7 +293,7 @@ final class Game: ObservableObject {
 
     init(previewOnly: Bool = false, previewLibrary: Library? = nil, previewDemo: Bool = true, previewOnline: Multiplayer? = nil) {
         self.previewOnly = previewOnly
-        #if DEBUG || os(iOS)
+        #if DEBUG
         let allowsDemoRides = !previewOnly || previewDemo
         #else
         // In-memory fixtures can still exercise simulated rides in release-mode tests.

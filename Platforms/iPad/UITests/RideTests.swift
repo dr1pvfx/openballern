@@ -9,7 +9,11 @@ final class RideTests: XCTestCase {
         app.launch()
         if app.buttons["Continue offline"].waitForExistence(timeout: 10) {
             tap("Continue offline")
+            #if DEBUG
             XCTAssertTrue(app.buttons["Start demo"].waitForExistence(timeout: 10))
+            #else
+            XCTAssertTrue(app.buttons["Pair trainer"].waitForExistence(timeout: 10))
+            #endif
         }
     }
 
@@ -27,6 +31,30 @@ final class RideTests: XCTestCase {
         add(attachment)
     }
 
+    #if !DEBUG
+    func testProductionSetupRequiresTrainer() {
+        tap("Worlds")
+        tap("Azure Coast")
+        XCTAssertTrue(app.buttons["Pair trainer"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["Start demo"].exists)
+        XCTAssertFalse(app.buttons["Back to demo"].exists)
+        capture("TrainerOnly")
+        tap("Pair trainer")
+        XCTAssertTrue(app.buttons["Scan Bluetooth"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["Demo"].exists)
+        tap("Ride setup")
+        tap("Settings")
+        let guide = app.buttons["First ride"]
+        XCTAssertTrue(guide.waitForExistence(timeout: 5))
+        guide.tap()
+        XCTAssertTrue(app.buttons["Browse routes"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["Try with simulated power"].exists)
+        tap("Browse routes")
+        tap("Review ride")
+        XCTAssertTrue(app.buttons["Pair trainer"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["Start demo"].exists)
+    }
+    #else
     func testEditors() {
         tap("Garage")
         XCTAssertTrue(app.buttons["Close Garage"].waitForExistence(timeout: 10))
@@ -117,4 +145,5 @@ final class RideTests: XCTestCase {
         tap("Finish ride")
         XCTAssertTrue(app.buttons["New ride"].waitForExistence(timeout: 10))
     }
+    #endif
 }
