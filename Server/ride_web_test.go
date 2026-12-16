@@ -37,6 +37,7 @@ func TestWebRideSession(t *testing.T) {
 		{"", proto, q, rider.Token}, {"https://example.org", proto, q, rider.Token},
 		{"https" + f.URL[4:], proto, q, rider.Token}, {f.URL, "", q, rider.Token},
 		{f.URL, proto, q, ""}, {f.URL, proto, q, native.Token},
+		{f.URL, proto, "world=gpx-abcd&demo=1", rider.Token},
 		{f.URL, proto, "world=azure", rider.Token}, {f.URL, proto, q + "&demo=0", rider.Token},
 	} {
 		if c, err := dial(tt[0], tt[1], tt[2], tt[3]); err == nil {

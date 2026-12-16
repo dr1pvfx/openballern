@@ -34,9 +34,22 @@ if [[ $target != desktop ]]; then
         ${flags[@]+"${flags[@]}"} Platforms/Export.swift -Xlinker -filelist \
         -Xlinker "$bin/openballern.product/Objects.LinkFileList" -o "$stage/export"
     mkdir "$stage/web"
+    # Include the upstream Apache license and verify the exact UMD distribution.
+    sdk="$PWD/.build/livekit-client-2.26.3.tgz"
+    if [[ ! -f "$sdk" ]]; then
+        curl --fail --silent --show-error https://registry.npmjs.org/livekit-client/-/livekit-client-2.26.3.tgz -o "$stage/sdk.tgz"
+        mv "$stage/sdk.tgz" "$sdk"
+    fi
+    echo "b6a855c72ebdb865d02c50f7d82ade5df1515ad31dc3039f5cc425860ae936c9  $sdk" | shasum -a 256 -c -
+    {
+        echo '/*! LiveKit Client 2.26.3'
+        tar -xzOf "$sdk" package/LICENSE
+        echo '*/'
+        tar -xzOf "$sdk" package/dist/livekit-client.umd.js
+    } > "$stage/web/livekit.js"
     "$stage/export" "$stage/web"
     gzip -n -6 "$stage"/web/{world-?,bike-??,road-???}
-    cp Platforms/web/{ride.css,ride.js,scene.js,session.js,setup.js,bike.js,room.js,activity.js} Website/assets/mark.svg "$stage/web/"
+    cp Platforms/web/{ride.css,ride.js,scene.js,session.js,setup.js,bike.js,room.js,activity.js,account.js,library.js,routes.js,media.js,trainer.js} Website/assets/mark.svg "$stage/web/"
     if [[ -n ${OPENBALLERN_PHYSICS_WASM:-} ]]; then
         node Platforms/physics/check.cjs "$OPENBALLERN_PHYSICS_WASM"
         cp "$OPENBALLERN_PHYSICS_WASM" "$stage/web/physics.wasm"
@@ -57,7 +70,7 @@ if [[ $target == web ]]; then exit 0; fi
 # Stage a strict allowlist in an isolated Go module, including when rebuilding
 # from an existing scene on a non-Mac host.
 mkdir -p "$stage/launcher/web"
-cp Platforms/launcher/{go.mod,main.go,main_test.go} "$stage/launcher/"
+cp Platforms/launcher/{go.mod,main.go,bridge.go,main_test.go,bridge_test.go} "$stage/launcher/"
 deploy/stage-ride.sh "$out/web" "$stage/launcher/web"
 cd "$stage/launcher"
 export CGO_ENABLED=0

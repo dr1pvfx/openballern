@@ -31,7 +31,7 @@ enum RideAssets {
 
     struct Catalog: Encodable {
         var worlds = [Course]()
-        let bikes = ClubBike.allCases.map { ["id": $0.id, "name": $0.name] }
+        let bikes = ClubBike.allCases.map { ["id": $0.id, "name": $0.name, "paint": String(format: "#%06x", $0.paint)] }
         var plans = Workout.presets.map { Plan($0.name, $0.blocks) }
     }
 

@@ -19,7 +19,7 @@ func testBundle() fstest.MapFS {
 		".private.json": {Data: []byte("hidden")},
 		"README.md":     {Data: []byte("internal")},
 	}
-	for _, name := range []string{"scene.js", "session.js", "setup.js", "bike.js", "room.js", "activity.js", "ride.css", "mark.svg"} {
+	for _, name := range []string{"scene.js", "session.js", "setup.js", "bike.js", "room.js", "activity.js", "account.js", "library.js", "routes.js", "media.js", "livekit.js", "trainer.js", "ride.css", "mark.svg"} {
 		files[name] = &fstest.MapFile{Data: []byte("fixture")}
 	}
 	for i := 0; i < 14; i++ {

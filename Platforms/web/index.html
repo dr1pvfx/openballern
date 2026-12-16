@@ -34,9 +34,16 @@
       </svg>
       <progress aria-label="Distance ridden" value="0"></progress>
       <span id="split"></span>
+      <span id="draft"></span>
     </aside>
     <footer>
-      <div id="signal" hidden></div>
+      <div class="row" id="steering" hidden>
+        <button id="left">← Left</button><button id="brake">Brake</button><button id="right">Right →</button>
+      </div>
+      <div class="row" id="sensor-controls" hidden>
+        <div id="signal"></div>
+        <button id="control" hidden>Enable trainer</button>
+      </div>
       <div id="interval" hidden>
         <div><strong id="step"></strong><small id="next"></small></div>
         <button id="skip" title="Skip interval (N)">Skip</button>
@@ -65,15 +72,55 @@
       </div>
     </footer>
   </main>
+  <div id="credit" hidden></div>
+  <div id="neighbors"></div>
+  <div id="broadcast" hidden>
+    <button id="talk" aria-pressed="false">Hold to talk</button>
+    <button id="video" aria-pressed="false">Camera</button>
+    <button id="media-off">Leave media</button>
+  </div>
+  <dialog id="signin" aria-labelledby="signin-title">
+    <form>
+      <div class="row"><h1 id="signin-title">Sign in to Companion</h1><button type="button">Cancel</button></div>
+      <label>Email or username<input name="identity" required autocomplete="username" maxlength="254"></label>
+      <label>Password<input type="password" name="password" autocomplete="current-password" required></label>
+      <output role="alert"></output>
+      <button class="primary">Sign in</button>
+      <div class="note">Use your openballern account. Desktop sign-in lasts until you sign out or close the launcher.</div>
+      <a href="https://ballern.finn.wtf/signup" target="_blank" rel="noopener noreferrer">Create an account</a>
+    </form>
+  </dialog>
   <dialog id="group" aria-labelledby="group-title">
     <div class="row"><h1 id="group-title">Ride together</h1><button id="close-group">Back</button></div>
     <div id="account"></div>
-    <a id="login" href="/login" target="_blank" rel="noopener" hidden>Sign in to Companion, then reopen this panel</a>
+    <button id="logout" hidden>Sign out</button>
     <form id="join" hidden>
       <label>Room code · blank for public<input id="code" maxlength="16" pattern="[A-Za-z0-9]{0,16}" autocomplete="off"></label>
+      <label class="check"><input type="checkbox" id="band"> Stay together at group pace</label>
+      <label class="check"><input type="checkbox" id="presence"> Show this ride to friends</label>
+      <div class="note" id="share-track" hidden>Joining shares a route fingerprint. Riders with the same GPX can identify this route. No GPS coordinates are sent.</div>
       <div class="note">Share your rider name, course position, speed, power and cadence with the room. Joining replaces any active ride on this account. Browser rides are unranked.</div>
       <button class="primary">Join ride</button>
     </form>
+    <details id="social" hidden>
+      <summary>Friends and scheduled rides</summary>
+      <div class="note" id="social-status" role="alert"></div>
+      <form class="row" id="invite"><input aria-label="Username" id="friend" placeholder="Username" pattern="[A-Za-z0-9_]{3,24}" required><button>Send request</button></form>
+      <div id="friends"></div>
+      <div id="events"></div>
+      <form id="schedule">
+        <label>New ride on this course<input id="event-title" maxlength="60" required placeholder="Ride name"></label>
+        <label>Start · local time<input type="datetime-local" id="event-date" required></label>
+        <label>Invite friends<input id="guests" placeholder="Usernames, separated by commas"></label>
+        <div class="note">Uses the selected group pace setting and course fingerprint. GPX filenames stay private.</div>
+        <button>Schedule ride</button>
+      </form>
+    </details>
+    <div id="media" hidden>
+      <button id="listen">Join nearby media</button>
+      <div id="media-status" role="note"></div>
+      <div class="note">Listen and see riders within 50 m. Hold T to talk. Camera is off until you enable it. Pausing ends media.</div>
+    </div>
     <div id="peers"></div>
     <div id="cheer" aria-live="polite"></div>
     <button id="leave" hidden>Leave room</button>
@@ -83,6 +130,25 @@
       <div class="row"><h1 id="setup-title">Ride setup</h1><button type="button" id="cancel">Back</button></div>
       <div class="row"><small>Worlds</small><button type="button" hidden id="companion">Use companion setup</button></div>
       <div id="worlds"></div>
+      <div class="pair routes">
+        <button type="button" id="open-track">Import GPX</button>
+        <button type="button" id="roam">Free roam</button>
+      </div>
+      <input id="track-file" type="file" accept=".gpx,application/gpx+xml" hidden>
+      <select id="tracks" aria-label="Loaded routes" hidden></select>
+      <details id="atlas" hidden>
+        <summary>Atlas routes and real streets</summary>
+        <div class="note">Choose a featured GPX or enter a virtual start for free roam. Loading streets shares that map tile address with the game server. The game never requests your device location.</div>
+        <button type="button" id="classics">List featured routes</button>
+        <select id="classic" aria-label="Featured route" hidden></select>
+        <div class="pair">
+          <label>Latitude<input id="lat" type="number" step="any" min="-85" max="85"></label>
+          <label>Longitude<input id="lon" type="number" step="any" min="-180" max="179.99999"></label>
+        </div>
+        <button type="button" id="streets">Load streets</button>
+        <output id="atlas-message"></output>
+      </details>
+      <div id="route-info" class="note"></div>
       <div id="sync" role="alert"></div>
       <div class="pair">
         <label>FTP · W<input type="number" id="ftp" min="40" max="600" value="220" required></label>
@@ -92,19 +158,48 @@
         <summary>Garage · <span id="bike-name"></span></summary>
         <div class="pair">
           <label>Club bike<select id="model"></select></label>
+          <label>Frame paint<input type="color" id="paint" value="#244587"></label>
           <label>Jersey<input type="color" id="jersey" value="#ff5322"></label>
         </div>
       </details>
+      <details>
+        <summary>Road, traffic and drafting</summary>
+        <label class="check"><input id="sound" type="checkbox"> Bike and wind sounds</label>
+        <label class="check"><input id="ghost" type="checkbox" checked> Race my fastest recorded lap</label>
+        <label class="check"><input id="traffic" type="checkbox"> Traffic and pace riders</label>
+        <div class="pair">
+          <label>Bike mass · kg<input type="number" id="bike-kg" min="4" max="60" step="any" value="9" required></label>
+          <label>Drag area · m²<input type="number" id="cda" min="0.12" max="1.2" step="any" value="0.32" required></label>
+        </div>
+        <label>Rolling resistance<input type="number" id="crr" min="0.001" max="0.08" step="any" value="0.004" required></label>
+        <div class="note">Ride behind a moving rider or car to draft. Free roam uses a separate offline street grid.</div>
+      </details>
+      <details id="device">
+        <summary>My rides and recovery</summary>
+        <label class="check"><input type="checkbox" id="remember"> Save measured history and recovery on this device</label>
+        <div class="note">Shared by everyone using this browser or desktop account. Includes power and heart rate during recovery. GPX coordinates stay in memory.</div>
+        <div id="career" class="note"></div><div id="history"></div>
+        <button type="button" id="clear-library">Clear device library</button>
+      </details>
+      <div id="storage" role="alert"></div>
+      <button type="button" id="recover" hidden>Resume</button>
       <label>Ride mode<select id="plan"></select></label>
       <div id="editor" hidden>
+        <label>Workout name<input id="plan-name" maxlength="40" value="My intervals"></label>
         <div id="blocks"></div>
         <button type="button" id="add">+ Interval</button>
         <button type="button" id="repeat">Repeat last two</button>
+        <div class="row routes">
+          <button type="button" id="save-plan">Save on device</button>
+          <button type="button" id="push-plan" hidden>Save to Companion</button>
+        </div>
+        <output id="plan-status"></output>
       </div>
       <svg id="chart" viewBox="0 0 480 54" preserveAspectRatio="none" hidden aria-label="Workout targets"></svg>
       <div id="preview"></div>
       <div id="bike-tools" hidden>
         <button type="button" id="bike">Connect bike</button>
+        <button type="button" id="heart" hidden>Pair heart rate</button>
         <span id="reading" aria-live="polite"></span>
       </div>
       <div id="notice">Simulated power. No trainer control or FTP updates.</div>
@@ -117,6 +212,7 @@
     <dl id="results"></dl>
     <div id="splits"></div>
     <small id="source"></small>
+    <button id="use-ftp" hidden>Apply estimate</button>
     <button id="save" hidden>Save to Companion</button>
     <div id="saved" role="alert"></div>
     <div class="row">

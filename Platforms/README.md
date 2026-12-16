@@ -6,10 +6,17 @@ The hosted ride and both desktop launchers share [one WebGL 2 client](web/ride.j
 
 The instructions below describe source builds. The [Alpha Stage 2 downloads](#alpha-stage-2) contain the earlier single-course preview.
 
-1. Open the ride, then select the course name in the upper right or press **M**. Choose one of the eight worlds and set FTP and weight. Under **Garage**, select one of 14 club bikes and a jersey color. Each bike has its own mesh, pedal motion and wheel radius. The portable speed model uses a common 9 kg bike.
+1. Open the ride, then select the course name in the upper right or press **M**. Choose one of the eight worlds and set FTP and weight. Under **Garage**, select one of 14 club bikes and a jersey color. Each bike has its own mesh, pedal motion and wheel radius. Customize frame paint or change bike mass, drag area and rolling resistance in the road settings. Turn on traffic for pacers and passing cars. Enable bike and wind sounds for speed, coasting and gear feedback. The strongest aligned wake reduces drag. Drafting and group pacing switch off during tests and from 50 m before a sprint until its finish.
 2. Select **Free ride**, one of six workouts, a ramp protocol, the 20-minute test, **Build a workout** or **One-lap replay**. The builder accepts up to 100 intervals in watts or percent of FTP. Check the target graph and choose **Start new ride**. Changes apply to the next ride. Returning from setup leaves the current ride paused.
 3. Watch the elevation profile, grade and distance to the sprint. Each lap has a timed section from 250 to 450 m. Pausing mid-sprint cancels that attempt. **Finish** shows time, distance, ascent, power, work, lap splits and best sprint. Export CSV before starting another ride. The CSV uses the native one-second sample format.
-4. To ride with measured power, use **Connect bike** in a [browser with Web Bluetooth](https://developer.mozilla.org/en-US/docs/Web/API/Bluetooth/requestDevice) over HTTPS or loopback. Select a bike advertising FTMS Indoor Bike Data. Wait for fresh power and cadence, then start a new ride. **Read only** means the bike sets its own resistance. The app displays targets, records heart rate if supplied by the bike and pauses after three seconds without fresh power or cadence. Reconnect in setup if needed, go back and press **Play**. Finish to disconnect and export a coordinate-free virtual cycling FIT file.
+4. Choose **Import GPX** for a point-to-point course with elevation, or **Free roam** for the offline street grid. Hold **A** or **D** to steer and **B** to brake, or use the on-screen controls. Under **Atlas routes and real streets**, load a featured GPX or enter a virtual start for one street tile. The request discloses the tile address to the server. No location permission is requested. Atlas checks the downloaded tile checksum and falls back to reviewed Game tiles on a missing cell.
+5. Under **My rides and recovery**, opt into saving measured activity on this device. The setting is shared by people using this browser profile or desktop OS account. Recorded distance earns levels. A personal-best lap ghost is available on built-in loops. The latest 100 summaries, lifetime totals and one active recording are kept locally. Every 15 riding seconds and on manual pause, the recovery copy includes sensor readings such as heart rate. Reconnect your bike before selecting **Resume**. Reimport a matching GPX if needed. Atlas street rides have no recovery copy. Local storage can fill up, so export important rides. **Clear device library** also deletes workouts saved with **Save on device**.
+
+### Measured rides
+
+Use **Connect bike** in a [browser with Web Bluetooth](https://developer.mozilla.org/en-US/docs/Web/API/Bluetooth/requestDevice) over HTTPS or loopback. Select a bike advertising FTMS Indoor Bike Data. Wait for fresh power and cadence, then start a ride. The default is read-only. The ride pauses after three seconds without fresh power or cadence. Heart rate is recorded if supplied by the bike or an optional separate monitor. Select **Pair heart rate** after connecting a bike. Finish to disconnect and export a coordinate-free FIT file. Continuous measured tests can estimate FTP from 75% of the best ramp minute after warm-up or 95% of the full 20-minute effort. Applying it changes the next setup locally.
+
+**Experimental trainer control** requires a separate confirmation during a measured ride and a trainer with FTMS control indications and machine status. Keep the physical stop accessible. Start easy. Pause, finish, hidden tabs and stale signals trigger release. If a command fails or times out the client disconnects. Check resistance directly before continuing. Browser suspension or a broken connection can prevent a release command from reaching the device. Control must be enabled again after a pause. Only simulations have been tested.
 
 | Key | Action |
 | --- | --- |
@@ -21,17 +28,21 @@ The instructions below describe source builds. The [Alpha Stage 2 downloads](#al
 | E | Toggle simulated free-ride ERG. The initial setting is 60% of FTP rounded to 5 W. |
 | N or F | Skip a workout interval or finish the ride |
 
-### Hosted features
+### Multiplayer and Companion on Windows, Linux and WebGL
 
-Use the matching server and open `/ride/`. The standalone launchers keep their loopback connection offline.
+Open `/ride/` on the matching server or run the development launcher. Offline play uses the embedded files. **Ride together** and **Use companion setup** let you sign in with your openballern account. The launcher connects to `https://ballern.finn.wtf` for online actions and holds the session in memory. Keep the launch URL private. Sign out from **Ride together** before sharing your device. Closing the launcher clears its session from memory. It does not revoke sessions on other devices.
 
-- **Use companion setup** reads your signed-in FTP, weight, preferred built-in world, matching bike, jersey color and saved workouts into the tab. Reload to clear the imported settings.
+- **Friends and scheduled rides** lets you send or accept requests, plan a ride, respond to invitations and join a matching course. **Stay together** enables group pacing. **Show this ride to friends** opts into presence sharing. To join a GPX room, load the same directional track first. The fingerprint can identify a known course.
+- **Join nearby media** appears in an active room when the server offers LiveKit. Listen first, hold **T** to talk or toggle **Camera**. Nearby riders must opt in and be within 50 m. Pause to leave media. Hiding a rider ends your media session. Media runs independently of the sensor connection.
+- After setup import, select a Companion route in the route picker or a saved workout under **Ride mode**. **Save to Companion** in the workout builder creates a new workout.
+
+- **Use companion setup** reads your signed-in FTP, weight, preferred built-in world, matching bike, jersey color and saved workouts into the tab. Reload to clear imported settings.
 - **Ride together** joins the public world or a shared room code. It shows nearby riders and supports cheering and hiding riders. Joining replaces another active ride on the same account. [All web rides are unranked](../Multiplayer.md#live-rides). Riders on Mac and iPad can join the same world and room.
 - **Save to Companion** asks before sending the summary, FIT and CSV for a measured ride to your signed-in history. Heart rate can be present in both files. Demo rides stay out of history. Export files before closing the page or switching rides.
 
 ### Remaining differences
 
-The portable clients do not control resistance, apply FTP estimates, import GPX, provide free roam, simulate traffic or drafting, or support voice and video. Garage customization covers the club model and jersey color. Other riders use the local bike geometry and their own jersey colors. There is no local career, automatic recovery, persistent workout editor or offline account sync. Sensor tests use simulated packets. Check actual device and browser compatibility before relying on a bike connection.
+The clients use WebGL and browser device APIs. Remaining native features include photogrammetry and ULTRA, continuous cross-tile roaming, real weather, detailed component and body fitting, custom prints, the full career and rewards library, independent power meters, trainer calibration, advanced shifting and the full native audio mix. Nearby peers share your selected bike geometry. GPX follows the track over generated scenery. Atlas streets cover one tile at a time. Mobile browser support varies. Test real devices, graphics drivers and Bluetooth capabilities separately.
 
 ## Alpha Stage 2
 
@@ -46,14 +57,14 @@ The launcher serves the same ride on loopback. Keep the terminal open while ridi
 
 ## Build from source
 
-On a Mac with the project's Swift/Xcode setup and Go 1.22 or later, from the repository root run
+Use the project's Swift/Xcode setup and Go 1.22 or later on a Mac. The first export downloads the pinned LiveKit JavaScript distribution and verifies SHA-256. The bundle includes its Apache license. The SDK loads only after media opt-in. From the repository root run
 
 ```sh
 scripts/ride-lab.sh
 dist/ride-lab/ride-local
 ```
 
-The launcher opens the default browser on a random loopback port. Keep the process running while riding and press Ctrl+C in the terminal to stop it. Use `-no-open` to print the URL or `-check` to check the embedded files over loopback and exit.
+The launcher opens the default browser on a random loopback port. Keep the process running while riding and press Ctrl+C in the terminal to stop it. Use `-no-open` to print the private URL or `-check` to check the embedded files over loopback and exit.
 
 | Output in `dist/ride-lab/` | Purpose |
 | --- | --- |
@@ -71,7 +82,7 @@ After an export, `scripts/ride-lab.sh desktop` rebuilds the launchers using Go a
 ### Verification
 
 - With Node 23 or newer, run `scripts/heavy -- node scripts/ride-session-tests.mjs` after export. Set `OPENBALLERN_PHYSICS_WASM` for the additional Swift comparison.
-- Against a disposable loopback server serving the packaged website with no mail provider, run `scripts/heavy -- node scripts/ride-room-smoke.cjs http://127.0.0.1:PORT` using its actual port. This creates two test accounts, exercises the room and uploads a synthetic sensor recording to a test library. Never point it at a live server.
+- Against a disposable loopback server serving the packaged website with no mail provider, run `scripts/heavy -- node scripts/ride-room-smoke.cjs http://127.0.0.1:PORT` using its actual port. This creates two test accounts, exercises the room and uploads a synthetic sensor recording to a test library. Never point it at a live server. Set `RIDE_DESKTOP=1` for two independent launcher processes and a hosted browser in one room. Set `RIDE_MEDIA=1` with a disposable LiveKit server for synthetic microphone and camera coverage. The launcher's `-test-port` flag only accepts a loopback port and uses temporary storage. Use test accounts only.
 
 - `scripts/ride-lab.sh` runs the Go tests and exercises the local launcher's HTTP handler. Cross-compilation alone doesn't verify either target runtime.
 - With Playwright resolvable by Node and Chrome installed, run `scripts/heavy -- node scripts/ride-lab-smoke.cjs`. It starts the local launcher, checks actual geometry pixels, motion, controls, a narrow viewport and the WebGL-unavailable state. Set `RIDE_FULL_LAP=1` for a local render check of all 1,000 blocks, the eight lap seams and GPU buffer count. Use `RIDE_URL` to check a mounted ride instead of starting the launcher. Use `RIDE_BROWSER=webkit` or `RIDE_BROWSER=firefox` for additional installed Playwright engines. Set `RIDE_CAPTURE` to a PNG path for a screenshot and `RIDE_METRICS=1` for frame intervals and initial asset sizes.
@@ -82,4 +93,4 @@ After an export, `scripts/ride-lab.sh desktop` rebuilds the launchers using Go a
 
 - Keep [the server manifest](../Server/site.go), [asset staging](../deploy/stage-ride.sh) and the [offline checker](launcher/main.go) in sync. Only the ride document can compile WebAssembly. Avoid directory serving and keep the rest of the site's policy unchanged.
 - Keep the browser session bound to the server origin and current account. Test revocation and native interoperability together. Private history and sensor data stay outside room messages except for the explicitly shared power and cadence.
-- Test physical power, cadence, heart rate and shifting on each platform. Any future resistance implementation needs independent checks for acquisition, minimum load, stale input, write failure, disconnect, pause and release.
+- Test physical power, cadence, heart rate and shifting on each platform. Every resistance change needs independent checks for acquisition, minimum load, stale input, write failure, disconnect, pause and release.

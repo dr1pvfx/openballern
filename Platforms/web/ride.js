@@ -2,7 +2,9 @@ import { cameras, load, readBike, readScene, renderer, sample } from "./scene.js
 import { Ride, clamp, clock, targetFor } from "./session.js";
 import { Bike } from "./bike.js";
 import { fit, saveRide } from "./activity.js";
-import { hosted, room } from "./room.js";
+import { connected } from "./account.js";
+import { room } from "./room.js";
+import { library, checkpoint, restore, ghostPose } from "./library.js";
 import { setup } from "./setup.js";
 
 const get = id => document.getElementById(id);
@@ -53,7 +55,7 @@ function results(ride) {
     ["Full laps", ride.laps.length], ["Best sprint", ride.best ? ride.best.toFixed(2)+" s" : "—"]
   ];
   const plan = ride.plan;
-  const label = plan ? plan.name + (ride.skipped ? " · Skipped intervals" : ride.done ? " · Complete" : " · Partial")
+  const label = plan ? plan.name + (ride.skipped ? " · Skipped intervals" : !ride.block ? " · Complete" : " · Partial")
     : ride.replay ? "One-lap replay" : "Free ride";
   update("description", ride.world.name + " · " + label);
   get("results").replaceChildren(...data.map(([label, value]) => {
@@ -65,7 +67,12 @@ function results(ride) {
     return item;
   }));
   update("splits", ride.laps.map((time,i) => "Lap " + (i+1) + " · " + clock(time)).join("\n"));
-  update("source", (ride.sensor ? "Read-only bike" : "Demo data") + " · excluded from records and FTP");
+  const ftp=ride.sensor && ride.plan?.test && ride.assessment.estimate(ride.ramp);
+  update("source", !ride.sensor ? "Demo data · excluded from records and FTP" :
+    ftp ? "Measured FTP estimate · "+ftp+" W" : ride.plan?.test ? "A continuous measured effort is required for FTP." : "Measured ride · unranked");
+  get("use-ftp").hidden=!ftp;
+  get("use-ftp").textContent="Use "+ftp+" W for new rides";
+  get("use-ftp").onclick=()=>{ get("ftp").value=ftp; get("use-ftp").hidden=true; };
   get("csv").disabled = !ride.points.length;
   function download(ext, type, content) {
     const link = document.createElement("a");
@@ -77,7 +84,7 @@ function results(ride) {
   get("csv").onclick = () => download("csv", "text/csv", ride.csv());
   get("fit").hidden = !ride.sensor || !ride.points.length;
   get("fit").onclick = () => download("fit", "application/octet-stream", fit(ride));
-  get("save").hidden = get("fit").hidden || !hosted || ride.saved;
+  get("save").hidden = get("fit").hidden || !connected || ride.saved;
   get("save").disabled = !!ride.saving;
   update("saved", ride.saved ? "Saved to Companion." : "");
   get("save").onclick = async function save() {
@@ -107,31 +114,78 @@ async function start() {
     document.body.hasAttribute("data-physics") && load("physics.wasm").then(bytes => WebAssembly.instantiate(bytes))
   ]);
   const physics = wasm?.instance?.exports;
+  const local = await library();
+  const sound=rideSound();
   let scene, model, draw, profile, ride, options, frame, last;
   let nextHUD = 0, buffering = false, loading = false, view = 0;
   let paused = matchMedia("(prefers-reduced-motion: reduce)").matches;
 
   function showReading() {
     const sample = bike.sample();
+    get("heart").hidden=!bike.device;
+    update("heart",bike.strap ? "Unpair heart rate" : "Pair heart rate");
     update("bike", bike.device ? "Disconnect bike" : "Connect bike");
-    update("reading", sample ? sample.watts + " W · " + Math.round(sample.rpm) + " rpm" :
+    update("reading", sample ? sample.watts + " W · " + Math.round(sample.rpm) + " rpm" + (bike.strap && sample.bpm ? " · "+sample.bpm+" bpm" : "") :
       bike.device ? "Waiting for power and cadence…" : "FTMS · read only");
-    update("notice", bike.device ? "Reads power, cadence and available heart rate. Set resistance on your bike. No control commands or FTP updates."
+    update("notice", bike.device ? "Reads power, cadence and available heart rate. Set resistance on your bike. Measured tests can estimate FTP."
       : "Simulated power. No trainer control or FTP updates.");
     if (ride?.sensor && !ride.done && !sample && !paused) {
       paused = true;
-      ride.sprint = null;
+      release();
+      ride.interrupt();
       if (!settings.open) resume();
     }
   }
   const bike = new Bike(showReading);
+  let controlError="", heartbeat=0;
+  function release() {
+    bike.release();
+    if (ride) ride.control=false;
+  }
+  function trainerActive() {
+    const controller=bike.controller;
+    return controller?.running && !controller.closed && !controller.releasing;
+  }
+  function stopBike() {
+    const controller=bike.controller;
+    release();
+    if (!controller || controller.closed) {bike.disconnect();return;}
+    const timer=setInterval(()=>{
+      if (!controller.closed) return;
+      clearInterval(timer);
+      if (controller===bike.controller) bike.disconnect();
+    },50);
+  }
+  get("control").onclick=async()=>{
+    if (trainerActive()) {release();return;}
+    if (paused || !ride.sensor || ride.done || !bike.sample()) return;
+    if (!confirm("Let openballern change resistance on this FTMS trainer? Begin in an easy gear. Pause to release control. Keep the trainer’s physical stop within reach.")) return;
+    if (paused || !bike.sample()) return;
+    controlError="";
+    try { await bike.control(); }
+    catch { controlError="Trainer control unavailable · read only"; }
+    resume();
+  };
+  setInterval(()=>{
+    if (bike.controller && !bike.controller.closed && (!bike.sample() || performance.now()-heartbeat>1000)) release();
+  },250);
   // Detect stale fields in setup and while paused, when no frames are drawn.
   setInterval(() => {
     if (bike.device && (settings.open || paused)) showReading();
   }, 1000);
   get("bike-tools").hidden = !navigator.bluetooth;
+  get("heart").onclick=async()=>{
+    get("heart").disabled=get("bike").disabled=get("start").disabled=true;
+    try {
+      if (bike.strap) bike.dropHeart();
+      else await bike.pairHeart();
+      showReading();
+    } catch {update("notice","Heart rate unavailable. Select a separate Bluetooth heart rate monitor.");}
+    finally {get("heart").disabled=get("bike").disabled=get("start").disabled=false;}
+  };
   get("bike").onclick = async () => {
-    if (bike.device) { bike.disconnect(); return; }
+    if (bike.device) { stopBike(); return; }
+    controlError="";
     get("bike").disabled = get("start").disabled = true;
     try {
       await bike.connect();
@@ -146,6 +200,10 @@ async function start() {
 
   const group = room(() => ({ride, paused: paused || buffering || loading, input: input()}));
 
+  function makeRenderer(config) {
+    const hex=catalog.bikes[config.model].paint;
+    return renderer(gl,scene,model,config.jersey,hex ? parseInt(hex.slice(1),16) : null,config.paint);
+  }
   function reset() {
     ride = new Ride(scene, physics, options);
     ride.bike = catalog.bikes[options.model].id;
@@ -156,7 +214,8 @@ async function start() {
     nextHUD = 0;
   }
 
-  async function begin(index, config, initial = false) {
+  async function begin(index, config, initial = false, record = null) {
+    if (record && !bike.sample()) {update("notice","Reconnect a bike with fresh power and cadence to resume.");return;}
     if (loading) return;
     if (bike.device && config.replay) {
       update("notice", "Disconnect the bike before selecting a replay.");
@@ -171,29 +230,32 @@ async function start() {
     config.sensor = !!bike.device;
     get("online").disabled = true;
     loading = menu.disabled = true;
-    const world = catalog.worlds[index];
+    const world = config.extra?.world || catalog.worlds[index];
     settings.close();
     cancelAnimationFrame(frame);
     message("Loading " + world.name + "…");
     try {
-      if (scene?.world !== world || config.model !== options?.model || config.jersey !== options?.jersey) {
+      if (scene?.world !== world || config.model !== options?.model || config.jersey !== options?.jersey || config.paint !== options?.paint) {
         const [road, bikeMesh] = await Promise.all([
-          scene?.world === world ? scene : load("world-" + index + ".gz").then(data => readScene(data, world)),
+          config.extra || (scene?.world === world ? scene : load("world-" + index + ".gz").then(data => readScene(data, world))),
           config.model === options?.model ? model : load("bike-" + String(config.model).padStart(2,"0") + ".gz").then(readBike)
         ]);
         draw?.dispose();
         scene = road;
         model = bikeMesh;
         profile = elevation(scene);
-        draw = renderer(gl, scene, model, config.jersey);
+        draw = makeRenderer(config);
       }
       options = config;
       reset();
-      if (!initial) paused = false;
+      if (!initial) paused = !!record;
+      if (record) restore(ride,record);
       document.body.dataset.world = world.id;
       canvas.setAttribute("aria-label", "Animated 3D ride through " + world.name);
       update("course", world.name);
-      get("online").disabled = ride.replay;
+      get("credit").hidden=!world.credit;
+      update("credit",world.credit||"");
+      get("online").disabled = false;
       update("mode", ride.sensor ? "Bike · read only" : ride.replay ? "Demo replay" : ride.plan ? "Training demo" : "Simulated ride");
       update("length", scene.length);
       progress.max = scene.length;
@@ -210,8 +272,13 @@ async function start() {
   function paint(now) {
     const value = input();
     const [watts, rpm] = ride.power(value);
-    get("signal").hidden = !ride.sensor || ride.done;
-    if (ride.sensor) update("signal", value ? (value.bpm ? value.bpm + " bpm · " : "") + "Read only · set resistance on bike"
+    get("sensor-controls").hidden = !ride.sensor || ride.done;
+    const releasing=bike.controller?.releasing && !bike.controller.closed;
+    get("control").hidden=paused || !value || !!controlError;
+    get("control").disabled=!!bike.activating || releasing;
+    update("control",releasing ? "Releasing…" : bike.activating ? "Requesting…" : ride.control ? "Release trainer" : "Enable trainer");
+    if (ride.sensor) update("mode",ride.control ? "Bike · controlled" : "Bike · read only");
+    if (ride.sensor) update("signal", value ? (value.bpm ? value.bpm + " bpm · " : "") + (ride.control ? "Trainer active" : releasing ? "Releasing…" : controlError || "Read only · set resistance on bike")
       : "Paused · Check power and cadence in Ride setup");
     update("speed", (ride.speed * 3.6).toFixed(1));
     update("watts", Math.round(watts));
@@ -219,20 +286,24 @@ async function start() {
     update("grade", ride.grade.toFixed(1));
     update("elapsed", clock(ride.time));
     update("ascent", Math.floor(ride.ascent));
-    update("distance", Math.floor(ride.position));
+    update("distance", Math.floor(ride.world.roam ? ride.distance : ride.position));
+    get("steering").hidden=!ride.world.roam;
+    update("draft",ride.draft>.005 ? "Draft · "+Math.round(100*ride.draft)+"% less drag" : "");
     update("lap", ride.replay ? 1 : 1 + ride.laps.length);
     progress.value = ride.position;
     profile(ride.position);
-    get("online").disabled = ride.replay || ride.done;
+    get("online").disabled = false;
     update("play", ride.done ? "Again" : paused ? "Play" : "Pause");
     const toGate = Math.ceil(ride.world.sprintStart - ride.position);
-    update("split", ride.sprint !== null ? "Sprint · " + (ride.time - ride.sprint).toFixed(1) + " s"
+    update("split", ride.world.roam ? (ride.obstructed ? "Turn toward the street" :
+      "Heading "+((Math.round(ride.heading*180/Math.PI)%360+360)%360)+"°") :
+      ride.world.track ? Math.ceil(scene.length-ride.distance)+" m to finish" : ride.sprint !== null ? "Sprint · " + (ride.time - ride.sprint).toFixed(1) + " s"
       : toGate > 0 ? "Sprint in " + toGate + " m"
       : ride.best ? "Best sprint · " + ride.best.toFixed(2) + " s" : "Lap time · " + clock(ride.time - ride.lapStart));
-    get("power").hidden = (ride.sensor && !ride.target) || ride.replay || ride.done || (!!ride.target && !!ride.plan?.test);
+    get("power").hidden = (ride.sensor && !ride.target && !ride.control) || ride.replay || ride.done || (!!ride.target && !!ride.plan?.test);
     get("erg").hidden = !!ride.plan;
     get("erg").setAttribute("aria-pressed", ride.erg);
-    effort.hidden = !!ride.target;
+    effort.hidden = !!ride.target || ride.sensor;
     update("level", ride.erg ? ride.target + " W target" : ride.target ?
       (100 + ride.bias) + "% intensity" : "Power · Gear " + ride.gear);
     const block = ride.block;
@@ -256,11 +327,12 @@ async function start() {
       confirm("Start over and discard this bike recording? Export or save it first to keep a copy.");
   }
   function finish() {
+    sound.silence();
     get("group").close();
     group.leave();
     paused = true;
-    if (ride.sensor) { ride.ended = true; bike.disconnect(); }
-    ride.sprint = null;
+    if (ride.sensor) { ride.ended = true; checkpoint(ride,true); stopBike(); }
+    ride.sprint=null;
     document.body.classList.remove("quiet");
     paint(performance.now());
     results(ride);
@@ -269,23 +341,37 @@ async function start() {
   // Never simulate a backlog after loading, pausing or losing visibility.
   function animate(now) {
     cancelAnimationFrame(frame);
-    if (loading || document.hidden || gl.isContextLost() || !ride) return;
+    if (loading || document.hidden || gl.isContextLost() || !ride) { sound.silence();return; }
     const dt = last === undefined || paused || buffering ? 0 : clamp((now-last)/1000, 0, .1);
     last = now;
     const wasDone = ride.done;
     const value = input();
     if (ride.sensor && !ride.done && !value) {
       paused = true;
-      ride.sprint = null;
+      ride.interrupt();
     }
+    if (ride.sensor) {
+      heartbeat=now;
+      if (paused || buffering || ride.done || !value) release();
+      ride.control=!!trainerActive();
+      if (ride.control) bike.controller.update(value,ride,now);
+    }
+    ride.pace=group.pace(now);
+    const others=ride.traffic(group.nearby(ride,now));
+    const ghost=ghostPose(ride);
+    if (ghost) others.push(ghost);
+    const previous=Math.floor(ride.time/15);
     ride.advance(dt, value);
+    if (!ride.done && previous!==Math.floor(ride.time/15)) checkpoint(ride);
     try {
-      buffering = !draw(ride.distance, ride.turns, view, group.nearby(ride,now));
+      buffering = !draw(ride.distance, ride.turns, view, others);
     } catch (error) {
       console.error(error);
       paused = true;
       document.body.classList.remove("quiet");
       group.leave();
+      release();
+      sound.silence();
       message("Could not load the road. Check your connection and choose a world from Ride setup.");
       draw.dispose();
       scene = null;
@@ -298,6 +384,8 @@ async function start() {
       status.hidden = true;
       hud.hidden = false;
     }
+    if (paused || buffering || ride.done) sound.silence();
+    else if (now>=nextHUD) sound.move(ride,ride.power(value)[1]);
     if (!wasDone && ride.done) finish();
     if (now >= nextHUD || paused) paint(now);
     if (!paused || buffering) frame = requestAnimationFrame(animate);
@@ -307,10 +395,23 @@ async function start() {
     nextHUD = 0;
     if (scene) animate(performance.now());
   }
-  const openSetup = setup(catalog, begin);
+  const openSetup = setup(catalog, begin, local);
+  const steering = {KeyA:"left", KeyD:"right", KeyB:"brake"};
+  function steer(id,down) {
+    if (!ride?.world.roam) return;
+    if (id==="brake") ride.brake=down;
+    else ride.steer=down ? (id==="left" ? -1 : 1) : 0;
+  }
+  for (const id of Object.values(steering)) {
+    const button=get(id);
+    button.onpointerdown=e=>{button.setPointerCapture(e.pointerId);steer(id,true);};
+    button.onlostpointercapture=()=>steer(id,false);
+  }
+  window.addEventListener("keyup",e=>{ if (steering[e.code]) steer(steering[e.code],false); });
+  window.addEventListener("blur",()=>{if (ride) ride.steer=ride.brake=0;});
   menu.onclick = () => {
     paused = true;
-    if (ride) ride.sprint = null;
+    if (ride) ride.interrupt();
     document.body.classList.remove("quiet");
     resume();
     showReading();
@@ -319,7 +420,7 @@ async function start() {
   settings.addEventListener("close", () => {
     if (loading) return;
     if (ride?.sensor && !ride.done) resume();
-    else if (bike.device) bike.disconnect();
+    else if (bike.device) stopBike();
   });
   get("back").onclick = () => summary.close();
   get("again").onclick = () => { summary.close(); menu.click(); };
@@ -328,12 +429,13 @@ async function start() {
     if (ride.done && ride.sensor) { menu.click(); return; }
     if (ride.done) { group.leave(); reset(); }
     paused = !paused;
-    if (paused) ride.sprint = null;
+    if (paused) {ride.interrupt();checkpoint(ride);}
     resume();
   };
   get("restart").onclick = () => {
     if (ride.sensor && !bike.device) { menu.click(); return; }
     if (!canDiscard()) return;
+    release();
     group.leave();
     reset();
     resume();
@@ -344,7 +446,7 @@ async function start() {
     resume();
   };
   get("erg").onclick = () => {
-    if (!ride.sensor && !ride.plan && !ride.replay) ride.erg = !ride.erg;
+    if ((!ride.sensor || ride.control) && !ride.plan && !ride.replay) ride.erg = !ride.erg;
     resume();
   };
   get("up").onclick = () => { ride.shift(1); resume(); };
@@ -359,8 +461,9 @@ async function start() {
   const keys = {KeyC:"camera", KeyE:"erg", KeyF:"finish", KeyM:"menu", KeyR:"menu",
     KeyN:"skip", Equal:"up", Minus:"down", ArrowUp:"up", ArrowDown:"down", Space:"play"};
   window.addEventListener("keydown", event => {
-    if (loading || !ride || settings.open || summary.open || get("group").open || event.repeat || event.metaKey ||
+    if (loading || !ride || document.querySelector("dialog[open]") || event.repeat || event.metaKey ||
         event.ctrlKey || event.altKey || hud.hidden) return;
+    if (steering[event.code]) steer(steering[event.code],true);
     if (event.code === "KeyH") document.body.classList.toggle("quiet");
     if (event.code === "KeyW" || event.code === "KeyS") {
       if (!ride.replay && !ride.target) {
@@ -375,8 +478,9 @@ async function start() {
   canvas.onclick = () => document.body.classList.remove("quiet");
   document.addEventListener("visibilitychange", () => {
     if (document.hidden && ride) {
-      ride.sprint = null;
-      if (ride.sensor) paused = true;
+      release();
+      ride.interrupt();
+      if (ride.sensor) {paused = true;checkpoint(ride);}
     }
     resume();
   });
@@ -385,13 +489,16 @@ async function start() {
     event.preventDefault();
     cancelAnimationFrame(frame);
     paused = true;
-    if (ride) ride.sprint = null;
+    if (ride) ride.interrupt();
     document.body.classList.remove("quiet");
+    release();
+    group.mute();
+    sound.silence();
     message("Graphics interrupted. Waiting for WebGL to reconnect…");
   });
   canvas.addEventListener("webglcontextrestored", () => {
     if (!scene) return;
-    draw = renderer(gl, scene, model, options.jersey);
+    draw = makeRenderer(options);
     status.textContent = "Restoring " + scene.world.name + "…";
     resume();
   });
@@ -402,3 +509,61 @@ start().catch(error => {
   console.error(error);
   message("Could not start the ride. Check that the complete bundle is served over HTTP and reload.");
 });
+
+// Generate the ride mix locally. An explicit interaction unlocks audio,
+// and the entire graph goes silent on pause or visibility loss.
+function rideSound() {
+  const button=get("sound");
+  let audio, master, wind, hub, gear;
+  function silence() {
+    if (audio) master.gain.setTargetAtTime(0,audio.currentTime,.015);
+  }
+  button.onchange=async()=>{
+    if (!button.checked) {silence();return;}
+    try {
+      if (!audio) {
+        audio=new AudioContext();
+        master=audio.createGain();
+        master.gain.value=0;
+        master.connect(audio.destination);
+        const noise=audio.createBuffer(1,audio.sampleRate*2,audio.sampleRate);
+        const samples=noise.getChannelData(0);
+        for (let i=0;i<samples.length;i++) samples[i]=Math.random()*2-1;
+        const source=audio.createBufferSource();
+        source.buffer=noise;
+        source.loop=true;
+        wind=audio.createBiquadFilter();
+        wind.type="lowpass";
+        source.connect(wind).connect(master);
+        source.start();
+        const ratchet=audio.createOscillator();
+        ratchet.type="sawtooth";
+        const gain=audio.createGain();
+        gain.gain.value=0;
+        ratchet.connect(gain).connect(master);
+        ratchet.start();
+        hub={ratchet,gain};
+      }
+      await audio.resume();
+    } catch {button.checked=false;button.disabled=true;}
+  };
+  return {silence,move(ride,rpm) {
+    if (!audio || !button.checked) return;
+    const t=audio.currentTime;
+    master.gain.setTargetAtTime(Math.min(.15,.016*ride.speed),t,.08);
+    wind.frequency.setTargetAtTime(110+38*ride.speed,t,.15);
+    hub.ratchet.frequency.setTargetAtTime(Math.max(15,ride.speed*12-rpm*.5),t,.06);
+    hub.gain.gain.setTargetAtTime(rpm<5 ? .055 : .008,t,.02);
+    if (gear!==undefined && gear!==ride.gear) {
+      const tick=audio.createOscillator(), envelope=audio.createGain();
+      tick.type="triangle";
+      tick.frequency.setValueAtTime(1200,t);
+      tick.frequency.exponentialRampToValueAtTime(180,t+.06);
+      envelope.gain.setValueAtTime(.42,t);
+      envelope.gain.exponentialRampToValueAtTime(.001,t+.06);
+      tick.connect(envelope).connect(master);
+      tick.start(t);tick.stop(t+.065);
+    }
+    gear=ride.gear;
+  }};
+}

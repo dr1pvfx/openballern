@@ -20,6 +20,8 @@ header, footer, .brand, .controls, button, aside, .actions, #power:not([hidden])
   display: flex; align-items: center;
 }
 header, footer { right: var(--edge); justify-content: space-between }
+#draft:empty { display: none }
+body:is([data-world="roam"],[data-world^="streets-"]) aside > :not(#split) {display:none}
 header { top: var(--edge) }
 section, .brand, .course, .controls, #power, p, noscript, aside {
   background: var(--panel); border-radius: 12px; box-shadow: 0 5px 16px #0e17241f;
@@ -158,7 +160,7 @@ dd { font-size: 21px; margin: 4px 0; letter-spacing: -.04em }
   #interval { max-width: 65vw }
 }
 #signal { background: var(--panel); padding: 8px 14px; border-radius: 9px; font-size: 13px }
-#bike-tools:not([hidden]) { display: flex; align-items: center; gap: 12px; margin-top: 12px; font-size: 13px }
+#bike-tools:not([hidden]) { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-top: 12px; font-size: 13px }
 #sync a { color: #8fe1ff }
 #online { background: var(--panel); font-size: 14px; max-width: 32vw }
 #group a { color: #8fe1ff }
@@ -184,3 +186,38 @@ dd { font-size: 21px; margin: 4px 0; letter-spacing: -.04em }
 details { margin-top: 12px; font-size: 14px; color: #c4cfdf }
 summary { cursor: pointer }
 #jersey { height: 39px; padding: 3px }
+[hidden] { display: none !important }
+#signin a, #draft, output, #storage { color: #96e5ff; font-size: 13px }
+#signin button.primary, #recover, #use-ftp { width: 100%; margin: 12px 0 }
+#signin output, #plan-status { display: block; margin-top: 12px }
+#logout { margin: 6px 0 }
+.routes, #tracks { margin-top: 10px }
+.routes button { justify-content: center }
+#history { max-height: 125px; overflow-y: auto; line-height: 1.65; margin-bottom: 12px }
+.check { display: flex; align-items: center; gap: 8px; line-height: 1.4 }
+.check input { width: 18px; height: 18px; margin: 0; flex-shrink: 0 }
+#steering { background:var(--panel); border-radius:12px; padding: 3px 8px }
+#steering button { touch-action: none; user-select: none }
+#steering button:active { background: var(--orange); color: var(--ink) }
+#course { max-width: 39vw; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: block }
+#broadcast, #neighbors { position: fixed; display: flex; justify-content: center; gap: 5px; left: 50%; transform: translateX(-50%); top: 90px; z-index: 1 }
+#neighbors { top: 137px; pointer-events: none; max-width: 46vw; overflow: hidden }
+#neighbors video { width: 130px; border-radius: 12px }
+#broadcast button { white-space: nowrap; padding: 8px; font-size: 13px; background: var(--panel) }
+#talk { touch-action: none; user-select: none }
+#broadcast button[aria-pressed=true] { background: #8d222e; color: white }
+#media-status { color: #8fe1ff; margin: 8px 0 }
+@media (max-width: 840px) {
+  #broadcast { top: auto; bottom: 115px }
+  #neighbors { top: 45% }
+}
+#social .row { margin-top: 12px; flex-wrap: wrap }
+#social span, #social .row input { flex: 1; min-width: 90px; overflow-wrap: anywhere }
+#schedule button { margin: 12px 0 }
+#sensor-controls { margin: 0 }
+#control { height: 34px; font-size: 13px; background: var(--panel) }
+#atlas button, #atlas-message { margin-top: 10px }
+#atlas-message { display: block }
+#credit { position: fixed; bottom: 1px; left: 3px; max-width: 90vw; max-height: 28px; overflow: auto; padding: 2px 6px; background: var(--panel); font-size: 10px }
+#paint { height: 39px; padding: 3px }
+#start { position: sticky; bottom: 0; justify-content: center; box-shadow: 0 0 0 5px #0e1629 }
