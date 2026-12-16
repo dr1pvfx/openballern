@@ -62,31 +62,76 @@ async function join(page) {
   await page.locator("#group").waitFor({state:"hidden"});
 }
 
+function simulatedBluetooth() {
+  if (window.podPress) return;
+  const device = new EventTarget();
+  const channel = new EventTarget();
+  channel.startNotifications = async () => {
+    channel.value = new DataView(new Uint8Array([0x44,2,0,0,172,0,191,0,145]).buffer);
+    channel.dispatchEvent(new Event("characteristicvaluechanged"));
+  };
+  device.gatt = {
+    async connect() { return this; },
+    async getPrimaryService(id) {
+      if (id !== 0x1826) throw Error();
+      return this;
+    },
+    async getCharacteristic(id) {
+      if (id !== 0x2ad2) throw Error();
+      return channel;
+    },
+    disconnect() {}
+  };
+  const click=new EventTarget(), events=new EventTarget();
+  click.name="Zwift Click";
+  const subscribed=[];
+  window.podWrites=[];
+  window.podPress=(v=255)=>{
+    events.value=new DataView(Uint8Array.from([0x23,8,v,v===255?223:255,3]).buffer);
+    events.dispatchEvent(new Event("characteristicvaluechanged"));
+  };
+  click.gatt={
+    uuid:"00000001-19ca-4651-86e5-fa29dcdd09d1",
+    async connect(){return this;},
+    async getPrimaryServices(){
+      return window.trainerPod?[this,{uuid:"00001826-0000-1000-8000-00805f9b34fb"}]:[this];
+    },
+    async getCharacteristic(id) {
+      const n=Number(id[7]);
+      if (n===3) return {properties:{writeWithoutResponse:true},async writeValueWithoutResponse(bytes){
+        window.podWrites.push([subscribed.slice(),Array.from(bytes)]);
+      }};
+      const channel=n===2?events:new EventTarget();
+      channel.startNotifications=async()=>subscribed.push(n);
+      return channel;
+    },
+    disconnect(){}
+  };
+  Object.defineProperty(navigator,"bluetooth",{value:{requestDevice:async ({filters}) =>
+    filters.some(f=>f.services.includes(0xfc82)) ? click : device}});
+}
+
+async function pairClick(page) {
+  await page.locator("#bike-tools summary").filter({hasText:"Click controller"}).click();
+  await page.selectOption("#click-mode","left");
+  await page.evaluate(()=>{window.trainerPod=true;});
+  await page.click("#click-connect");
+  await page.locator("#click-status").filter({hasText:"Could not pair"}).waitFor();
+  assert.deepEqual(await page.evaluate(()=>window.podWrites),[]);
+  await page.evaluate(()=>{window.trainerPod=false;});
+  await page.click("#click-connect");
+  await page.locator("#click-connect").filter({hasText:"Disconnect Click"}).waitFor();
+  assert.deepEqual(await page.evaluate(()=>window.podWrites),[[[2,4],[82,105,100,101,79,110,2,3]]]);
+  await page.evaluate(()=>window.podPress());
+  await page.locator("#click-status").filter({hasText:"Click ready"}).waitFor();
+}
+
 async function bikeRide(page) {
   // Synthetic notification source. Deliberately exposes no write characteristic.
-  await page.addInitScript(() => {
-    const device = new EventTarget();
-    const channel = new EventTarget();
-    channel.startNotifications = async () => {
-      channel.value = new DataView(new Uint8Array([0x44,2,0,0,172,0,191,0,145]).buffer);
-      channel.dispatchEvent(new Event("characteristicvaluechanged"));
-    };
-    device.gatt = {
-      async connect() { return this; },
-      async getPrimaryService(id) {
-        if (id !== 0x1826) throw Error();
-        return this;
-      },
-      async getCharacteristic(id) {
-        if (id !== 0x2ad2) throw Error();
-        return channel;
-      },
-      disconnect() {}
-    };
-    Object.defineProperty(navigator,"bluetooth",{value:{requestDevice:async () => device}});
-  });
+  await page.addInitScript(simulatedBluetooth);
   await page.reload();
   await page.click("#menu");
+  await pairClick(page);
   await page.click("#bike");
   await page.getByText("191 W · 86 rpm").waitFor();
   await page.locator("#tuning > summary").click();
@@ -113,6 +158,7 @@ async function bikeRide(page) {
   await page.click("#play");
   assert.equal(await page.textContent("#watts"), "191");
   assert.match(await page.textContent("#signal"),/145 bpm/);
+  assert.equal(await page.textContent("#mean-pulse"),"145 bpm");
   await page.getByText(/Paused · Check power/).waitFor();
   assert.equal(await page.textContent("#play"), "Play");
   assert.equal(await page.isVisible("#power"),false);
@@ -293,7 +339,15 @@ async function check(browser) {
       await route.fulfill({body,headers:{"X-Atlas-SHA256":hash}});
     });
   }
+  if (media) {
+    await a.addInitScript(simulatedBluetooth);
+    await a.reload();
+  }
   await a.click("#menu");
+  if (media) {
+    await pairClick(a);
+    await a.check("#click-talk");
+  }
   await a.click("#atlas summary");
   await a.fill("#lat","-0.010986328");
   await a.fill("#lon","0.01");
@@ -343,9 +397,10 @@ async function check(browser) {
       await p.getByText(/Listening within/).waitFor();
       await p.click("#close-group");
     }
-    await a.keyboard.down("t");
+    await a.bringToFront();
+    await a.evaluate(()=>window.podPress(239));
     await b.locator("#neighbors audio").waitFor({state:"attached"});
-    await a.keyboard.up("t");
+    await a.evaluate(()=>window.podPress(191));
     await b.locator("#neighbors audio").waitFor({state:"detached"});
     await b.click("#video");
     await a.locator("#neighbors video").waitFor({state:"attached"});
@@ -353,7 +408,7 @@ async function check(browser) {
     await a.locator("#neighbors video").waitFor({state:"detached"});
     await b.click("#play");
     await a.click("#media-off");
-    console.log("Atlas proximity camera, push-to-talk and pause teardown passed.");
+    console.log("Atlas proximity camera, Click push-to-talk and pause teardown passed.");
   }
   await b.click("#online");
   await b.click("#leave");

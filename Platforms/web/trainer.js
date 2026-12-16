@@ -55,6 +55,52 @@ export function loadPacket(target,previous=easy,profile=standard) {
   return [17,0,0,grade&255,(grade>>8)&255,profile.rolling,profile.windDrag];
 }
 
+// Inspect fresh measurements only after the ramp has reached its target.
+// Match TrainerControl.ERGRecovery. Acknowledgements alone cannot tell
+// whether the trainer is still holding the requested wattage.
+export class ERGRecovery {
+  constructor(target) {
+    this.target=target;
+    this.last=-Infinity;
+    this.status="";
+  }
+  retry({watts,rpm},fields,now,appliedAt) {
+    const time=fields?.watts?.at,cadence=fields?.rpm?.at;
+    const fresh=t=>Number.isFinite(t) && t<=now && now-t<=2200;
+    if (!fresh(time) || !fresh(cadence) || rpm<45) {
+      this.high=this.settled=null;
+      return false;
+    }
+    if (time<=appliedAt || time<=this.last) return false;
+    if (time-this.last>2200) this.high=this.settled=null;
+    this.last=time;
+    const delta=watts-this.target;
+    if (this.resent!=null) {
+      if (Math.abs(delta)<=Math.max(10,Math.floor(this.target/10))) {
+        this.settled??=time;
+        if (time-this.settled>=3000) {
+          this.resent=this.settled=this.high=null;
+          this.status="";
+        }
+      } else {
+        this.settled=null;
+        if (time-this.resent>=5000) this.status="ERG off target";
+      }
+      return false;
+    }
+    if (delta<Math.max(25,Math.floor(this.target*.15))) {this.high=null;return false;}
+    if (this.high==null || Math.abs(rpm-this.rpm)>5) {
+      this.high=time;
+      this.rpm=rpm;
+      return false;
+    }
+    if (time-this.high<5000) return false;
+    this.resent=now;
+    this.status="ERG target resent";
+    return true;
+  }
+}
+
 export class Controller {
   constructor(point,status,drop) {
     this.point=point;
@@ -109,7 +155,7 @@ export class Controller {
     } catch { this.fail(); }
     finally { this.acquiring=false; if (this.releasing) this.release(); }
   }
-  async update(sample,ride,now=performance.now()) {
+  async update(sample,ride,now=performance.now(),fields) {
     if (this.closed || this.releasing) return;
     if (!sample || !Number.isFinite(sample.rpm) || !Number.isFinite(sample.watts) || !Number.isFinite(ride.grade)) {
       this.release();return;
@@ -118,9 +164,11 @@ export class Controller {
     const profile=ride.options?.shifting || standard;
     const target=sample.rpm<35 ? null : ride.target ?
       {watts:ride.target} : {grade:gradeTarget(ride.grade,ride.gear,profile)};
+    if (this.recovery?.target!==target?.watts) this.recovery=target?.watts ? new ERGRecovery(target.watts) : null;
     if (target && now-this.last<(target.watts ? 400 : profile.rampInterval*1000)) return;
     const packet=loadPacket(target,this.applied,profile);
-    if (packet.every((n,i)=>this.applied[i]===n)) return;
+    if (packet.every((n,i)=>this.applied[i]===n) &&
+        !(target?.watts && this.recovery.retry(sample,fields,now,this.appliedAt))) return;
     this.last=now;
     try { await this.command(packet); } catch { this.fail(); }
     if (this.releasing) this.release();

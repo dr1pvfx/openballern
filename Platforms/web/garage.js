@@ -1,3 +1,5 @@
+import { fitRider, riderDrag } from "./fitting.js";
+import { customize, designer } from "./studio.js";
 import { load, readBike, renderer } from "./scene.js";
 import { riderLevel, preference, remember } from "./library.js";
 
@@ -33,7 +35,11 @@ export function blend(a,b,t) {
 export async function buildModel(catalog,config) {
   const {model,design={}}=config;
   const suffix=String(model).padStart(2,"0")+".gz";
-  const fit=config.fit||0;
+  const requested=config.fit||0;
+  // Component offsets are relative to the neutral rig. Refit that mesh to
+  // the selected measurements after changing its topology.
+  const styled=!!design.reward || Object.keys(design.styles||{}).length>0;
+  const fit=styled || design.measurements ? 0 : requested;
   const read=index=>load((index?"fit-"+index+"-":"bike-")+suffix).then(readBike);
   const build=catalog.builds[model];
   const wheel=build.wheels.find(w=>w.name===design.wheels);
@@ -41,23 +47,14 @@ export async function buildModel(catalog,config) {
   const [base,second,parts]=await Promise.all([read(fit),design.mix ? read(design.second) : null,
     wheel||gear ? load("parts-"+suffix) : null]);
   if (second) blend(base,second,design.mix);
-  if (parts) {
-    const [start,count]=build.ranges[fit];
-    const raw=base.vertices;
-    const out=new Uint8Array(raw.length+20*((wheel?.count||0)+(gear?.count||0)));
-    let offset=0;
-    for (let i=0;i<raw.length;i+=60) {
-      const joint=raw[i+19];
-      if ((wheel && (joint===6 || joint===7)) || (gear && i>=20*start && i<20*(start+count))) continue;
-      out.set(raw.subarray(i,i+60),offset);
-      offset+=60;
-    }
-    for (const item of [wheel,gear]) if (item) {
-      const data=new Uint8Array(parts,item.offset,item.count*20);
-      out.set(data,offset);
-      offset+=data.length;
-    }
-    base.vertices=out.subarray(0,offset);
+  const components=[];
+  for (const item of [wheel,gear]) if (item) components.push({
+    data:new Uint8Array(parts,item.offset,item.count*20),range:item===gear ? build.ranges[fit] : null
+  });
+  base.loads=await customize(catalog,model,base,design,components);
+  if (design.measurements || fit!==requested) {
+    const [height,weight]=catalog.fits[requested];
+    fitRider(base,catalog.rigs[model],design.measurements||{height,weight});
   }
   if (design.colors || design.width) {
     const palette=catalog.colors.map(key=>design.colors?.[key]);
@@ -71,8 +68,23 @@ export async function buildModel(catalog,config) {
   return base;
 }
 
+// A mesh can be reused across multiple rides. Apply its load to each
+// fresh ride configuration, including when no GPU resources changed.
+export function applyLoads(catalog,config,loads=[]) {
+  const {design={},model}=config,build=catalog.builds[model];
+  if (!design.physics) return;
+  if (loads.length) {
+    const stock=build.stock;
+    for (const [key,property] of Object.entries({bikeKg:"mass",inertia:"inertia",efficiency:"efficiency",cda:"drag",crr:design.surface||"rolling"})) {
+      const value=loads.reduce((v,load)=>v+load[property]-stock[property],config[key]);
+      if (Number.isFinite(value)) config[key]=Math.max(0,value);
+    }
+  }
+  if (config.sensor && design.source!=="crank") config.efficiency=1;
+}
+
 export function printSheet(image,art) {
-  if (!image && !art?.name && !art?.number) return null;
+  if (!image && !art?.name && !art?.chest && !art?.number) return null;
   const canvas=document.createElement("canvas");
   canvas.width=2048;canvas.height=1024;
   const ctx=canvas.getContext("2d");
@@ -80,14 +92,23 @@ export function printSheet(image,art) {
   ctx.fillStyle=art?.ink||"#ffffff";
   for (const x of [512,1536]) {
     const front=x>1024;
-    if (image && (art?.side==="both" || (art?.side==="front")===front)) {
+    const text=!art?.textSide || art.textSide==="both" || (art.textSide==="front")===front;
+    const name=front ? art?.chest||art?.name : art?.name;
+    const logo=image && (art?.side==="both" || (art?.side==="front")===front);
+    if ((logo || (text && (name || art?.number))) && ["Light","Dark"].includes(art?.panel)) {
+      ctx.fillStyle=art.panel==="Light"?"#f5f5ee":"#131523";
+      ctx.fillRect(x-512,0,1024,1024);
+      ctx.fillStyle=art.ink;
+    }
+    if (logo) {
       const scale=1024*(art?.scale||1)/Math.max(image.width,image.height);
       const w=image.width*scale,h=image.height*scale;
       ctx.drawImage(image,x-w/2,512-h/2,w,h);
     }
-    if (art?.name) {
+    if (!text) continue;
+    if (name) {
       ctx.font="bold 130px sans-serif";
-      ctx.fillText(art.name,x,142,970);
+      ctx.fillText(name,x,142,970);
     }
     if (art?.number) {
       ctx.font="bold 240px sans-serif";
@@ -102,10 +123,10 @@ export function garage(catalog,image,selectBike) {
   const rewards=[];
   const model=get("model"),fit=get("rider-fit"),panel=get("garage");
   const fields=["model","rider-fit","paint","jersey","wheels","gear-pack","print-name","print-number",
-    "ink","print-side","print-scale","custom-body","height","fat","auto-load","weight"];
+    "ink","print-side","print-scale","chest-name","text-side","print-panel","position","surface","power-source","custom-body","height","fat","auto-load","weight"];
   const colorsUI=new Map();
   for (const key of colors) {
-    if (["pocketColor","logoColor","topTubeColor"].includes(key)) continue;
+
     const label=document.createElement("label"),active=document.createElement("input"),swatch=document.createElement("input");
     const title=key.replace(/Color$/,"").replace(/[A-Z]/g,c=>" "+c.toLowerCase());
     active.type="checkbox";
@@ -125,6 +146,7 @@ export function garage(catalog,image,selectBike) {
       get(key).add(option);
     }
   }
+  const studio=designer(catalog,fields,rewards,selectBike);
   function unlock() {
     const level=riderLevel();
     for (const {option,item} of rewards) {
@@ -146,26 +168,29 @@ export function garage(catalog,image,selectBike) {
   function config() {
     const {colors}=snapshot();
     const design={colors,wheels:get("wheels").value,gear:get("gear-pack").value};
-    let size=fit.selectedIndex;
+    const size=fit.selectedIndex;
     if (get("custom-body").checked) {
-      const height=bounded(+get("height").value,151,205),kg=bounded(+get("weight").value,25,250);
-      const bmi=kg/(height/100)**2;
-      const ranked=fits.map(([h,m],i)=>({i,score:Math.hypot((h-height)/12,(m/(h/100)**2-bmi)/6)})).sort((a,b)=>a.score-b.score);
-      size=ranked[0].i;
-      design.second=ranked[1].i;
-      design.mix=ranked[0].score/(ranked[0].score+ranked[1].score);
-      const fat=get("fat").value ? bounded(+get("fat").value,1,75) : 20;
-      const [h,m]=fits[size];
-      design.width=1+.09*Math.tanh((bmi-m/(h/100)**2)/9)+.06*Math.tanh((fat-20)/17);
+      design.measurements={height:bounded(+get("height").value,120,225),weight:bounded(+get("weight").value,25,250),
+        fat:get("fat").value ? bounded(+get("fat").value,1,75) : null};
     }
+    const {styles,reward}=studio.selection();
+    design.styles=styles;
+    design.reward=reward?.id;
+    design.novelty=!!reward?.load.novelty;
+    design.physics=get("auto-load").checked;
     const build=builds[model.selectedIndex],stock=build.stock;
     const wheels=build.wheels.find(w=>w.name===design.wheels)?.load||stock;
     const gear=build.equipment.find(g=>g.name===design.gear)?.load||stock;
     const bikeKg=wheels.mass+gear.mass-stock.mass;
-    get("build-info").textContent=bikeKg.toFixed(2)+" kg · "+wheels.rolling.toFixed(4)+" rolling resistance";
-    const load=get("auto-load").checked ? {bikeKg,cda:.28+wheels.drag,crr:wheels.rolling,
+    design.surface=get("surface").value;
+    design.source=get("power-source").value;
+    get("build-info").textContent=(reward?.load.mass??bikeKg).toFixed(2)+" kg · "+(reward?.load[design.surface]??wheels[design.surface]).toFixed(4)+" rolling resistance";
+    const body=design.measurements||{height:fits[size][0],weight:bounded(+get("weight").value,25,250)};
+    const area=riderDrag(body,styles,get("position").value,catalog.rigs[model.selectedIndex].flatBar);
+    const load=design.physics ? {bikeKg,cda:area+wheels.drag,crr:wheels[design.surface],
       inertia:wheels.inertia,efficiency:wheels.efficiency,tuned:true} : {};
-    const art={side:get("print-side").value,ink:get("ink").value,name:get("print-name").value.trim(),
+    const art={chest:get("chest-name").value.trim(),textSide:get("text-side").value,panel:get("print-panel").value,
+      side:get("print-side").value,ink:get("ink").value,name:get("print-name").value.trim(),
       number:get("print-number").value.trim(),scale:+get("print-scale").value/100};
     return {design,fit:size,model:model.selectedIndex,jersey:rgb(get("jersey").value),paint:rgb(get("paint").value),art,...load};
   }
@@ -207,7 +232,7 @@ export function garage(catalog,image,selectBike) {
   const undo=[],redo=[];
   function apply(state) {
     for (const id of fields) {
-      const el=get(id),value=state.fields[id];
+      const el=get(id),value=state.fields[id]??(el.options ? el.options[0].value : el.defaultValue);
       if (el.type==="checkbox") el.checked=!!value;
       else el.value=value;
       if (id==="model") selectBike();
@@ -250,6 +275,13 @@ export function garage(catalog,image,selectBike) {
     await remember("looks",looks);
   };
   config.companion=kit=>{
+    studio.import(kit);
+    get("print-name").value=(kit.jerseyName||"").slice(0,24);
+    get("chest-name").value=(kit.chestName||"").slice(0,24);
+    get("print-number").value=String(kit.jerseyNumber||"").slice(0,5);
+    get("text-side").value=({Back:"back",Chest:"front"})[kit.printPlacement]||"both";
+    get("print-panel").value=["Light","Dark"].includes(kit.printPanel)?kit.printPanel:"None";
+    get("ink").value=/^#[0-9a-f]{6}$/i.test(kit.printColor)?kit.printColor:kit.printPanel==="Light"?"#131523":"#ffffff";
     for (const [key,{active,swatch}] of colorsUI) {
       active.checked=/^#[0-9a-f]{6}$/i.test(kit[key]);
       if (active.checked) swatch.value=kit[key];

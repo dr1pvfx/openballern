@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { gunzipSync } from "node:zlib";
-import { Ride, gamepadInput, roadStep, targetFor } from "../Platforms/web/session.js";
+import { Ride, rideTrends, gamepadInput, roadStep, targetFor } from "../Platforms/web/session.js";
 import { Bike, indoorBike } from "../Platforms/web/bike.js";
 import { fit } from "../Platforms/web/activity.js";
 import { readScene, readBike } from "../Platforms/web/scene.js";
@@ -20,17 +20,56 @@ const { worlds, plans, bikes } = JSON.parse(asset("rides.json"));
 assert.equal(worlds.length, 8);
 assert.equal(plans.length, 9);
 assert.equal(bikes.length,14);
-const {fits}=JSON.parse(asset("rides.json"));
+import { solvePose, proportions, fitRider } from "../Platforms/web/fitting.js";
+import { assemble, decodePack } from "../Platforms/web/studio.js";
+const {fits,rigs,rewardBikes,unlocks,riderChoices,bikeChoices}=JSON.parse(asset("rides.json"));
+assert.equal(unlocks.length,100);
+assert.equal(rewardBikes.length,26);
+for (const bike of rewardBikes) assert.ok(unlocks[bike.level-1].includes(bike.name));
+const styleFile=path=>{
+  const b=gunzipSync(asset(path));
+  return decodePack(b.buffer.slice(b.byteOffset,b.byteOffset+b.byteLength));
+};
+const apparel=styleFile("rider.gz");
+for (const f of riderChoices) for (const value of f.options) assert.ok(apparel.index[f.key][value]);
+let worst=0;
+function compare(body,index,f) {
+  const shape=proportions({height:fits[f][0],weight:fits[f][1]});
+  for (let phase=0;phase<body.phases;phase++) {
+    const bones=solvePose(rigs[index],shape,phase*2*Math.PI/body.phases);
+    bones.forEach((matrix,j)=>matrix.forEach((v,k)=>{
+      const diff=Math.abs(v-body.poses[phase*512+j*16+k]);
+      worst=Math.max(worst,diff);
+    }));
+  }
+}
 assert.equal(fits.length,5);
 for(let f=1;f<fits.length;f++) for(let i=0;i<14;i++) {
   const b=gunzipSync(asset("fit-"+f+"-"+String(i).padStart(2,"0")+".gz"));
   const body=readBike(b.buffer.slice(b.byteOffset,b.byteOffset+b.byteLength));
+  compare(body,i,f);
   assert.equal(body.phases,96);
   assert.ok(body.poses.every(Number.isFinite));
 }
 for (const [i,bike] of bikes.entries()) {
   const b = gunzipSync(asset("bike-" + String(i).padStart(2,"0") + ".gz"));
   const model = readBike(b.buffer.slice(b.byteOffset,b.byteOffset+b.byteLength));
+  compare(model,i,0);
+  const pack=styleFile("style-"+String(i).padStart(2,"0")+".gz");
+  for (const f of bikeChoices) for (const value of f.options) {
+    const patch=pack.index[f.key]?.[value];
+    assert.ok(patch && patch.offset+20*patch.count<=pack.triangles.length,f.key+" · "+value);
+    for(let n=0;n<patch.remove.length;n+=2) assert.ok(patch.remove[n]+patch.remove[n+1]<=rigs[i].bikeVertices);
+  }
+  for(const reward of rewardBikes.filter(b=>b.model===i)) {
+    const mesh=assemble(model.vertices,rigs[i],[],[{pack,key:"catalogueBike",value:reward.id},
+      {pack:apparel,key:"hair",value:"Braid",rider:true}]);
+    assert.ok(mesh.length>0 && mesh.length%60===0);
+  }
+  for(const measurements of [{height:120,weight:38,fat:16},{height:225,weight:130,fat:39}]) {
+    const fitted=fitRider({...model,vertices:model.vertices.slice(),poses:model.poses.slice()},rigs[i],measurements);
+    assert.ok(fitted.poses.every(Number.isFinite));
+  }
   assert.equal(model.phases,96);
   assert.ok(model.poses.every(Number.isFinite),bike.name);
   let kit = false;
@@ -143,7 +182,7 @@ console.log("Eight world replays, interval boundaries, controls, timing, physics
 
 import { buildTrack, routeVariant, district, districtTile } from "../Platforms/web/routes.js";
 import { Assessment, wake } from "../Platforms/web/session.js";
-import { Controller, gradeTarget, loadPacket } from "../Platforms/web/trainer.js";
+import { ERGRecovery, Controller, gradeTarget, loadPacket } from "../Platforms/web/trainer.js";
 
 assert.equal(wake(1,0),0);
 assert.ok(wake(3,0)>wake(10,0));
@@ -514,3 +553,87 @@ assert.equal(grouped.draft,0);
 grouped.traffic([{gap:3,lane:0,speed:8,heading:0}]);
 assert.ok(grouped.draft>0);
 console.log("Steerable group pacing, braking and direction-aware drafting passed.");
+console.log("Worst native pose matrix difference",worst);
+assert.ok(worst<.0001);
+
+import {clickInput,decodeClick} from "../Platforms/web/click.js";
+const v1=(a,b)=>[0x37,8,a,16,b], v2=mask=>[0x23,8,128|(mask&127),128|((mask>>7)&127),mask>>14];
+assert.equal(decodeClick([0x37,16,1]).plus,true);
+assert.equal(decodeClick([0x37,8,0]).talk,false);
+assert.equal(decodeClick(v2(0xffdf),"right").minus,true);
+assert.equal(decodeClick(v2(0xffdf),"left").minus,false);
+assert.equal(decodeClick(v2(0xffef)).talk,true);
+assert.equal(decodeClick(v2(0)).talk,false);
+assert.equal(decodeClick(v1(1,1),"left"),undefined);
+for (const frame of [[0x37],[0x37,8,0,8,1],[0x37,8,0,18,0],[0x23,8,0,18,2,4],
+  [0x23,8,255,255,255,255,16],[0x23,8,128],v1(2,1)]) assert.equal(decodeClick(frame),undefined);
+const actions=[];
+let enabled=true,ptt=false;
+const keys=clickInput("auto",{shift:d=>actions.push(d),talk:t=>actions.push(t),active:()=>enabled,talkEnabled:()=>ptt});
+for (const packet of [v1(0,1),v1(0,1),v1(1,1),v1(1,0),v1(1,1)]) keys.receive(packet);
+assert.deepEqual(actions,[1,-1]);
+ptt=true;
+for (const packet of [v1(0,1),v1(0,0),[0x19,12],v1(1,1),v1(1,0),v1(1,1)]) keys.receive(packet);
+assert.deepEqual(actions,[1,-1,true,false,-1]);
+keys.receive(v2(0xfffe));
+assert.equal(keys.steer,-1);
+keys.receive(v2(0xffeb));
+assert.equal(keys.steer,1);
+keys.receive([0x23,8]);
+assert.equal(keys.steer,0);
+keys.receive(v2(0xffeb));
+enabled=false;
+keys.receive(v2(0xefff));
+enabled=true;
+keys.receive(v2(0xefff));
+assert.deepEqual(actions,[1,-1,true,false,-1,true,false]);
+keys.release();
+assert.ok(apparel.index.eyewear["None/Narrow/Thick"].count>0);
+assert.ok(apparel.index.aeroSocks.Equipped.load);
+console.log("Click v1, paired v2, steering, chord, stale keys and malformed notifications passed.");
+
+import {riderDrag} from "../Platforms/web/fitting.js";
+const reference={height:178,weight:75};
+const drag=(styles,position="auto")=>riderDrag(reference,styles,position,false);
+assert.equal(drag({}),.28);
+assert.ok(drag({physique:"Strong"})>drag({build:"lean"}));
+assert.ok(drag({bars:"TT extensions"})===drag({},"Aero"));
+assert.ok(drag({bars:"Flat"})>drag({},"Drops"));
+assert.ok(riderDrag({...reference,weight:100},{},"Hoods")>drag({}));
+
+const windbreak={design:{physics:true,styles:{windbreakDiameter:"45"}}};
+const coast=(air,build)=>roadStep(12,0,0,.1,84,.4,.32,.004,air,build)[0];
+assert.ok(coast(null,windbreak)<coast(null,{}));
+const tailwind={density:1.225,head:-20,cross:0};
+assert.equal(coast(tailwind,windbreak),coast(tailwind,{}));
+for(const {load} of rewardBikes) {
+  assert.ok(load.loose>=load.hardpack && load.hardpack>=load.rolling);
+  assert.equal(load.novelty,load.rolling===.060);
+}
+console.log("Riding position, drag, windbreak and road surfaces passed.");
+
+const recoveryTest=new ERGRecovery(200);
+function excess(t,watts=240,rpm=90,delay=0) {
+  return recoveryTest.retry({watts,rpm},{watts:{at:t},rpm:{at:t}},t+delay,-1);
+}
+for (let t=0;t<10000;t+=1000) assert.equal(excess(t,120),false);
+assert.equal(excess(10000,300,30),false);
+assert.equal(excess(11000,300,90,2500),false);
+for (let t=12000;t<17000;t+=1000) assert.equal(excess(t),false);
+assert.equal(excess(17000),true);
+assert.equal(excess(17000),false);
+for (let t=18000;t<=23000;t+=1000) assert.equal(excess(t),false);
+assert.equal(recoveryTest.status,"ERG off target");
+for (let t=24000;t<=27000;t+=1000) assert.equal(excess(t,200),false);
+assert.equal(recoveryTest.status,"");
+
+const historyPoints=Array.from({length:181},(_,i)=>[i+1,i===0?800:180,90,i%2?140:null]);
+assert.equal(rideTrends(historyPoints.slice(0,30),200).span,30);
+assert.equal(rideTrends(historyPoints.slice(0,60),200).span,60);
+const trend=rideTrends(historyPoints,200);
+assert.equal(trend.watts,180);
+assert.equal(trend.bpm,140);
+assert.equal(trend.bars.length,180);
+assert.equal(trend.bars[0].zone,3);
+assert.equal(trend.bars[1].pulse,null);
+console.log("Recent power, pulse gaps, zone boundaries and ERG retry limits passed.");

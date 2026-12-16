@@ -5,7 +5,7 @@ const get = id=>document.getElementById(id);
 const key = "openballern.rides.v1";
 const fields = ["time","started","distance","ascent","speed","turns","points","joules","peak","index","blockTime","bias",
   "best","gear","lapStart","laps","reports","lastSprint","skipped","id","saved","erg","setpoint","heading"];
-let goal, book, awards=[], data = {}, saving = Promise.resolve();
+let goal, book, awards=[], unlocks=[], data = {}, saving = Promise.resolve();
 const warning = () => { get("storage").textContent="Device storage unavailable. Export your ride before leaving."; };
 
 function write() {
@@ -55,8 +55,18 @@ function display() {
   const {distance=0,ascent=0,seconds=0,count=0}=data.career || {};
   get("career").textContent="Level "+level(distance)+" · "+count+" measured rides · "+(distance/1000).toFixed(1)+" km · "+Math.round(ascent)+" m up · "+clock(seconds);
   const c=data.career || {};
-  get("achievements").hidden=!count;
+  get("achievements").hidden=!count && !unlocks.length;
   get("career").textContent+=" · "+(c.xp||0)+" XP";
+  const current=level(distance);
+  const next=unlocks.findIndex((items,i)=>i>=current && items.length);
+  if (next>=0) get("career").textContent+=" · Next at level "+(next+1)+" · "+unlocks[next].join(", ");
+  get("level-rewards").replaceChildren(...unlocks.flatMap((items,i)=>{
+    if (!items.length) return [];
+    const row=document.createElement("div");
+    row.className=i<current ? "earned" : "locked";
+    row.textContent=(i<current?"✓ ":"")+"Level "+(i+1)+" · "+items.join(", ");
+    return [row];
+  }));
   get("records").textContent="Records · "+Math.round(c.peak||0)+" W · "+((c.longest||0)/1000).toFixed(2)+" km · "+
     Math.round(c.mostClimb||0)+" m up · "+clock(c.duration||0);
   const badges=awardsFor(awards,c);
@@ -89,6 +99,7 @@ function display() {
 }
 export async function library(catalog,canSwitch) {
   awards=catalog.awards || [];
+  unlocks=catalog.unlocks || [];
   try {
     if (desktop) {
       const res=await request("/library");
@@ -148,7 +159,14 @@ export function checkpoint(ride,complete=false) {
     saveBest(ride);
     if (data.resume?.state.id===ride.id) delete data.resume;
     const c=data.career??={distance:0,ascent:0,seconds:0,count:0};
+    const before=riderLevel();
+    const previous={longest:c.longest,mostClimb:c.mostClimb,duration:c.duration,peak:c.peak};
     ride.rewards=recordCareer(c,ride,awards);
+    if (ride.rewards) {
+      ride.rewards.unlocks=unlocks.slice(before,riderLevel()).flat();
+      ride.rewards.records=Object.entries({longest:"Distance",mostClimb:"Climbing",duration:"Time",peak:"Power"})
+        .filter(([key])=>previous[key]!=null && c[key]>previous[key]).map(([,name])=>name);
+    }
     data.history=[{date:ride.started,name:ride.world.name,time:ride.time,avg:ride.average},...(data.history||[])].slice(0,100);
   } else {
     if (ride.scene.terrain) return;

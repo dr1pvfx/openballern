@@ -52,7 +52,7 @@ var rideFiles = func() map[string]string {
 		"ride.js": "text/javascript", "scene.js": "text/javascript",
 		"mark.svg": "image/svg+xml", "physics.wasm": "application/wasm",
 		"session.js": "text/javascript", "setup.js": "text/javascript", "bike.js": "text/javascript",
-		"room.js": "text/javascript", "activity.js": "text/javascript", "account.js": "text/javascript", "library.js": "text/javascript", "routes.js": "text/javascript", "media.js": "text/javascript", "livekit.js": "text/javascript", "trainer.js": "text/javascript", "photos.js": "text/javascript", "garage.js": "text/javascript", "rides.json": "application/json",
+		"room.js": "text/javascript", "activity.js": "text/javascript", "account.js": "text/javascript", "library.js": "text/javascript", "routes.js": "text/javascript", "media.js": "text/javascript", "livekit.js": "text/javascript", "trainer.js": "text/javascript", "photos.js": "text/javascript", "garage.js": "text/javascript", "rider.gz": "application/gzip", "studio.js": "text/javascript", "click.js": "text/javascript", "fitting.js": "text/javascript", "rides.json": "application/json",
 	}
 	for _, name := range []string{"Nikolausfahrt.gpx", "Hausrunde.gpx", "Deichrundfahrt.gpx", "Sonntagsrunde50.gpx", "Sonntagsrunde100.gpx", "Hamburg.gpx"} {
 		files[name] = "application/gpx+xml"
@@ -60,6 +60,7 @@ var rideFiles = func() map[string]string {
 	for i := range 14 {
 		files[fmt.Sprintf("bike-%02d.gz", i)] = "application/gzip"
 		files[fmt.Sprintf("parts-%02d.gz", i)] = "application/gzip"
+		files[fmt.Sprintf("style-%02d.gz", i)] = "application/gzip"
 		for fit := 1; fit <= 4; fit++ {
 			files[fmt.Sprintf("fit-%d-%02d.gz", fit, i)] = "application/gzip"
 		}

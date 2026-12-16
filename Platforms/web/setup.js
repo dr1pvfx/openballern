@@ -476,6 +476,12 @@ export function setup(catalog, start, local) {
         get("bike-kg").value=profile.speedSettings?.bikeKg ?? 9;
         get("cda").value=profile.speedSettings?.cda ?? .32;
         get("crr").value=profile.speedSettings?.crr ?? .004;
+        const surface=profile.speedSettings?.surface;
+        get("surface").value=surface==="hardpack"||surface==="loose"?surface:"rolling";
+        get("power-source").value=profile.speedSettings?.meter==="Pedals / crank"?"crank":"hub";
+        const posture=profile.speedSettings?.position;
+        get("position").value=["Hoods","Aero","Drops","Upright"].includes(posture)?posture:"auto";
+        get("fat").value=profile.bodyFat??"";
         weeklyMinutes=profile.weeklyMinutes;
         get("weight").value = profile.weight;
         if (profile.height && profile.weight) {

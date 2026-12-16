@@ -251,3 +251,15 @@ canvas[data-sky="cloudy"] { background:linear-gradient(#657c93,#bbcad9 32%,#e0e6
 #trial-list { white-space: pre-line }
 #trial { font-size: 13px; max-width: 32ch; padding: 5px 0 }
 #trial-rate { max-width: 12em }
+
+#trends { grid-column:1/-1; border-top:1px solid #ffffff30; padding-top:11px; font-size:14px; font-variant-numeric:tabular-nums }
+#mean-power { color:var(--orange); font-size:17px }
+#mean-pulse { float:right; color:#ff91ad; padding-top:2px }
+#trend-chart { display:block; width:100%; height:52px; margin-top:5px; background:repeating-linear-gradient(90deg,#ffffff22 0 1px,transparent 1px 33.333%) }
+#pulse, #threshold { fill:none; stroke:#ff91ad; stroke-width:4; stroke-linecap:round }
+#threshold { stroke:#fff; stroke-width:2; stroke-dasharray:6 6 }
+@media (max-width:760px), (max-height:590px) { #trends { display:none } }
+@media (hover:hover) and (pointer:fine) {
+  body.idle .controls:not(:hover,:focus-within) { opacity:0; pointer-events:none }
+}
+@media (prefers-reduced-motion:no-preference) { .controls { transition:opacity .2s ease } }
