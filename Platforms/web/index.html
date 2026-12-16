@@ -32,8 +32,13 @@
       <svg id="profile" viewBox="0 0 300 48" preserveAspectRatio="none" aria-label="Elevation profile">
         <path/><line y1="0" y2="48"/><circle r="4"/>
       </svg>
+      <button id="course-map-toggle" type="button" aria-pressed="false" aria-controls="course-map">Route map</button>
+      <svg id="course-map" viewBox="0 0 200 130" aria-label="Course and fellow riders, north up" hidden>
+        <path id="course-line"/><path id="course-peers"/><circle id="course-self" r="4"/>
+      </svg>
       <progress aria-label="Distance ridden" value="0"></progress>
-      <svg id="streets-map" viewBox="-120 -90 240 180" aria-label="Nearby streets and recent trail, north up">
+      <svg id="streets-map" viewBox="-120 -90 240 180" tabindex="0" role="button" aria-label="Nearby streets and recent trail, north up. Change map scale">
+        <title>Change map scale</title>
         <path id="streets-lines"/><path id="trail"/><path id="map-peers"/><path id="direction" d="M0 -9L6 6 0 3 -6 6Z"/>
       </svg>
       <span id="split"></span>
@@ -115,14 +120,22 @@
     <div class="row"><h1 id="group-title">Ride together</h1><button id="close-group">Back</button></div>
     <div id="account"></div>
     <output id="standings"></output>
+    <details id="hidden-riders" hidden>
+      <summary>Hidden riders</summary>
+      <div class="note">Saved for this local profile. Hiding stops nearby media and filters riders from your view. Others can still see you.</div>
+      <div id="hidden-list"></div>
+    </details>
     <label id="share-design" class="check" hidden><input type="checkbox" id="share-colors"> Share my frame paint and component colors with nearby riders. Text, images and measurements stay private.</label>
     <button id="logout" hidden>Sign out</button>
     <form id="join" hidden>
       <label>Room code · blank for public<input id="code" maxlength="16" pattern="[A-Za-z0-9]{0,16}" autocomplete="off"></label>
       <label class="check"><input type="checkbox" id="band"> Stay together at group pace</label>
       <label class="check"><input type="checkbox" id="presence"> Show this ride to friends</label>
-      <label id="share-streets" class="check" hidden><input type="checkbox" id="location-share"> Share my virtual position with everyone using this room code, including while paused. A code is required. Showing this ride to friends also lets them join at my position.</label>
-      <div class="note" id="share-track" hidden>Joining shares a route fingerprint. Riders with the same GPX can identify this route. No GPS coordinates are sent.</div>
+      <label id="track-map-option" class="check" hidden><input type="checkbox" id="track-map"> <span id="track-map-label"></span></label>
+      <label id="public-streets" class="check" hidden><input type="checkbox" id="public-atlas"> Join the public Atlas map instead of a coded room</label>
+      <label id="share-streets" class="check" hidden><input type="checkbox" id="location-share"> <span id="position-consent"></span></label>
+      <div id="roam-note" class="note" hidden>Group pace assists nearby riders pedaling in the same direction. Steer and brake independently. Showing this ride to friends lets them join at your virtual position.</div>
+      <div class="note" id="share-track" hidden>Joining shares a route fingerprint. Riders with the same GPX can identify this route. Coordinates stay private unless you enable the map below.</div>
       <div class="note">Share your rider name, course position, speed, power and cadence with the room. Joining replaces any active ride on this account. Rides are unranked by default.</div>
       <label id="rank-option" class="check" hidden><input type="checkbox" id="ranked"> Enter the measured class with live bike power and cadence. Results count toward account totals and public standings, including in private rooms.</label>
       <button class="primary">Join ride</button>
@@ -160,6 +173,19 @@
         <button type="button" id="roam">Free roam</button>
       </div>
       <input id="track-file" type="file" accept=".gpx,application/gpx+xml" hidden>
+      <select id="premade" aria-label="Bundled GPX routes">
+        <option value="">Choose a built-in GPX route</option>
+        <option value="Hamburg">Hamburg</option>
+        <option value="Nikolausfahrt">RSVE · Nikolausfahrt</option>
+        <option value="Hausrunde">RSVE · Norden Hausrunde</option>
+        <option value="Deichrundfahrt">RSVE · Deichrundfahrt</option>
+        <option value="Sonntagsrunde50">RSVE · Sonntagsrunde 50 km</option>
+        <option value="Sonntagsrunde100">RSVE · Sonntagsrunde 100 km</option>
+      </select>
+      <div class="row" id="directions" hidden>
+        <label class="check"><input id="reverse-route" type="checkbox"> Reverse</label>
+        <label class="check" id="return-option"><input id="return-route" type="checkbox"> Out &amp; back</label>
+      </div>
       <select id="tracks" aria-label="Loaded routes" hidden></select>
       <details id="strava" hidden>
         <summary>Re-ride a Strava activity</summary>
@@ -187,6 +213,12 @@
       <details id="atlas" hidden>
         <summary>Atlas routes and real streets</summary>
         <div class="note">Choose a featured GPX or enter a virtual start for free roam. Loading streets shares nearby tile addresses with the game server as you ride. The game never requests your device location.</div>
+        <select id="city-start" aria-label="City start">
+          <option value="">Choose a city start</option>
+          <option value="53.557960,9.997469,111">Hamburg</option>
+          <option value="52.516999,13.386507,84">Berlin</option>
+          <option value="52.375174,4.895565,38">Amsterdam</option>
+        </select>
         <button type="button" id="classics">List featured routes</button>
         <select id="classic" aria-label="Featured route" hidden></select>
         <div class="pair">
@@ -281,7 +313,7 @@
           <label>Drag area · m²<input type="number" id="cda" min="0.12" max="1.2" step="any" value="0.32" required></label>
         </div>
         <label>Rolling resistance<input type="number" id="crr" min="0.001" max="0.08" step="any" value="0.004" required></label>
-        <div class="note">Ride behind a moving rider or car to draft. Free roam uses a separate offline street grid.</div>
+        <div class="note">Ride behind a moving rider or car to draft. Free roam has a separate street grid with optional multiplayer.</div>
       </details>
       <details id="device">
         <summary>My rides and recovery</summary>

@@ -221,14 +221,20 @@ summary { cursor: pointer }
 #credit { position: fixed; bottom: 1px; left: 3px; max-width: 90vw; max-height: 28px; overflow: auto; padding: 2px 6px; background: var(--panel); font-size: 10px }
 #paint { height: 39px; padding: 3px }
 #start { position: sticky; bottom: 0; justify-content: center; box-shadow: 0 0 0 5px #0e1629 }
-#streets-map { display:none; width:min(190px,32vw); background:#132a30; border-radius:9px; fill:none; max-height:22vh }
-body[data-world^="streets-"] #streets-map { display:block }
+#streets-map { cursor:zoom-in; display:none; width:min(190px,32vw); background:#132a30; border-radius:9px; fill:none; max-height:22vh }
+body:is([data-world="roam"],[data-world^="streets-"]) #streets-map { display:block }
+#course-map-toggle { padding:3px 7px; font-size:12px; min-height:24px; justify-content:center }
+#course-map { max-height:18vh; width:min(190px,32vw); align-self:center; background:#132a30; border-radius:9px }
+#course-line { stroke:#71e4f9; stroke-width:2; fill:none }
+#course-peers { stroke:#ffce5a; stroke-width:6; stroke-linecap:round }
+#course-self { stroke:white; fill:var(--orange) }
 #streets-lines { stroke:#7596a2; stroke-width:5; stroke-linecap:round }
 #trail { stroke:#71e4f9; stroke-width:3 }
 #direction { fill:var(--orange); stroke:white; stroke-width:2 }
 #conditions { max-width:210px; font-size:12px; color:#b6ebff }
 canvas[data-sky="night"] { background:linear-gradient(#121731,#485679 30%,#919eb1 50%); filter:brightness(.7) }
 canvas[data-sky="cloudy"] { background:linear-gradient(#657c93,#bbcad9 32%,#e0e6eb 48%) }
+#map-peers, #trail, #streets-lines { vector-effect:non-scaling-stroke }
 #map-peers { stroke:#ffce5a; stroke-width:9; stroke-linecap:round }
 #awards { max-height:15rem; overflow:auto }
 #awards div { display:flex; flex-wrap:wrap; gap:5px; justify-content:space-between; padding:9px 0; border-top:1px solid #ffffff25; font-size:14px }
