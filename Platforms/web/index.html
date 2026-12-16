@@ -140,7 +140,7 @@
     </div>
     <div class="welcome-body">
       <h1 id="welcome-title">Ready to ride?</h1>
-      <div id="welcome-info">Sign in to load your Companion profile, bike and workouts. You can join friends once you start riding.</div>
+      <div id="welcome-info">Sign in to load your Companion setup. Live rides appear on the public map, even while paused. Friends can join you.</div>
       <button id="welcome-login" class="primary">Sign in</button>
       <button id="offline">Continue offline</button>
       <output id="welcome-error" role="alert"></output>
@@ -154,7 +154,7 @@
       <label>Password<input type="password" name="password" autocomplete="current-password" required></label>
       <output role="alert"></output>
       <button class="primary">Sign in</button>
-      <div class="note">Use your openballern account. Desktop sign-in lasts until you sign out or close the launcher.</div>
+      <div class="note">Signed-in rides share your virtual position publicly. Friends can join you. Desktop sign-in ends when you sign out or close the launcher.</div>
       <a href="https://ballern.finn.wtf/signup" target="_blank" rel="noopener noreferrer">Create an account</a>
     </form>
   </dialog>
@@ -178,17 +178,13 @@
     <label id="share-design" class="check" hidden><input type="checkbox" id="share-colors"> Share my frame paint and component colors with nearby riders. Text, images and measurements stay private.</label>
     <button id="logout" hidden>Sign out</button>
     <form id="join" hidden>
-      <label>Room code · blank for public<input id="code" maxlength="16" pattern="[A-Za-z0-9]{0,16}" autocomplete="off"></label>
+      <label>Group code · optional<input id="code" maxlength="16" pattern="[A-Za-z0-9]{0,16}" autocomplete="off"></label>
       <label class="check"><input type="checkbox" id="band"> Stay together at group pace</label>
-      <label class="check"><input type="checkbox" id="presence"> Show this ride to friends</label>
-      <label id="track-map-option" class="check" hidden><input type="checkbox" id="track-map"> <span id="track-map-label"></span></label>
-      <label id="public-streets" class="check" hidden><input type="checkbox" id="public-atlas"> Join the public Atlas map instead of a coded room</label>
-      <label id="share-streets" class="check" hidden><input type="checkbox" id="location-share"> <span id="position-consent"></span></label>
-      <div id="roam-note" class="note" hidden>Group pace assists nearby riders pedaling in the same direction. Steer and brake independently. Showing this ride to friends lets them join at your virtual position.</div>
-      <div class="note" id="share-track" hidden>Joining shares a route fingerprint. Riders with the same GPX can identify this route. Coordinates stay private unless you enable the map below.</div>
-      <div class="note">Share your rider name, course position, speed, power and cadence with the room. Joining replaces any active ride on this account. Rides are unranked by default.</div>
-      <label id="rank-option" class="check" hidden><input type="checkbox" id="ranked"> Enter the measured class with live bike power and cadence. Results count toward account totals and public standings, including in private rooms.</label>
-      <button class="primary">Join ride</button>
+      <div class="note">Your virtual position is public, even when paused or using a group code. Friends can join you. Scheduled rides stay invite-only.</div>
+      <div class="note" id="share-track" hidden>Riders can identify a known route by its fingerprint. Joining doesn’t upload your GPX file.</div>
+      <div class="note">Nearby riders see your name, speed, power and cadence. Rides start unranked.</div>
+      <label id="rank-option" class="check" hidden><input type="checkbox" id="ranked"> Enter the measured class with live bike power and cadence. Results count toward account totals and public standings.</label>
+      <button class="primary">Update group</button>
     </form>
     <details id="social" hidden>
       <summary>Friends and scheduled rides</summary>
@@ -211,7 +207,7 @@
     </div>
     <div id="peers"></div>
     <div id="cheer" aria-live="polite"></div>
-    <button id="leave" hidden>Leave room</button>
+    <button id="leave" hidden>Return to public group</button>
   </dialog>
   <dialog id="setup" aria-labelledby="setup-title">
     <form id="settings">
@@ -239,6 +235,7 @@
         </div>
         <div id="no-bluetooth" class="note">Riding needs a browser with Web Bluetooth. To watch a recorded lap, choose One-lap replay under Ride mode.</div>
       </div>
+      <div id="invite-start" aria-live="polite"></div>
       <div id="sync" role="alert"></div>
       <div class="row"><small>Worlds</small><button type="button" hidden id="companion">Use companion setup</button></div>
       <div id="worlds"></div>
@@ -398,7 +395,7 @@
           <label>Drag area · m²<input type="number" id="cda" min="0.12" max="1.2" step="any" value="0.32" required></label>
         </div>
         <label>Rolling resistance<input type="number" id="crr" min="0.001" max="0.08" step="any" value="0.004" required></label>
-        <div class="note">Ride behind a moving rider or car to draft. Free roam has a separate street grid with optional multiplayer.</div>
+        <div class="note">Ride behind a moving rider or car to draft.</div>
       </details>
       <details id="device">
         <summary>My rides and recovery</summary>
@@ -409,7 +406,7 @@
         </div>
         <div class="note">Switching reloads the app. Each rider has separate records, workouts and looks. Online sign-in stays the same.</div>
         <label class="check"><input type="checkbox" id="remember"> Save measured history and recovery on this device</label>
-        <div class="note">Shared by everyone using this browser or desktop account. Includes power and heart rate during recovery. GPX coordinates stay in memory.</div>
+        <div class="note">Shared by everyone using this browser or desktop account. Includes power and heart rate during recovery. The recovery copy excludes GPX coordinates.</div>
         <div id="career" class="note"></div>
         <details id="achievements" hidden>
           <summary>Badges, missions and records</summary>
@@ -484,6 +481,7 @@
         <output id="shift-preview"></output>
         <button type="button" id="reset-shifting">Restore standard shifting</button>
       </details>
+      <div id="public-ride" class="note" hidden>Your virtual position is public and friends can join. Scheduled rides stay invite-only. Starting replaces any active ride on this account.</div>
       <div id="notice">Connect a bike or power meter to ride.</div>
       <button class="primary" id="start" disabled>Start ride</button>
     </form>

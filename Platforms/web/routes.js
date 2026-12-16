@@ -1,5 +1,5 @@
 // Match the native and Companion track selection and directional fingerprint.
-// XML metadata and coordinates are not sent to multiplayer.
+// The GPX file stays local. Signed-in rides share the current virtual position.
 export async function readTrack(text, name) {
   const invalid = () => { throw Error("Choose a continuous GPX track or route between 20 m and 500 km."); };
   if (text.length > 32*1024*1024 || /<!DOCTYPE/i.test(text)) invalid();

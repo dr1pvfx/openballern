@@ -1,6 +1,6 @@
 import { garage } from "./garage.js";
 import { shiftFields, shiftProfile, gradeTarget } from "./trainer.js";
-import { connected, account, request, post } from "./account.js";
+import { connected, account, signedIn, request, post } from "./account.js";
 import { readTrack, routeVariant, district, streetScene, saveArea, openArea } from "./routes.js";
 import { recovery, storePlan, preference, remember } from "./library.js";
 import { clock, targetFor, heartTarget, winterDate, winterWeek, winterWeeks } from "./session.js";
@@ -23,10 +23,15 @@ export function setup(catalog, start, local, updatePower) {
   let selected = 0, weeklyMinutes;
   let imported = [];
   let generation = 0;
-  let extra = null, owner;
+  let extra = null, owner, invitation;
   const tracks = get("tracks"), info = get("route-info");
   const routes = new Map();
+  function clearInvite() {
+    invitation=null;
+    get("invite-start").textContent="";
+  }
   function use(scene) {
+    clearInvite();
     if (scene?.world.id!==extra?.world.id || scene?.cells!==extra?.cells) get("weather").checked=false;
     get("weather-choice").hidden=!scene?.coordinates;
     extra=scene;
@@ -86,6 +91,7 @@ export function setup(catalog, start, local, updatePower) {
     notice.textContent="";
   }
   dialog.addEventListener("close",clearActivities);
+  dialog.addEventListener("close",clearInvite);
   function working(busy) {
     browse.disabled=older.disabled=save.disabled=activity.disabled=busy;
   }
@@ -628,8 +634,13 @@ export function setup(catalog, start, local, updatePower) {
     const bikeKg=+get("bike-kg").value,cda=+get("cda").value,crr=+get("crr").value;
     const custom=mode.value==="custom" || mode.value.startsWith("local-") || mode.value.startsWith("saved-");
     const thresholdHR = threshold.disabled ? undefined : +threshold.value;
+    if (invitation && invitation.rider!==signedIn?.id) {
+      clearInvite();
+      info.textContent="The signed-in rider changed. Choose your friend again.";
+      return;
+    }
     start(selected, {extra,custom,thresholdHR,weeklyMinutes,print,observe:get("observe-shifts").checked,shifting:profile(),weather:!!extra?.coordinates && get('weather').checked,ghost:get("ghost").checked,traffic:get("traffic").checked,bikeKg,cda,crr,tuned:bikeKg!==9||cda!==.32||crr!==.004, ...build(), plan: chosen(), replay: mode.value === "replay",
-      weight: +get("weight").value, ftp: +get("ftp").value });
+      weight: +get("weight").value, ftp: +get("ftp").value }, null, mode.value==="replay" ? null : invitation);
   };
   get("cancel").onclick = () => dialog.close();
   dialog.addEventListener("close", () => { generation++; get("sync").textContent = ""; });
@@ -649,26 +660,61 @@ export function setup(catalog, start, local, updatePower) {
       get("trainer-status").textContent="Matched "+trainers[match].name+" · Choose Load settings to apply.";
     }
   };
+  // Joining opens a draft. Only the normal Start action can replace a
+  // recording, and choosing a different course discards the destination.
   open.friend=async(reply,valid)=>{
     const token=++generation;
-    if (reply.gridX!=null) {
-      if (!valid()) return;
-      const scene=district();
-      scene.start={x:reply.gridX,z:reply.gridZ,angle:reply.roamBearing*Math.PI/180};
-      scene.invite=reply.room;
+    if (!valid()) return;
+    const scheduled=/^OZE[A-Z2-7]{13}$/.test(reply.room);
+    const index=worlds.findIndex(w=>w.id===reply.world);
+    let offset=0;
+    if (index>=0) {
+      select(index);
+      offset=reply.distance%worlds[index].length;
+    } else {
+      if (!/^gpx-[a-f0-9]{32}$/.test(reply.world)) throw Error("Unsupported ride.");
+      let scene;
+      if (reply.gridX!=null) {
+        if (![reply.gridX,reply.gridZ,reply.roamBearing].every(Number.isFinite) ||
+            Math.abs(reply.gridX)>1e7 || Math.abs(reply.gridZ)>1e7 || reply.roamBearing<0 || reply.roamBearing>360)
+          throw Error("Invalid grid invitation.");
+        scene=district();
+        scene.start={x:reply.gridX,z:reply.gridZ,angle:reply.roamBearing*Math.PI/180};
+      } else {
+        const roaming=reply.roamLatitude!=null;
+        if (!roaming) {
+          if (extra?.world.id===reply.world) scene=extra;
+          else for (const route of routes.values()) {
+            const variant=route.ids.indexOf(reply.world);
+            if (variant<0) continue;
+            scene=routeVariant(route,!!(variant&1),variant>=2);
+            break;
+          }
+        }
+        if (scene) {
+          if (reply.distance>=scene.length) throw Error("This rider has reached the finish.");
+          offset=reply.distance;
+        } else {
+          const lat=roaming ? reply.roamLatitude : reply.routeLatitude;
+          const lon=roaming ? reply.roamLongitude : reply.routeLongitude;
+          const bearing=roaming ? reply.roamBearing : reply.routeBearing;
+          if (![lat,lon,bearing].every(Number.isFinite) || Math.abs(lat)>85 || Math.abs(lon)>180 ||
+              bearing<0 || bearing>360 || scheduled)
+            throw Error("Load the matching GPX before joining this ride.");
+          const message=roaming ? "Load streets near your friend?" : "This GPX isn’t loaded. Start free roam near your friend instead?";
+          if (!confirm(message+" The server receives nearby map tile addresses.")) return false;
+          scene=await streetScene(lat,lon,publicFile,bearing);
+          if (!valid() || token!==generation) return false;
+          scene.roomWorld=reply.world;
+        }
+      }
       use(scene);
-      info.textContent="Friend’s grid position loaded. Start the ride, then use Ride together to join.";
-      open();
-      return;
     }
-    const scene=await streetScene(reply.roamLatitude,reply.roamLongitude,publicFile,reply.roamBearing);
-    if (!valid() || token!==generation) return;
-    scene.roomWorld=reply.world;
-    scene.invite=reply.room;
-    use(scene);
-    atlasMessage.textContent="Friend’s streets loaded. Start the ride, then use Ride together to share your position.";
-    get("atlas").open=true;
+    invitation={rider:reply.rider,room:reply.room,band:reply.band,offset};
+    const group=scheduled ? "Invite-only" : reply.room || "Public";
+    get("invite-start").textContent="Join "+(extra?.world.name || worlds[selected].name)+" · "+group+" · Start when ready";
     open();
+    return true;
   };
   return open;
 }

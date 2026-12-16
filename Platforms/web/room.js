@@ -1,8 +1,8 @@
-import { account as signIn, connected, post, protocols, request as api } from "./account.js";
+import { account as signIn, signedIn, connected, post, protocols, request as api } from "./account.js";
 import { preference, remember } from "./library.js";
 import { media } from "./media.js";
 const get = id => document.getElementById(id);
-// One explicit join per ride. Never auto-rejoin after an account switch,
+// Start once per signed-in ride. Never auto-rejoin after an account switch,
 // session revocation or a newer ride taking over on another device.
 // SharedDesign on Mac uses a base64-encoded string map. Only consume
 // known color keys. Never interpret incoming text, files or geometry.
@@ -22,7 +22,7 @@ function appearance(value,bike,colors) {
   } catch {return;}
 }
 
-export function room(read,loadFriend,colors) {
+export function room(read,loadFriend,colors,refreshMap) {
   const button = get("online");
   const dialog = get("group");
   const join = get("join");
@@ -47,7 +47,7 @@ export function room(read,loadFriend,colors) {
   }
   const voice = media();
   let designSupport=false,sentColors=false;
-  let pace=0, received=0, sharing=false, trackMap=false, presence=false, fixes=[],lastFix=0;
+  let pace=0, received=0, sharing=false, publicRide=false, roamJoin=false, fixes=[],lastFix=0;
   const social=get("social");
   let socket, user, timer, code, latest = [], count = 0, request = 0;
   button.hidden = !connected;
@@ -56,26 +56,6 @@ export function room(read,loadFriend,colors) {
   function labelFor(rider) {
     return rider.name+" · "+rider.watts+" W"+(Number.isFinite(rider.range)?" · "+Math.round(rider.range)+" m":"");
   }
-  function publicMode() {
-    const streets=!!read().ride.scene.cells,publicMap=streets && get("public-atlas").checked;
-    get("code").disabled=publicMap;
-    get("code").required=streets && !publicMap;
-    get("presence").disabled=publicMap;
-    get("presence").checked=get("location-share").checked=false;
-    get("position-consent").textContent=streets ?
-      "Share my virtual position and heading "+(publicMap?"on the public map":"with everyone using this code")+", including position while paused." :
-      "Share my virtual grid position and heading with this room. No geographic coordinates are sent.";
-  }
-  get("public-atlas").onchange=publicMode;
-  function mapConsent() {
-    get("track-map").checked=false;
-    const audience=get("code").value ? "with everyone using this code" : "on the public map";
-    get("track-map-label").textContent="Share my GPX position "+audience+", even while paused. Other routes can see it too.";
-  }
-  get("code").oninput=()=>{
-    get("location-share").checked=false;
-    mapConsent();
-  };
   function report() {
     button.textContent = count ? count + " in ride" : "Ride together";
     if (!socket) return;
@@ -124,7 +104,7 @@ export function room(read,loadFriend,colors) {
     socket?.close();
     socket = null;
     fixes=[];
-    sharing=presence=trackMap=false;
+    sharing=publicRide=roamJoin=false;
     if (read().ride) read().ride.scene.markers=[];
     count = pace = 0;
     latest = [];
@@ -150,27 +130,32 @@ export function room(read,loadFriend,colors) {
       }
       fix.design=sentColors ? btoa(JSON.stringify(data)) : "";
     }
-    if (trackMap) {
-      const index=7*Math.round(ride.position),route=ride.scene.route;
-      Object.assign(fix,ride.scene.coordinates(route[index],route[index+2]),{liveMap:true});
-    } else if (!ride.world.roam && !ride.world.track && !get("course-map").hasAttribute("hidden")) fix.liveMap=true;
+    fix.friends=true;
+    // Older servers reject unknown tick fields. Wait for this socket's
+    // advertised capability before adding public map and route join data.
+    if (publicRide) fix.publicRide=true;
+    const degrees=angle=>(angle*180/Math.PI%360+360)%360;
     if (sharing) {
       const [x,,z]=ride.scene.route;
-      fix.heading=(ride.heading*180/Math.PI%360+360)%360;
-      fix.friends=presence;
+      fix.heading=degrees(ride.heading);
       if (ride.scene.cells) {
         Object.assign(fix,ride.scene.coordinates(x,z),{liveMap:true});
-        if (presence) fix.roamBearing=fix.heading;
+        if (roamJoin) fix.roamBearing=fix.heading;
       } else Object.assign(fix,{gridX:x,gridZ:z});
+    } else {
+      fix.liveMap=true;
+      if (ride.world.track) {
+        const index=7*Math.round(ride.position),route=ride.scene.route;
+        Object.assign(fix,ride.scene.coordinates(route[index],route[index+2]));
+        if (publicRide) fix.routeBearing=degrees(Math.atan2(route[index+3],-route[index+5]));
+      }
     }
-    socket.send(JSON.stringify({ type: "tick", ...fix, ...voice.tick(idle), soloSpeed:Math.min(45,ride.soloSpeed??ride.speed), distance: ride.distance, speed: Math.min(45, ride.speed),
+    socket.send(JSON.stringify({ type: "tick", ...fix, ...voice.tick(idle), soloSpeed:Math.min(45,ride.soloSpeed??ride.speed), distance: ride.courseDistance, speed: Math.min(45, ride.speed),
       watts: Math.min(4000, Math.round(watts)), rpm: Math.round(rpm), ascent: ride.ascent,
       paused: idle, bike:ride.bike, color:ride.color }));
   }
-  button.onclick = async () => {
-    dialog.showModal();
-    if (socket) { report(); return; }
-    const token = ++request;
+  function prepare(session) {
+    user=session;
     blocked.clear();
     const hidden=preference("hiddenRiders");
     if (Array.isArray(hidden)) for (const row of hidden) {
@@ -178,37 +163,48 @@ export function room(read,loadFriend,colors) {
     }
     showHidden();
     social.open=false;
-    social.hidden=get("logout").hidden=join.hidden=true;
     get("friends").replaceChildren();get("events").replaceChildren();
     get("social-status").textContent="";
+    get("logout").hidden=false;
+    const {ride}=read();
+    account.textContent = user.name + " · " + ride.world.name;
+    get("share-track").hidden=!ride.world.track;
+    get("ranked").checked=get("band").checked=false;
+    get("rank-option").hidden=!ride.sensor;
+    get("code").value="";
+    get("schedule").hidden=!!ride.world.roam;
+    social.hidden=join.hidden=!!(ride.replay || ride.done);
+    if (join.hidden) account.textContent+=" · Start a live ride to join friends.";
+  }
+  function start(invite) {
+    const {ride}=read();
+    if (!signedIn || ride.replay || ride.done) {
+      if (!signedIn && !ride.replay) button.textContent="Join public ride";
+      return;
+    }
+    prepare(signedIn);
+    if (invite?.rider===user.id) {
+      get("code").value=invite.room;
+      get("band").checked=invite.band;
+    }
+    connect();
+  }
+  button.onclick = async () => {
+    dialog.showModal();
+    if (socket) {
+      social.open=false;
+      report();
+      return;
+    }
+    const token = ++request;
+    social.hidden=get("logout").hidden=join.hidden=true;
     account.textContent = "Checking sign-in…";
     try {
       const session = await signIn();
       if (token !== request) return;
       if (!session) { dialog.close(); return; }
-      get("logout").hidden = false;
-      user = session;
-      account.textContent = user.name + " · " + read().ride.world.name;
-      get("share-track").hidden=!read().ride.world.track;
-      const streets=!!read().ride.scene.cells,roaming=!!read().ride.world.roam;
-      get("share-design").hidden=false;
-      get("share-colors").checked=false;
-      get("ranked").checked=false;
-      get("rank-option").hidden=!read().ride.sensor;
-      get("share-streets").hidden=get("roam-note").hidden=!roaming;
-      get("public-streets").hidden=!streets;
-      get("public-atlas").checked=false;
-      get("location-share").required=roaming;
-      publicMode();
-      get("code").value=read().ride.scene.invite || "";
-      get("track-map-option").hidden=!read().ride.world.track;
-      mapConsent();
-      get("band").checked=false;
-      get("schedule").hidden=roaming;
-      get("presence").checked=false;
-      const unavailable=read().ride.replay || read().ride.done;
-      social.hidden = join.hidden = unavailable;
-      if (unavailable) account.textContent+=" · Start a world or GPX ride to join friends.";
+      prepare(session);
+      if (!join.hidden) connect();
     } catch {
       if (token === request) account.textContent = "Could not check sign-in. Try again later.";
     }
@@ -225,28 +221,29 @@ export function room(read,loadFriend,colors) {
   };
   join.onsubmit = event => {
     event.preventDefault();
-    if (socket || !user) return;
+    connect(true);
+  };
+  function connect(closeDialog=false) {
+    if (!user || signedIn?.id!==user.id) return;
     const { ride, input } = read();
+    if (ride.replay || ride.done) return;
     const ranked=get("ranked").checked && !get("rank-option").hidden;
-    if (ranked && (!ride.sensor || !input || ride.replay || ride.done)) {
+    if (ranked && (!ride.sensor || !input)) {
       account.textContent="Wait for fresh bike power and cadence before entering the measured class.";
       return;
     }
-    code = get("code").disabled ? "" : get("code").value.toUpperCase();
+    if (socket) leave();
+    code = get("code").value.toUpperCase();
     sharing=!!ride.world.roam;
-    trackMap=!!ride.world.track && get("track-map").checked;
-    if (sharing && (!get("location-share").checked || (ride.scene.cells && !code && !get("public-atlas").checked))) return;
-    presence=get("presence").checked;
     const url = new URL("/v1/ride", location.href);
     url.protocol = location.protocol === "https:" ? "wss:" : "ws:";
     url.search = new URLSearchParams({ world: ride.scene.roomWorld || ride.world.id, demo: ranked ? "0" : "1", room: code,
-      band:Number(get("band").checked),friends:Number(presence),
+      band:Number(get("band").checked),friends:1,
       ...(sharing ? {space:ride.scene.cells?"atlas":"grid"} : {}) });
-    social.hidden=true;
+    social.open=false;
     const connection = new WebSocket(url, protocols(user.id,ranked));
     socket = connection;
-    join.hidden = true;
-    get("leave").hidden = false;
+    get("leave").hidden = !code;
     report();
     connection.onopen = () => {
       if (socket !== connection) return;
@@ -254,7 +251,7 @@ export function room(read,loadFriend,colors) {
       ride.ranked=ranked;
       tick();
       timer = setInterval(tick, 250);
-      if (dialog.open) dialog.close();
+      if (closeDialog && dialog.open) dialog.close();
     };
     connection.onmessage = event => {
       if (socket !== connection) return;
@@ -266,7 +263,7 @@ export function room(read,loadFriend,colors) {
           return {id:p.id,x:ride.scene.route[i],z:ride.scene.route[i+2]};
         });
       }
-      if ((trackMap || sharing && ride.scene.cells) && data.type==="map" && Array.isArray(data.locations)) {
+      if ((ride.world.track || sharing && ride.scene.cells) && data.type==="map" && Array.isArray(data.locations)) {
         const before=fixes;
         lastFix=performance.now();
         fixes=data.locations.filter(p=>p.id!==user.id && Math.abs(p.latitude)<=85 && Math.abs(p.longitude)<=180)
@@ -277,7 +274,16 @@ export function room(read,loadFriend,colors) {
             return {id:p.id,x,z,heading};
           });
       }
+      if (sharing && !ride.scene.cells && data.type==="map" && Array.isArray(data.grid)) {
+        lastFix=performance.now();
+        fixes=data.grid.filter(p=>p.id!==user.id && Number.isFinite(p.x) && Number.isFinite(p.z) &&
+          Math.abs(p.x)<=1e7 && Math.abs(p.z)<=1e7).slice(0,512);
+      }
+      // Paused rides have no animation loop, but their maps are still live.
+      if (data.type==="map" && read().paused) refreshMap();
       if (data.type === "state") {
+        publicRide=data.publicRide===true;
+        roamJoin=data.roamJoin===true;
         designSupport=data.designs===true;
         get("share-design").hidden=!designSupport;
         get("standings").textContent=data.best>0 && (!blocked.size || data.leaderID && !blocked.has(data.leaderID)) ?
@@ -289,7 +295,7 @@ export function room(read,loadFriend,colors) {
           const turns = old ? old.turns + (now-old.at)*old.rpm/60000 : 0;
           const palette=rider.design===undefined && old?.bike===rider.bike ? old?.palette : appearance(rider.design,rider.bike,colors);
           const point=sharing && (ride.scene.cells ? ride.scene.project(rider.latitude,rider.longitude) : {x:rider.x,z:rider.z});
-          const d=Math.abs(ride.distance-rider.distance), length=ride.scene.length;
+          const d=Math.abs(ride.courseDistance-rider.distance), length=ride.scene.length;
           const range=sharing ? rider.range : ride.world.track ? d : Math.abs(d-length*Math.round(d/length));
           const lateral=sharing ? (point.x-ride.scene.route[0])*Math.cos(ride.heading)+
             (point.z-ride.scene.route[2])*Math.sin(ride.heading) : -1.2*Math.max(0,1-range/3);
@@ -312,40 +318,26 @@ export function room(read,loadFriend,colors) {
       account.textContent = "Room disconnected. Check your sign-in and reopen this panel to join again.";
       button.textContent = "Reconnect";
     };
-  };
+  }
   const notice=get("social-status");
   let operation=0;
   async function roster(path,body) {
-    const current=user, token=++operation;
-    const valid=()=>token===operation && dialog.open && social.open && user===current && !socket;
+    const current=user, connection=socket, token=++operation;
+    const valid=()=>token===operation && dialog.open && social.open && user===current && socket===connection;
     notice.textContent="Updating…";
     try {
       if (path) {
         const reply=await post(current,path,body);
         if (!valid()) return;
         if (path==="join") {
-          if (reply.gridX!=null) {
-            if (![reply.gridX,reply.gridZ,reply.roamBearing].every(Number.isFinite) || Math.abs(reply.gridX)>1e7 ||
-                Math.abs(reply.gridZ)>1e7 || !/^[A-Z0-9]{0,16}$/.test(reply.room)) throw Error("Invalid grid invitation.");
-            await loadFriend(reply,valid);
-            if (valid()) dialog.close();
+          if (typeof reply.room!=="string" || !/^[A-Z0-9]{0,16}$/.test(reply.room) ||
+              !Number.isFinite(reply.distance) || reply.distance<0 || reply.distance>1e7) throw Error("Invalid ride invitation.");
+          notice.textContent="Loading your friend’s ride…";
+          if (!await loadFriend({...reply,rider:current.id},valid)) {
+            if (valid()) notice.textContent="Choose a friend to join.";
             return;
           }
-          if (reply.roamLatitude!=null) {
-            if (!/^gpx-[a-f0-9]{32}$/.test(reply.world) || !/^[a-zA-Z0-9]{1,16}$/.test(reply.room) ||
-              !Number.isFinite(reply.roamLatitude) || !Number.isFinite(reply.roamLongitude) || !Number.isFinite(reply.roamBearing)) throw Error("Invalid free roam invitation.");
-            if (!confirm("Load your friend’s streets? The server receives nearby map tile addresses. You can choose whether to share your position after starting.")) return;
-            notice.textContent="Loading streets…";
-            try {await loadFriend(reply,valid);} catch {throw Error("Streets unavailable near this rider.");}
-            if (valid()) dialog.close();
-            return;
-          }
-          if (reply.world!==read().ride.world.id) throw Error("Start the matching course before joining.");
-          get("code").value=reply.room;
-          mapConsent();
-          get("band").checked=reply.band;
-          social.open=false;
-          join.requestSubmit();
+          if (valid()) dialog.close();
           return;
         }
       }
@@ -375,13 +367,13 @@ export function room(read,loadFriend,colors) {
       get("friends").replaceChildren(...friends.map(f=>{
         const el=row("@"+f.username+" · "+(f.live ? f.liveWorld : f.status));
         if (f.status==="incoming") action(el,"Accept","friends",{username:f.username,action:"accept"});
-        if (f.live && (f.liveRoam || read().ride.world.id===f.liveWorld)) action(el,"Join","join",{username:f.username});
+        if (f.live && f.status==="friend") action(el,"Join","join",f.liveEvent ? {id:f.liveEvent} : {username:f.username});
         action(el,"Remove","friends",{username:f.username,action:f.status==="incoming"?"decline":"remove"});
         return el;
       }));
       get("events").replaceChildren(...rides.map(r=>{
         const el=row([r.title,new Date(r.startsAt*1000).toLocaleString(),r.routeName||r.world,r.rsvp].join(" · "));
-        if (r.world===read().ride.world.id && r.startsAt*1000<=Date.now()+900000) action(el,"Join","join",{id:r.id});
+        if (r.startsAt*1000<=Date.now()+900000) action(el,"Join","join",{id:r.id});
         if (r.rsvp==="host") action(el,"Cancel ride","schedule",{action:"cancel",id:r.id});
         else {
           for (const rsvp of ["going","declined"]) if (r.rsvp!==rsvp)
@@ -402,12 +394,17 @@ export function room(read,loadFriend,colors) {
       invitees:get("guests").value.split(",").map(x=>x.trim()).filter(Boolean)});
     button.disabled=false;
   };
-  get("leave").onclick = () => { leave(); dialog.close(); };
+  get("leave").onclick = () => {
+    get("code").value="";
+    get("band").checked=false;
+    get("ranked").checked=false;
+    connect(true);
+  };
   get("close-group").onclick = () => dialog.close();
   dialog.onclose = () => request++;
   window.addEventListener("pagehide", leave);
   return {
-    leave,
+    leave, start,
     mute: voice.leave,
     talkEnabled:voice.talkEnabled, controllerTalk:voice.controllerTalk,
     pace:now=>now-received<1500 ? pace : 0,
@@ -447,8 +444,8 @@ export function room(read,loadFriend,colors) {
         }
         // Keep legacy map-only riders visible without assigning voice or draft.
         for (const fix of markers.values()) {
-          if (fix.id && Math.hypot(fix.x-scene.route[0],fix.z-scene.route[2])<120)
-            result.push({gap:0,position:[fix.x,scene.elevation(fix.x,fix.z),fix.z],heading:fix.heading,distance:0,turns:0});
+          if (fix.id && scene.cells && Math.hypot(fix.x-scene.route[0],fix.z-scene.route[2])<120)
+            result.push({gap:0,position:[fix.x,scene.elevation(fix.x,fix.z),fix.z],heading:fix.heading??0,distance:0,turns:0});
         }
         scene.markers=Array.from(markers.values());
         return result;
@@ -465,7 +462,7 @@ export function room(read,loadFriend,colors) {
           const i=7*Math.round(ride.world.track ? Math.min(length,distance) : distance%length);
           markers.set(rider.id,{x:ride.scene.route[i],z:ride.scene.route[i+2]});
         }
-        const d = distance - ride.distance;
+        const d = distance - ride.courseDistance;
         const gap = ride.world.track ? d : d - Math.round(d/length)*length;
         if (gap > -10 && gap < 120) result.push({gap, distance,speed:rider.speed,bike:rider.bike,palette:rider.palette, lane: -1.2 * Math.max(0, 1-Math.abs(gap)/3), color:rider.green ? 0x31c571 : rider.color, turns: rider.turns + seconds*rider.rpm/60});
       }

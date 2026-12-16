@@ -3,7 +3,7 @@ import { clock, recordCareer, awardsFor } from "./session.js";
 
 const get = id=>document.getElementById(id);
 const key = "openballern.rides.v1";
-const fields = ["time","started","distance","ascent","speed","turns","points","joules","peak","index","blockTime","bias",
+const fields = ["time","started","distance","routeOffset","ascent","speed","turns","points","joules","peak","index","blockTime","bias",
   "best","gear","lapStart","laps","reports","lastSprint","skipped","id","saved","erg","setpoint","heading","lastDrinkBreak"];
 let goal, book, awards=[], unlocks=[], data = {}, saving = Promise.resolve();
 const warning = () => { get("storage").textContent="Device storage unavailable. Export your ride before leaving."; };
@@ -195,11 +195,12 @@ function saveBest(ride) {
   const ghosts=data.ghosts??={};
   if (ghosts[ride.world.id]?.time<=time) return;
   const lap=ride.laps.indexOf(time), length=ride.scene.length;
-  const start=ride.laps.slice(0,lap).reduce((a,b)=>a+b,0);
-  let i=Math.floor(start);
+  // lapStart includes any partial first lap when joining a friend.
+  const start=ride.lapStart-ride.laps.slice(lap).reduce((a,b)=>a+b,0);
+  let i=Math.max(0,Math.floor(start));
   const marks=[[0,0]];
   for (let d=40;d<length;d+=40) {
-    const position=d+lap*length;
+    const position=d+lap*length+(ride.routeOffset ? length-ride.routeOffset : 0);
     while (i<ride.points.length && Number(ride.points[i][4])<position) i++;
     if (i>=ride.points.length) return;
     const before=Number(ride.points[i-1]?.[4]||0);
@@ -210,7 +211,7 @@ function saveBest(ride) {
   ghosts[ride.world.id]={marks,time};
 }
 export function ghostPose(ride) {
-  if (ride.replay || !ride.options.ghost || !data.enabled) return null;
+  if (ride.replay || (ride.routeOffset && !ride.lapStart) || !ride.options.ghost || !data.enabled) return null;
   const best=data.ghosts?.[ride.world.id];
   const elapsed=ride.time-ride.lapStart;
   if (!best || elapsed<0 || elapsed>=best.time) return null;

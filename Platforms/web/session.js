@@ -199,7 +199,10 @@ export function heartTarget(plan, threshold) {
 }
 
 export class Ride {
-  constructor(scene, physics, options = {}) {
+  constructor(scene, physics, options = {}, offset = 0) {
+    // A friend's position advances the road, never the rider's odometer,
+    // uploaded activity or climbing credit.
+    this.routeOffset = offset;
     const {plan=null, ftp=220, weight=75, replay=false, sensor=false} = options;
     this.options = options;
     this.draft = this.heading = this.steer = this.brake = 0;
@@ -247,8 +250,9 @@ export class Ride {
     const watts = targetFor(this.block, this.ftp, this.bias);
     return this.heartGoal && watts ? clamp(watts + this.pulse.offset, 30, 800) : watts;
   }
-  get done() { return this.ended || (!!this.world.track && this.distance >= this.scene.length) || (this.replay ? this.distance >= this.scene.length : !!this.plan && !this.block); }
-  get position() { return (this.replay || this.world.track) && this.distance >= this.scene.length ? this.scene.length : this.distance % this.scene.length; }
+  get courseDistance() { return this.distance + this.routeOffset; }
+  get done() { return this.ended || (!!this.world.track && this.courseDistance >= this.scene.length) || (this.replay ? this.distance >= this.scene.length : !!this.plan && !this.block); }
+  get position() { return (this.replay || this.world.track) && this.courseDistance >= this.scene.length ? this.scene.length : this.courseDistance % this.scene.length; }
   get grade() { return this.world.roam ? this.scene.route[6] : sample(this.scene.route, 7, this.position, 6); }
   get average() { return this.time ? Math.round(this.joules / this.time) : 0; }
   shift(direction) {
@@ -306,12 +310,12 @@ export class Ride {
       if (p.gap < -18) this.parked=null;
     } else if (meters>0) {
       const gap=this.parkedCount ? 95+70*Math.random() : 70;
-      if (!this.world.track || this.distance+gap+3<this.scene.length) {
+      if (!this.world.track || this.courseDistance+gap+3<this.scene.length) {
         this.parked={gap,scooter:++this.parkedCount%2===1};
       }
     }
     if (meters>0) this.nextCar-=dt;
-    if (!this.car && this.nextCar<=0 && (!this.world.track || this.distance+30<this.scene.length)) {
+    if (!this.car && this.nextCar<=0 && (!this.world.track || this.courseDistance+30<this.scene.length)) {
       this.car={age:0,gap:-12,lane:-2.8,lead:0};
       this.nextCar=120+Math.random()*120;
     }
@@ -358,7 +362,7 @@ export class Ride {
       }
     }
     for (const {gap,lane=0,car,ghost,parked} of others) {
-      if (ghost || parked || (this.world.track && this.distance+gap>this.scene.length)) continue;
+      if (ghost || parked || (this.world.track && this.courseDistance+gap>this.scene.length)) continue;
       this.draft = Math.max(this.draft, wake(gap,lane,car));
     }
     return others;
@@ -458,8 +462,8 @@ export class Ride {
         this.speed = Math.max(0,speed-brake*dt*(air?.wet?3.8:5.5));
         this.distance += this.world.roam ? this.roam(dt,brake ? .5*(initial+this.speed)*dt : meters) : meters;
       }
-      const gate=this.scene.turnAt;
-      if (gate && old<gate+5) {
+      const gate=this.scene.turnAt-this.routeOffset;
+      if (this.scene.turnAt && old<gate+5) {
         // Brake on approach to the hairpin, including when riding with group pace.
         const limit=Math.sqrt(9+6*Math.max(0,gate-old));
         this.speed=Math.min(this.speed,limit);
@@ -467,7 +471,7 @@ export class Ride {
       }
       this.advanceCar(dt,this.distance-old);
       if (!assisted || this.obstructed) this.soloSpeed=this.speed;
-      if (this.world.track) this.distance = Math.min(this.scene.length,this.distance);
+      if (this.world.track) this.distance = Math.min(this.scene.length-this.routeOffset,this.distance);
       this.turns += dt * rpm / 60;
       this.peak = Math.max(this.peak, watts);
       this.joules += watts * dt;
@@ -496,7 +500,7 @@ export class Ride {
   }
   crossings(old, dt) {
     const { length, sprintStart, sprintEnd } = this.world;
-    const base = Math.floor(old / length) * length;
+    const base = Math.floor((old+this.routeOffset) / length) * length - this.routeOffset;
     const crossed = gate => old < base + gate && this.distance >= base + gate;
     const at = gate => this.time + dt * (base + gate - old) / (this.distance - old);
     if (crossed(sprintStart)) this.sprint = at(sprintStart);
@@ -506,7 +510,7 @@ export class Ride {
       this.sprint = null;
     }
     if (crossed(length)) {
-      this.laps.push(at(length) - this.lapStart);
+      if (!this.routeOffset || this.lapStart>0) this.laps.push(at(length) - this.lapStart);
       this.lapStart = at(length);
     }
   }
