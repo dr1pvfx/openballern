@@ -118,6 +118,35 @@ final class FITExportTests: XCTestCase {
         }
     }
 
+    func testStravaDownloadKeepsMapPrivateAndPreservesEarlierCopies() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let downloads = directory.appendingPathComponent("Downloads")
+        try FileManager.default.createDirectory(at: downloads, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let files = ActivityFiles(directory: directory) { _ in nil }
+        let track = try syntheticRoute()
+        let ride = mapped(track)
+        let source = try files.write(ride, points: points, track: nil, kind: .virtual)
+        let mappedFile = try files.write(ride, points: points, track: track, kind: .realLife)
+
+        let first = try files.downloadFIT(ride, to: downloads)
+        XCTAssertEqual(first.deletingLastPathComponent().path, downloads.path)
+        XCTAssertEqual(first.pathExtension, "fit")
+        XCTAssertFalse(first.lastPathComponent.contains(track.name))
+        XCTAssertEqual(try Data(contentsOf: first), try Data(contentsOf: source))
+        let withMap = try files.downloadFIT(ride, to: downloads, kind: .realLife)
+        XCTAssertEqual(try Data(contentsOf: withMap), try Data(contentsOf: mappedFile))
+        try Data([42]).write(to: first)
+        let second = try files.downloadFIT(ride, to: downloads)
+        XCTAssertNotEqual(first, second)
+        XCTAssertEqual(try Data(contentsOf: first), Data([42]))
+        XCTAssertEqual(try Data(contentsOf: second), ActivityFIT.encode(summary: ride, points: points))
+
+        try Data([0]).write(to: source)
+        XCTAssertThrowsError(try files.downloadFIT(ride, to: downloads))
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: downloads.path).count, 3)
+    }
+
     func testMappedSectionAndSubsecondFinishRetainTelemetry() throws {
         let track = try syntheticRoute()
         let ride = mapped(track)

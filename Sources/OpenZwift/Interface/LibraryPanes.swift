@@ -233,6 +233,26 @@ private struct RecoveredRideRow: View {
     }
 }
 
+private struct StravaShortcut: View {
+    let game: Game
+    let ride: RideSummary
+    @ObservedObject var uploads: StravaAutoUpload
+
+    var body: some View {
+        switch uploads.updates[ride.id] {
+        case .sending, .processing, .uploaded:
+            EmptyView()
+        case nil, .failed, .unavailable:
+            HStack(spacing: 12) {
+                ManualStravaButton(ride: ride) { game.problem = $0 }
+                    .disabled(uploads.running.contains(ride.id))
+                Text("Choose the map-free FIT on Strava.")
+                    .font(.system(size: 13)).foregroundStyle(Paint.dim)
+            }
+        }
+    }
+}
+
 struct FinishView: View {
     @ObservedObject var game: Game
     let result: RideSummary
@@ -245,7 +265,8 @@ struct FinishView: View {
     }
 
     private var summary: some View {
-        VStack(spacing: game.ride.mode.isTest ? 13 : 22) {
+        let saved = game.library.history.contains { $0.id == result.id }
+        return VStack(spacing: game.ride.mode.isTest ? 13 : 22) {
             HStack {
                 Brand()
                 Spacer()
@@ -279,6 +300,9 @@ struct FinishView: View {
                     VStack(spacing: 4) {
                         ReleaseLabel(devices: game.devices)
                         StravaProgress(uploads: game.stravaUploads, ride: result)
+                        if saved {
+                            StravaShortcut(game: game, ride: result, uploads: game.stravaUploads)
+                        }
                     }
                 }
             }
@@ -288,7 +312,7 @@ struct FinishView: View {
                 Text("Demo ride · Your profile and history are unchanged.").foregroundStyle(Paint.dim)
             }
             HStack {
-                if game.library.history.contains(where: { $0.id == result.id }) {
+                if saved {
                     ShareRide(game: game, ride: result, uploads: game.stravaUploads)
                     GarminExport(game:game,ride:result)
                     Button("CSV") { exportCSV(result) }

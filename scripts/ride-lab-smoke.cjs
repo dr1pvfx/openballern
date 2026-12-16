@@ -247,6 +247,7 @@ async function smoke(browser, url) {
   await page.click("#finish");
   await page.locator("#summary").waitFor();
   assert.match(await page.textContent("#description"), /Skipped/);
+  assert.equal(await page.isVisible("#strava-fit"), false);
   const download = page.waitForEvent("download");
   await page.click("#csv");
   const csv = await download;

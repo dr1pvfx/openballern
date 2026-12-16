@@ -168,6 +168,16 @@ async function bikeRide(page) {
   await page.click("#fit");
   const file = await require("node:fs/promises").readFile(await (await download).path());
   assert.equal(file.subarray(8,12).toString(),".FIT");
+  const uploadURL = "https://www.strava.com/upload/select";
+  await page.context().route("https://www.strava.com/**", route => route.fulfill({ contentType: "text/html", body: "Test upload" }));
+  const [copy, tab] = await Promise.all([
+    page.waitForEvent("download"), page.context().waitForEvent("page", { timeout: 9000 }), page.click("#strava-fit")
+  ]);
+  assert.match(copy.suggestedFilename(), /\.fit$/);
+  assert.deepEqual(await require("node:fs/promises").readFile(await copy.path()), file);
+  await tab.waitForURL(uploadURL);
+  assert.equal(await tab.evaluate(() => window.opener === null && !document.referrer), true);
+  await tab.close();
   page.once("dialog", dialog => dialog.accept());
   await page.click("#save");
   await page.getByText("Saved to Companion.").waitFor();
