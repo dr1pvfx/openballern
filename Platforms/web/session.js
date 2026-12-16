@@ -52,6 +52,15 @@ export function roadStep(v, watts, grade, dt, mass, draft = 0, cda = .32, crr = 
   return [2*u-v, u*dt];
 }
 
+// Standard browser gamepad mapping. Ignore axes near centre and trigger noise.
+export function gamepadInput(pad) {
+  const button=i=>clamp(Number(pad?.buttons[i]?.value)||0,0,1);
+  const x=clamp(Number(pad?.axes[0])||0,-1,1);
+  const stick=Math.sign(x)*Math.max(0,(Math.abs(x)-.15)/.85);
+  const brake=Math.max(button(6),button(7));
+  return {steer:button(15)-button(14)||stick,brake:brake>.05 ? brake : 0};
+}
+
 export class Ride {
   constructor(scene, physics, options = {}) {
     const {plan=null, ftp=220, weight=75, replay=false, sensor=false} = options;
@@ -180,7 +189,13 @@ export class Ride {
   }
   traffic(others) {
     this.draft = 0;
-    if (this.world.roam) return others;
+    if (this.world.roam) {
+      for (const rider of others) {
+        if (rider.speed>.1 && Math.cos(rider.heading-this.heading)>.92)
+          this.draft=Math.max(this.draft,wake(rider.gap,rider.lane));
+      }
+      return others;
+    }
     if (this.replay) return [];
     if (this.options.traffic) {
       if (this.parked) {
@@ -218,14 +233,14 @@ export class Ride {
       }
       const v=Math.max(.1,meters/dt);
       const limit=Math.min(.4,1.3/v,(this.weather?.intensity?3.4:5.3)/(v*v));
-      const yaw=this.obstructed || (this.brake && v<.5) ? this.turn*dt*1.6 :
+      const yaw=this.obstructed || (this.brake>.4 && v<.5) ? this.turn*dt*1.6 :
         clamp(this.turn*limit+this.assist,-limit,limit)*meters;
       const mid=this.heading+yaw*.5,run=meters/Math.hypot(1,p[4]);
       this.heading+=yaw;
       x=this.px+Math.sin(mid)*run;
       z=this.pz-Math.cos(mid)*run;
     } else {
-      this.heading+=this.steer*Math.min(meters*.32,dt*1.6);
+      this.heading+=this.steer*(this.brake>.4 && this.speed<.5 ? dt*1.6 : Math.min(meters*.32,dt*1.6));
       x=p[0]+Math.sin(this.heading)*meters;
       z=p[2]-Math.cos(this.heading)*meters;
     }
@@ -268,9 +283,9 @@ export class Ride {
       const height = y();
       const [watts, rpm] = this.power(effort);
       if (this.testing) this.assessment.add(watts,dt,this.ramp);
-      const neutral=!this.world.track && this.position>=200 && this.position<=450;
-      const eligible=!this.world.roam && !this.plan?.test && !neutral && watts>0 && rpm>0;
-      const band=eligible && this.pace>0;
+      const neutral=!this.world.roam && !this.world.track && this.position>=200 && this.position<=450;
+      const eligible=!this.brake && !this.obstructed && !this.plan?.test && !neutral && watts>0 && rpm>0;
+      const band=this.banded=eligible && this.pace>0;
       if (!eligible || band) this.draft=0;
       if (neutral) this.speed=this.soloSpeed;
       const {bikeKg=9,cda=.32,crr=.004}=this.options;
@@ -284,18 +299,27 @@ export class Ride {
         this.speed = sample(this.scene.trace, 4, t, 1);
       } else if (band) {
         const v=this.speed+clamp(1.6*(Math.min(30,this.pace)-this.speed),-4,4)*dt;
-        this.distance+=(this.speed+v)*.5*dt;
+        const meters=(this.speed+v)*.5*dt;
         this.speed=v;
+        this.distance+=this.world.roam ? this.roam(dt,meters) : meters;
       } else if (this.physics && this.weight === 75 && !this.world.roam && !this.draft && !this.options.tuned && !air) {
         this.speed = this.physics.speed(this.speed, watts, this.grade, dt);
         this.distance += this.physics.meters();
       } else {
-        const [speed, meters] = roadStep(this.speed, watts, this.grade, dt, this.weight + bikeKg,this.draft,cda,crr,air,this.options);
-        this.speed = this.brake ? Math.max(0,this.speed-dt*(air?.wet?3.8:5.5)) : speed;
-        this.distance += this.world.roam ? this.roam(dt,this.brake ? this.speed*dt : meters) : meters;
+        const initial=this.speed, brake=this.world.roam ? Number(this.brake) : 0;
+        const [speed, meters] = roadStep(initial, watts*(1-brake), this.grade, dt, this.weight + bikeKg,this.draft,cda,crr,air,this.options);
+        this.speed = Math.max(0,speed-brake*dt*(air?.wet?3.8:5.5));
+        this.distance += this.world.roam ? this.roam(dt,brake ? .5*(initial+this.speed)*dt : meters) : meters;
+      }
+      const gate=this.scene.turnAt;
+      if (gate && old<gate+5) {
+        // Brake on approach to the hairpin, including when riding with group pace.
+        const limit=Math.sqrt(9+6*Math.max(0,gate-old));
+        this.speed=Math.min(this.speed,limit);
+        this.distance=Math.min(this.distance,old+limit*dt);
       }
       this.advanceCar(dt,this.distance-old);
-      if (!assisted) this.soloSpeed=this.speed;
+      if (!assisted || this.obstructed) this.soloSpeed=this.speed;
       if (this.world.track) this.distance = Math.min(this.scene.length,this.distance);
       this.turns += dt * rpm / 60;
       this.peak = Math.max(this.peak, watts);

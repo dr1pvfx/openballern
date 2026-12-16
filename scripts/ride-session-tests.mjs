@@ -2,10 +2,18 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { gunzipSync } from "node:zlib";
-import { Ride, roadStep, targetFor } from "../Platforms/web/session.js";
+import { Ride, gamepadInput, roadStep, targetFor } from "../Platforms/web/session.js";
 import { Bike, indoorBike } from "../Platforms/web/bike.js";
 import { fit } from "../Platforms/web/activity.js";
 import { readScene, readBike } from "../Platforms/web/scene.js";
+
+const padFixture={buttons:[],axes:[.1]};
+assert.deepEqual(gamepadInput(padFixture),{steer:0,brake:0});
+padFixture.buttons[6]={value:.65};
+padFixture.axes[0]=-1;
+assert.deepEqual(gamepadInput(padFixture),{steer:-1,brake:.65});
+padFixture.buttons[15]={value:1};
+assert.deepEqual(gamepadInput(padFixture),{steer:1,brake:.65});
 
 const asset = name => readFileSync("dist/ride-lab/web/" + name);
 const { worlds, plans, bikes } = JSON.parse(asset("rides.json"));
@@ -133,7 +141,7 @@ for (let i=0; i<file.length; i++) {
 assert.equal(crc,0);
 console.log("Eight world replays, interval boundaries, controls, timing, physics, telemetry, CSV and FIT passed.");
 
-import { buildTrack, district, districtTile } from "../Platforms/web/routes.js";
+import { buildTrack, routeVariant, district, districtTile } from "../Platforms/web/routes.js";
 import { Assessment, wake } from "../Platforms/web/session.js";
 import { Controller, gradeTarget, loadPacket } from "../Platforms/web/trainer.js";
 
@@ -158,6 +166,32 @@ assert.equal(interrupted.assessment.estimate(true),180);
 interrupted.interrupt();
 assert.equal(interrupted.assessment.estimate(true),null);
 const route=buildTrack([{lat:52,lon:9,ele:20,d:0},{lat:52.001,lon:9,ele:25,d:111}],111,"gpx-test","Climb");
+route.ids=["gpx-test","gpx-reverse","gpx-return","gpx-reverse-return"];
+const downhill=routeVariant(route,true,false);
+assert.equal(downhill.world.id,"gpx-reverse");
+assert.equal(downhill.world.ascent,0);
+assert.ok(downhill.route[6]<0 && downhill.route[5]>0);
+assert.equal(downhill.anchor,route.anchor);
+assert.ok(Math.abs(downhill.startGPS.lat-52.001)<.000001);
+const bothWays=routeVariant(route,false,true);
+assert.equal(bothWays.world.id,"gpx-return");
+assert.equal(bothWays.length,227);
+assert.equal(bothWays.world.ascent,5);
+assert.ok(Math.abs(bothWays.route[7*227]+2.96)<.001);
+assert.equal(bothWays.route[7*227+1],0);
+for (let d=110;d<117;d++) {
+  const change=k=>bothWays.route[7*d+k]-bothWays.route[7*d+7+k];
+  assert.ok(Math.hypot(change(0),change(2))<1.1);
+  assert.ok(Math.abs(Math.hypot(bothWays.route[7*d+3],bothWays.route[7*d+5])-1)<.001);
+}
+const turning=new Ride(bothWays,null);
+turning.distance=111;
+turning.speed=18;
+turning.advance(.5,250);
+assert.ok(turning.speed<=3 && turning.distance<=112.51);
+const closed=buildTrack([{lat:52,lon:9,ele:20,d:0},{lat:52.001,lon:9,ele:25,d:111},
+  {lat:52,lon:9,ele:20,d:222}],222,"loop","Closed");
+assert.equal(routeVariant(closed,false,true),closed);
 assert.ok(route.block(0).length%60===0 && route.block(1).length>0);
 const onTrack=new Ride(route,null);
 onTrack.advance(100,300);
@@ -465,3 +499,18 @@ assert.ok(apex.bend>.039 && apex.bend<.041);
 assert.ok(Math.abs(apex.forward[1]-.1/Math.hypot(1,.1))<1e-6);
 for (const d of [0,.5,39.9,40]) assert.ok(riderTurn(curve,d).forward.every(Number.isFinite));
 console.log("Centered cornering, retained grade and lap seam passed.");
+const grouped=new Ride(district(),null);
+grouped.pace=12;
+grouped.advance(1,180);
+assert.ok(grouped.banded && grouped.scene.route[2]<-8 && grouped.distance>8);
+grouped.brake=true;
+grouped.advance(3,180);
+assert.equal(grouped.speed,0);
+assert.ok(!grouped.banded);
+grouped.brake=false;
+grouped.pace=0;
+grouped.traffic([{gap:3,lane:0,speed:8,heading:Math.PI}]);
+assert.equal(grouped.draft,0);
+grouped.traffic([{gap:3,lane:0,speed:8,heading:0}]);
+assert.ok(grouped.draft>0);
+console.log("Steerable group pacing, braking and direction-aware drafting passed.");

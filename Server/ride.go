@@ -31,6 +31,9 @@ type message struct {
 	Latitude   *float64 `json:"latitude,omitempty"`
 	Longitude  *float64 `json:"longitude,omitempty"`
 
+	Heading     *float64 `json:"heading,omitempty"`
+	GridX       *float64 `json:"gridX,omitempty"`
+	GridZ       *float64 `json:"gridZ,omitempty"`
 	RoamBearing *float64 `json:"roamBearing,omitempty"`
 }
 

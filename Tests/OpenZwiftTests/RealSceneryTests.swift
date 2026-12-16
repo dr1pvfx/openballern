@@ -144,7 +144,7 @@ final class RealSceneryTests: XCTestCase {
         func vegetation(_ center: SceneryPoint, _ areas: [RealMapFeature]) -> [V3] {
             let land = RealSceneryTerrain(track:track,distance:0,at:center,tiles:[:],areas:areas)
             var mesh = WorldMesh()
-            RealSceneryDetails(rider:.zero,land:land).vegetation(areas,into:&mesh)
+            RealSceneryDetails(land:land).vegetation(areas,into:&mesh)
             return mesh.vertices.map { V3($0.x,$0.y,$0.z) }
         }
         let plants = vegetation(.zero,[garden])
@@ -165,7 +165,7 @@ final class RealSceneryTests: XCTestCase {
         XCTAssertEqual(land.material(SceneryPoint(15.4,20)),.open)
         XCTAssertEqual(land.material(SceneryPoint(16.7,20)),.water)
         var mesh = WorldMesh()
-        RealSceneryDetails(rider:.zero,land:land).edges([west,east],into:&mesh)
+        RealSceneryDetails(land:land).edges([west,east],into:&mesh)
         XCTAssertFalse(mesh.vertices.isEmpty)
         XCTAssertFalse(mesh.vertices.contains { abs($0.x-36)<1 && abs($0.z+26)<8 })
     }
@@ -176,7 +176,7 @@ final class RealSceneryTests: XCTestCase {
         let points = [SceneryPoint(0,-3),SceneryPoint(0,3)]
         let feature = RealMapFeature(layer:"transportation",kind:2,tags:["class":"path"],paths:[points])
         let path = try XCTUnwrap(RealSceneryMesh.Way(feature))
-        var street = RealSceneryDetails(rider:.zero,land:land)
+        var street = RealSceneryDetails(land:land)
         street.record(points[0],points[1],way:path,wayID:0,lamp:false)
         XCTAssertEqual(street.exposed(-east*2,east*2,ignoring:0),[0...1])
         XCTAssertEqual(street.exposed(-east*2,east*2,ignoring:1),[0...0.25,0.75...1])

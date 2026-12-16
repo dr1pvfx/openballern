@@ -79,6 +79,9 @@ func (p *peer) listed(now time.Time) bool {
 	if !p.joinable(now) || !p.friends {
 		return false
 	}
+	if p.space == "grid" {
+		return p.previous.GridX != nil && p.previous.GridZ != nil && p.previous.Heading != nil && p.previous.Friends != nil && *p.previous.Friends
+	}
 	return !p.roaming || (p.allowsRoamJoin() && p.sharing(now) && p.previous.RoamBearing != nil)
 }
 
@@ -138,7 +141,11 @@ func (h *hub) friendTarget(id string) (joinTarget, string, error) {
 		}
 		t = joinTarget{World: p.key.world, Room: p.key.code, Band: p.band, Distance: p.previous.Distance, Demo: p.demo}
 		schedule = p.schedule
-		if p.roaming {
+		if p.space == "grid" {
+			t.Distance = 0
+			x, z, heading := *p.previous.GridX, *p.previous.GridZ, *p.previous.Heading
+			t.GridX, t.GridZ, t.RoamBearing = &x, &z, &heading
+		} else if p.roaming {
 			t.Distance, t.Band = 0, false
 			lat, lon, bearing := *p.previous.Latitude, *p.previous.Longitude, *p.previous.RoamBearing
 			t.RoamLatitude, t.RoamLongitude, t.RoamBearing = &lat, &lon, &bearing

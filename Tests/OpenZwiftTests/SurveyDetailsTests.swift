@@ -97,7 +97,7 @@ final class SurveyDetailsTests: XCTestCase {
         let uv = RealTileID.position(fix,zoom:14)-P(Double(id.x),Double(id.y))
         let survey = try SurveyDetails.decode(data(trees:"[\(uv.x),\(uv.y),20,8]"),for:id)
         let land = RealSceneryTerrain(track:track,distance:0,at:.zero,tiles:[:],areas:[])
-        let details = RealSceneryDetails(rider:.zero,land:land)
+        let details = RealSceneryDetails(land:land)
         var trees = WorldMesh()
         details.vegetation([],surveys:[survey],into:&trees)
         XCTAssertEqual(try XCTUnwrap(trees.vertices.map(\.y).max()),land.point(p,20).y,accuracy:0.01)

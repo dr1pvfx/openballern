@@ -42,12 +42,25 @@ func TestWebRideSession(t *testing.T) {
 		{"https" + f.URL[4:], proto, q, rider.Token}, {f.URL, "", q, rider.Token},
 		{f.URL, proto, q, ""}, {f.URL, proto, q, native.Token},
 		{f.URL, proto, "world=gpx-abcd&demo=1", rider.Token},
+		{f.URL, measured, "world=gpx-abcd&demo=0", rider.Token},
+		{f.URL, measured, "world=" + gridWorld + "&space=atlas&demo=0", rider.Token},
+		{f.URL, proto, "world=" + gridWorld + "&space=grid&space=grid&demo=1", rider.Token},
 		{f.URL, proto, "world=azure", rider.Token}, {f.URL, proto, q + "&demo=0", rider.Token},
 	} {
 		if c, err := dial(tt[0], tt[1], tt[2], tt[3]); err == nil {
 			c.CloseNow()
 			t.Fatal("accepted invalid browser handshake")
 		}
+	}
+	for _, route := range []string{"gpx-0123456789abcdef0123456789abcdef", atlasWorld + "&space=atlas", gridWorld + "&space=grid"} {
+		c, err := dial(f.URL, measured, "world="+route+"&demo=0", rider.Token)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if c.Subprotocol() != measured {
+			t.Fatal("measured route subprotocol missing")
+		}
+		c.CloseNow()
 	}
 	other, err := f.dial(ctx, native.Token, "world=azure&room=TOGETHER")
 	if err != nil {
