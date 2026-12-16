@@ -28,10 +28,18 @@ private final class LoginFixture: URLProtocol {
             case "mismatch.invalid": json = #"{"id":"someone-else","name":"Sky","guest":false}"#
             default: XCTFail("Session sent to unexpected origin"); json = "{}"
             }
+        case "/v1/social", "/v1/clubs":
+            // The setup header checks for friend and club invitations after login.
+            XCTAssertEqual(host, "club.invalid")
+            XCTAssertEqual(request.httpMethod, "GET")
+            XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer session")
+            json = request.url!.path == "/v1/social"
+                ? #"{"username":"sky","friends":[],"rides":[]}"#
+                : #"{"clubs":[],"invitations":[]}"#
         case "/v1/logout":
             json = #"{"ok":true}"#
         default:
-            XCTFail("Unexpected request")
+            XCTFail("Unexpected request to \(request.url!.path)")
             json = "{}"
         }
         let response = HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil)!
