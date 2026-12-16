@@ -163,7 +163,7 @@ function results(ride) {
   }));
   update("splits", ride.laps.map((time,i) => "Lap " + (i+1) + " · " + clock(time)).join("\n"));
   const ftp=ride.sensor && ride.plan?.test && ride.assessment.estimate(ride.ramp);
-  update("source", !ride.sensor ? "Demo data · excluded from records and FTP" :
+  update("source", !ride.sensor ? "Excluded from records and FTP" :
     ftp ? "Measured FTP estimate · "+ftp+" W" : ride.plan?.test ? "A continuous measured effort is required for FTP." : ride.ranked ? "Measured class entered" : "Measured ride · unranked");
   get("use-ftp").hidden=!ftp;
   get("use-ftp").textContent="Use "+ftp+" W for new rides";
@@ -171,7 +171,7 @@ function results(ride) {
   get("csv").disabled = !ride.points.length;
   function download(ext, type, content) {
     const link = document.createElement("a");
-    link.download = "openballern-" + (ride.sensor ? "bike-" : "demo-") + ride.world.id + "." + ext;
+    link.download = "openballern-" + (ride.sensor ? "bike-" : ride.replay ? "replay-" : "demo-") + ride.world.id + "." + ext;
     link.href = URL.createObjectURL(new Blob([content], { type }));
     link.click();
     setTimeout(() => URL.revokeObjectURL(link.href), 30000);
@@ -237,17 +237,16 @@ async function start() {
     e.target.selectedIndex=0;
     trial.reset();
   };
-  const simulate = get("simulate");
   let pairingBusy = false;
+  const hasPowerSource = () => !!bike.device;
+  const canStart = replay => !pairingBusy && (replay ? !bike.device : hasPowerSource());
   function updatePower() {
     const replay = get("plan").value === "replay";
-    if (bike.device) simulate.checked = false;
-    get("demo-choice").hidden = !!bike.device || replay;
-    get("start").disabled = pairingBusy || !(bike.device || simulate.checked || replay);
-    update("start", replay ? "Start replay" : bike.device ? "Start ride" : simulate.checked ? "Start demo ride" : "Choose a power source");
-    update("notice", bike.device ? "Reads power, cadence and available heart rate. Set resistance on your bike. Measured tests can estimate FTP."
-      : replay ? "Watch a recorded lap." : simulate.checked ? "Simulated power. No trainer control or FTP updates."
-      : "Connect a bike or power meter, or choose a demo above.");
+    get("start").disabled = !canStart(replay);
+    update("start", replay ? "Start replay" : hasPowerSource() ? "Start ride" : "Choose a power source");
+    update("notice", replay ? (bike.device ? "Disconnect the bike before selecting a replay." : "Watch a recorded lap.")
+      : bike.device ? "Reads power, cadence and available heart rate. Set resistance on your bike. Measured tests can estimate FTP."
+      : "Connect a bike or power meter to ride.");
   }
   function showReading() {
     const sample = bike.sample();
@@ -387,13 +386,10 @@ async function start() {
 
   async function begin(index, config, record = null) {
     if (record && !bike.sample()) {update("notice","Reconnect a bike with fresh power and cadence to resume.");return;}
-    if (loading || pairingBusy || (!bike.device && !config.replay && !simulate.checked)) return;
-    if (bike.device && config.replay) {
-      update("notice", "Disconnect the bike before selecting a replay.");
-      return;
-    }
+    if (loading || !canStart(config.replay)) return;
+    if (config.replay && (config.extra || config.plan || record)) return;
     if (bike.device && !bike.sample()) {
-      update("notice", "Wait for fresh power and cadence or disconnect to start a demo.");
+      update("notice", "Wait for fresh power and cadence to start.");
       return;
     }
     if (!canDiscard()) return;
@@ -433,7 +429,7 @@ async function start() {
       update("credit",world.credit||"");
       document.querySelector("header").hidden = false;
       get("online").disabled = false;
-      update("mode", ride.sensor ? "Bike · read only" : ride.replay ? "Demo replay" : ride.plan ? "Training demo" : "Simulated ride");
+      update("mode", ride.sensor ? "Bike · read only" : ride.replay ? "One-lap replay" : "Simulated ride");
       update("length", scene.length);
       progress.max = scene.length;
     } catch (error) {
@@ -742,7 +738,7 @@ async function start() {
     }
     if (event.code === "KeyH") document.body.classList.toggle("quiet");
     if (event.code === "KeyW" || event.code === "KeyS") {
-      if (!ride.replay && !ride.target) {
+      if (!ride.sensor && !ride.replay && !ride.target) {
         effort.value = +effort.value + (event.code === "KeyW" ? 10 : -10);
         effort.oninput();
       }

@@ -4,7 +4,7 @@ The hosted ride and both desktop launchers share [one WebGL 2 client](web/ride.j
 
 ## Ride from this checkout
 
-Choose **Sign in** to load your Companion profile, bike and workouts, or **Continue offline** to open setup without checking your account. Joining multiplayer is a separate choice. In **Ride setup**, connect a bike or power meter. For a demo, explicitly select **Use simulated power**. Starting the app never starts a ride.
+Choose **Sign in** to load your Companion profile, bike and workouts, or **Continue offline** to open setup without checking your account. Joining multiplayer is a separate choice. In **Ride setup**, connect a bike or power meter with fresh power and cadence readings to start riding. Without hardware, choose **One-lap replay** on a built-in world to watch a recorded lap.
 
 The original [Alpha Stage 2 downloads](#alpha-stage-2) open on a simulated ride. For those builds, select the course name in the upper right or press **M** to open setup.
 
@@ -32,7 +32,7 @@ On a compatible server, connect Strava with activity access in Companion under *
 
 - Open **3D preview** to rotate the rider, adjust camera distance and watch the pedal stroke. The five preset sizes use exported poses. **Fit rider and saddle to my measurements** solves hip, knee, ankle, shoulder and elbow positions across 96 phases. The designer uses the same component meshes for previews and rides.
 - Choose a reward bike or a club frame, then open **Designer** to change the kit, face, hair, eyewear, frame details, wheels, drivetrain, contact points and accessories. Changing an individual bike part switches to a custom build. A replacement wheelset clears individual wheel choices. Use **Component colors** for paint overrides and **Print layout** for separate chest and back names, lettering, number, backing and PNG placement.
-- Enable **Use build physics** to apply the selected equipment, surface, posture and rider silhouette. Automatic posture follows the bars. Pick where the meter measures power to avoid counting drivetrain losses twice. Simulator watts are at the pedals. With build physics off the manual road settings apply. The model freezes at ride start.
+- Enable **Use build physics** to apply the selected equipment, surface, posture and rider silhouette. Automatic posture follows the bars. Pick where the meter measures power to avoid counting drivetrain losses twice. With build physics off the manual road settings apply. The model freezes at ride start.
 - Save up to 24 named looks per rider. Reselect PNG files after reloading. Under **My rides and recovery**, enable local saving for measured rides. **Badges, missions and records → Level rewards** lists unlocks through level 100 including 26 catalogue bikes. A saved ride shows new records and newly available items. Component colors are optional in rooms. Personal measurements and prints stay private.
 
 - Under **Atlas routes and real streets**, enter a virtual start and choose **Download area**. This requests up to nine neighboring tiles, including the center. Keep the resulting `.obarea` private because it contains your virtual coordinates. **Open area** verifies tile checksums and uses only the included streets, keeping source credits. Turn back at coverage boundaries. **Load streets** starts a new online route. Opening a local area still requires the app assets. Launchers include those assets. Weather and room sharing are separate choices.
@@ -56,12 +56,11 @@ With trainer control enabled, sustained high power at steady cadence can trigger
 | M or R | Pause and open setup |
 | Space | Play or pause when focus is on the ride |
 | C or H | Cycle through four cameras or hide the HUD. Tap the road to restore it. |
-| W or S | Change simulated effort by 10 W |
 | + or −, up or down | Shift one of 24 simulated gears, change a free ERG target by 5 W or scale a workout by 5 percentage points |
 | V | Show the route map or change the free roam zoom level |
 | ← or →, A or D | Steer in free roam |
 | X or B | Brake in free roam |
-| E | Toggle simulated free-ride ERG. The initial setting is 60% of FTP rounded to 5 W. |
+| E | Toggle free-ride ERG with trainer control enabled. The initial setting is 60% of FTP rounded to 5 W. |
 | N or F | Skip a workout interval or finish the ride |
 
 ### Multiplayer and Companion on Windows, Linux and WebGL
@@ -77,7 +76,7 @@ Open `/ride/` on the matching server or run the development launcher. Offline pl
 
 - **Use companion setup** reads your signed-in FTP, weight, preferred built-in world, matching bike, jersey color and saved workouts into the tab. Reload to clear imported settings.
 - **Ride together** joins the public world or a shared room code. It shows nearby riders and supports cheering and hiding riders. Joining replaces another active ride on the same account. Rides default to unranked. With fresh measured power and cadence on a course, GPX or free roam ride, explicitly choose [the measured class](../Multiplayer.md#live-rides) for each join. This requires a compatible server. **Share my frame paint and component colors** is optional. Uncheck it to withdraw the colors. Riders on Mac and iPad can join the same world and room.
-- **Save to Companion** asks before sending the summary, FIT and CSV for a measured ride to your signed-in history. Heart rate can be present in both files. Demo rides stay out of history. Export files before closing the page or switching rides.
+- **Save to Companion** asks before sending the summary, FIT and CSV for a measured ride to your signed-in history. Heart rate can be present in both files. Replays stay out of history. Export files before closing the page or switching rides.
 
 ### Local Windows multiplayer
 
@@ -128,7 +127,7 @@ After an export, `scripts/ride-lab.sh desktop` rebuilds the launchers using Go a
 - Against a disposable loopback server serving the packaged website with no mail provider, run `scripts/heavy -- node scripts/ride-room-smoke.cjs http://127.0.0.1:PORT` using its actual port. This creates two test accounts, exercises the room and uploads a synthetic sensor recording to a test library. Never point it at a live server. Set `RIDE_DESKTOP=1` for two independent launcher processes and a hosted browser in one room. Set `RIDE_MEDIA=1` with a disposable LiveKit server for synthetic microphone and camera coverage. The launcher's `-test-port` flag only accepts a loopback port and uses temporary storage. Use test accounts only.
 
 - `scripts/ride-lab.sh` runs the Go tests and exercises the local launcher's HTTP handler. Cross-compilation alone doesn't verify either target runtime.
-- With Playwright resolvable by Node and Chrome installed, run `scripts/heavy -- node scripts/ride-lab-smoke.cjs`. It starts the local launcher, checks actual geometry pixels, motion, controls, a narrow viewport and the WebGL-unavailable state. Set `RIDE_FULL_LAP=1` for a local render check of all 1,000 blocks, the eight lap seams and GPU buffer count. Use `RIDE_URL` to check a mounted ride instead of starting the launcher. Use `RIDE_BROWSER=webkit` or `RIDE_BROWSER=firefox` for additional installed Playwright engines. Set `RIDE_CAPTURE` or `RIDE_STUDIO_CAPTURE` to a PNG path for a screenshot and `RIDE_METRICS=1` for frame intervals and initial asset sizes.
+- With Playwright resolvable by Node and Chrome installed, run `scripts/heavy -- node scripts/ride-lab-smoke.cjs`. It starts the local launcher, checks that unpaired rides stay blocked while recorded playback works, then exercises geometry pixels, motion, controls, a narrow viewport and the WebGL-unavailable state. The smoke suites substitute a power source inside Playwright for simulated rides. They restore the original client for Bluetooth checks. Set `RIDE_FULL_LAP=1` for a local render check of all 1,000 blocks, the eight lap seams and GPU buffer count. Use `RIDE_URL` to check a mounted ride instead of starting the launcher. Use `RIDE_BROWSER=webkit` or `RIDE_BROWSER=firefox` for additional installed Playwright engines. Set `RIDE_CAPTURE` or `RIDE_STUDIO_CAPTURE` to a PNG path for a screenshot and `RIDE_METRICS=1` for frame intervals and initial asset sizes.
 - For an existing Windows OpenSSH build host with the default cmd.exe shell, SFTP and Ubuntu under WSL, first verify `ssh -o BatchMode=yes -o StrictHostKeyChecking=yes YOUR_ALIAS hostname`. Then run `scripts/ride-lab-box.sh YOUR_ALIAS`. It transfers only the two dev launchers into a unique directory, runs each with `-check` and cleans up. Keep SSH aliases, keys and LAN details outside the repository. No SDK, persistent runner or Windows Go installation is required.
 - The box check covers startup and embedded file serving. Verify real GPU drivers, default browser launch, audio and physical BLE separately in interactive Windows and Linux sessions. WSL is useful for a Linux executable check. It cannot certify a native Linux desktop.
 

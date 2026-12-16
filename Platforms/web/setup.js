@@ -430,7 +430,7 @@ export function setup(catalog, start, local, updatePower) {
     const label = get("preview");
     if (!plan) {
       label.textContent = library ? "No workout selected." : mode.value === "free" ? "Change gears or switch to a fixed target during your ride." :
-        "Watch the recorded demo for one lap. Power controls are off.";
+        "Watch a recorded lap. Power controls are off.";
       return;
     }
     const ftp = +get("ftp").value;

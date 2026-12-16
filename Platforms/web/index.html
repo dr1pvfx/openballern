@@ -77,7 +77,7 @@
         <div id="power">
           <button id="down" aria-label="Easier">−</button>
           <div>
-            <label id="level" for="effort">Simulated power</label>
+            <label id="level" for="effort">Power</label>
             <input id="effort" type="range" min="0" max="1200" step="10" value="200">
           </div>
           <button id="up" aria-label="Harder">+</button>
@@ -230,8 +230,7 @@
             <div class="note">Wake the controller and pair it directly. Shift with + and − (B on a single right pod). Hold both v1 buttons or v2 A to talk. Keep this window focused.</div>
           </details>
         </div>
-        <div id="no-bluetooth" class="note">Bluetooth pairing needs a compatible browser. You can still try a demo.</div>
-        <label class="check" id="demo-choice"><input type="checkbox" id="simulate" autocomplete="off"> Use simulated power for a demo</label>
+        <div id="no-bluetooth" class="note">Riding needs a browser with Web Bluetooth. To watch a recorded lap, choose One-lap replay under Ride mode.</div>
       </div>
       <div id="sync" role="alert"></div>
       <div class="row"><small>Worlds</small><button type="button" hidden id="companion">Use companion setup</button></div>
@@ -477,7 +476,7 @@
         <output id="shift-preview"></output>
         <button type="button" id="reset-shifting">Restore standard shifting</button>
       </details>
-      <div id="notice">Connect a bike or power meter, or choose a demo above.</div>
+      <div id="notice">Connect a bike or power meter to ride.</div>
       <button class="primary" id="start" disabled>Start ride</button>
     </form>
   </dialog>
