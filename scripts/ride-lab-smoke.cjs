@@ -21,7 +21,7 @@ async function smoke(browser, url) {
   page.on("pageerror", e => errors.push(e.message));
   page.on("console", m => { if (m.type() === "error") errors.push(m.text()); });
   page.on("request", r => {
-    if (!r.url().startsWith(url)) errors.push("Unexpected request to " + r.url());
+    if (!r.url().startsWith(url.split("#")[0])) errors.push("Unexpected request to " + r.url());
   });
   await page.goto(url);
   await page.waitForFunction(() => !document.querySelector("main").hidden ||
@@ -126,10 +126,10 @@ async function smoke(browser, url) {
   assert.equal(await page.locator("#worlds button").count(), 8);
   await page.click('[data-id="alpine"]');
   await page.fill("#ftp", "240");
-  await page.click("summary");
+  await page.locator("#settings summary").filter({hasText:"Garage"}).click();
   assert.equal(await page.locator("#model option").count(),14);
   await page.selectOption("#model","12");
-  await page.click("summary");
+  await page.locator("#settings summary").filter({hasText:"Garage"}).click();
   await page.selectOption("#plan", "0");
   if (process.env.RIDE_MENU_CAPTURE) await page.screenshot({path:process.env.RIDE_MENU_CAPTURE});
   await page.click("#start");
@@ -158,6 +158,9 @@ async function smoke(browser, url) {
   assert.equal(await page.locator("#blocks > div").count(), 4);
   await page.locator("#blocks select").first().selectOption("W");
   await page.locator("#blocks input").nth(1).fill("168");
+  await page.click("#save-plan");
+  await page.getByText("Saved on device.").waitFor();
+  assert.equal(await page.locator("#plan [value=local-0]").count(),1);
   await page.click("#start");
   await page.waitForFunction(() => document.getElementById("watts").textContent === "168");
   await page.click("#play");
@@ -170,6 +173,32 @@ async function smoke(browser, url) {
   assert.equal(await page.isVisible("#power"), false);
   await page.click("#play");
   console.log("Gears, ERG, worlds, workouts, summary, CSV and replay passed.");
+  await page.click("#menu");
+  await page.setInputFiles("#track-file",{name:"Hill.gpx",mimeType:"application/gpx+xml",
+    buffer:Buffer.from('<gpx><trk><trkseg><trkpt lat="52" lon="9"><ele>8</ele></trkpt><trkpt lat="52.01" lon="9"><ele>38</ele></trkpt></trkseg></trk></gpx>')});
+  await page.getByText(/Hill · 1.11 km/).waitFor();
+  await page.getByText("Road, traffic and drafting").click();
+  await page.check("#traffic");
+  await page.check("#sound");
+  assert.ok(await page.isChecked("#sound"));
+  await page.click("#start");
+  await page.waitForFunction(()=>document.getElementById("course").textContent==="Hill" &&
+    Number(document.getElementById("distance").textContent)>2);
+  assert.equal(await page.textContent("#grade"),"2.7");
+  if (process.env.RIDE_TRACK_CAPTURE) await page.screenshot({path:process.env.RIDE_TRACK_CAPTURE});
+  await page.click("#menu");
+  await page.click("#roam");
+  await page.click("#start");
+  await page.locator("#left").waitFor();
+  await page.keyboard.down("a");
+  await page.waitForFunction(()=>document.getElementById("split").textContent!=="Heading 0°");
+  await page.keyboard.up("a");
+  await page.keyboard.down("b");
+  await page.waitForFunction(()=>document.getElementById("speed").textContent==="0.0");
+  await page.keyboard.up("b");
+  await page.click("#play");
+  if (process.env.RIDE_ROAM_CAPTURE) await page.screenshot({path:process.env.RIDE_ROAM_CAPTURE});
+  console.log("Workout storage, GPX, traffic and free roam controls passed.");
   if (process.env.RIDE_FULL_LAP) {
     // Exercise every block and both sides of the lap seam with the real
     // renderer. A second canvas avoids touching the running ride's state.
@@ -231,7 +260,7 @@ async function main() {
     try { await smoke(browser, process.env.RIDE_URL); } finally { await browser.close(); }
     return;
   }
-  const launcher = spawn("./dist/ride-lab/ride-local", ["-no-open"], { stdio: ["ignore","pipe","inherit"] });
+  const launcher = spawn("./dist/ride-lab/ride-local", ["-no-open","-test-port","1"], { stdio: ["ignore","pipe","inherit"] });
   let browser;
   try {
     const lines = createInterface({input: launcher.stdout});
@@ -239,7 +268,7 @@ async function main() {
       once(lines, "line").then(([text]) => text),
       once(launcher, "exit").then(() => { throw Error("Launcher exited early"); })
     ]);
-    const url = line.match(/http:\/\/127\.0\.0\.1:\d+\//)[0];
+    const url = line.match(/http:\/\/127\.0\.0\.1:\d+\/#launch=[0-9a-f]+/)[0];
     browser = await launch();
     await smoke(browser, url);
   } finally {

@@ -9,6 +9,21 @@ assert.equal(target.hostname, "127.0.0.1");
 const url = target.origin + "/ride/";
 const code = randomBytes(5).toString("hex");
 const errors = [];
+const launchers = [];
+const media = process.env.RIDE_MEDIA === "1";
+const desktop = process.env.RIDE_DESKTOP === "1";
+
+async function launch() {
+  const cmd = require("node:child_process").spawn("./dist/ride-lab/ride-local",
+    ["-no-open", "-test-port", target.port], {stdio:["ignore","pipe","inherit"]});
+  launchers.push(cmd);
+  const once = require("node:events").once;
+  const [line] = await Promise.race([
+    once(require("node:readline").createInterface({input:cmd.stdout}), "line"),
+    once(cmd, "exit").then(() => { throw Error("Launcher exited early"); })
+  ]);
+  return line.match(/http:\/\/127\.0\.0\.1:\d+\/#launch=[0-9a-f]{64}/)[0];
+}
 
 async function post(page, path, data) {
   const res = await page.request.post(target.origin + "/v1/" + path,
@@ -22,9 +37,21 @@ async function rider(browser, name) {
   page.on("pageerror", error => errors.push(error.message));
   page.on("console", msg => { if (msg.type() === "error") errors.push(msg.text()); });
   const username = name + code;
-  await post(page, "register", {username, name, email:username+"@example.invalid", password:randomBytes(18).toString("hex")});
-  await page.goto(url);
+  const email = username+"@example.invalid";
+  const password = randomBytes(18).toString("hex");
+  await post(page, "register", {username, name, email, password});
+  await page.goto(desktop && name !== "Plum" ? await launch() : url);
   await page.locator("main section").waitFor();
+  if (desktop && name !== "Plum") {
+    assert.equal(new URL(page.url()).hash,"");
+    await page.click("#online");
+    await page.fill("[name=identity]",email);
+    await page.fill("[name=password]",password);
+    await page.click("#signin .primary");
+    await page.locator("#join button").waitFor();
+    await page.click("#close-group");
+    assert.equal((await page.context().cookies(page.url())).filter(c=>c.name.includes("launcher")).length,0);
+  }
   return page;
 }
 
@@ -62,8 +89,20 @@ async function bikeRide(page) {
   await page.click("#menu");
   await page.click("#bike");
   await page.getByText("191 W · 86 rpm").waitFor();
+  await page.locator("#device summary").click();
+  await page.check("#remember");
   await page.click("#start");
   await page.waitForFunction(() => document.getElementById("elapsed").textContent === "00:01");
+  await page.click("#play");
+  await page.click("#menu");
+  await page.locator("#recover").waitFor();
+  await page.reload();
+  await page.click("#menu");
+  await page.click("#bike");
+  await page.getByText("191 W · 86 rpm").waitFor();
+  await page.click("#recover");
+  await page.waitForFunction(()=>document.getElementById("mode").textContent.includes("Bike"));
+  await page.click("#play");
   assert.equal(await page.textContent("#watts"), "191");
   assert.match(await page.textContent("#signal"),/145 bpm/);
   await page.getByText(/Paused · Check power/).waitFor();
@@ -94,18 +133,67 @@ async function check(browser) {
   await post(a, "companion/profile", {name:"Apple", weight:64, ftp:275, height:167, weeklyMinutes:90, preferredWorld:"dunes"});
   await post(a, "companion/workouts", {id:randomUUID(), name:"Club ride",
     blocks:[{id:randomUUID(), name:"Tempo", seconds:90, percent:80, absolute:false}]});
+  const track='<gpx><trk><trkseg><trkpt lat="52" lon="9"><ele>8</ele></trkpt><trkpt lat="52.01" lon="9"><ele>38</ele></trkpt></trkseg></trk></gpx>';
+  await post(a,"companion/routes",{name:"Hill",gpx:track});
   await a.click("#menu");
   await a.click("#companion");
   await a.locator('button[data-id="dunes"][aria-pressed=true]').waitFor();
   assert.equal(await a.inputValue("#ftp"), "275");
+  const route=await a.locator("#tracks option").last().getAttribute("value");
+  await a.selectOption("#tracks",route);
+  await a.getByText(/Hill · 1.11 km/).waitFor();
+  assert.equal(await a.inputValue("#tracks"),"gpx-"+route.slice(7));
+  await a.selectOption("#plan","custom");
+  await a.fill("#plan-name","Saved from ride");
+  a.once("dialog", dialog=>dialog.accept());
+  await a.click("#push-plan");
+  await a.locator("#plan-status").getByText("Saved to Companion.").waitFor();
   await a.selectOption("#plan", "saved-0");
   await a.click('[data-id="azure"]');
   await a.click("#start");
   await a.waitForFunction(() => document.getElementById("watts").textContent === "220");
   await b.click("#play");
+  await a.click("#online");
+  await a.locator("#social summary").click();
+  await a.fill("#friend","Pear"+code);
+  await a.click("#invite button");
+  await a.getByText(/outgoing/).waitFor();
+  await a.click("#close-group");
+  await b.click("#online");
+  await b.locator("#social summary").click();
+  await b.click("#friends button:text('Accept')");
+  await b.locator("#friends").getByText(/ · friend/).waitFor();
+  await b.fill("#event-title","Crossplay");
+  const starts=new Date(Date.now()+300000);
+  starts.setMinutes(starts.getMinutes()-starts.getTimezoneOffset());
+  await b.fill("#event-date",starts.toISOString().slice(0,16));
+  await b.fill("#guests","Apple"+code);
+  await b.click("#schedule button");
+  await b.locator("#events").getByText(/Crossplay/).waitFor();
+  await b.click("#close-group");
+  console.log("Matching native GPX fingerprint, workout save, friends and scheduled ride passed.");
   await join(a);
   await join(b);
   await a.waitForFunction(() => document.getElementById("online").textContent === "2 in ride");
+  if (media) {
+    for (const p of [a,b]) {
+      await p.click("#online");
+      await p.click("#listen");
+      await p.getByText(/Listening within/).waitFor();
+      await p.click("#close-group");
+    }
+    await a.keyboard.down("t");
+    await b.locator("#neighbors audio").waitFor({state:"attached"});
+    await a.keyboard.up("t");
+    await b.locator("#neighbors audio").waitFor({state:"detached"});
+    await b.click("#video");
+    await a.locator("#neighbors video").waitFor({state:"attached"});
+    await b.click("#play");
+    await a.locator("#neighbors video").waitFor({state:"detached"});
+    await b.click("#play");
+    await a.click("#media-off");
+    console.log("Proximity audio, camera and pause teardown passed with synthetic devices.");
+  }
   await a.click("#online");
   await a.getByText(/Pear · \d+ W/).waitFor();
   await a.click("#peers button:text('Cheer')");
@@ -117,15 +205,27 @@ async function check(browser) {
   await a.waitForFunction(() => document.getElementById("online").textContent === "1 in ride");
   await join(b);
   await a.waitForFunction(() => document.getElementById("online").textContent === "2 in ride");
-  await post(b,"logout",{});
-  await b.waitForFunction(() => document.getElementById("online").textContent === "Reconnect");
+  if (desktop) {
+    const web = await rider(browser,"Plum");
+    await join(web);
+    await a.waitForFunction(() => document.getElementById("online").textContent === "3 in ride");
+    await b.click("#online");
+    await b.click("#logout");
+    await b.locator("main section").waitFor();
+    await b.click("#online");
+    await b.locator("#signin").waitFor();
+    await web.close();
+  } else {
+    await post(b,"logout",{});
+    await b.waitForFunction(() => document.getElementById("online").textContent === "Reconnect");
+  }
   await a.click("#leave");
   await bikeRide(a);
   assert.deepEqual(errors, []);
   console.log("Companion setup, shared room, cheers, hiding, rejoin and logout passed.");
 }
 async function main() {
-  const browser = await chromium.launch({channel:"chrome",args:["--enable-unsafe-swiftshader"]});
-  try { await check(browser); } finally { await browser.close(); }
+  const browser = await chromium.launch({channel:"chrome",args:["--enable-unsafe-swiftshader","--use-fake-device-for-media-stream","--use-fake-ui-for-media-stream","--autoplay-policy=no-user-gesture-required"]});
+  try { await check(browser); } finally { await browser.close(); for (const cmd of launchers) cmd.kill(); }
 }
 main().catch(error => { console.error(error); process.exitCode = 1; });

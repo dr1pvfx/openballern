@@ -78,11 +78,9 @@ export function fit(ride) {
 
 export async function saveRide(ride) {
   if (!ride.sensor || !ride.points.length) throw Error("No measured samples");
-  const headers = {"X-Companion":"web"};
-  const session = await fetch("/v1/session", {headers, mode:"same-origin", cache:"no-store"});
-  if (!session.ok) throw Error("Could not check the account.");
-  const user = await session.json();
-  if (!user.id || user.guest) throw Error("Sign in to Companion and try again.");
+  const {account,post} = await import("./account.js");
+  const user = await account();
+  if (!user) return false;
   if (!confirm("Save this ride to " + user.name + "’s Companion history? The FIT and CSV include power, cadence and any recorded heart rate.")) return false;
   const bytes = fit(ride);
   let binary = "";
@@ -94,8 +92,6 @@ export async function saveRide(ride) {
     mode:ride.plan ? (ride.plan.test ? ride.plan.name : "ERG workout") : "Free ride",
     courseName:ride.world.name, csv:ride.csv(), fit:btoa(binary)
   };
-  const res = await fetch("/v1/companion/rides", {method:"POST", mode:"same-origin", redirect:"error",
-    headers:{...headers,"X-Rider-ID":user.id,"Content-Type":"application/json"}, body:JSON.stringify(body)});
-  if (!res.ok) throw Error("Could not save this ride. Export your files before starting another ride.");
+  await post(user,"companion/rides",body);
   return true;
 }

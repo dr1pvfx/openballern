@@ -2,9 +2,9 @@
 
 **Alpha Stage 2 · 0.2.0 · Apple silicon Mac and WebGL 2 preview**
 
-[Ride in your browser](https://ballern.finn.wtf/ride/) · [Offline previews for Windows and Linux](Platforms/README.md) · [Build and install on your iPad](Platforms/iPad/README.md#install-on-your-own-ipad)
+[Ride in your browser](https://ballern.finn.wtf/ride/) · [Windows and Linux builds](Platforms/README.md) · [Build and install on your iPad](Platforms/iPad/README.md#install-on-your-own-ipad)
 
-Try the released 8 km Azure Coast loop with simulated power in a modern browser. The [development builds](Platforms/README.md#ride-from-this-checkout) add all eight worlds, 14 club bikes, workouts and read-only FTMS input to WebGL, Windows and Linux. The matching development server adds Companion and unranked group rides. For resistance control use the native Mac or iPad app.
+Try the released 8 km Azure Coast loop with simulated power in a modern browser. The [development builds](Platforms/README.md#ride-from-this-checkout) share eight worlds, GPX, free roam, 14 bikes, workouts and optional FTMS control across Windows, Linux and WebGL. Use **Ride together** to sign in, meet friends or join a scheduled ride. Companion imports saved routes and workouts and accepts measured activities. Nearby media and Atlas require a configured server. Physical trainer control still needs device testing.
 
 [Download the Mac app](https://github.com/dr1pvfx/openballern/releases/download/v0.2.0-alpha.1/openballern-macOS-arm64.zip) · [Website](https://ballern.finn.wtf) · [Ride Atlas](https://ballern.finn.wtf/atlas) · [Build from source](#build-and-verification)
 

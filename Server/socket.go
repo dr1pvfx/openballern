@@ -89,8 +89,8 @@ func (a *app) ride(w http.ResponseWriter, r *http.Request, s session) {
 	}
 	var options *websocket.AcceptOptions
 	if webClient(r) {
-		if q.Get("demo") != "1" || laps[world] == 0 || s.Guest {
-			fail(w, http.StatusForbidden, "Browser sessions require a signed-in demo ride on a built-in world.")
+		if q.Get("demo") != "1" || (laps[world] == 0 && len(world) != 36) || s.Guest {
+			fail(w, http.StatusForbidden, "Browser sessions require a signed-in demo ride on a built-in world or complete route fingerprint.")
 			return
 		}
 		options = &websocket.AcceptOptions{Subprotocols: []string{webRideProtocol + s.ID}}

@@ -1,3 +1,5 @@
+import { districtTile, vehicleMesh } from "./routes.js";
+
 // Binary contract with Platforms/Export.swift. Keep geometry on the GPU and
 // send just the road frame and one skeletal pose per draw.
 function header(bytes, magic) {
@@ -41,7 +43,7 @@ export function readBike(bytes) {
 const vertex = `#version 300 es
 layout(location=0) in vec3 position;
 layout(location=1) in vec4 tint;
-uniform vec3 jersey;
+uniform vec3 jersey, stock, enamel;
 layout(location=2) in vec4 normal;
 uniform mat4 bones[32];
 uniform mat3 road, camera, riderFrame;
@@ -58,6 +60,7 @@ void main() {
   color = tint.bgr;
   if (joint >= 4) {
     if (int(round(tint.a*255.)) == 1) color = jersey;
+    else if (!peer && distance(color,stock)<.001) color = enamel;
     if (joint == 6 || joint == 7) {
       mat2 roll = mat2(wheel.x, wheel.y, -wheel.y, wheel.x);
       p.yz = roll * p.yz;
@@ -71,7 +74,10 @@ void main() {
     }
     n = (peer ? riderFrame : road) * mat3(bone) * n;
   } else {
-    if (joint != 0) p.xz += origin.xz;
+    if (peer) {
+      p = riderFrame * p + riderPosition;
+      n = riderFrame * n;
+    } else if (joint != 0) p.xz += origin.xz;
     local = transpose(road) * (p + offset - origin);
   }
   lightingNormal = normalize(n);
@@ -160,12 +166,12 @@ export async function load(path) {
   return new Response(stream).arrayBuffer();
 }
 
-export function renderer(gl, scene, model, jersey = 0xff5322) {
+export function renderer(gl, scene, model, jersey = 0xff5322, stock, enamel) {
   const { vertices, route } = scene;
   const { radius, poses, phases } = model;
   const shader = program(gl);
   const locations = {};
-  for (const name of ["bones", "road", "origin", "camera", "lens", "eye", "wheel", "offset", "peer", "riderFrame", "riderPosition", "night", "jersey"]) {
+  for (const name of ["bones", "road", "origin", "camera", "lens", "eye", "wheel", "offset", "peer", "riderFrame", "riderPosition", "night", "jersey", "stock", "enamel"]) {
     locations[name] = gl.getUniformLocation(shader, name);
   }
   function mesh() {
@@ -183,25 +189,44 @@ export function renderer(gl, scene, model, jersey = 0xff5322) {
   // just the rider range for nearby peers without allocating GPU buffers.
   const horizon = vertices.length / 20;
   const count = horizon + model.vertices.length / 20;
+  const car = vehicleMesh();
   function paint(rgb) {
     gl.uniform3f(locations.jersey, (rgb >> 16 & 255)/255, (rgb >> 8 & 255)/255, (rgb & 255)/255);
   }
   paint(jersey);
+  function colorAt(name,rgb) {
+    if (rgb==null) gl.uniform3f(locations[name],-1,-1,-1);
+    else gl.uniform3f(locations[name],(rgb>>16&255)/255,(rgb>>8&255)/255,(rgb&255)/255);
+  }
+  colorAt("stock",stock);
+  colorAt("enamel",enamel??stock);
   gl.uniform1i(locations.night, scene.world.id === "midnight");
   const rider = mesh();
-  gl.bufferData(gl.ARRAY_BUFFER, count*20, gl.STATIC_DRAW);
+  gl.bufferData(gl.ARRAY_BUFFER, count*20+car.length, gl.STATIC_DRAW);
   gl.bufferSubData(gl.ARRAY_BUFFER, 0, vertices);
   gl.bufferSubData(gl.ARRAY_BUFFER, vertices.length, model.vertices);
+  gl.bufferSubData(gl.ARRAY_BUFFER,count*20,car);
   gl.enable(gl.DEPTH_TEST);
   if (gl.getError() !== gl.NO_ERROR) throw Error("WebGL scene upload failed");
 
   // A 100 m block behind the camera, the current block, two ahead and
   // one prefetch. Reuse the same five GPU buffers throughout the ride.
-  const blocks = scene.length / 100;
+  const blocks = Math.ceil(scene.length / 100);
   const delta = [0,1,2].map(i => route[7 * scene.length + i] - route[i]);
   const pool = Array.from({length: 5}, mesh);
   let first;
   function prepare(distance) {
+    if (scene.world.roam) {
+      if (scene.terrain && first!==undefined) return;
+      const x = Math.round(route[0]/80), z = Math.round(route[2]/80);
+      if (first === x+","+z) return;
+      first = x+","+z;
+      const bytes = scene.terrain || districtTile(x,z);
+      gl.bindBuffer(gl.ARRAY_BUFFER,pool[0].buffer);
+      gl.bufferData(gl.ARRAY_BUFFER,bytes,gl.STATIC_DRAW);
+      pool[0].count = bytes.length/20;
+      return;
+    }
     const start = Math.floor(distance / 100) - 1;
     if (first === start) return;
     first = start;
@@ -212,7 +237,9 @@ export function renderer(gl, scene, model, jersey = 0xff5322) {
       slot.index = index;
       slot.count = 0;
       const local = (index + blocks) % blocks;
-      load(`road-${String(scene.world.first + local).padStart(3, "0")}.gz`).then(bytes => {
+      const data = scene.block ? Promise.resolve(scene.block(index)) :
+        load(`road-${String(scene.world.first + local).padStart(3, "0")}.gz`);
+      data.then(bytes => {
         if (slot.index !== index || gl.isContextLost() || !gl.isBuffer(slot.buffer)) return;
         if (!bytes.byteLength || bytes.byteLength % 60) throw Error("Invalid road block");
         gl.bindBuffer(gl.ARRAY_BUFFER, slot.buffer);
@@ -246,10 +273,10 @@ export function renderer(gl, scene, model, jersey = 0xff5322) {
   function draw(distance, turns, view, riders = []) {
     prepare(distance);
     const lap = Math.floor(distance / scene.length);
-    const local = distance % scene.length;
+    const local = scene.world.roam ? 0 : scene.block ? Math.min(scene.length,distance) : distance % scene.length;
     for (const slot of pool) {
       if (slot.error) throw slot.error;
-      if (!slot.count && slot.index !== first + 4) return false;
+      if (!scene.world.roam && !slot.count && slot.index !== first + 4) return false;
     }
     const canvas = gl.canvas;
     const scale = Math.min(devicePixelRatio, 2, 1920 / canvas.clientWidth, 1200 / canvas.clientHeight);
@@ -283,7 +310,13 @@ export function renderer(gl, scene, model, jersey = 0xff5322) {
       for (const [i, rider] of riders.entries()) {
         const d = local + rider.gap;
         const shift = Math.floor(d / scene.length);
-        frame(d - shift*scene.length, locations.riderFrame, locations.riderPosition, shift, -1.2 - (i%2)*1.1);
+        if (scene.block && (d<0 || d>scene.length)) continue;
+        frame(scene.block ? d : d - shift*scene.length, locations.riderFrame, locations.riderPosition,
+          scene.block ? 0 : shift, rider.lane ?? -1.2 - (i%2)*1.1);
+        if (rider.car) {
+          gl.drawArrays(gl.TRIANGLES,count,car.length/20);
+          continue;
+        }
         paint(rider.color ?? 0x38ccde);
         pose(rider.distance, rider.turns);
         gl.drawArrays(gl.TRIANGLES, horizon, count - horizon);
@@ -292,8 +325,8 @@ export function renderer(gl, scene, model, jersey = 0xff5322) {
       paint(jersey);
     }
     for (const slot of pool) {
-      if (slot.index === first + 4) continue;
-      const shift = Math.floor(slot.index / blocks) - lap;
+      if (!slot.count || slot.index === first + 4) continue;
+      const shift = scene.block || scene.world.roam ? 0 : Math.floor(slot.index / blocks) - lap;
       gl.uniform3f(locations.offset, shift*delta[0], shift*delta[1], shift*delta[2]);
       gl.bindVertexArray(slot.vao);
       gl.drawArrays(gl.TRIANGLES, 0, slot.count);

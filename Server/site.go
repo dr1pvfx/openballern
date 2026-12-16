@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io/fs"
 	"net/http"
+	"net/url"
 	"os"
 	"path"
 	"strings"
@@ -51,7 +52,7 @@ var rideFiles = func() map[string]string {
 		"ride.js": "text/javascript", "scene.js": "text/javascript",
 		"mark.svg": "image/svg+xml", "physics.wasm": "application/wasm",
 		"session.js": "text/javascript", "setup.js": "text/javascript", "bike.js": "text/javascript",
-		"room.js": "text/javascript", "activity.js": "text/javascript", "rides.json": "application/json",
+		"room.js": "text/javascript", "activity.js": "text/javascript", "account.js": "text/javascript", "library.js": "text/javascript", "routes.js": "text/javascript", "media.js": "text/javascript", "livekit.js": "text/javascript", "trainer.js": "text/javascript", "rides.json": "application/json",
 	}
 	for i := range 14 {
 		files[fmt.Sprintf("bike-%02d.gz", i)] = "application/gzip"
@@ -83,6 +84,14 @@ func (a *app) ridePage(w http.ResponseWriter, r *http.Request) {
 	defer file.Close()
 	policy := siteCSP
 	if name == "index.html" {
+		if a.hub.voice != nil {
+			endpoint, err := url.Parse(a.hub.voice.url)
+			if err == nil && !strings.ContainsAny(endpoint.Host, ";*' ") {
+				source := endpoint.Scheme + "://" + endpoint.Host
+				policy = strings.Replace(policy, "connect-src 'self'", "connect-src 'self' "+source+" "+strings.Replace(source, "ws", "http", 1), 1)
+				w.Header().Set("Permissions-Policy", "camera=(self), microphone=(self), geolocation=()")
+			}
+		}
 		policy = strings.Replace(policy, "script-src 'self'", "script-src 'self' 'wasm-unsafe-eval'", 1)
 	}
 	w.Header().Set("Content-Security-Policy", policy)
