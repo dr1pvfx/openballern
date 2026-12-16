@@ -13,9 +13,9 @@ let package = Package(
         .executableTarget(name: "OpenZwift", dependencies: [
             .product(name: "LiveKit", package: "client-sdk-swift"),
             .product(name: "Sparkle", package: "Sparkle")
-        ], linkerSettings: [
+        ], exclude: ["Scene/UltraRide.swift", "Scene/UltraScenery.swift"], linkerSettings: [
             .unsafeFlags(["-Xlinker", "-rpath", "-Xlinker", "@executable_path/../Frameworks"])
         ]),
-        .testTarget(name: "OpenZwiftTests", dependencies: ["OpenZwift"])
+        .testTarget(name: "OpenZwiftTests", dependencies: ["OpenZwift"], exclude: ["UltraRideTests.swift"])
     ]
 )

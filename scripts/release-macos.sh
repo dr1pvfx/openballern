@@ -1,8 +1,8 @@
 #!/bin/bash
 set -euo pipefail
 
-if [[ $# != 4 && !( $# == 6 && $5 == --ultra ) ]]; then
-    echo "Usage: scripts/release-macos.sh VERSION BUILD TAG OUTPUT_DIR [--ultra COOKED_APP]" >&2
+if [[ $# != 4 ]]; then
+    echo "Usage: scripts/release-macos.sh VERSION BUILD TAG OUTPUT_DIR" >&2
     echo "Set OPENBALLERN_SIGN_IDENTITY, OPENBALLERN_NOTARY_PROFILE and SPARKLE_BIN." >&2
     exit 2
 fi
@@ -35,22 +35,14 @@ name=openballern
 identifier=local.openzwift.ride
 archive_name=openballern-macOS-arm64.zip
 feed=appcast.xml
-if [[ $# == 6 ]]; then
-    name="openballern ULTRA"
-    identifier=local.openzwift.ride.ultra
-    archive_name=openballern-ULTRA-macOS-arm64.zip
-    feed=ultra.xml
-    feed_url="${feed_url%/*}/$feed"
-fi
 public_key="$(plutil -extract SUPublicEDKey raw "$release_plist")"
 if [[ "$("$sparkle_bin/generate_keys" --account openballern -p)" != "$public_key" ]]; then
     echo "The openballern Keychain signing key does not match SUPublicEDKey." >&2
     exit 1
 fi
-for previous in Updates/appcast.xml Updates/ultra.xml; do
-    if [[ $previous == Updates/ultra.xml && ! -e $previous ]]; then continue; fi
-    "$sparkle_bin/sign_update" --account openballern --verify "$previous"
-    python3 - "$build" "$previous" <<'PY'
+previous=Updates/appcast.xml
+"$sparkle_bin/sign_update" --account openballern --verify "$previous"
+python3 - "$build" "$previous" <<'PY'
 import sys
 import xml.etree.ElementTree as ET
 
@@ -60,13 +52,12 @@ versions = [int(item.findtext(f"{namespace}version")) for item in items]
 if versions and int(sys.argv[1]) <= max(versions):
     sys.exit("The build number must exceed every build already advertised in the appcast.")
 PY
-done
 
 stage="$(mktemp -d "$(dirname "$output")/.openballern-release.XXXXXX")"
 trap 'rm -rf "$stage"' EXIT
 mkdir "$stage/artifacts"
 app="$stage/$name.app"
-OPENBALLERN_APP_OUTPUT="$app" ./scripts/build.sh "${@:5}"
+OPENBALLERN_APP_OUTPUT="$app" ./scripts/build.sh
 if [[ "$(lipo -archs "$app/Contents/MacOS/openballern")" != arm64 ]]; then
     echo "The macOS release archive expects an Apple silicon build." >&2
     exit 1
@@ -89,14 +80,6 @@ sign "$sparkle/XPCServices/Installer.xpc"
 sign "$frameworks/Sparkle.framework"
 sign "$frameworks/LiveKitWebRTC.framework"
 sign "$frameworks/RustLiveKitFFI.framework"
-if [[ $# == 6 ]]; then
-    helper="$app/Contents/Helpers/BallernUltra.app"
-    while IFS= read -r -d '' library; do
-        sign "$library"
-    done < <(find "$helper" -type f -name '*.dylib' -print0)
-    sign "$helper"
-    codesign --verify --deep --strict "$helper"
-fi
 sign --entitlements Resources/Release.entitlements "$app"
 codesign --verify --deep --strict "$app"
 
