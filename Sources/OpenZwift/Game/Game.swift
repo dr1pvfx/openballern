@@ -123,7 +123,7 @@ final class Game: ObservableObject {
         }
         if world.track?.sourceRoute == route.sourceRoute {
             stopEarth()
-            online.shareLocation = false
+            online.suggestMapImprovements = false
             previewRide()
         }
         save()
@@ -134,9 +134,8 @@ final class Game: ObservableObject {
     func chooseRoam(_ start: RoamStart) {
         guard preview, result == nil, let track = try? RealTrack(roam: start) else { return }
         online.discardPendingJoin()
-        online.allowFriendsToJoin = false
         stopEarth()
-        online.shareLocation = false
+        online.suggestMapImprovements = false
         liveEarth = true
         weatherSettings = RideWeatherSettings()
         // Keep the chosen session separate from the idle preview, just as
@@ -156,17 +155,14 @@ final class Game: ObservableObject {
     func chooseWorld(_ choice: RideWorld) {
         guard preview, choice.track?.isRoaming != true else { return }
         online.discardPendingJoin()
-        if ride.roam != nil {
-            online.allowFriendsToJoin = false
-            liveEarth = false
-        }
+        if ride.roam != nil { liveEarth = false }
         if world != choice || choice.track != nil {
             stopEarth()
             if world.track?.sourceRoute != choice.track?.sourceRoute {
                 liveEarth = false
                 weatherSettings = RideWeatherSettings()
             }
-            online.shareLocation = false
+            online.suggestMapImprovements = false
         }
         var rider = library.rider
         rider.preferredWorld = choice
@@ -327,6 +323,10 @@ final class Game: ObservableObject {
         #endif
         online.selectProfile(library.active, defaults: previewOnly ? nil : .standard)
         online.loginNotice = { [weak self] in self?.problem = $0 }
+        online.didSignIn = { [weak self] in
+            guard let self, !self.previewOnly, !self.preview, self.result == nil else { return }
+            self.online.start(ride: self.ride)
+        }
         devices.talkEnabled = { [weak self] in self?.canTalk == true }
         devices.onTalk = { [weak self] down in
             guard let self, !down || self.canTalk else { return }
@@ -483,7 +483,7 @@ final class Game: ObservableObject {
             stopEarth()
             liveEarth = false
             weatherSettings = RideWeatherSettings()
-            online.shareLocation = false
+            online.suggestMapImprovements = false
         }
         preview = true
         rewards = nil
@@ -520,7 +520,6 @@ final class Game: ObservableObject {
                 // Wait in setup for a usable map. No network callback may
                 // start a trainer or a ride in the background.
                 liveEarth = true
-                online.shareLocation = true
                 ride = Ride(rider: library.rider, source: idleInput, mode: .free, world: world)
                 pedalClock = PedalClock()
                 panel = .setup
@@ -559,7 +558,7 @@ final class Game: ObservableObject {
         }.compactMap(\.bestSprint).min() ?? .infinity
         pack = RiderPack()
         if !previewOnly && next.source == .bluetooth { stravaUploads.begin(online: online) }
-        if recovered == nil && !previewOnly && online.enabled { online.start(ride: ride) }
+        if !previewOnly && online.enabled && (recovered == nil || online.signedIn) { online.start(ride: ride) }
         requestedAt = nil
         lastTick = 0
         lastControl = 0
@@ -981,7 +980,7 @@ final class Game: ObservableObject {
             stopEarth()
             liveEarth = false
             weatherSettings = RideWeatherSettings()
-            online.shareLocation = false
+            online.suggestMapImprovements = false
             recoveredRides.removeAll { $0.id == item.id }
             beginRide(restored, recovered: recovery)
             flash("Ride recovered · Press Space to resume")

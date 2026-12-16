@@ -84,7 +84,7 @@ extension Panel {
             ]
         case .friends:
             return [
-                ("Ride together", "Sign in to find friends, plan rides and join a friend who allows others to join."),
+                ("Ride together", "Signed-in rides appear on the public map. Choose Join beside a friend, even when they’re paused."),
                 ("Routes", "For a shared GPX ride, import the same track and check its direction. In free roam you steer independently.")
             ]
         case .history:
@@ -119,7 +119,7 @@ extension Panel {
         case .online, .welcome:
             return [
                 ("Shared devices", "Remember me saves this rider’s session in Keychain. Anyone using this device profile can choose a remembered rider. Sign out to forget that login."),
-                ("Multiplayer", "Sign in to ride with others. Leave the room blank for public riding or agree on a code to ride together."),
+                ("Multiplayer", "Signed-in rides are public. Room codes group riders on the road. Only scheduled events require an invitation."),
                 ("Companion", "Use your website setup to bring in your profile and kit. Review routes, plans and workouts before your next ride.")
             ]
         case .career:

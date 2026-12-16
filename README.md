@@ -10,7 +10,7 @@ Connect a bike or power meter to ride in your browser, or watch a recorded lap w
 
 > Early hardware tests exposed excessive trainer resistance. The revised controls still need verification on a physical trainer. See [First ride](#first-ride) before pairing.
 
-A native macOS indoor cycling game built with Swift, MetalKit, SwiftUI and CoreBluetooth. Eight worlds span 100 km of roads, with four cameras and a cadence-driven rider. Every local profile starts offline. Multiplayer is opt-in and accepts both guests and registered riders.
+A native macOS indoor cycling game built with Swift, MetalKit, SwiftUI and CoreBluetooth. Eight worlds span 100 km of roads, with four cameras and a cadence-driven rider. You can ride offline, join as a guest or sign in. Signed-in rides appear on the public live map and friends can join. Scheduled events are invite-only.
 
 ![Free ride on Azure Coast](Preview/Azure-Coast.png)
 
@@ -26,7 +26,7 @@ A native macOS indoor cycling game built with Swift, MetalKit, SwiftUI and CoreB
 
 ### Remembered riders on Mac and iPad
 
-Leave **Remember me on this device** on when signing in. The app saves the server session in Keychain for this local rider. It never saves the account password. With a single rider, the app checks the session on launch and goes straight to setup. Turn on **Ride online** in Multiplayer to join a room after returning. Auto sign-in leaves ride sharing and Companion uploads off.
+Leave **Remember me on this device** on when signing in. The app saves the server session in Keychain for this local rider. It never saves the account password. With a single rider, the app checks the session on launch and goes straight to setup. When you start a ride, your virtual position appears on the public map and confirmed friends can join. Companion uploads remain off until enabled.
 
 On a shared device, choose **Profile → Switch rider → Add rider**. Each person signs in once on their own local profile, even when sharing one online account. At launch, **Who’s riding?** lists the most recent rider first. Select a name to check just that rider’s login. Local settings, rides and progress stay separate. People using the same online account share the account’s online history.
 
@@ -105,9 +105,9 @@ Bundled courses include [mapped trees, hedges and street furniture](Resources/Ve
 
 ### Riding with friends
 
-For invite-only GPX rides see [Friends and group rides](#friends-and-group-rides). For a room you can share by code, join **Multiplayer** as a guest or with an account. Use the same nonempty alphanumeric room code and enable **Ride online**. Choose the same GPX file and direction to see each other on the road, cheer, draft or use **Stay together**. Different routes in the same room can still share map positions. Free roam uses this map sharing, with independent steering and pacing. Drafting, traffic events and scheduled group starts require a fixed course.
+Sign in and start a ride to appear in **Friends → Riding now**. Choose the same GPX file and direction to see each other on the road, cheer, draft or use **Stay together**. Different routes and free roam share the live map. See [Friends and group rides](#friends-and-group-rides) for scheduled events.
 
-**Ride online** shares your virtual position with the room, including during pauses. A blank room code puts you on the public map. Turn off **Ride online** or finish to stop sharing. Friends can only join your free roam when you separately enable joining in a coded room. Anyone who knows an ordinary room code and can reach the server can join that room. Use a hard-to-guess code. The app uses your simulated position on the GPX or your steered position in free roam. It never requests the Mac’s physical location.
+Your virtual position is public during a signed-in ride, including while paused. A room code groups riders on the road and anyone with the code can join. The map uses your virtual position on the GPX or your steered position in free roam. The game never requests the Mac’s physical location, but your route may reveal real places. Finish or sign out to stop sharing.
 
 ### What stays local
 
@@ -115,7 +115,8 @@ For invite-only GPX rides see [Friends and group rides](#friends-and-group-rides
 * **Stream missing areas** and **Preload route** request area numbers from the game server and, for gaps, OpenFreeMap and Mapzen terrain on AWS. These requests can reveal the general area. A completed preload works without map requests. **Manage download → Remove download** clears shared downloaded tiles for that area.
 * **Real Life exports** include location by default. Review the [Strava and Garmin options](#strava-and-garmin) before sharing a route that starts or finishes near home. These exports are separate from live position sharing.
 * **Live** weather sends virtual coordinates rounded to 0.01° to Open-Meteo. This is separate from map downloads. **Off** and **Manual** make no weather requests. File import interpolates gaps in GPX elevation or uses a flat fallback.
-* **Ride online** sends a route fingerprint and progress. Anyone riding with the same GPX can infer your position from progress. Sharing on the friends map also sends your virtual latitude and longitude, kept only in the live room. See [the multiplayer protocol](Multiplayer.md). For a local GPX ride, disable streaming and multiplayer and choose Off or Manual weather.
+* A live ride sends its route fingerprint, progress and virtual position. For a local-only GPX ride, choose **Continue offline**, disable streaming and choose **Off** or **Manual** weather.
+* **Advanced options → Help improve scenery** lets the server count the map areas visited on this ride. It saves totals per area without a rider or route ID. The switch starts off and has no effect on map visibility or friend access. See [the multiplayer protocol](Multiplayer.md).
 
 ### Simulation and limits
 
@@ -155,10 +156,10 @@ Choose **Ride setup → Worlds**. Select a route, then choose Free ride, a worko
 ### Riding with someone
 
 1. Use the same game server. Multiplayer defaults to `https://ballern.finn.wtf`. For a self-hosted server, open **Advanced options** before signing in, enter its HTTPS address and choose **Done**.
-2. Sign in at launch or choose **Sign up** with your email, password and a public username, then verify your email. Open **Online** in ride setup to choose a room. To ride as a guest, choose **Continue offline → Multiplayer → Guest** for a random nickname. See [Rider companion](#rider-companion) for account setup and transfers.
-3. Pick the same world and leave the room code blank to meet in public. Enter the same code of up to 16 letters or digits for a smaller group. Anyone who knows the code can join. Use a random code or an invite-only scheduled ride for privacy. Each rider who wants group pacing should enable **Stay together**.
+2. Sign in at launch or choose **Sign up** with your email, password and a public username, then verify your email. Open **Multiplayer** to choose an optional room code. To ride as a guest, choose **Continue offline → Multiplayer → Guest** for a random nickname. See [Rider companion](#rider-companion) for account setup and transfers.
+3. Pick the same world and leave the room code blank to meet on the public road. Use a matching code of up to 16 letters or digits to group riders. Signed-in riders remain on the public map and friends can join them. For a restricted event, schedule an invite-only ride. Enable **Stay together** for group pacing.
 4. Return to **Ride setup** and start a ride. Pair your trainer in **Devices** before starting. Riders running a development build can use a separate demo classification for sprints and group pace.
-5. The nearby list shows position gaps, power and jersey colors. Click the clapping hands to cheer. Choose **Leave** or **Sign out** to disconnect. Switching riders disconnects the current session and preserves remembered logins. To keep your membership but ride offline, turn off **Ride online** before starting.
+5. The nearby list shows position gaps, power and jersey colors. Click the clapping hands to cheer. Choose **Leave** or **Sign out** to disconnect. Switching riders disconnects the current session and preserves remembered logins. Choose **Continue offline** at launch or sign out to ride offline.
 
 ![Multiplayer lobby](Preview/Multiplayer.png)
 
@@ -175,14 +176,14 @@ Choose **Ride setup → Worlds**. Select a route, then choose Free ride, a worko
 Open **Ride menu → Friends**, or press **J** during a ride. Sign in with your email and password on the same server as your friends. Guest and offline rides work independently. Your friends and calendar follow your online account. Switch between saved logins using **Profile → Switch rider**.
 
 1. Enter a friend's **username** with or without the @ and choose **Add**. They can accept or decline in Friends. Use the menu beside a confirmed friend to plan a ride together or remove them.
-2. Turn on **Ride online** and **Let friends join** in the lobby or **Let friends join this ride** in Friends. Start or resume your ride. Friends can now see your course, progress, Demo or Trainer input and group pacing in **Riding now**. The list refreshes every five seconds while open. Pausing hides your ride. Finishing turns sharing off. Anyone who already knows an ordinary room code can still use it.
+2. Start a signed-in ride. Confirmed friends see your course, progress, input and group pacing in **Riding now**. The list refreshes every five seconds while open. Friends can join while you ride or pause, even in a coded room. Finishing, signing out or losing the connection removes your marker.
 3. For an invite-only ride, choose **Schedule**, enter a title, set your local date and time, pick a virtual world or a Real Life route, select friends and choose **Schedule & invite**. **Stay together** starts on. Invitations and replies appear inside the game. The Friends button shows a gold dot for requests and invitations or mint when a ride is available.
 4. Open an invitation and choose **Going** or **Decline**. Hosts can cancel. The room opens 15 minutes early and closes 12 hours after the planned start. Joining marks you going. The first active participant can start without the host. Late arrivals start with the active host or the earliest active participant. Cancelling a ride, declining or losing access to an invitation disconnects affected riders from that room. Their current ride continues offline.
-5. Choose **Join** beside an active friend. In a development build, a compatible demo can start in one click. Review trainer input and ERG settings before starting a recorded ride. If already riding, finish the current session first. Distance and climbing start at zero even when you join halfway through a lap. For scheduled rides, **Show me to invited friends** lists you only for friends who also have access to the event.
+5. Choose **Join** beside an active friend. In a development build, a compatible demo can start in one click. Review trainer input and ERG settings before starting a recorded ride. If already riding, finish the current session first. Distance and climbing start at zero even when you join halfway through a lap. Scheduled rides appear only to friends who also have access to the event.
 
-**Free roam.** Host in a coded room and enable both **Ride online** and **Let friends join this ride**. Your friend chooses **Join**, accepts live map data and room position sharing, then chooses **Load & join free roam**. When the streets have loaded, press **Start** to ride near your friend and steer independently. The server sends the virtual starting point and direction only when a join is authorized. The friends list contains no coordinates. Other riders sharing in the room can see your marker.
+**Free roam.** Choose **Join**, enable **Allow online maps**, then **Load & join free roam**. When the streets have loaded, start to ride near your friend and steer independently. No room code is required. The server sends a virtual starting point and direction on an authorized join. The friends list contains no coordinates.
 
-**Real Life routes.** Everyone needs the same GPX. All six bundled courses are available on every Mac. The invitation includes a directional route fingerprint and, if you opt in, the route name. Share a custom GPX separately. Import it from the invitation to verify the route, or use the local reverse when offered. This import runs offline. For a route missing elevation, import it from Real Life first with live data enabled if you want to fetch heights. Online riders share their virtual position on the live map.
+**Real Life routes.** Use the same GPX for automatic steering. All six bundled routes are available on every Mac. You can import the GPX or use a local reverse when offered. For a friend’s unscheduled ride on a supported server, you can also join in free roam at their current position without getting their GPX file. Each rider steers independently and can see the other on the map.
 
 ![Riding now and upcoming rides](Preview/Friends-Live.png)
 
@@ -402,7 +403,7 @@ Recorded rides are saved under `~/Library/Application Support/OpenZwift` as a lo
 
 1. On Mac, open **Profile → History → Connected apps** before your first ride. Sign in with an openballern account. Choose **Connect Strava** and sign in to the same account on the website. Select **Connect** beside Strava and approve upload access.
 2. Return to the app and check the athlete number. Choose **Refresh** if needed. Enable **Auto-upload to Strava** here or under **Training apps** on the [Connections page](https://ballern.finn.wtf/connections). The website setting follows the linked account until you turn it off or disconnect.
-3. Stay signed in while you ride. **Ride online** can be off. When a new Bluetooth ride finishes, the app saves locally first and sends a map-free trainer FIT through the server. It includes time, speed, distance, power, cadence and recorded heart rate. The server requests **Only Me**. Check the finished activity on Strava for its final visibility. The separate Companion backup switch is optional.
+3. Stay signed in while you ride. Live map visibility is separate from completed ride uploads. When a new Bluetooth ride finishes, the app saves locally first and sends a map-free trainer FIT through the server. It includes time, speed, distance, power, cadence and recorded heart rate. The server requests **Only Me**. Check the finished activity on Strava for its final visibility. The separate Companion backup switch is optional.
 4. Check the ride summary for status. For a pending upload use **History → Share → Connected apps → Check status**. If the connection dropped, check Strava before manually retrying. The app never sends old rides automatically.
 
 If the server lacks [hosted credentials](Server/README.md#connected-apps), choose **Personal Strava** in Connected apps. Use a personal API application as described below, then turn on the switch. This setting stays with the local rider’s Keychain entry. It takes priority over hosted uploads and sends a map-free FIT directly to Strava under your own privacy settings. Reconnecting requires a new opt-in.

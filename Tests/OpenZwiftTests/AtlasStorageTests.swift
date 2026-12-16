@@ -29,9 +29,8 @@ final class AtlasStorageTests: XCTestCase {
     func testTileContributionIsSeparateAndResets() {
         let online = Multiplayer()
         XCTAssertFalse(online.suggestMapImprovements)
-        online.shareLocation = true
         online.suggestMapImprovements = true
-        online.shareLocation = false
+        online.room = "CLUB"
         XCTAssertFalse(online.suggestMapImprovements)
         online.suggestMapImprovements = true
         online.finish()

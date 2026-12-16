@@ -267,7 +267,7 @@ final class MapStudioTests: XCTestCase {
         XCTAssertNil(online.mapSubmission)
         XCTAssertEqual(online.mapServer.url, OnlineServer.defaultMaps.url)
         online.address = server.url.absoluteString
-        await online.join(.login, email: "test@example.com", password: "example1", participateOnJoin: false)
+        await online.join(.login, email: "test@example.com", password: "example1")
         online.address = "https://other.invalid"
         XCTAssertEqual(online.mapServer.url, server.url)
         let target = try XCTUnwrap(online.mapSubmission)

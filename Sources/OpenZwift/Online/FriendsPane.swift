@@ -7,7 +7,7 @@ struct FriendsBadge: View {
     @ObservedObject var online: Multiplayer
     @State private var clubInvitations = false
     private var account: String? {
-        guard online.participate, let user = online.identity, !user.guest else { return nil }
+        guard let user = online.identity, !user.guest else { return nil }
         return user.id
     }
 
@@ -276,28 +276,6 @@ private struct FriendsList: View {
         let text = handle.trimmingCharacters(in: .whitespacesAndNewlines)
         return text.hasPrefix("@") ? String(text.dropFirst()) : text
     }
-    private var canShare: Bool {
-        online.enabled && !online.inScheduledRide &&
-        (game.world.track?.isRoaming != true || (!online.room.isEmpty &&
-            (!online.riding || online.state?.roamJoin == true)))
-    }
-
-    private var sharingNote: String {
-        if online.inScheduledRide {
-            return online.allowFriendsToJoin ? "Only invited friends can see you riding and join via Group rides."
-                : "Invite-only ride. Friends can join via their invitations."
-        }
-        if game.world.track?.isRoaming == true {
-            if online.riding && online.state?.roamJoin != true {
-                return "This server hasn’t enabled joining in free roam."
-            }
-            return canShare ? "Friends can join this room at your shared virtual position."
-                : "Free roam needs a private room with Ride online enabled."
-        }
-        return online.enabled ? "Shares your route, progress and room code for one ride."
-            : "Enable Ride online in Multiplayer to share a ride."
-    }
-
     private var liveHeader: some View {
         let riding = data.friends.filter(\.ridingNow).count
         let stale = online.socialError != nil
@@ -343,15 +321,8 @@ private struct FriendsList: View {
                     }
                 }
             }
-            VStack(alignment: .leading, spacing: 4) {
-                Toggle(online.inScheduledRide ? "Show me to invited friends" : "Let friends join this ride", isOn: Binding(
-                    get: { online.allowFriendsToJoin },
-                    set: { online.allowFriendsToJoin = canShare && $0 }))
-                    .toggleStyle(.switch).controlSize(.small).font(.system(size: 14, weight: .bold))
-                    .disabled(online.inScheduledRide || (!canShare && !online.allowFriendsToJoin))
-                Text(sharingNote)
-                    .font(.system(size: 12)).foregroundStyle(Paint.dim).fixedSize(horizontal: false, vertical: true)
-            }
+            FriendSharing(online: online)
+                .font(.system(size: 13, weight: .semibold)).foregroundStyle(Paint.mint)
         }
         .joinError($join.message)
         .onDisappear { join.cancel() }

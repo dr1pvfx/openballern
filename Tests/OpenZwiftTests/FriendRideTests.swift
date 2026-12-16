@@ -81,14 +81,36 @@ final class FriendRideTests: XCTestCase {
             ride.distance = 42
             host.room = room
             host.banded = true
-            host.allowFriendsToJoin = true
             host.start(ride: ride)
             let visible = try await presence(ride, live: true)
             XCTAssertFalse(friend.riding)
+            XCTAssertFalse(host.suggestMapImprovements)
+            let observer = Ride(rider: Rider(), source: .demo, mode: .workout, world: world)
+            friend.start(ride: observer)
+            // A code groups the pack but signed-in positions stay on the public map.
+            try await pump(ride, observer, paused: true) {
+                if world.track == nil {
+                    return self.friend.courseLocations.first?.id == self.host.identity?.id
+                }
+                return self.friend.locations.first?.id == self.host.identity?.id
+            }
+            XCTAssertTrue(friend.riders.isEmpty)
+            friend.finish()
             if world.track != nil {
                 let missing = await friend.joinFriend(visible.username, tracks: [])
                 XCTAssertNil(missing)
                 XCTAssertTrue(friend.socialError?.contains("GPX") == true)
+                let paused = try await presence(ride, live: true, paused: true)
+                XCTAssertEqual(paused.liveRoutePosition, true)
+                let fallback = await friend.joinFriend(visible.username, tracks: [], routeFallback: true)
+                let jump = try XCTUnwrap(fallback)
+                let start = try XCTUnwrap(jump.world.track?.roamStart)
+                XCTAssertEqual(start.longitude, track.coordinate(at: ride.routeDistance).longitude, accuracy: 1e-7)
+                XCTAssertEqual(start.bearing, 90, accuracy: 0.1)
+                XCTAssertFalse(jump.band)
+                XCTAssertEqual(jump.distance, 0)
+                XCTAssertTrue(SocialTarget.friend(paused).matches(jump, routeFallback: true))
+                XCTAssertFalse(SocialTarget.friend(paused).matches(jump))
             }
 
             // The friend moves between the list refresh and the Join click.
@@ -117,11 +139,11 @@ final class FriendRideTests: XCTestCase {
             XCTAssertEqual(friend.riders.first?.distance, ride.distance)
             XCTAssertEqual(host.riders.first?.distance, join.distance)
             XCTAssertEqual(other.summary.distance, 0)
-            XCTAssertTrue(friend.locations.isEmpty)
+            if world.track == nil { XCTAssertTrue(friend.locations.isEmpty) }
             host.finish()
             friend.finish()
             XCTAssertTrue(friend.room.isEmpty)
-            XCTAssertFalse(host.allowFriendsToJoin)
+            XCTAssertFalse(host.shareLocation)
         }
     }
 
@@ -136,37 +158,26 @@ final class FriendRideTests: XCTestCase {
         return ride
     }
 
-    func testLoopbackRoamingFriendRequiresPrivateRoomAndIndependentConsent() async throws {
+    func testLoopbackRoamingFriendsJoinInPublicWhilePausedAndInCodeRooms() async throws {
         defer { host.reset(); friend.reset() }
         try await registerFriends()
         let track = try RealTrack(roam: RoamStart(name: "Start", latitude: 0, longitude: 0, bearing: 0))
         var ride = try riding(track)
         ride.advance(seconds: 4, sample: SensorSample())
-        host.allowFriendsToJoin = true
-        host.shareLocation = true
+        host.room = room
         host.start(ride: ride)
-        try await pump(ride) { self.host.state != nil }
-        XCTAssertFalse(host.allowFriendsToJoin) // A public map opt-in never advertises a joinable roam.
-        _ = try await presence(ride, live: false)
+        _ = try await presence(ride, live: true)
+        let group = await friend.joinFriend(leader, tracks: [])
+        XCTAssertEqual(group?.room, room)
         host.finish()
 
-        host.room = room
-        host.allowFriendsToJoin = true
-        host.shareLocation = true
+        host.room = ""
         host.banded = true
         host.start(ride: ride)
-        _ = try await presence(ride, live: true)
-        host.shareLocation = false
-        _ = try await presence(ride, live: false)
-        XCTAssertFalse(host.allowFriendsToJoin)
-        host.shareLocation = true
-        host.allowFriendsToJoin = true
-        _ = try await presence(ride, live: true)
-        host.allowFriendsToJoin = false
-        _ = try await presence(ride, live: false)
-        host.allowFriendsToJoin = true
-        _ = try await presence(ride, live: true)
-        _ = try await presence(ride, live: false, paused: true)
+        _ = try await presence(ride, live: true, paused: true)
+        let pausedJoin = await friend.joinFriend(leader, tracks: [])
+        XCTAssertTrue(pausedJoin?.world.track?.isRoaming == true)
+        XCTAssertEqual(pausedJoin?.room, "")
 
         ride.steer(-1, brake: 0)
         ride.advance(seconds: 1.5, sample: SensorSample())
@@ -186,16 +197,14 @@ final class FriendRideTests: XCTestCase {
         XCTAssertTrue(start.atFriend)
         XCTAssertEqual(join.distance, 0)
         XCTAssertFalse(join.band)
-        XCTAssertEqual(join.room, room)
+        XCTAssertTrue(join.room.isEmpty)
         XCTAssertEqual(start.latitude, point.latitude, accuracy: 1e-8)
         XCTAssertEqual(start.longitude, point.longitude, accuracy: 1e-8)
         let heading = try XCTUnwrap(ride.roam?.pose.bearing) * 180 / .pi
         XCTAssertEqual((start.bearing - heading).remainder(dividingBy: 360), 0, accuracy: 1e-6)
         XCTAssertFalse(friend.riding)
         XCTAssertTrue(friend.apply(join))
-        XCTAssertFalse(friend.allowFriendsToJoin)
         XCTAssertFalse(friend.shareLocation)
-        friend.shareLocation = true
         // Even when the nearest street runs north 12 m away, start at
         // the friend's shared position and heading if the spot is clear.
         let other = try riding(local, roadX: 12)
@@ -215,7 +224,7 @@ final class FriendRideTests: XCTestCase {
         XCTAssertEqual(marker.longitude, point.longitude, accuracy: 1e-8)
         XCTAssertTrue(host.riders.isEmpty && friend.riders.isEmpty)
         XCTAssertEqual(friend.pace, 0)
-        host.shareLocation = false
+        host.finish()
         XCTAssertTrue(host.locations.isEmpty)
         try await pump(ride, other) { self.friend.locations.isEmpty }
     }

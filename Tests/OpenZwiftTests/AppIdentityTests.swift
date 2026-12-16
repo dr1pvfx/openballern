@@ -37,7 +37,7 @@ final class AppIdentityTests: XCTestCase {
     func testPublicOriginAndOfflineStartup() async throws {
         let client = Multiplayer()
         XCTAssertEqual(client.address, "https://ballern.finn.wtf")
-        XCTAssertFalse(client.participate)
+        XCTAssertFalse(client.guestOnline)
         XCTAssertFalse(client.enabled)
         XCTAssertNil(client.identity)
         let server = try XCTUnwrap(OnlineServer(client.address))

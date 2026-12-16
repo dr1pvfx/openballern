@@ -91,7 +91,7 @@ final class SavedLoginTests: XCTestCase {
         XCTAssertEqual(game.online.identity?.id, "member")
     }
 
-    func testOneRiderReturnsOnLaunchWithoutSharingOrChangingServer() async throws {
+    func testRestoredMemberIsOnlineForNextRideWithoutUploadsOrEarlyPresence() async throws {
         let store = MemoryLogins()
         let game = Game(previewOnly: true, previewOnline: client(store))
         await login(game.online)
@@ -105,7 +105,7 @@ final class SavedLoginTests: XCTestCase {
         XCTAssertEqual(store.reads, [game.library.active])
         XCTAssertEqual(restored.online.identity?.name, "Updated name")
         XCTAssertEqual(restored.online.address, "https://club.invalid")
-        XCTAssertFalse(restored.online.participate)
+        XCTAssertTrue(restored.online.enabled)
         XCTAssertFalse(restored.online.uploadNewRides)
         XCTAssertFalse(restored.online.shareLocation)
         XCTAssertFalse(restored.online.riding)

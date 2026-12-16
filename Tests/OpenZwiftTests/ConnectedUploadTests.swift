@@ -158,7 +158,7 @@ final class ConnectedUploadTests: XCTestCase {
     }
 
     @MainActor
-    func testSharingLoginStaysOfflineAndUsesOriginalServer() async throws {
+    func testSharingLoginEnablesLiveRidesAndUsesOriginalServer() async throws {
         // Multiplayer owns this session until its asynchronous logout completes.
         // Test teardown may invalidate the upload fixture session earlier.
         let online = Multiplayer(session: fixtureSession())
@@ -168,8 +168,10 @@ final class ConnectedUploadTests: XCTestCase {
         XCTAssertNil(online.connectedUpload)
         online.reset()
         online.address = "https://fixture.invalid"
-        await online.join(.login, email: "user@example.com", password: "example1", participateOnJoin: false)
-        XCTAssertFalse(online.enabled)
+        await online.join(.login, email: "user@example.com", password: "example1")
+        XCTAssertTrue(online.enabled)
+        XCTAssertFalse(online.riding)
+        XCTAssertFalse(online.uploadNewRides)
         online.address = "https://edited.invalid"
         let client = try XCTUnwrap(online.connectedUpload)
         XCTAssertEqual(client.website.absoluteString, "https://fixture.invalid/connections")
@@ -278,7 +280,7 @@ final class ConnectedUploadTests: XCTestCase {
         _ = NSApplication.shared
         let online = Multiplayer(session: fixtureSession())
         online.address = "https://auto.invalid"
-        await online.join(.login, email: "user@example.com", password: "example1", participateOnJoin: false)
+        await online.join(.login, email: "user@example.com", password: "example1")
         let login = StravaLogin(store: UploadLoginStore(), open: { _ in false }, send: { _ in Data() })
         let panel = TrainingApps(rider: Rider(), login: login, online: online)
         let host = NSHostingView(rootView: panel)

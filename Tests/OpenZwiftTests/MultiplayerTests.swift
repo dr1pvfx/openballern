@@ -2,7 +2,7 @@ import Foundation
 import XCTest
 @testable import OpenZwift
 
-private final class StubLobby: URLProtocol {
+final class StubLobby: URLProtocol {
     override class func canInit(with request: URLRequest) -> Bool { true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
     override func stopLoading() {}
@@ -55,12 +55,9 @@ final class MultiplayerTests: XCTestCase {
         await client.join(.login, email: "rider@example.com", password: "pass-for-test")
         XCTAssertTrue(client.enabled)
         XCTAssertEqual(client.identity?.name, "Sprinter")
-        client.participate = false
-        client.start(ride: ride)
-        XCTAssertFalse(client.enabled)
+        XCTAssertTrue(client.signedIn)
+        XCTAssertFalse(client.guestOnline)
         XCTAssertFalse(client.riding)
-        XCTAssertNotNil(client.identity)
-        client.participate = true
         client.banded = true
         client.room = "unusable room"
         XCTAssertFalse(client.enabled)
