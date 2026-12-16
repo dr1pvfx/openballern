@@ -56,23 +56,27 @@ export async function readTrack(text, name) {
 // Metre samples use the same seven floats as the Swift world exporter.
 export function buildTrack(points,length,id,name) {
   const route = new Float32Array(7*(length+1));
-  let i = 1, x = 0, z = 0, climb = 0;
+  let i = 1, climb = 0;
   let height = points.find(p=>p.ele!==null)?.ele ?? 0;
   for (const p of points) {
     p.ele ??= height;
     climb += Math.max(0,p.ele-height);
     height = p.ele;
   }
-  const span = (a,b) => Math.atan2(((b.lon-a.lon+540)%360-180)*Math.cos((a.lat+b.lat)*Math.PI/360),b.lat-a.lat);
+  const anchor=points[0], north=6371008.8*Math.PI/180, east=north*Math.cos(anchor.lat*Math.PI/180);
+  let longitude=0;
+  for (let j=0;j<points.length;j++) {
+    if (j) longitude+=(points[j].lon-points[j-1].lon+540)%360-180;
+    points[j].x=longitude*east;
+    points[j].z=(anchor.lat-points[j].lat)*north;
+  }
   for (let d=0; d<=length; d++) {
     while (i<points.length-1 && d>points[i].d) i++;
     const a=points[i-1], b=points[i];
-    const y = a.ele+(b.ele-a.ele)*Math.min(1,(d-a.d)/(b.d-a.d));
-    const angle = span(a,b);
-    route[7*d]=x;
-    route[7*d+1]=y-points[0].ele;
-    route[7*d+2]=z;
-    x+=Math.sin(angle); z-=Math.cos(angle);
+    const t=Math.min(1,(d-a.d)/(b.d-a.d));
+    route[7*d]=a.x+(b.x-a.x)*t;
+    route[7*d+1]=a.ele+(b.ele-a.ele)*t-anchor.ele;
+    route[7*d+2]=a.z+(b.z-a.z)*t;
   }
   for (let d=0; d<=length; d++) {
     const a=Math.max(0,d-4), b=Math.min(length,d+4);
@@ -85,16 +89,25 @@ export function buildTrack(points,length,id,name) {
     route[7*d+6]=grade;
   }
   const world = {id,name,length,ascent:Math.round(climb),track:true};
-  return {world,route,length,vertices:new Uint8Array(),block:index=>roadBlock(route,length,index)};
+  const coordinates=(x,z)=>({latitude:anchor.lat-z/north,longitude:((anchor.lon+x/east+180)%360+360)%360-180});
+  return {world,route,length,anchor,coordinates,vertices:new Uint8Array(),block:(index,covered)=>roadBlock(route,length,index,covered)};
 }
 
 // Build only visible low-poly terrain. Colors and normals use OB03 packing.
 function geometry() {
-  const words = [];
+  let words = new Uint32Array(8192), used=0;
   const float = new Float32Array(1), bits = new Uint32Array(float.buffer);
   const number = x => { float[0]=x; return bits[0]; };
   function face(a,b,c,d,rgb,normal=0x007f00) {
-    for (const p of [a,b,c,a,c,d]) words.push(number(p[0]),number(p[1]),number(p[2]),rgb,normal);
+    if (used+30>words.length) {
+      const larger=new Uint32Array(words.length*2);
+      larger.set(words);
+      words=larger;
+    }
+    for (const p of [a,b,c,a,c,d]) {
+      words[used++]=number(p[0]); words[used++]=number(p[1]); words[used++]=number(p[2]);
+      words[used++]=rgb; words[used++]=normal;
+    }
   }
   function box(x,y,z,w,h,l,color) {
     const corners = dy => [[x-w,y+dy,z-l],[x+w,y+dy,z-l],[x+w,y+dy,z+l],[x-w,y+dy,z+l]];
@@ -122,9 +135,9 @@ function geometry() {
       face(v(i,j),v(i+1,j),v(i+1,j+1),v(i,j+1),shades[j],normal);
     }
   }
-  return {face,box,tree,bytes:()=>new Uint8Array(new Uint32Array(words).buffer)};
+  return {face,box,tree,bytes:()=>new Uint8Array(words.buffer,0,used*4)};
 }
-function roadBlock(route,length,index) {
+function roadBlock(route,length,index,covered) {
   const {face,tree,bytes}=geometry();
   const point=(d,lane,y=0) => {
     const at = Math.max(0,Math.min(length,d));
@@ -133,6 +146,12 @@ function roadBlock(route,length,index) {
   };
   for (let d=index*100;d<index*100+100;d+=2) {
     const strip=(a,b,h,color)=>face(point(d,a,h),point(d,b,h),point(d+2,b,h),point(d+2,a,h),color);
+    if (covered?.(...point(d,0))) {
+      strip(-1.9,1.9,0,0x57595b);
+      strip(-1.9,-1.81,.02,0xfffcde);
+      strip(1.81,1.9,.02,0xfffcde);
+      continue;
+    }
     strip(-5,2,0,0x555966);
     strip(-5,-4.86,.02,0xfffcde);
     strip(1.86,2,.02,0xfffcde);
@@ -284,11 +303,7 @@ async function unpack(response) {
   } finally { await reader.cancel(); }
 }
 
-export async function streetScene(lat,lon,fetchMap) {
-  const rad=lat*Math.PI/180;
-  const east=(lon+180)/360*16384, south=(1-Math.asinh(Math.tan(rad))/Math.PI)*8192;
-  const x=Math.floor(east),y=Math.floor(south);
-  const width=40075016.686*Math.cos(rad)/16384;
+async function streetCell(x,y,width,east,south,fetchMap,stitch) {
   const response=await fetchMap("atlas-tiles/"+x+"/"+y);
   let atlas;
   if (response.ok) atlas=await unpack(response);
@@ -308,11 +323,9 @@ export async function streetScene(lat,lon,fetchMap) {
     const line=k=>tile.heights[65*k+i]*(1-a+i)+tile.heights[65*k+i+1]*(a-i);
     return line(j)*(1-b+j)+line(j+1)*(b-j);
   };
-  const scene=district();
-  scene.world.id="streets-"+x+"-"+y;
-  scene.world.name="Atlas streets";
-  scene.world.credit=[...new Set([tile.credit,...credits])].join(" · ");
-  const {face,tree,bytes}=geometry();
+  stitch(tile.heights);
+  const scene={credits:[tile.credit,...credits]};
+  const {face,box,bytes}=geometry();
   const point=(u,v,h=0)=>[u*width,ground(u,v)+h,v*width];
   const valid=p=>Array.isArray(p) && p.length>=2 && p.slice(0,2).every(t=>Number.isFinite(t)&&t>=0&&t<=1);
   for (let a=0;a<64;a++) for (let b=0;b<64;b++) {
@@ -320,9 +333,18 @@ export async function streetScene(lat,lon,fetchMap) {
     face(corner(0,0),corner(1,0),corner(1,1),corner(0,1),0x92b679);
   }
   let nearest=Infinity, start, budget=65000;
-  const streets=[],walls=[];
+  const paths=scene.paths=[], bins=new Map();
+  function index(minX,minZ,maxX,maxZ,kind,test) {
+    for(let i=Math.max(0,Math.floor(minX*32));i<=Math.min(31,Math.floor(maxX*32));i++) {
+      for(let j=Math.max(0,Math.floor(minZ*32));j<=Math.min(31,Math.floor(maxZ*32));j++) {
+        const key=i+32*j;
+        if(!bins.has(key)) bins.set(key,{roads:[],walls:[]});
+        bins.get(key)[kind].push(test);
+      }
+    }
+  }
   function road(path,size) {
-    if (!Number.isFinite(size) || size<=0 || size>25 || !path.every(valid)) throw Error();
+    if (!Number.isFinite(size) || size<=0 || size>25 || path.length>65536 || !path.every(valid)) throw Error();
     for (let i=1;i<path.length && budget>0;i++) {
       const [a,b]=path[i-1],[c,d]=path[i];
       const length=Math.hypot(c-a,d-b);
@@ -330,18 +352,22 @@ export async function streetScene(lat,lon,fetchMap) {
       const dx=(c-a)/length,dz=(d-b)/length;
       const project=(u,v)=>Math.max(0,Math.min(length,(u-a)*dx+(v-b)*dz));
       const distance=(u,v,t=project(u,v))=>Math.hypot(u-a-dx*t,v-b-dz*t)*width;
-      const gap=distance(east-x,south-y);
+      const gap=distance(east,south);
       if (gap<nearest) {
         nearest=gap;
-        const t=project(east-x,south-y);
+        const t=project(east,south);
         start={x:(a+dx*t)*width,z:(b+dz*t)*width,angle:Math.atan2(dx,-dz)};
       }
-      streets.push((u,v)=>distance(u,v)<size/2+1);
+      const margin=(size/2+1)/width;
+      paths.push([a*width,b*width,c*width,d*width,size]);
+      const lane=Math.max(margin,2.8/width);
+      index(Math.min(a,c)-lane,Math.min(b,d)-lane,Math.max(a,c)+lane,Math.max(b,d)+lane,
+        "roads",{distance,project,a,b,dx,dz,size});
       const edge=(t,k)=>point(a+dx*t-dz*k*size/width,b+dz*t+dx*k*size/width,.12);
       const steps=Math.ceil(length*width/6);
       for (let n=0;n<steps && budget-->0;n++) {
         const lo=length*n/steps,hi=length*(n+1)/steps;
-        face(edge(lo,-.5),edge(lo,.5),edge(hi,.5),edge(hi,-.5),0x565968);
+        face(edge(lo,-.5),edge(lo,.5),edge(hi,.5),edge(hi,-.5),0x01565968);
       }
     }
   }
@@ -357,10 +383,11 @@ export async function streetScene(lat,lon,fetchMap) {
         face(point(...points[i]),point(...points[j]),roof[j],roof[i],paint,0x00007f);
         if (i>0 && j!==0) face(roof[0],roof[i],roof[j],roof[j],0x725759);
       }
-      walls.push(points);
+      const xs=points.map(p=>p[0]),zs=points.map(p=>p[1]);
+      index(Math.min(...xs),Math.min(...zs),Math.max(...xs),Math.max(...zs),"walls",points);
     }
   }
-  if (!start) throw Error();
+  scene.nearest=nearest;
   for (const tree of trees.slice(0,1200)) {
     const [u,v,h,w]=tree;
     if (!valid(tree) || !(h>0 && h<=85 && w>0 && w<=32)) continue;
@@ -371,11 +398,27 @@ export async function streetScene(lat,lon,fetchMap) {
   scene.start=start;
   scene.terrain=bytes();
   scene.elevation=(px,pz)=>ground(px/width,pz/width)+.16;
+  scene.align=(px,pz,fx,fz)=>{
+    const u=px/width,v=pz/width;
+    const bin=bins.get(Math.floor(u*32)+32*Math.floor(v*32));
+    let nearest=2.8,assist=0;
+    for (const r of bin?.roads || []) {
+      const t=r.project(u,v),d=r.distance(u,v,t);
+      if (d>=nearest) continue;
+      const dot=fx*r.dx+fz*r.dz;
+      if (Math.abs(dot)<.92) continue;
+      nearest=d;
+      const course=(fx*r.dz-fz*r.dx)*Math.sign(dot);
+      const offset=width*(fx*(r.b+r.dz*t-v)-fz*(r.a+r.dx*t-u));
+      assist=Math.max(-.055,Math.min(.055,course*.33+offset*.022));
+    }
+    return assist;
+  };
   scene.passable=(px,pz)=>{
     const u=px/width,v=pz/width;
-    if (u<=0 || v<=0 || u>=1 || v>=1) return false;
-    if (streets.some(on=>on(u,v))) return true;
-    return !walls.some(ring=>{
+    const bin=bins.get(Math.floor(u*32)+32*Math.floor(v*32));
+    if (!bin || bin.roads.some(r=>r.distance(u,v)<r.size/2+1)) return true;
+    return !bin.walls.some(ring=>{
       let inside=false;
       for (let i=0,j=ring.length-1;i<ring.length;j=i++) {
         const [a,b]=ring[i],[c,d]=ring[j];
@@ -383,6 +426,106 @@ export async function streetScene(lat,lon,fetchMap) {
       }
       return inside;
     });
+  };
+  return scene;
+}
+
+// Keep a continuous coordinate frame around the virtual start. Tile addresses
+// wrap at the date line, while the rider's position never wraps.
+export async function streetScene(lat,lon,fetchMap,bearing) {
+  if (!(Math.abs(lat)<=85 && Math.abs(lon)<=180)) throw Error();
+  const rad=lat*Math.PI/180;
+  const east=(lon+180)/360*16384, south=(1-Math.asinh(Math.tan(rad))/Math.PI)*8192;
+  const x=Math.floor(east),y=Math.floor(south);
+  const width=40075016.686*Math.cos(rad)/16384;
+  const scene=district(), cells=new Map(), pending=new Set(), retry=new Map();
+  const key=(i,j)=>i+","+j;
+  const address=i=>((x+i)%16384+16384)%16384;
+  const lookup=(i,j)=>cells.get(key(i,j));
+  const cellAt=(px,pz)=>lookup(Math.floor(px/width),Math.floor(pz/width));
+  const credits=()=>{scene.world.credit=[...new Set(Array.from(cells.values()).flatMap(c=>c.credits))].join(" · ");};
+  let centerX=0,centerZ=0;
+  const nearby=(i,j)=>Math.abs(i-centerX)<=1 && Math.abs(j-centerZ)<=1;
+
+  async function load(i,j) {
+    if (y+j<0 || y+j>=16384) throw Error();
+    // Prefer already visible heights when neighboring cells come from
+    // different elevation sources, including the reviewed-tile fallback.
+    let heights;
+    function stitch(grid) {
+      heights=grid;
+      for (const [di,dj] of [[-1,0],[1,0],[0,-1],[0,1]]) {
+        const other=lookup(i+di,j+dj);
+        if (!other) continue;
+        for(let n=0;n<=64;n++) {
+          const index=(dx,dz)=>(dx?(dx+1)*32:n)+65*(dz?(dz+1)*32:n);
+          grid[index(di,dj)]=other.heights[index(-di,-dj)];
+        }
+      }
+    }
+    const cell=await streetCell(address(i),y+j,width,east-x-i,south-y-j,fetchMap,stitch);
+    if (nearby(i,j)) {
+      cells.set(key(i,j),{...cell,i,j,x:i*width,z:j*width,heights});
+      credits();
+    }
+    return cell;
+  }
+  const first=await load(0,0);
+  if (!first.start || first.nearest>260) throw Error();
+  scene.start=first.start;
+  if (Number.isFinite(bearing) && Math.cos(scene.start.angle-bearing*Math.PI/180)<0) scene.start.angle+=Math.PI;
+  scene.world.id="streets-atlas";
+  scene.world.name="Atlas streets";
+  scene.terrain=first.terrain;
+  scene.cells=cells;
+  scene.width=width;
+  scene.roomWorld="gpx-"+crypto.randomUUID().replaceAll("-","");
+  scene.project=(latitude,longitude)=>{
+    const dx=(longitude+180)/360*16384-x;
+    return {x:(dx-16384*Math.round(dx/16384))*width,
+      z:((1-Math.asinh(Math.tan(latitude*Math.PI/180))/Math.PI)*8192-y)*width};
+  };
+  scene.coordinates=(px,pz)=>({
+    latitude:Math.atan(Math.sinh(Math.PI*(1-(y+pz/width)/8192)))*180/Math.PI,
+    longitude:((x+px/width)*360/16384%360+360)%360-180
+  });
+
+  // Issue at most two requests at a time, driven by movement.
+  scene.stream=(px,pz,now=Date.now())=>{
+    const i=Math.floor(px/width),j=Math.floor(pz/width);
+    if (centerX!==i || centerZ!==j) {
+      centerX=i;centerZ=j;
+      for (const [k,c] of cells) if (!nearby(c.i,c.j)) cells.delete(k);
+      retry.clear();
+      credits();
+    }
+    for (const di of [0,-1,1]) for (const dj of [0,-1,1]) {
+      if (pending.size>=2) return;
+      const a=i+di,b=j+dj,k=key(a,b);
+      if (cells.has(k) || pending.has(k) || retry.get(k)>now) continue;
+      const margin=Math.min(260,width*.85);
+      if (px<a*width-margin || px>(a+1)*width+margin || pz<b*width-margin || pz>(b+1)*width+margin) continue;
+      pending.add(k);
+      load(a,b).catch(()=>{if (nearby(a,b)) retry.set(k,now+30000);}).finally(()=>pending.delete(k));
+    }
+  };
+  scene.align=(px,pz,fx,fz)=>{
+    const cell=cellAt(px,pz);
+    return cell?.align(px-cell.x,pz-cell.z,fx,fz) || 0;
+  };
+  scene.passable=(px,pz)=>{
+    const cell=cellAt(px,pz);
+    scene.warning="";
+    if (!cell) {
+      const k=key(Math.floor(px/width),Math.floor(pz/width));
+      scene.warning=retry.has(k) && !pending.has(k) ? "No coverage · Turn back or retry shortly" : "Loading streets…";
+      return false;
+    }
+    return cell.passable(px-cell.x,pz-cell.z);
+  };
+  scene.elevation=(px,pz)=>{
+    const cell=cellAt(px,pz) || cellAt(scene.route[0],scene.route[2]) || first;
+    return cell.elevation(px-(cell.x||0),pz-(cell.z||0));
   };
   return scene;
 }

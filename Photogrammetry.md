@@ -50,6 +50,18 @@ Keep its numbered `.mesh` and `.jpg` files together. The builder refuses
 to overwrite an existing folder. It only creates the final folder once all tiles
 have been converted.
 
+## Ride on Windows, Linux or WebGL
+
+Use a [development build](Platforms/README.md#build-from-source). The original Alpha Stage 2 release predates these controls.
+
+1. In **Ride setup**, import the matching GPX, or choose **Atlas routes and real streets** and load a start inside your survey for steerable free roam. The GPX can come from Companion. For a local-only ride, use a GPX file and leave weather and multiplayer off.
+2. Open **Local 3D photo map**. Choose **Open folder** for the builder output above or **Open .photomap** for a native archive. On the Mac, imported archives live in `~/Library/Application Support/OpenZwift/PhotoMaps/`. Transfer the complete archive to your riding device. Keep the original survey credits with it.
+3. Check the displayed name and tile count. Start the ride. The HUD shows how many textured tiles are resident. Ride into coverage if the map covers only part of the course. Choose **Remove map** in setup to return to regular scenery.
+
+The browser reads file slices in this tab. The launcher and server receive no photo files. Select the pack again after reloading. The client checks the archive index before use, then verifies each requested mesh and JPEG together before decoding them in a worker. Folder imports use the same geometry and image limits. They have no archive checksum. Unsupported or damaged patches fall back to ordinary scenery.
+
+The renderer keeps up to 32 nearby textured patches, subject to tighter triangle, pixel and mesh budgets. Survey heights blend toward GPX elevations or mapped streets near the lane. Some bridges, foliage, holes in the scan and large elevation differences remain visible. In free roam, steering, terrain height and building collisions use Atlas. Loading a local survey does not provide missing street coverage.
+
 ## Courses that leave Hamburg
 
 By default, the builder stops if any sampled course cell lacks a municipal scan.

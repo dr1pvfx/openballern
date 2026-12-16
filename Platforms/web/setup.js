@@ -1,3 +1,5 @@
+import { shiftFields, shiftProfile, gradeTarget } from "./trainer.js";
+import { photoPack } from "./photos.js";
 import { connected, account, request, post } from "./account.js";
 import { readTrack, district, streetScene } from "./routes.js";
 import { recovery, storePlan } from "./library.js";
@@ -10,21 +12,27 @@ const svg = (name, attrs) => {
   return shape;
 };
 
-export function setup({ worlds, plans, bikes }, start, local) {
+export function setup({ worlds, plans, bikes, fits=[[178,75]] }, start, local) {
   const dialog = get("setup");
   const mode = get("plan");
   const form = get("settings");
   const chart = get("chart");
   const blocks = get("blocks");
   const duration = plan => plan.blocks.reduce((sum, block) => sum + block.seconds, 0);
-  let selected = 0;
+  let selected = 0, weeklyMinutes;
   let imported = [];
   let generation = 0;
   let extra = null, owner;
   const tracks = get("tracks"), info = get("route-info");
   const routes = new Map();
   function use(scene) {
+    if (scene?.world.id!==extra?.world.id || scene?.cells!==extra?.cells) get("weather").checked=false;
+    get("weather-choice").hidden=!scene?.coordinates;
     extra=scene;
+    get("photos").hidden=!scene?.coordinates;
+    get("remove-photos").hidden=!scene?.photos;
+    get("photo-message").textContent=scene?.photos ? scene.photos.name+" · "+scene.photos.count+" tiles" : "";
+    get("gpx-start").disabled=!scene?.anchor;
     get("roam").setAttribute("aria-pressed",!!scene?.world.roam);
     tracks.value=scene?.world.id||"";
     info.textContent=scene?.world.roam ? "Free roam · Steer with A / D or touch. Hold B to brake." :
@@ -43,6 +51,33 @@ export function setup({ worlds, plans, bikes }, start, local) {
     routes.set(scene.world.id,scene);
     tracks.hidden=false;
     use(scene);
+  }
+  function setPhotos(photos) {
+    const base=extra.base || extra;
+    const credit=[base.world.credit,photos?.credit].filter(Boolean).join(" · ");
+    const scene=photos ? Object.assign(Object.create(base),{base,photos,world:{...base.world,credit}}) : base;
+    if (scene.world.track) routes.set(scene.world.id,scene);
+    use(scene);
+  }
+  get("remove-photos").onclick=()=>{generation++;setPhotos(null);};
+  for (const kind of ["pack","folder"]) {
+    const input=get("photo-"+kind);
+    get("open-"+kind).onclick=()=>input.click();
+    input.onchange=async()=>{
+      const files=Array.from(input.files);
+      input.value="";
+      if (!files.length || !extra?.coordinates) return;
+      const token=++generation;
+      const message=get("photo-message");
+      message.textContent="Checking local map…";
+      try {
+        const photos=await photoPack(files,extra);
+        if (token===generation) setPhotos(photos);
+      } catch (error) {
+        if (token===generation) message.textContent=error.message.includes("too far") ? error.message :
+          "Unable to open map. Choose a complete .photomap or a folder with manifest.json and numbered meshes and JPEGs.";
+      }
+    };
   }
   get("roam").onclick=()=>{generation++;use(extra?.world.roam ? null : district());};
   get("open-track").onclick=()=>get("track-file").click();
@@ -96,16 +131,22 @@ export function setup({ worlds, plans, bikes }, start, local) {
       if (token===generation) extra.world.credit="© OpenStreetMap contributors · FOSSGIS · Mapzen";
     } catch {atlasMessage.textContent="Unable to load this route.";}
   };
+  get("gpx-start").onclick=()=>{
+    if (!extra?.anchor) return;
+    get("lat").value=extra.anchor.lat;
+    get("lon").value=extra.anchor.lon;
+    get("bearing").value=(Math.atan2(extra.route[3],-extra.route[5])*180/Math.PI+360)%360;
+  };
   get("streets").onclick=async()=>{
     const lat=get("lat").valueAsNumber,lon=get("lon").valueAsNumber;
     if (!(Math.abs(lat)<=85 && Math.abs(lon)<180)) {atlasMessage.textContent="Enter a valid latitude and longitude.";return;}
     const token=++generation;
     atlasMessage.textContent="Looking up streets…";
     try {
-      const scene=await streetScene(lat,lon,publicFile);
+      const scene=await streetScene(lat,lon,publicFile,get('bearing').valueAsNumber);
       if (token!==generation) return;
       use(scene);
-      atlasMessage.textContent="Loaded one map tile. Turn back at its edges.";
+      atlasMessage.textContent="Ready · Nearby streets load as you ride.";
     } catch {atlasMessage.textContent="No street coverage for this start. Try another location or offline free roam.";}
   };
 
@@ -126,6 +167,31 @@ export function setup({ worlds, plans, bikes }, start, local) {
     get("worlds").append(button);
   });
 
+  const fit=get("rider-fit");
+  for (const [i,[height,kg]] of fits.entries()) fit.add(new Option(height+" cm · "+kg+" kg",String(i)));
+  let print=null,printToken=0;
+  get("choose-print").onclick=()=>get("print-file").click();
+  get("clear-print").onclick=()=>{
+    printToken++;
+    print=null;
+    get("clear-print").hidden=true;
+    get("print-message").textContent="";
+  };
+  get("print-file").onchange=async e=>{
+    const file=e.target.files[0],token=++printToken;
+    e.target.value="";
+    if (!file) return;
+    try {
+      const header=new DataView(await file.slice(0,24).arrayBuffer());
+      if (file.size>4194304 || header.getUint32(0)!==0x89504e47 || header.getUint32(4)!==0x0d0a1a0a ||
+          header.getUint32(12)!==0x49484452 || header.getUint32(16)>2048 || header.getUint32(20)>2048) throw Error();
+      const image=await createImageBitmap(file);
+      if (token!==printToken) {image.close();return;}
+      print=image;
+      get("clear-print").hidden=false;
+      get("print-message").textContent="Back print · Visible only on this device";
+    } catch {get("print-message").textContent="Select a PNG up to 2048 × 2048 and 4 MiB.";}
+  };
   const model = get("model");
   bikes.forEach((bike,i) => model.add(new Option(bike.name,String(i))));
   const selectBike = () => {
@@ -274,7 +340,13 @@ export function setup({ worlds, plans, bikes }, start, local) {
         get("bike-kg").value=profile.speedSettings?.bikeKg ?? 9;
         get("cda").value=profile.speedSettings?.cda ?? .32;
         get("crr").value=profile.speedSettings?.crr ?? .004;
+        weeklyMinutes=profile.weeklyMinutes;
         get("weight").value = profile.weight;
+        if (profile.height && profile.weight) {
+          const build=(h,w)=>w/(h/100)**2;
+          const score=([h,w])=>Math.hypot((profile.height-h)/10,(build(profile.height,profile.weight)-build(h,w))/4);
+          fit.selectedIndex=fits.reduce((best,p,i)=>score(p)<score(fits[best]) ? i : best,0);
+        }
         get("ftp").value = profile.ftp;
         const index = worlds.findIndex(world => world.id === profile.preferredWorld);
         if (index >= 0) select(index);
@@ -297,14 +369,52 @@ export function setup({ worlds, plans, bikes }, start, local) {
     if (i>=0) select(i); else use(route);
     start(i,{...record.config,extra:route},false,record);
   };
+  const shiftControls=new Map();
+  function profile() {
+    return shiftProfile(Object.fromEntries(Array.from(shiftControls,([id,el])=>[id,el.valueAsNumber])));
+  }
+  function previewShift() {
+    const output=get("shift-preview");
+    try {
+      const current=profile();
+      output.textContent="Flat road · "+[2,6,12,18,24].map(gear=>"G"+gear+" "+gradeTarget(0,gear,current)/100+"%").join(" · ");
+    } catch {output.textContent="Check the resistance settings.";}
+  }
+  for (const [id,title,min,max,initial,step] of shiftFields) {
+    const label=document.createElement("label"),control=document.createElement("input");
+    Object.assign(control,{type:"number",min,max,step,defaultValue:initial,required:true});
+    control.oninput=previewShift;
+    label.textContent=title;
+    label.append(control);
+    get(id.startsWith("gear")?"gear-offsets":"shift-curve").append(label);
+    shiftControls.set(id,control);
+  }
+  get("reset-shifting").onclick=()=>{
+    for (const el of shiftControls.values()) el.value=el.defaultValue;
+    previewShift();
+  };
+  previewShift();
   form.onsubmit = event => {
     event.preventDefault();
     const bikeKg=+get("bike-kg").value,cda=+get("cda").value,crr=+get("crr").value;
-    start(selected, {extra,ghost:get("ghost").checked,paint:parseInt(get("paint").value.slice(1),16),traffic:get("traffic").checked,bikeKg,cda,crr,tuned:bikeKg!==9||cda!==.32||crr!==.004, model: model.selectedIndex, jersey: parseInt(get("jersey").value.slice(1),16), plan: chosen(), replay: mode.value === "replay",
+    const custom=mode.value==="custom" || mode.value.startsWith("local-") || mode.value.startsWith("saved-");
+    start(selected, {extra,custom,weeklyMinutes,fit:fit.selectedIndex,print,shifting:profile(),weather:!!extra?.coordinates && get('weather').checked,ghost:get("ghost").checked,paint:parseInt(get("paint").value.slice(1),16),traffic:get("traffic").checked,bikeKg,cda,crr,tuned:bikeKg!==9||cda!==.32||crr!==.004, model: model.selectedIndex, jersey: parseInt(get("jersey").value.slice(1),16), plan: chosen(), replay: mode.value === "replay",
       weight: +get("weight").value, ftp: +get("ftp").value });
   };
   get("cancel").onclick = () => dialog.close();
   dialog.addEventListener("close", () => { generation++; get("sync").textContent = ""; });
   preview();
-  return () => { preview(); dialog.showModal(); };
+  const open=()=>{preview();dialog.showModal();};
+  open.friend=async(reply,valid)=>{
+    const token=++generation;
+    const scene=await streetScene(reply.roamLatitude,reply.roamLongitude,publicFile,reply.roamBearing);
+    if (!valid() || token!==generation) return;
+    scene.roomWorld=reply.world;
+    scene.invite=reply.room;
+    use(scene);
+    atlasMessage.textContent="Friend’s streets loaded. Start the ride, then use Ride together to share your position.";
+    get("atlas").open=true;
+    open();
+  };
+  return open;
 }

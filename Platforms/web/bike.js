@@ -39,13 +39,42 @@ export function heartReading(view) {
   return bpm>=1 && bpm<=254 ? bpm : null;
 }
 
+// Bluetooth Cycling Power Measurement and CSC Measurement. Both crank
+// counters are unsigned 16-bit. Wheel data precedes optional crank data.
+export function cycling(view,previous,power=true) {
+  const values={};
+  if (view.byteLength<(power?4:1)) return values;
+  const flags=power?view.getUint16(0,true):view.getUint8(0);
+  let offset=1;
+  if (power) {
+    const watts=view.getInt16(2,true);
+    if (Math.abs(watts)<5000) values.watts=Math.max(0,watts);
+    if (!(flags&32)) return values;
+    offset=4+(flags&1?1:0)+(flags&4?2:0)+(flags&16?6:0);
+  } else {
+    if (!(flags&2)) return values;
+    if (flags&1) offset+=6;
+  }
+  if (view.byteLength<offset+4) return values;
+  const rev=view.getUint16(offset,true),ticks=view.getUint16(offset+2,true);
+  if (previous.rev!==undefined && rev!==previous.rev && ticks!==previous.ticks) {
+    const rpm=((rev-previous.rev)&65535)*61440/((ticks-previous.ticks)&65535);
+    if (rpm<=300) values.rpm=rpm;
+  }
+  Object.assign(previous,{rev,ticks});
+  return values;
+}
+
 export class Bike {
   constructor(change) {
     this.change = change;
     this.fields = {};
     this.receive = event => {
-      if (event.target !== this.channel) return;
-      const data = indoorBike(event.target.value);
+      const csc=event.target===this.cadenceChannel;
+      if (!csc && event.target!==this.channel) return;
+      const data=csc ? cycling(event.target.value,this.cadenceCounter,false) :
+        this.meter ? cycling(event.target.value,this.powerCounter) : indoorBike(event.target.value);
+      if (this.cadenceDevice && !csc) delete data.rpm;
       for (const [key, value] of Object.entries(data)) this.fields[key] = { value, at: performance.now() };
       this.change();
     };
@@ -66,14 +95,17 @@ export class Bike {
     const bpm=this.heart && now-this.heart.at<3000 ? this.heart.value : null;
     return watts === null || rpm === null ? null : { watts, rpm, bpm:bpm ?? read("bpm") };
   }
-  async connect() {
-    const device = await navigator.bluetooth.requestDevice({ filters: [{ services: [0x1826] }] });
+  async connect(meter=false) {
+    const uuid=meter?0x1818:0x1826;
+    const device = await navigator.bluetooth.requestDevice({ filters: [{ services: [uuid] }] });
+    this.meter=meter;
+    this.powerCounter={};
     this.device = device;
     device.addEventListener("gattserverdisconnected", this.lost);
     try {
       const server = await device.gatt.connect();
-      const service = await server.getPrimaryService(0x1826);
-      const channel = await service.getCharacteristic(0x2ad2);
+      const service = await server.getPrimaryService(uuid);
+      const channel = await service.getCharacteristic(meter?0x2a63:0x2ad2);
       if (device !== this.device) throw Error("Bike disconnected");
       this.service = service;
       this.channel = channel;
@@ -84,10 +116,36 @@ export class Bike {
       throw error;
     }
   }
+  async pairCadence() {
+    const bike=this.device;
+    const device=await navigator.bluetooth.requestDevice({filters:[{services:[0x1816]}]});
+    if (device===bike || device===this.strap || !bike || bike!==this.device) throw Error();
+    this.cadenceDevice=device;
+    this.cadenceCounter={};
+    delete this.fields.rpm;
+    device.addEventListener("gattserverdisconnected",this.lost);
+    try {
+      const server=await device.gatt.connect();
+      const service=await server.getPrimaryService(0x1816);
+      const channel=await service.getCharacteristic(0x2a5b);
+      if (device!==this.cadenceDevice) {device.gatt.disconnect();return;}
+      this.cadenceChannel=channel;
+      channel.addEventListener("characteristicvaluechanged",this.receive);
+      await channel.startNotifications();
+    } catch {this.dropCadence();throw Error();}
+  }
+  dropCadence() {
+    if (!this.cadenceDevice) return;
+    this.cadenceChannel?.removeEventListener("characteristicvaluechanged",this.receive);
+    this.cadenceDevice.removeEventListener("gattserverdisconnected",this.lost);
+    this.cadenceDevice.gatt.disconnect();
+    this.cadenceChannel=this.cadenceDevice=null;
+    delete this.fields.rpm;
+  }
   async pairHeart() {
     const bike=this.device;
     const device=await navigator.bluetooth.requestDevice({filters:[{services:[0x180d]}]});
-    if (device===bike || !bike || bike!==this.device) throw Error();
+    if (device===bike || device===this.cadenceDevice || !bike || bike!==this.device) throw Error();
     this.strap=device;
     device.addEventListener("gattserverdisconnected",this.heartLost);
     try {
@@ -107,7 +165,7 @@ export class Bike {
     this.heartChannel=this.strap=this.heart=null;
   }
   async control() {
-    if (!this.sample() || this.activating || (this.controller && !this.controller.closed)) return;
+    if (this.meter || !this.sample() || this.activating || (this.controller && !this.controller.closed)) return;
     const service=this.service;
     const token=this.activating={};
     try {
@@ -126,6 +184,8 @@ export class Bike {
     this.controller?.release();
   }
   disconnect() {
+    this.dropCadence();
+    this.meter=false;
     this.dropHeart();
     this.controller?.close();
     this.controller=this.activating=this.service=null;

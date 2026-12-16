@@ -12,6 +12,14 @@ const { worlds, plans, bikes } = JSON.parse(asset("rides.json"));
 assert.equal(worlds.length, 8);
 assert.equal(plans.length, 9);
 assert.equal(bikes.length,14);
+const {fits}=JSON.parse(asset("rides.json"));
+assert.equal(fits.length,5);
+for(let f=1;f<fits.length;f++) for(let i=0;i<14;i++) {
+  const b=gunzipSync(asset("fit-"+f+"-"+String(i).padStart(2,"0")+".gz"));
+  const body=readBike(b.buffer.slice(b.byteOffset,b.byteOffset+b.byteLength));
+  assert.equal(body.phases,96);
+  assert.ok(body.poses.every(Number.isFinite));
+}
 for (const [i,bike] of bikes.entries()) {
   const b = gunzipSync(asset("bike-" + String(i).padStart(2,"0") + ".gz"));
   const model = readBike(b.buffer.slice(b.byteOffset,b.byteOffset+b.byteLength));
@@ -242,3 +250,141 @@ assert.equal(heartReading(packet(0,142)),142);
 assert.equal(heartReading(packet(1,151,0)),151);
 assert.equal(heartReading(packet(4,110)),null);
 assert.equal(heartReading(packet(1,100)),null);
+
+import { cycling } from "../Platforms/web/bike.js";
+const crank={};
+assert.deepEqual(cycling(packet(32,0,180,0,255,255,0,254),crank),{watts:180});
+assert.deepEqual(cycling(packet(32,0,185,0,0,0,0,2),crank),{watts:185,rpm:60});
+assert.deepEqual(cycling(packet(2,1,0,0,4),crank,false),{rpm:120});
+assert.deepEqual(cycling(packet(2,1,0,0,4),crank,false),{});
+assert.deepEqual(cycling(packet(53,0,0,0,1,2),crank),{watts:0});
+assert.deepEqual(cycling(packet(3,0,0,0,0,0,0,2,0,0,5),crank,false),{rpm:240});
+
+import { conditions, refreshWeather } from "../Platforms/web/session.js";
+const current={time:Date.now()/1000,temperature_2m:4,surface_pressure:1005,precipitation:1,
+  wind_speed_10m:7,wind_direction_10m:0,weather_code:61,is_day:1,cloud_cover:90};
+const rain=conditions(current,current.time);
+assert.ok(rain.air(0).wet>0);
+assert.ok(roadStep(8,200,0,.1,84,0,.32,.004,rain.air(0))[0] < roadStep(8,200,0,.1,84,0,.32,.004,rain.air(Math.PI))[0]);
+assert.throws(()=>conditions(current,current.time+3601));
+assert.throws(()=>conditions({...current,temperature_2m:Infinity},current.time));
+const originalFetch=globalThis.fetch;
+let lookups=0;
+try {
+  globalThis.fetch=async (url,options)=>{
+    lookups++;
+    const params=new URL(url).searchParams;
+    assert.equal(params.get("latitude"),"-0.01");
+    assert.equal(params.get("longitude"),"0.01");
+    assert.equal(options.credentials,"omit");
+    assert.equal(options.referrerPolicy,"no-referrer");
+    return Response.json({current});
+  };
+  await refreshWeather(streetRide);
+  assert.equal(lookups,0);
+  streetRide.options.weather=true;
+  await refreshWeather(streetRide);
+  await refreshWeather(streetRide);
+  assert.ok(streetRide.weather);
+  assert.equal(lookups,1);
+} finally {globalThis.fetch=originalFetch;}
+
+const pause=()=>new Promise(resolve=>setTimeout(resolve,10));
+let requests=0,miss=false;
+const rolling=await streetScene(-.010986328,179.99998,async path=>{
+  const [x,y]=path.split("/").slice(-2).map(Number);
+  if (path.startsWith("atlas-tiles/")) {
+    requests++;
+    return new Response("",{status:miss?503:404});
+  }
+  return Response.json({...tile,x,y,credit:"Cell "+x,heights:Array(4225).fill(x===16383?10:12),
+    objects:[{kind:"road",points:[[0,.5],[1,.5]]}]});
+},90);
+const traveller=new Ride(rolling,null);
+const width=rolling.width;
+rolling.stream(...[rolling.start.x,rolling.start.z]);
+await pause();
+assert.equal(rolling.cells.size,2);
+assert.match(rolling.world.credit,/Cell 0$/);
+assert.ok(Math.abs(rolling.elevation(width-.001,width/2)-rolling.elevation(width+.001,width/2))<.001);
+traveller.advance(3,250);
+assert.ok(traveller.distance>10 && rolling.route[0]>width && !traveller.obstructed);
+const fix=rolling.coordinates(rolling.route[0],rolling.route[2]);
+assert.ok(fix.longitude< -179.9);
+assert.ok(Math.abs(rolling.project(fix.latitude,fix.longitude).x-rolling.route[0])<.001);
+for (let i=1;i<=12;i++) {
+  rolling.stream(width*(i+.98),width/2);
+  await pause();
+  assert.ok(rolling.cells.size<=3 && rolling.passable(width*(i+1.01),width/2));
+}
+miss=true;
+rolling.stream(width*13.99,width/2,1000);
+await pause();
+assert.ok(!rolling.passable(width*14.01,width/2));
+assert.match(rolling.warning,/No coverage/);
+const calls=requests;
+rolling.stream(width*13.99,width/2,25000);
+assert.equal(calls,requests);
+miss=false;
+rolling.stream(width*13.99,width/2,32000);
+await pause();
+assert.ok(rolling.passable(width*14.01,width/2));
+console.log("Crank rollover, weather consent, date line, terrain seams, eviction and outage retry passed.");
+
+import { photoPack, decodeTile } from "../Platforms/web/photos.js";
+const hash=bytes=>createHash("sha256").update(bytes).digest();
+const payload=Buffer.alloc(8+20*3+12+4);
+payload.writeUInt32LE(3);payload.writeUInt32LE(1,4);
+const entry={origin:{latitude:0,longitude:0,altitude:3},offset:0,vertices:3,triangles:1,pixels:16,jpegBytes:4,
+  bounds:{west:-1,east:1,south:-1,north:1},digest:hash(payload).toString("base64")};
+const fixture={anchor:{lat:0,lon:0,ele:0},length:20,route:new Float32Array(147)};
+function archive(tile=entry,corrupt=false) {
+  const index=Buffer.from(JSON.stringify({version:1,name:"Fixture",credit:"Local",tiles:[tile]}));
+  const size=Buffer.alloc(4);
+  size.writeUInt32LE(index.length);
+  return new Blob([payload,index,corrupt?Buffer.alloc(32):hash(index),size]);
+}
+const pack=await photoPack([archive()],fixture);
+assert.equal(pack.count,1);
+await assert.rejects(decodeTile(pack.nearby(0,0,100)[0]));
+await assert.rejects(photoPack([archive(entry,true)],fixture));
+await assert.rejects(photoPack([archive({...entry,offset:1})],fixture));
+await assert.rejects(photoPack([archive({...entry,origin:{...entry.origin,latitude:60}})],fixture));
+await assert.rejects(photoPack([archive({...entry,vertices:400000})],fixture));
+await assert.rejects(decodeTile({...pack.nearby(0,0,100)[0],digest:"invalid"}));
+console.log("Native photo archive indexing, digest, geometry, offsets and route checks passed.");
+
+import {shiftProfile} from "../Platforms/web/trainer.js";
+assert.throws(()=>shiftProfile({maximum:15}));
+assert.throws(()=>shiftProfile({rampStep:NaN}));
+const custom=shiftProfile({gear12:3,gear13:-3,maximum:5,rampStep:.25});
+assert.equal(gradeTarget(0,1,custom),-400);
+assert.equal(gradeTarget(0,12,custom),390);
+assert.equal(gradeTarget(0,13,custom),390);
+assert.equal(gradeTarget(18,24,custom),500);
+assert.deepEqual(loadPacket({grade:200},undefined,custom),[17,0,0,137,254,40,20]);
+
+import {recordCareer,awardsFor} from "../Platforms/web/session.js";
+const awards=JSON.parse(asset("rides.json")).awards;
+assert.equal(awards.length,30);
+const career={},example={sensor:true,time:90,distance:700,ascent:23,options:{},peak:220,started:new Date(2026,2,23).getTime()};
+assert.equal(recordCareer(career,{...example,sensor:false},awards),null);
+assert.equal(recordCareer(career,example,awards).xp,25);
+assert.equal(recordCareer(career,example,awards).xp,5);
+const later={...example,started:new Date(2026,2,24).getTime(),distance:19000};
+const weekly=recordCareer(career,later,awards);
+assert.deepEqual(weekly.awards.map(a=>a.id),["week.coast","week.days"]);
+const next={...example,started:new Date(2026,2,30).getTime()};
+assert.ok(recordCareer(career,next,awards).awards.some(a=>a.id==="weeks.2"));
+assert.equal(awardsFor(awards,career,next.started).find(a=>a.id==="week.days").value,1);
+console.log("All 70 bike and fit combinations, gear limits, rewards and ISO weeks passed.");
+
+const passing=new Ride(scene,null,{traffic:true});
+passing.advance(11.5,220);
+assert.ok(passing.canReport && passing.car.gap>3.6 && passing.car.lane===0);
+passing.report();
+passing.report();
+assert.equal(passing.reports,1);
+assert.ok(!passing.canReport);
+const xpRide={...example,time:130,reports:1};
+assert.equal(recordCareer({},xpRide,awards).xp-recordCareer({},{...xpRide,reports:0},awards).xp,5);

@@ -29,8 +29,22 @@ enum RideAssets {
         }
     }
 
+    struct Award: Encodable {
+        let id, name, detail, period, unit: String
+        let target, xp: Int
+
+        init(_ badge: Progression.Badge) {
+            (id, name, detail, period, unit) = (badge.id, badge.name, badge.detail, badge.period, badge.unit)
+            (target, xp) = (badge.target, badge.xp)
+        }
+    }
+
     struct Catalog: Encodable {
+        var awards = [Award]()
         var worlds = [Course]()
+        // Use the native solver for every bike and size so hands and feet
+        // stay planted on the contact points through the full pedal cycle.
+        let fits = [[178, 75], [160, 56], [168, 77], [180, 98], [193, 88]]
         let bikes = ClubBike.allCases.map { ["id": $0.id, "name": $0.name, "paint": String(format: "#%06x", $0.paint)] }
         var plans = Workout.presets.map { Plan($0.name, $0.blocks) }
     }
@@ -38,13 +52,18 @@ enum RideAssets {
     static func main() throws {
         let output = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
         var catalog = Catalog()
+        let progression = Progression(rider: Rider(), history: [])
+        catalog.awards = (progression.badges + progression.challenges).map(Award.init)
         for ramp in RampProtocol.allCases {
             catalog.plans.append(Plan("Ramp test · " + ramp.rawValue, ramp.blocks, test: true))
         }
         catalog.plans.append(Plan(Mode.twenty.rawValue, Mode.twenty.plan(.sweetSpot), test: true))
         precondition(ClubBike.allCases.count == 14)
         for (index, bike) in ClubBike.allCases.enumerated() {
-            try export(bike, index: index, to: output)
+            for (fit, measurements) in catalog.fits.enumerated() {
+                let body = RiderBody(height: Double(measurements[0]), weight: Double(measurements[1]))
+                try export(bike, index: index, fit: fit, body: body, to: output)
+            }
         }
         var first = 0
         for (index, world) in RideWorld.allCases.enumerated() {
@@ -99,7 +118,7 @@ enum RideAssets {
         print("\(world.name) · \(length) m · \(length / Coast.block) road blocks · \(vertices.count / 3) resident triangles")
     }
 
-    private static func export(_ bike: ClubBike, index: Int, to output: URL) throws {
+    private static func export(_ bike: ClubBike, index: Int, fit: Int, body: RiderBody, to output: URL) throws {
         var kit = RiderKit()
         kit.select(bike)
         let phases = 96
@@ -109,7 +128,7 @@ enum RideAssets {
         for i in 0..<phases {
             let angle = Float(i) * 2 * .pi / Float(phases)
             var joints = Cyclist.skeleton(matrix_identity_float4x4, phase: angle, roll: 0,
-                                          activity: 1, model: kit.model)
+                                          activity: 1, model: kit.model, body: body)
             // Enclosed drivetrains omit nine chain links. Keep the shader's
             // fixed pose stride without indexing past the native skeleton.
             if joints.count == 23 { joints += Array(repeating: joints[0], count: 9) }
@@ -122,8 +141,8 @@ enum RideAssets {
             }
         }
 
-        try write("OBK1", phases, bike.fit.wheelRadius.bitPattern, [matrices], Cyclist.mesh(kit: kit).vertices,
-                  to: output.appendingPathComponent(String(format: "bike-%02d", index)))
+        try write("OBK1", phases, bike.fit.wheelRadius.bitPattern, [matrices], Cyclist.mesh(kit: kit, body: body).vertices,
+                  to: output.appendingPathComponent(String(format: fit == 0 ? "bike-%02d" : "fit-\(fit)-%02d", index)))
     }
 
     // Explicit little-endian fields keep Swift padding out of the wire format.
