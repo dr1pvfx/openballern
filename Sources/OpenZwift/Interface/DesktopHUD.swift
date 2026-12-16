@@ -54,18 +54,20 @@ struct DesktopHUD: View {
         VStack(alignment: edge, spacing: 8) {
             if !primary.isEmpty { DesktopNumbers(ride: ride, fields: primary, opacity: prefs.opacity) }
             if items.contains(.interval), let block = ride.current {
-                HStack(spacing: 10) {
-                    Image(systemName: "timer").foregroundStyle(Paint.mint)
-                    Text(block.name).font(.system(size: 15, weight: .bold)).lineLimit(1)
-                    Spacer(minLength: 0)
-                    if let estimate = ride.rampEstimateLabel {
-                        Text(estimate).digits(13).foregroundStyle(Paint.mint)
-                    } else if ride.testInterrupted {
-                        Text("Test interrupted").digits(13).foregroundStyle(Paint.gold)
-                    }
-                    Text(durationText(block.seconds - Int(floor(ride.blockElapsed + 1e-7)))).digits(19)
-                }.padding(.horizontal, 15).frame(width: 390, height: 43).desktopCard(prefs.opacity)
-                WorkoutCueCard(game: game, alerts: game.alerts, compact: true)
+                VStack(spacing: 0) {
+                    HStack(spacing: 10) {
+                        Image(systemName: "timer").foregroundStyle(Paint.mint)
+                        Text(block.name).font(.system(size: 15, weight: .bold)).lineLimit(1)
+                        Spacer(minLength: 0)
+                        if let estimate = ride.rampEstimateLabel {
+                            Text(estimate).digits(13).foregroundStyle(Paint.mint)
+                        } else if ride.testInterrupted {
+                            Text("Test interrupted").digits(13).foregroundStyle(Paint.gold)
+                        }
+                        Text(durationText(block.seconds - Int(floor(ride.blockElapsed + 1e-7)))).digits(19)
+                    }.padding(.horizontal, 15).frame(height: 39)
+                    WorkoutCueCard(game: game, alerts: game.alerts, compact: true)
+                }.frame(width: 390).desktopCard(prefs.opacity)
             }
             if hasTraces {
                 DesktopTraces(ride: ride, power: items.contains(.powerGraph),

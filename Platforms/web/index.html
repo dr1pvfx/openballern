@@ -54,13 +54,6 @@
       <span id="conditions"></span>
     </aside>
     <footer>
-      <div id="workout-callout" hidden>
-        <div aria-live="polite" aria-atomic="true">
-          <small id="callout-title"></small>
-          <strong id="callout-text"></strong>
-        </div>
-        <span id="callout-count"></span>
-      </div>
       <button id="parked" hidden>Kick scooter</button>
       <button id="report" hidden>Report close pass</button>
       <div class="row" id="steering" hidden>
@@ -76,9 +69,18 @@
           <option value="">Rate shift</option><option>Too small</option><option>Good</option><option>Too large</option>
         </select>
       </div>
-      <div id="interval" hidden>
-        <div><strong id="step"></strong><small id="next"></small></div>
-        <button id="skip" title="Skip interval (N)">Skip</button>
+      <div class="workout">
+        <div id="interval" hidden>
+          <div><strong id="step"></strong><small id="next"></small></div>
+          <button id="skip" title="Skip interval (N)">Skip</button>
+        </div>
+        <div id="workout-callout" hidden>
+          <div aria-live="polite" aria-atomic="true">
+            <small id="callout-title"></small>
+            <strong id="callout-text"></strong>
+          </div>
+          <span id="callout-count"></span>
+        </div>
       </div>
       <div class="controls">
         <div id="power">

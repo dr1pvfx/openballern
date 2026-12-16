@@ -214,6 +214,23 @@ enum OpenballernApp {
                 game.showPreviewRide(coached)
                 try capture(name)
             }
+            for (name, width, height) in [("Workout-Small", 940, 632), ("Workout-Wide", 1920, 900)] {
+                size = CGSize(width: width, height: height)
+                scene.setFrameSize(size)
+                try capture(name)
+            }
+            // Exercise the busiest corner without a network or connected trainer.
+            size = CGSize(width:1170, height:715)
+            scene.setFrameSize(size)
+            let track = try RealTrack(name:"Valley road", coordinates:[
+                .init(latitude:53,longitude:10,elevation:0), .init(latitude:53.03,longitude:10,elevation:10)
+            ])
+            var drafting = Ride(rider:game.library.rider,source:.bluetooth,mode:.free,world:.real(track),freeERG:155)
+            drafting.weather = RideWeather(time:Date(),temperature:12,pressure:1010,precipitation:1,
+                                           clouds:95,wind:16,from:180,code:63,daylight:true)
+            drafting.advance(seconds:65,sample:.init(watts:155,rpm:85,bpm:121),draftReduction:0.22)
+            game.showPreviewRide(drafting)
+            try capture("Route-Drafting")
             return
         }
         if CommandLine.arguments[1] == "--traffic-previews" {

@@ -41,7 +41,7 @@ struct RideOverlay: View {
                             Button { game.finish() } label: {
                                 Label("End & release  ·  Esc", systemImage: "stop.fill")
                             }.buttonStyle(Press(accent: true, small: true))
-                        }.padding(.trailing, 24 * s)
+                        }.padding(.trailing, 16 * s)
                     }.padding(.bottom, (game.minimal ? 32 : 94) * s)
                 }
                 if !game.desktopActive, let feedback = game.feedback {
@@ -126,21 +126,22 @@ private struct HUD: View {
                 }
                 VStack {
                     HStack(alignment: .top) {
-                        VStack(alignment:.leading,spacing:10) {
-                            PowerPanel(ride: ride)
+                        VStack(alignment:.leading,spacing:8) {
+                            PowerPanel(ride: ride, history: !game.preview)
                             if let track = ride.world.track {
                                 EarthHUD(game:game,scenery:game.scenery,conditions:game.conditions,online:game.online,track:track)
                             } else if !game.preview { SprintHUD(game:game) }
                             if ride.assistance == .draft { DraftHUD(ride:ride) }
                         }
                         Spacer()
-                        VStack(spacing: 8) {
+                        VStack(spacing: 0) {
                             RideStats(ride: ride)
                             if ride.current != nil {
+                                Rectangle().fill(Paint.line).frame(height: 1)
                                 WorkoutPanel(game: game)
                                 WorkoutCueCard(game: game, alerts: game.alerts)
                             }
-                        }
+                        }.frame(width: 570).glass(16)
                         Spacer()
                         VStack(spacing: 10) {
                             if let roam = ride.roam {
@@ -180,21 +181,20 @@ private struct HUD: View {
                         RiderHUD(game: game).frame(width: 280, alignment: .trailing)
                     }
                 }
-                // The center stack can grow above the gear and rider panels
-                // without squeezing the map and weather cards above them.
+                // Keep the controls in the gap between the two bottom cards.
+                // The optional voice coach can expand above them without covering the map.
                 .overlay(alignment:.bottom) {
                     VStack(spacing: 9) {
+                        if game.active { TrainerHUD(coach: game.coach) }
                         controls
                             .opacity(hideControls ? 0 : 1)
                             .allowsHitTesting(!hideControls)
                             .accessibilityHidden(hideControls)
                             .animation(reduceMotion ? nil : .easeInOut(duration:0.2), value:hideControls)
-                        if !game.preview {
-                            RideTrends(ride:ride).equatable().frame(maxWidth:640)
-                        }
-                    }.padding(.horizontal,280)
+                    }.padding(.horizontal,270)
                 }
-                .padding(24)
+                .padding(.horizontal,16).padding(.top,16)
+                .padding(.bottom,ride.world.track == nil ? 16 : 23)
             } else {
                 VStack {
                     Spacer()
@@ -203,12 +203,6 @@ private struct HUD: View {
                         Label("Show HUD", systemImage: "eye").padding(11).glass(12)
                     }.buttonStyle(.plain)
                 }.padding(22)
-            }
-            if !game.minimal && game.active {
-                HStack {
-                    TrainerHUD(coach: game.coach)
-                    Spacer()
-                }.padding(.horizontal, 24)
             }
             if game.active, !game.preview, !game.spinningUp, game.trafficEnabled {
                 VStack(alignment:.trailing,spacing:8) {
@@ -279,16 +273,17 @@ private struct HUD: View {
             IconButton(icon: "camera.fill", label: "Change camera  ·  C") { game.nextCamera() }
             IconButton(icon: game.paused ? "play.fill" : "pause.fill", label: "Pause or resume  ·  Space") { game.pause() }
             IconButton(icon: "flag.checkered", label: "Finish ride  ·  F") { game.finish() }
-        }.padding(8).glass(18)
+        }.padding(6).glass(16)
     }
 }
 
 private struct PowerPanel: View {
     let ride: Ride
+    let history: Bool
     var zone: Int { Paint.zone(Double(ride.drivingWatts) / Double(ride.rider.ftp)) }
 
     var body: some View {
-        VStack(spacing: 11) {
+        VStack(spacing: 6) {
             HStack(spacing: 5) {
                 Image(systemName: "bolt.fill").font(.system(size: 16)).foregroundStyle(Paint.orange)
                 Text(ride.drivingWatts > ride.watts ? "POWER +10" : "POWER").captionStyle(.white)
@@ -316,8 +311,12 @@ private struct PowerPanel: View {
                 Rectangle().fill(Paint.line).frame(width: 1, height: 25)
                 Spacer()
                 sensor("metronome.fill", value: ride.rpm, unit: "rpm", color: Paint.mint)
-            }.padding(.top, 3)
-        }.padding(18).frame(width: 262).glass()
+            }
+            if history {
+                Rectangle().fill(Paint.line).frame(height: 1).padding(.vertical, 2)
+                RideTrends(ride:ride).equatable()
+            }
+        }.padding(.horizontal,15).padding(.vertical,12).frame(width: 262).glass(16)
     }
     func sensor(_ icon: String, value: Int?, unit: String, color: Color) -> some View {
         HStack(spacing: 5) {
@@ -355,35 +354,38 @@ private struct RideStats: View {
     var body: some View {
         HStack(spacing: 0) {
             Button { showSpeed.toggle() } label: {
-                stat("speedometer", ride.assistance == .band ? "GROUP" : "SPEED",
+                stat(ride.assistance == .band ? "person.2.fill" : "speedometer",
+                     ride.assistance == .band ? "Group speed" : "Speed",
                      String(format: "%.1f", ride.speed * 3.6), "km/h")
                     .contentShape(Rectangle())
             }.buttonStyle(.plain).help("See the live power and road speed breakdown")
                 .popover(isPresented:$showSpeed,arrowEdge:.bottom) { SpeedBreakdown(ride:ride) }
             line
-            stat("point.topleft.down.to.point.bottomright.curvepath", "DISTANCE", String(format: "%.2f", ride.distance / 1000), "km")
+            stat("point.topleft.down.to.point.bottomright.curvepath", "Distance", String(format: "%.2f", ride.distance / 1000), "km")
             line
             stat("wind", "CdA 3s", String(format:"%.3f",ride.cda3s), "m²")
                 .help("Effective drag area averaged over the last three seconds, including drafting")
             line
-            stat("mountain.2.fill", "CLIMB", String(Int(ride.ascent)), "m")
+            stat("mountain.2.fill", "Climb", String(Int(ride.ascent)), "m")
             line
-            stat("stopwatch.fill", "TIME", durationText(Int(ride.elapsed)), "")
-        }.padding(.horizontal, 9).padding(.vertical, 13).frame(width: 570).glass()
+            stat("stopwatch.fill", "Time", durationText(Int(ride.elapsed)), "")
+        }.padding(.horizontal, 7).frame(height: 44)
     }
 
-    var line: some View { Rectangle().fill(Paint.line).frame(width: 1, height: 34) }
+    var line: some View { Rectangle().fill(Paint.line).frame(width: 1, height: 20) }
     func stat(_ icon: String, _ title: String, _ value: String, _ unit: String) -> some View {
-        VStack(spacing: 4) {
-            HStack(spacing: 5) {
-                Image(systemName: icon).font(.system(size: 12, weight: .semibold)).foregroundStyle(Paint.mint)
-                Text(title).captionStyle()
-            }
+        HStack(spacing: 5) {
+            Image(systemName: icon).font(.system(size: 14, weight: .semibold)).foregroundStyle(Paint.mint)
             HStack(alignment: .firstTextBaseline, spacing: 3) {
-                Text(value).digits(26)
-                if !unit.isEmpty { Text(unit).font(.system(size: 13, weight: .semibold)).foregroundStyle(Paint.dim) }
-            }.lineLimit(1).minimumScaleFactor(0.7)
-        }.frame(maxWidth: .infinity)
+                Text(value).digits(21)
+                if !unit.isEmpty { Text(unit).font(.system(size: 12, weight: .semibold)).foregroundStyle(Paint.dim) }
+            }.lineLimit(1).minimumScaleFactor(0.75)
+        }
+        .frame(maxWidth: .infinity)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(title)
+        .accessibilityValue("\(value) \(unit)")
+        .help(title)
     }
 }
 
@@ -456,7 +458,7 @@ private struct ElevationCard: View {
                 .padding(.horizontal, 9).padding(.vertical, 6)
                 .background(.white.opacity(0.095), in: RoundedRectangle(cornerRadius: 9))
             }
-            ProfileGraph(distance: ride.routeDistance, world: ride.world).frame(height: 63)
+            ProfileGraph(distance: ride.routeDistance, world: ride.world).frame(height: 49)
             if let ghost {
                 let gap = ghost.delta(distance: ride.lapDistance, elapsed: ride.lapElapsed)
                 HStack {
@@ -467,7 +469,7 @@ private struct ElevationCard: View {
                         .digits(13).foregroundStyle(gap <= 0 ? Paint.mint : .white)
                 }.padding(.top, 5)
             }
-        }.padding(16).frame(width: 262).glass()
+        }.padding(12).frame(width: 262).glass(16)
     }
 }
 
@@ -600,7 +602,7 @@ private struct GearPanel: View {
             }
             if ride.testInterrupted { Text("TEST INTERRUPTED").captionStyle(Paint.gold) }
             if ride.mode == .free { FreeERGSwitch(game: game) }
-        }.padding(14).frame(width: ride.mode == .free ? 262 : 230).glass()
+        }.padding(.horizontal,14).padding(.vertical,9).frame(width: 262).glass(16)
     }
 }
 
@@ -633,10 +635,10 @@ struct WorkoutCueCard: View {
         ZStack {
             if let current {
                 let (icon, tint) = style(current.kind)
-                HStack(spacing: compact ? 9 : 13) {
-                    Image(systemName: icon).font(.system(size: compact ? 15 : 19, weight: .bold))
+                HStack(spacing: 10) {
+                    Image(systemName: icon).font(.system(size: 16, weight: .bold))
                         .foregroundStyle(Paint.ink)
-                        .frame(width: compact ? 30 : 38, height: compact ? 30 : 38)
+                        .frame(width: 32, height: 32)
                         .background(tint, in: Circle())
                     VStack(alignment: .leading, spacing: 3) {
                         Text(current.title.uppercased()).captionStyle(tint)
@@ -648,8 +650,10 @@ struct WorkoutCueCard: View {
                         Text("\(seconds)s").digits(compact ? 20 : 26).foregroundStyle(tint)
                     }
                 }
-                .padding(.horizontal, compact ? 12 : 16).padding(.vertical, compact ? 9 : 12)
-                .frame(width: compact ? 390 : 510).glass(15)
+                .padding(.horizontal, compact ? 12 : 15).padding(.vertical, 8)
+                .frame(maxWidth: .infinity)
+                .background(tint.opacity(0.08), in: UnevenRoundedRectangle(bottomLeadingRadius: 14, bottomTrailingRadius: 14))
+                .overlay(alignment: .top) { Rectangle().fill(tint.opacity(0.25)).frame(height: 1) }
                 .accessibilityElement(children: .combine)
                 .transition(.opacity)
             }
@@ -670,7 +674,7 @@ private struct WorkoutPanel: View {
             let seconds = max(0, block.seconds - Int(floor(ride.blockElapsed + 1e-7)))
             let future = ride.blocks.dropFirst(ride.index + 1)
             let left = future.reduce(seconds) { $0 + $1.seconds }
-            VStack(spacing: 6) {
+            VStack(spacing: 4) {
                 HStack(spacing: 9) {
                     Text("\(ride.index + 1)/\(ride.blocks.count)").digits(13)
                         .padding(.horizontal, 7).frame(height: 22).background(.white.opacity(0.09), in: Capsule())
@@ -687,7 +691,7 @@ private struct WorkoutPanel: View {
                         IconButton(icon: "forward.end.fill", label: "Next interval  ·  N", size: 29) { game.skip() }
                     }
                 }.frame(height: 29)
-                WorkoutGraph(ride: ride, scale: scale).frame(height: 64)
+                WorkoutGraph(ride: ride, scale: scale).frame(height: 50)
                 HStack(spacing: 6) {
                     if let next = future.first {
                         Text("NEXT").captionStyle()
@@ -713,8 +717,7 @@ private struct WorkoutPanel: View {
                     }.padding(2).background(.black.opacity(0.23), in: RoundedRectangle(cornerRadius: 8))
                 }.frame(height: 25)
             }
-            .lineLimit(1).padding(.horizontal, 15).padding(.vertical, 10)
-            .frame(width: 510).glass(15)
+            .lineLimit(1).padding(.horizontal, 15).padding(.vertical, 7)
         }
     }
 }

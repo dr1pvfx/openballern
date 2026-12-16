@@ -284,6 +284,25 @@ async function smoke(browser, url) {
   assert.ok(await page.isVisible("#workout-callout"));
   assert.match(await page.textContent("#callout-text"), /132 W/);
   if (process.env.RIDE_CALLOUT_CAPTURE) await page.screenshot({path:process.env.RIDE_CALLOUT_CAPTURE});
+  for (const [width,height] of [[1280,720],[940,632],[667,375],[390,844]]) {
+    await page.setViewportSize({width,height});
+    const layout = await page.evaluate(() => {
+      const box = selector => document.querySelector(selector).getBoundingClientRect();
+      const {left,right,top,bottom} = box(".workout");
+      const stats = box("section"), route = box("aside"), controls = box(".controls");
+      const skip = box("#skip");
+      return {
+        fits: left >= 0 && right <= innerWidth && document.documentElement.scrollWidth <= innerWidth,
+        clear: innerWidth >= 640
+          ? left > stats.right && right < route.left && bottom < innerHeight / 2
+          : top > Math.max(stats.bottom,route.bottom) && top > innerHeight / 2,
+        controls: bottom < controls.top && controls.bottom <= innerHeight,
+        skip: document.elementFromPoint(skip.x+skip.width/2,skip.y+skip.height/2)?.id === "skip"
+      };
+    });
+    assert.deepEqual(layout,{fits:true,clear:true,controls:true,skip:true}, "Workout layout at "+width+" × "+height);
+  }
+  await page.setViewportSize({width:1280,height:720});
   await page.click("#play");
   assert.equal(await page.isVisible("#workout-callout"),false);
   await page.locator("#trends").waitFor();
