@@ -260,7 +260,7 @@ enum BikeRunningGear {
         let width: Float = rear ? 0.072 : 0.058
         let left: Float = discBrakes ? -0.030 : -0.036
         let right: Float = rear ? 0.019 : 0.036
-        let hub = kit.hubVoice
+        let hub = kit.hubModel
         let shellColor: UInt32
         let barrel, shoulder: Float
         switch hub {

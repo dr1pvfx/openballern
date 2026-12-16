@@ -591,8 +591,7 @@ async function start() {
       status.hidden = true;
       hud.hidden = false;
     }
-    if (paused || buffering || ride.done) sound.silence();
-    else if (now>=nextHUD) sound.move(ride,ride.power(value)[1]);
+    sound.update(ride, paused || buffering || ride.done);
     if (!wasDone && ride.done) finish();
     if (now >= nextHUD || paused) paint(now);
     if (!paused || buffering || draw.refresh) frame = requestAnimationFrame(animate);
@@ -759,97 +758,62 @@ start().catch(error => {
   message("Could not start the ride. Check that the complete bundle is served over HTTP and reload.");
 });
 
-// Generate the ride mix locally. An explicit interaction unlocks audio,
-// and the entire graph goes silent on pause or visibility loss.
+// Finite notes only. Track transitions even while paused so resuming cannot
+// replay a skipped interval, a previous sprint or a passing car.
 function rideSound() {
-  const button=get("sound");
-  let audio, master, wind, hub, gear, rain, car, impact;
-  const buses={};
+  const button=get("sound"), alerts=get("alert-volume"), horn=get("car-volume");
+  let audio, previous, target, sprint, car;
+  const playing=new Set();
   function silence() {
-    if (audio) master.gain.setTargetAtTime(0,audio.currentTime,.015);
+    for (const note of playing) note.stop();
+    playing.clear();
   }
   button.onchange=async()=>{
-    if (!button.checked) {silence();return;}
+    if (!button.checked) {
+      silence();
+      const old=audio;
+      audio=null;
+      await old?.close();
+      return;
+    }
     try {
-      if (!audio) {
-        audio=new AudioContext();
-        master=audio.createGain();
-        master.gain.value=0;
-        master.connect(audio.destination);
-        for (const name of ["wind","rain","bike","car"]) {
-          const bus=buses[name]=audio.createGain(),slider=get(name+"-volume");
-          bus.connect(master);
-          slider.oninput=()=>bus.gain.setTargetAtTime(+slider.value/100,audio.currentTime,.02);
-          slider.oninput();
-        }
-        const noise=audio.createBuffer(1,audio.sampleRate*2,audio.sampleRate);
-        const samples=noise.getChannelData(0);
-        for (let i=0;i<samples.length;i++) samples[i]=Math.random()*2-1;
-        const source=audio.createBufferSource();
-        source.buffer=noise;
-        source.loop=true;
-        wind=audio.createBiquadFilter();
-        wind.type="lowpass";
-        source.connect(wind).connect(buses.wind);
-        rain=audio.createGain();
-        rain.gain.value=0;
-        const shower=audio.createBiquadFilter();
-        shower.type="highpass";
-        shower.frequency.value=1800;
-        source.connect(shower).connect(rain).connect(buses.rain);
-        source.start();
-        const ratchet=audio.createOscillator();
-        ratchet.type="sawtooth";
-        const gain=audio.createGain();
-        gain.gain.value=0;
-        ratchet.connect(gain).connect(buses.bike);
-        ratchet.start();
-        hub={ratchet,gain};
-      }
+      audio=new AudioContext();
       await audio.resume();
-    } catch {button.checked=false;button.disabled=true;}
+    } catch {
+      if (button.checked) { button.checked=false;button.disabled=true; }
+    }
   };
-  return {silence,move(ride,rpm) {
-    if (!audio || !button.checked) return;
-    const t=audio.currentTime;
-    master.gain.setTargetAtTime(Math.min(.15,.016*ride.speed),t,.08);
-    wind.frequency.setTargetAtTime(110+38*ride.speed+10*Math.hypot(ride.weather?.east||0,ride.weather?.south||0),t,.15);
-    rain.gain.setTargetAtTime(ride.weather && !ride.weather.snow ? ride.weather.intensity*.2 : 0,t,.3);
-    if (ride.car && ride.car!==car && ride.car.age>1.85 && ride.car.age<2.2) {
-      car=ride.car;
-      for (const frequency of [410,510]) {
-        const horn=audio.createOscillator(),gain=audio.createGain();
-        horn.type="triangle";
-        horn.frequency.value=frequency;
-        gain.gain.setValueAtTime(0,t);
-        gain.gain.linearRampToValueAtTime(.14,t+.015);
-        gain.gain.exponentialRampToValueAtTime(.001,t+.28);
-        horn.connect(gain).connect(buses.car);
-        horn.start(t);horn.stop(t+.29);
+  function tone(hz,delay,duration,volume,type="sine") {
+    if (!volume) return;
+    const t=audio.currentTime+delay;
+    const note=audio.createOscillator(), envelope=audio.createGain();
+    note.type=type;
+    note.frequency.value=hz;
+    envelope.gain.setValueAtTime(0,t);
+    envelope.gain.linearRampToValueAtTime(volume,t+.008);
+    envelope.gain.linearRampToValueAtTime(0,t+duration);
+    note.connect(envelope).connect(audio.destination);
+    playing.add(note);
+    note.onended=()=>playing.delete(note);
+    note.start(t);
+    note.stop(t+duration);
+  }
+  function chime(notes) {
+    notes.forEach((hz,i)=>tone(hz,i*.12,.11,.17*alerts.value/100));
+  }
+  return {silence,update(ride,quiet) {
+    const next=ride.plan ? ride.target : null;
+    if (quiet || previous!==ride) silence();
+    else if (audio && button.checked && !ride.replay) {
+      if (target!=null && next!=null && target!==next) chime(next>target ? [523,784] : [784,523]);
+      else if (sprint==null && ride.sprint!=null) chime([659,784,988]);
+      if (ride.car && ride.car!==car && ride.car.age>=1.85 && ride.car.age<2.2) {
+        for (const hz of [410,510]) tone(hz,0,.28,.021*horn.value/100,"triangle");
       }
     }
-    if (ride.parked?.impact!=null && impact!==ride.parked) {
-      impact=ride.parked;
-      const clang=audio.createOscillator(),gain=audio.createGain();
-      clang.type="triangle";
-      clang.frequency.value=impact.scooter ? 330 : 730;
-      gain.gain.setValueAtTime(.32,t);
-      gain.gain.exponentialRampToValueAtTime(.001,t+.22);
-      clang.connect(gain).connect(buses.car);
-      clang.start(t);clang.stop(t+.23);
-    }
-    hub.ratchet.frequency.setTargetAtTime(Math.max(15,ride.speed*12-rpm*.5),t,.06);
-    hub.gain.gain.setTargetAtTime(rpm<5 ? .055 : .008,t,.02);
-    if (gear!==undefined && gear!==ride.gear) {
-      const tick=audio.createOscillator(), envelope=audio.createGain();
-      tick.type="triangle";
-      tick.frequency.setValueAtTime(1200,t);
-      tick.frequency.exponentialRampToValueAtTime(180,t+.06);
-      envelope.gain.setValueAtTime(.42,t);
-      envelope.gain.exponentialRampToValueAtTime(.001,t+.06);
-      tick.connect(envelope).connect(buses.bike);
-      tick.start(t);tick.stop(t+.065);
-    }
-    gear=ride.gear;
+    previous=ride;
+    target=next;
+    sprint=ride.sprint;
+    if (ride.car?.age>=1.85) car=ride.car;
   }};
 }

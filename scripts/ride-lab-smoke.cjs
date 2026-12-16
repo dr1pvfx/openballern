@@ -17,6 +17,18 @@ function launch() {
 async function smoke(browser, url) {
   const page = await browser.newPage({ reducedMotion: "reduce", viewport: { width: 1280, height: 720 } });
   page.setDefaultTimeout(15000);
+  // Headless browsers can still play through the host speakers. Exercise the
+  // real Web Audio graph, but render a half second into memory on demand.
+  await page.addInitScript(() => {
+    window.AudioContext = class extends OfflineAudioContext {
+      constructor() {
+        super(2, 24000, 48000);
+        window.rideAudio = this;
+      }
+      async resume() {} // The test starts the offline clock with startRendering().
+      async close() {} // Offline contexts close when rendering completes.
+    };
+  });
   const errors = [];
   page.on("pageerror", e => errors.push(e.message));
   page.on("console", m => { if (m.type() === "error") errors.push(m.text()); });
@@ -203,6 +215,10 @@ async function smoke(browser, url) {
   await page.click("#preview-close");
   await page.locator("#settings summary").filter({hasText:"Garage"}).click();
   await page.getByText("Road, traffic and drafting").click();
+  assert.ok(await page.evaluate(() => AudioContext.prototype instanceof OfflineAudioContext));
+  assert.equal(await page.isChecked("#sound"), false);
+  await page.check("#sound");
+  assert.ok(await page.isChecked("#sound"));
   await page.selectOption("#quality","ultra");
   await page.getByText("Road, traffic and drafting").click();
   await page.selectOption("#plan", "0");
@@ -218,7 +234,14 @@ async function smoke(browser, url) {
   assert.equal(await page.textContent("#watts"), "132");
   await page.click("#up");
   assert.equal(await page.textContent("#watts"), "139");
+  await page.click("#play");
   await page.click("#skip");
+  assert.ok(await page.evaluate(async () => {
+    const mix = await window.rideAudio.startRendering();
+    const samples = mix.getChannelData(0);
+    return samples.some(sample => Math.abs(sample) > 0.001) &&
+      samples.subarray(12000).every(sample => Math.abs(sample) < 0.00001);
+  }), "The workout cue should sound briefly and then fall silent");
   assert.equal(await page.textContent("#watts"), "189");
   assert.match(await page.textContent("#step"), /Build/);
   await page.click("#finish");
@@ -292,8 +315,7 @@ async function smoke(browser, url) {
   await page.getByText("Road, traffic and drafting").click();
   await page.check("#traffic");
   await page.selectOption("#quality","ultra");
-  await page.check("#sound");
-  assert.ok(await page.isChecked("#sound"));
+  await page.uncheck("#sound");
   await page.click("#start");
   await page.waitForFunction(()=>document.getElementById("course").textContent==="Hill" &&
     Number(document.getElementById("distance").textContent)>2);

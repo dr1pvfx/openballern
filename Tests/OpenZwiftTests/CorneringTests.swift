@@ -28,10 +28,6 @@ final class CorneringTests: XCTestCase {
             ride.advance(seconds:0.1,sample:sample)
             if ride.brakeWatts > 0 && firstBrake == nil {
                 firstBrake = ride.distance
-                XCTAssertGreaterThan(BikeSoundFrame.riding(ride,cadence:83,speaking:false,mix:BikeMix()).brake,0)
-                var paused = ride
-                paused.speed = 0
-                XCTAssertEqual(BikeSoundFrame.riding(paused,cadence:0,speaking:false,mix:BikeMix()).brake,0)
             }
             XCTAssertGreaterThan(ride.speed-v,-0.5)
             if (130.0...150.0).contains(ride.distance) { minimum = min(ride.speed,minimum) }

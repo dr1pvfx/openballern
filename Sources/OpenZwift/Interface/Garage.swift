@@ -14,7 +14,6 @@ enum DesignSection: Int, CaseIterable {
 
 struct Garage: View {
     @ObservedObject var game: Game
-    @ObservedObject private var audio: BikeAudio
     @StateObject private var editor: DesignerSession
     @StateObject private var studio = KitStudio()
     @State private var section: DesignSection
@@ -43,7 +42,6 @@ struct Garage: View {
 
     init(game: Game, showBikes: Bool = false, initial: DesignSection? = nil, page: String? = nil) {
         self.game = game
-        self.audio = game.bikeAudio
         let first: DesignSection = initial ?? (showBikes ? .bike : .jersey)
         _editor = StateObject(wrappedValue: DesignerSession(kit:game.library.rider.kit ?? .standard,level:game.progress.level))
         _section = State(initialValue:first)
@@ -78,7 +76,7 @@ struct Garage: View {
                 studio?.preview(kit,view,body:game?.library.rider.body ?? .standard)
             })
         }
-        .onDisappear { audio.stopPreview(); editor.stop() }
+        .onDisappear { editor.stop() }
         .onChange(of: draft) { previous, _ in
             if replaying { replaying = false; return }
             undo.append(previous)
@@ -119,7 +117,6 @@ struct Garage: View {
     }
 
     private func select(_ target: String) {
-        audio.stopPreview()
         group = target
         (focus, rotation) = Self.viewpoint(section, target)
     }
@@ -159,7 +156,7 @@ struct Garage: View {
                             .resizable().frame(width:size.width,height:size.height)
                     } else {
                         StudioViewport(kit:draft,riderBody:editedBody,angle:rotation+drag,focus:focus,
-                                       bikeOnly:bikeOnly,playing:playing,rpm:rpm,coastRPS:audio.previewRPS)
+                                       bikeOnly:bikeOnly,playing:playing,rpm:rpm)
                             .frame(width:size.width,height:size.height).allowsHitTesting(false)
                     }
                     Color.clear.contentShape(Rectangle()).help("Drag to rotate")
@@ -187,26 +184,22 @@ struct Garage: View {
                         HStack {
                             IconButton(icon:"arrow.uturn.left",label:"Rotate left",size:34) { rotation -= .pi/4 }
                             Spacer()
-                            if audio.listening {
-                                Label("Coasting at \(Int(audio.kmh)) km/h",systemImage:"waveform").studioLabel()
-                            } else {
-                                Button { playing.toggle() } label: {
-                                    Label(playing ? "Pause" : bikeOnly ? "Spin" : "Pedal",
-                                          systemImage:playing ? "pause.fill" : "play.fill").studioLabel()
-                                }.buttonStyle(.plain).help("Preview the pedal stroke. Drag anywhere on the model to rotate.")
-                                Menu {
-                                    Picker("Cadence", selection:$rpm) {
-                                        ForEach([45,60,75,90,105,120], id:\.self) { rate in
-                                            Text("\(rate) rpm").tag(rate)
-                                        }
+                            Button { playing.toggle() } label: {
+                                Label(playing ? "Pause" : bikeOnly ? "Spin" : "Pedal",
+                                      systemImage:playing ? "pause.fill" : "play.fill").studioLabel()
+                            }.buttonStyle(.plain).help("Preview the pedal stroke. Drag anywhere on the model to rotate.")
+                            Menu {
+                                Picker("Cadence", selection:$rpm) {
+                                    ForEach([45,60,75,90,105,120], id:\.self) { rate in
+                                        Text("\(rate) rpm").tag(rate)
                                     }
-                                } label: {
-                                    Label("\(rpm) rpm",systemImage:"gauge.with.needle").studioLabel()
-                                }.menuStyle(.borderlessButton).fixedSize().tint(.white)
-                                    .padding(.horizontal,10).padding(.vertical,6)
-                                    .background(Paint.ink.opacity(0.72),in:Capsule())
-                                    .help("Preview cadence only. Leaves the trainer unchanged.")
-                            }
+                                }
+                            } label: {
+                                Label("\(rpm) rpm",systemImage:"gauge.with.needle").studioLabel()
+                            }.menuStyle(.borderlessButton).fixedSize().tint(.white)
+                                .padding(.horizontal,10).padding(.vertical,6)
+                                .background(Paint.ink.opacity(0.72),in:Capsule())
+                                .help("Preview cadence only. Leaves the trainer unchanged.")
                             Spacer()
                             IconButton(icon:"arrow.uturn.right",label:"Rotate right",size:34) { rotation += .pi/4 }
                         }
@@ -263,7 +256,7 @@ struct Garage: View {
                     BikeCatalogueControls(kit: $editor.draft, level: level, model: preview?.model)
                 }.scrollBounceBehavior(.basedOnSize)
             } else {
-                let fields = group == "Originals" ? DesignCatalog.base[section.rawValue].filter { $0.group != "Frames" }
+                let rows = group == "Originals" ? DesignCatalog.base[section.rawValue].filter { $0.group != "Frames" }
                     : section.fields.filter { $0.group == group }
                 ScrollView {
                     VStack(alignment:.leading,spacing:0) {
@@ -283,10 +276,6 @@ struct Garage: View {
                         if group == "Cosmetics" || group == "Decals" {
                             Text("Appearance only").font(.system(size:12)).foregroundStyle(Paint.dim).padding(.vertical,8)
                         }
-                        if group == "Hubs" {
-                            HubAudition(kit:$editor.draft,audio:audio,level:level).padding(.bottom,5)
-                        }
-                        let rows = fields.filter { $0.key != "hubs" }
                         if section == .bike && rows.contains(where: { $0.rideEffect != nil }) {
                             designRows(rows.filter { $0.rideEffect != nil }, title: "RIDE PERFORMANCE")
                             designRows(rows.filter { $0.rideEffect == nil }, title: "APPEARANCE")

@@ -76,25 +76,25 @@ final class LiveRainTests: XCTestCase {
         XCTAssertEqual(ride.target,target)
     }
 
-    func testClearingShowerRestoresDrySpeedAndSoundDuringARide() throws {
+    func testClearingShowerRestoresDrySpeedAndRollingResistanceDuringARide() throws {
         var ride = Ride(rider:Rider(),source:.bluetooth,mode:.free,world:.real(try route()))
         let input = SensorSample(watts:200,rpm:85)
-        func wetSound() -> Double {
-            BikeSoundFrame.riding(ride,cadence:85,speaking:false,mix:BikeMix()).wet
+        func wetResistance() -> Double {
+            ride.roadLoad(at:ride.routeDistance).wetRolling
         }
         ride.weather = conditions(0)
         let drySpeed = ride.physics.steadySpeed(watts:200,grade:0,air:ride.roadLoad(at:0).air)
         ride.speed = drySpeed
-        XCTAssertEqual(wetSound(),0)
+        XCTAssertEqual(wetResistance(),0)
         ride.weather = conditions(0.1)
-        let light = wetSound()
+        let light = wetResistance()
         XCTAssertGreaterThan(light,0)
         ride.weather = conditions(3)
-        XCTAssertGreaterThan(wetSound(),light)
+        XCTAssertGreaterThan(wetResistance(),light)
         for _ in 0..<90 { ride.advance(seconds:1,sample:input) }
         XCTAssertLessThan(ride.speed,drySpeed)
         ride.weather = conditions(0)
-        XCTAssertEqual(wetSound(),0)
+        XCTAssertEqual(wetResistance(),0)
         XCTAssertNil(PrecipitationField(ride:ride,sideView:false))
         let beforeRecovery = ride.speed
         ride.advance(seconds:1,sample:input)
