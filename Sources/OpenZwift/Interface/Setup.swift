@@ -240,7 +240,6 @@ private struct AdvancedOptions: View {
                     Toggle("Start over my desktop", isOn: $game.startOnDesktop).toggleStyle(.switch)
                         .help("Show ride data over your desktop. Use the bike in the menu bar for controls.")
                     #endif
-                    FriendSharing(online: game.online, world: game.world)
                     RideAlertButton(alerts: game.alerts, compact: true)
                 }.frame(maxWidth: .infinity, alignment: .leading)
                 if let track = game.world.track {

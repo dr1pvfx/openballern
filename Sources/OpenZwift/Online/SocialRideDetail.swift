@@ -37,11 +37,12 @@ struct SocialRideDetail: View {
     @StateObject private var join = FriendJoin()
     @State private var consent = false
     @State private var liveGPX = false
-    @State private var listForInvitedFriends = false
 
     private var course: RideWorld? { target.roaming ? nil : SocialRoute.find(target.routeID, tracks: tracks) }
+    private var routeFallback: Bool { course == nil && target.offersRouteFallback }
+    private var freeRoam: Bool { target.roaming || routeFallback }
     private var showJoin: Bool {
-        target.current(in: online.social) && (course != nil || target.roaming)
+        !target.onPortableGrid && target.current(in: online.social) && (course != nil || freeRoam)
     }
 
     var body: some View {
@@ -65,7 +66,19 @@ struct SocialRideDetail: View {
             }
             HStack(alignment: .top, spacing: 18) {
                 VStack(alignment: .leading, spacing: 9) {
-                    if target.roaming {
+                    if target.onPortableGrid {
+                        VStack(alignment: .leading, spacing: 12) {
+                            Label("Free roam · Web grid", systemImage: "square.grid.3x3.fill").font(.headline)
+                            Text("This virtual grid is available in the web game. Sign in there, start a ride and open Friends from the rider count to join.")
+                                .fixedSize(horizontal: false, vertical: true)
+                            if game.preview {
+                                Link("Open web ride ↗", destination: online.mapServer.url.appendingPathComponent("ride", isDirectory: true))
+                                    .foregroundStyle(Paint.mint)
+                            } else {
+                                Text("Finish your current ride before switching devices.").foregroundStyle(Paint.dim)
+                            }
+                        }.padding(16).frame(maxWidth: .infinity, alignment: .leading).tile()
+                    } else if target.roaming {
                         roamCard
                     } else if let course {
                         SocialRoutePreview(world: course, height: 101)
@@ -91,15 +104,7 @@ struct SocialRideDetail: View {
                     case .friend(let friend): friendPanel(friend)
                     case .event(let event): eventPanel(event)
                     }
-                    if showJoin {
-                        if game.preview && target.invitationID != nil {
-                            Toggle("Show me to invited friends", isOn: $listForInvitedFriends)
-                                .toggleStyle(.switch).controlSize(.small).font(.system(size: 13, weight: .semibold))
-                                .disabled(join.waiting != nil)
-                                .help("Friends invited to this group ride can see you're riding and join via their invitation.")
-                        }
-                        startButton
-                    }
+                    if showJoin { startButton }
                 }.padding(16).frame(maxWidth: .infinity, maxHeight: .infinity).tile()
             }
         }
@@ -108,14 +113,12 @@ struct SocialRideDetail: View {
         .onChange(of: target.routeID) { _, _ in
             consent = false
             liveGPX = false
-            listForInvitedFriends = false
             confirmFinish = false
         }
         .onChange(of: target.invitationID) { _, _ in
-            listForInvitedFriends = false
             confirmFinish = false
         }
-        .onChange(of: target.roaming) { _, _ in consent = false }
+        .onChange(of: freeRoam) { _, _ in consent = false }
         .onDisappear { join.cancel() }
     }
 
@@ -125,10 +128,10 @@ struct SocialRideDetail: View {
                 .font(.system(size: 19, weight: .bold, design: .rounded)).foregroundStyle(Paint.mint)
             Text("Start near your friend and steer freely. Load the streets first, then press Start in Ride setup.")
                 .fixedSize(horizontal: false, vertical: true)
-            Text("Map and weather services receive the virtual area. Your position is visible to other riders sharing in this private room.")
+            Text("Map providers receive the virtual area. Your position appears on the public ride map.")
                 .foregroundStyle(Paint.dim).font(.system(size: 13)).fixedSize(horizontal: false, vertical: true)
             if game.preview {
-                Toggle("Load streets and share my position", isOn: $consent)
+                Toggle("Allow online maps", isOn: $consent)
                     .toggleStyle(.switch).controlSize(.small).font(.system(size: 13, weight: .semibold))
                     .disabled(join.waiting != nil)
             }
@@ -141,8 +144,18 @@ struct SocialRideDetail: View {
             if case .event(let ride) = target, !ride.routeName.isEmpty {
                 Text(ride.routeName).font(.headline).lineLimit(2)
             }
-            Text("You need the same GPX on this device. Ask for the file and import it here. We’ll check the route and direction.")
-                .foregroundStyle(Paint.dim).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+            if routeFallback {
+                Text("Join in free roam").font(.headline)
+                Text("Steer from your friend’s position, or use the same GPX for automatic steering.")
+                    .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+                if game.preview {
+                    Toggle("Allow online maps", isOn: $consent)
+                        .toggleStyle(.switch).controlSize(.small).disabled(join.waiting != nil)
+                }
+            } else {
+                Text("Import the same GPX on this device to ride the route. We’ll check the direction.")
+                    .foregroundStyle(Paint.dim).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+            }
             if let other = tracks.first(where: {
                 "gpx-" + $0.reverseID == target.routeID ||
                     (!$0.isLoop && "gpx-" + RealTrack.returnID(for: $0.reverseID) == target.routeID)
@@ -198,11 +211,11 @@ struct SocialRideDetail: View {
                     Button("Keep riding", role: .cancel) {}
                 } message: { Text("Trainer rides are saved to History. You’ll return here to confirm the new session before it starts.") }
         } else {
-            JoinControl(game: game, devices: game.devices, waiting: join.waiting != nil, roaming: target.roaming) {
+            JoinControl(game: game, devices: game.devices, waiting: join.waiting != nil, roaming: freeRoam) {
                 join.start(target, game: game, tracks: tracks, consent: consent, liveGPX: liveGPX,
-                           listForInvitedFriends: listForInvitedFriends)
+                           routeFallback: routeFallback)
             }
-            .disabled(online.socialBusy || online.socialError != nil || join.waiting != nil || (target.roaming && !consent))
+            .disabled(online.socialBusy || online.socialError != nil || join.waiting != nil || (freeRoam && !consent))
         }
     }
 
@@ -217,7 +230,7 @@ struct SocialRideDetail: View {
             HStack(spacing: 12) {
                 Label(friend.liveDemo ? "Demo" : "Trainer", systemImage: friend.liveDemo ? "play.fill" : "bolt.fill")
                 if let progress = friend.progressText { Text(progress).monospacedDigit() }
-                if friend.liveBand == true && !target.roaming { Label("Together", systemImage: "person.2.fill") }
+                if friend.liveBand == true && !freeRoam { Label("Together", systemImage: "person.2.fill") }
             }.font(.system(size: 13, weight: .semibold)).foregroundStyle(Paint.mint)
             Divider()
             if friend.invitationID != nil {
@@ -229,8 +242,10 @@ struct SocialRideDetail: View {
                     Text("A matching invitation is required. Check Group rides or ask the host.")
                         .foregroundStyle(Paint.gold).fixedSize(horizontal: false, vertical: true)
                 }
-            } else if target.roaming {
-                Text("You’ll join a private room. Sharing ends when you finish the ride.")
+            } else if target.onPortableGrid {
+                Text("Join on the web to ride together on the same grid.").foregroundStyle(Paint.dim)
+            } else if freeRoam {
+                Text("You’ll see each other on the live map. Free roam uses individual pacing.")
                     .foregroundStyle(Paint.dim).fixedSize(horizontal: false, vertical: true)
             } else {
                 Text("Start at your friend’s latest position. Your distance and climbing start at zero.")
@@ -241,7 +256,7 @@ struct SocialRideDetail: View {
                 }
             }
         } else {
-            Text("Your friend has paused, finished or stopped sharing.").foregroundStyle(Paint.dim)
+            Text("Your friend has finished or disconnected.").foregroundStyle(Paint.dim)
         }
         Spacer(minLength: 0)
     }

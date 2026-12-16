@@ -37,7 +37,7 @@ struct WelcomePanel: View {
                 if !online.restoring {
                     Text("Sign in to ride with friends, join clubs and climb the rankings.")
                         .fixedSize(horizontal: false, vertical: true)
-                    Text("Online rides are public unless you enter a room code. Anyone using this device profile can choose a remembered rider.")
+                    Text("Signed-in rides appear on the public map. Friends can join, even when you pause. Scheduled events are invite-only.")
                         .foregroundStyle(Paint.dim).fixedSize(horizontal: false, vertical: true)
                     ServerOptions(online: online)
                 }
@@ -54,7 +54,7 @@ struct WelcomePanel: View {
                 VStack(spacing: 14) {
                     ProgressView()
                     Text("Signing you in…").font(.title2.bold())
-                    Text("Your next ride starts offline. Turn on Ride online in Multiplayer to join others.")
+                    Text("Your ride will be public on the map. Friends can join when you start.")
                         .foregroundStyle(Paint.dim).multilineTextAlignment(.center)
                 }.padding(24).frame(maxWidth: .infinity, maxHeight: .infinity).tile()
             } else {
@@ -208,13 +208,13 @@ struct OnlinePane: View {
         VStack(alignment: .leading, spacing: 13) {
             OnlineRoute(world: world)
             if world.track?.isRoaming == true {
-                summary("map.fill", "Ride on the same map", "Online rides share your virtual position with riders in your room.")
+                summary("map.fill", "Ride on the same map", "Signed-in rides show your virtual position on the public map.")
                 summary("location.north.fill", "Steer independently", "Open the map with V. Group pacing and drafting require a shared route.")
             } else if world.track != nil {
                 summary("person.3.fill", "Ride together", "Choose the same GPX route and room to see nearby riders. Your route ID and progress go online.")
-                summary("map.fill", "Riders on other routes", "The live map shows Real Life riders across routes in your room.")
+                summary("map.fill", "Riders on other routes", "The public map shows riders across real-world routes and free roam.")
             } else {
-                summary("person.3.fill", "Share a room code", "Ride in public or use the same world and room code as your friends.")
+                summary("person.3.fill", "Share a room code", "Use a code to group riders on the same road. Signed-in rides stay on the public map.")
                 summary("tshirt.fill", "Race for green", "The fastest rider through the 200 m sprint wears green in your room.")
             }
             Spacer(minLength: 0)
@@ -250,24 +250,22 @@ struct OnlinePane: View {
                     .buttonStyle(Press(small: true))
             }
             HStack {
-                Toggle("Ride online", isOn: $online.participate)
-                Spacer()
-                if !identity.guest {
+                if identity.guest {
+                    Toggle("Ride online", isOn: $online.guestOnline)
+                } else {
+                    FriendSharing(online: online).foregroundStyle(Paint.mint).font(.system(size: 13, weight: .semibold))
+                    Spacer(minLength: 0)
                     Button { companion = true } label: { Label("Companion", systemImage:"arrow.triangle.2.circlepath") }
                         .buttonStyle(Press(small:true)).disabled(!game.preview)
                         .help("Manage website data between rides")
                 }
             }
             VStack(alignment: .leading, spacing: 6) {
-                if online.riding && online.inScheduledRide {
-                    Label("Scheduled ride · Invite only", systemImage: "lock.fill").foregroundStyle(Paint.mint)
-                } else {
+                if !online.riding || !online.inScheduledRide {
                     Text("ROOM CODE").captionStyle()
-                    TextField("Leave blank for the public room", text: $online.room)
-                        .fieldStyle().accessibilityLabel("Room code")
-                        .onChange(of: online.room) { _, value in
-                            if value.allSatisfy(\.isASCII) { online.room = value.uppercased() }
-                        }
+                    TextField("Optional group code", text: Binding(get: { online.room }, set: { value in
+                        online.room = String(value.filter { $0.isASCII && ($0.isLetter || $0.isNumber) }.prefix(16)).uppercased()
+                    })).fieldStyle().accessibilityLabel("Room code")
                 }
                 if world.track?.isRoaming == true {
                     Text("Free roam · Individual pacing").foregroundStyle(Paint.dim).padding(.top, 6)
@@ -276,22 +274,19 @@ struct OnlinePane: View {
                 } else {
                     Toggle("Stay together", isOn: $online.banded).padding(.top, 6)
                 }
-            }.disabled(!online.participate || online.riding)
-            FriendSharing(online: online, world: world)
+            }.disabled(online.riding || (identity.guest && !online.guestOnline))
             Group {
-                if !online.validRoom {
-                    Text("Use up to 16 letters and numbers with no spaces.").foregroundStyle(Paint.orange)
-                } else if online.riding {
-                    Text("Turn off Ride online to stop sharing your position.")
-                } else if !online.participate {
+                if online.inScheduledRide {
+                    Text("Invited friends can join from Group rides.")
+                } else if !identity.guest {
+                    Text("A code groups riders on the road. Your map position stays public. Sign out to ride offline.")
+                } else if !online.guestOnline {
                     Text("Your next ride will be offline.")
-                } else if !game.preview {
+                } else if !game.preview && !online.riding {
                     Text("You’ll join this room at the start of your next ride.")
-                } else if world.track != nil {
-                    Text(online.room.isEmpty ? "Your virtual position is visible on the public live map."
-                         : "Your virtual position is visible to riders in this room.")
                 } else {
-                    Text("Stay together adjusts virtual speed for your group and turns off during sprints.")
+                    Text(online.room.isEmpty ? "Your virtual position is visible on the public map."
+                         : "Your virtual position is visible to riders in this room.")
                 }
             }.font(.system(size: 12, weight: .medium)).foregroundStyle(Paint.dim)
                 .fixedSize(horizontal: false, vertical: true)
@@ -305,11 +300,9 @@ struct OnlinePane: View {
 struct OnlineSignIn: View {
     @ObservedObject var online: Multiplayer
     let membersOnly: Bool
-    let participateOnJoin: Bool
     @State private var mode: OnlineAccess
 
-    init(online: Multiplayer, membersOnly: Bool = false, participateOnJoin: Bool = true) {
-        self.participateOnJoin = participateOnJoin
+    init(online: Multiplayer, membersOnly: Bool = false) {
         self.online = online
         self.membersOnly = membersOnly
         _mode = State(initialValue: .login)
@@ -398,9 +391,9 @@ struct OnlineSignIn: View {
                 Text(online.codeResent ? "Check your inbox for a new code." : "Verified on the website? Go back to sign in.")
                     .font(.system(size: 12, weight: .medium)).foregroundStyle(Paint.dim)
             } else {
-                Text(participateOnJoin
-                     ? "Share your rider name, power, cadence, progress and bike. Multiplayer excludes heart rate and FTP."
-                     : "Signing in here keeps multiplayer off. You choose which rides to share.")
+                Text(mode == .guest
+                     ? "Riders in your room can see your guest name, virtual position, power and cadence."
+                     : "Your virtual position is public and friends can join. Nearby riders see your name, power, cadence and bike.")
                     .font(.system(size: 12, weight: .medium)).foregroundStyle(Paint.dim)
                     .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
             }
@@ -417,11 +410,11 @@ struct OnlineSignIn: View {
     }
 
     private var title: String {
-        if online.verificationEmail != nil { return participateOnJoin ? "Verify and join" : "Verify" }
+        if online.verificationEmail != nil { return "Verify and join" }
         switch mode {
         case .guest: return "Join as guest"
-        case .login: return participateOnJoin ? "Sign in and join" : "Sign in"
-        case .register: return participateOnJoin ? "Create account and join" : "Create account"
+        case .login: return "Sign in and join"
+        case .register: return "Create account and join"
         }
     }
 
@@ -435,7 +428,7 @@ struct OnlineSignIn: View {
             return
         }
         Task {
-            await online.join(mode, email: email, username: username, password: secret, participateOnJoin: participateOnJoin)
+            await online.join(mode, email: email, username: username, password: secret)
             // Only keep the secure field populated while awaiting a code
             // in this view. Closing the pane always clears the password.
             if online.verificationEmail == nil { password = "" }

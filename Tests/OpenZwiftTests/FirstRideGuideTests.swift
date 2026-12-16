@@ -126,6 +126,32 @@ final class FirstRideGuideTests: XCTestCase {
     }
 
     @MainActor
+    func testSignedInRideSetupShowsPresenceWithoutPublishingAPreview() async throws {
+        _ = NSApplication.shared
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [StubLobby.self]
+        let online = Multiplayer(session: URLSession(configuration: config))
+        defer { online.reset() }
+        let game = Game(previewOnly: true, previewDemo: false, previewOnline: online)
+        online.address = "https://fixture.invalid"
+        await online.join(.login, email: "rider@example.com", password: "pass-for-test")
+        XCTAssertTrue(online.enabled)
+        let panel = SetupPanel(game: game, devices: game.devices)
+        game.chooseWorld(.azure)
+        try await checkPanel(panel, name: "SignedInWorld")
+        game.chooseRoute(try XCTUnwrap(RealTrack.cityRoutes().first))
+        try await checkPanel(panel, name: "SignedInGPX")
+        game.open(.advanced)
+        try await checkPanel(panel, name: "Scenery")
+        game.open(.online)
+        try await checkPanel(panel, name: "SignedInLobby")
+        XCTAssertFalse(online.shareLocation)
+        XCTAssertFalse(online.riding)
+        XCTAssertFalse(online.suggestMapImprovements)
+        XCTAssertFalse(online.uploadNewRides)
+    }
+
+    @MainActor
     private func checkPanel(_ panel: some View, name: String) async throws {
         let rect = NSRect(x: 0, y: 0, width: 828, height: 610)
         let window = NSWindow(contentRect: rect, styleMask: [.borderless], backing: .buffered, defer: false)

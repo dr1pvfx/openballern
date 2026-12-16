@@ -37,7 +37,7 @@ struct ConnectionsPane: View {
             } else {
                 Text("Sign in with the openballern account you use on the website.")
                 ServerOptions(online: online)
-                OnlineSignIn(online: online, membersOnly: true, participateOnJoin: false)
+                OnlineSignIn(online: online, membersOnly: true)
                     .frame(height: 350)
             }
             if !issue.isEmpty {

@@ -256,14 +256,11 @@ struct RideHome: View {
             }
             if let track = world.track {
                 if game.liveEarth { Text("Streaming maps") }
-                if online.enabled {
-                    Label("Sharing position · \(online.roomLabel)", systemImage: "person.2.fill")
-                        .foregroundStyle(Paint.mint)
-                }
                 if game.mode != .free && !track.isRoaming {
                     Text("Ends at the route finish or the end of the session.")
                 }
             }
+            FriendSharing(online: online).foregroundStyle(Paint.mint)
             if game.startOnDesktop { Label("Desktop mode", systemImage: "macwindow") }
         }
         .font(.system(size: 13, weight: .medium)).foregroundStyle(Paint.dim)

@@ -60,7 +60,7 @@ struct TrainingApps: View {
                 } else {
                     Text("Sign in to connect Strava and manage automatic uploads. You can still ride solo.")
                     ServerOptions(online: online)
-                    OnlineSignIn(online: online, membersOnly: true, participateOnJoin: false).frame(height: 350)
+                    OnlineSignIn(online: online, membersOnly: true).frame(height: 350)
                 }
             }.disabled(busy)
             if !issue.isEmpty {

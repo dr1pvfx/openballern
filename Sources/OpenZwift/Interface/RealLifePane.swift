@@ -477,19 +477,14 @@ struct EarthSettings: View {
                 }.font(.system(size: 12, weight: .semibold))
                 WeatherPicker(settings: $game.weatherSettings)
             }
-            if online.riding || (game.preview && online.enabled) {
-                HStack {
-                    Label("Sharing position · \(online.roomLabel)", systemImage: "person.2.fill")
-                        .foregroundStyle(Paint.mint)
-                        .help("Online Real Life rides share your virtual position automatically.")
-                    if online.room.isEmpty, online.identity?.guest == false, game.source != .demo,
-                       game.preview || online.state?.mapDemand == true {
-                        Spacer()
-                        Toggle("Share tile counts", isOn: $online.suggestMapImprovements)
-                            .toggleStyle(.switch).controlSize(.small)
-                            .help("Count visited map areas for this ride. The server saves only totals without route or rider IDs.")
-                    }
-                }.font(.system(size: 12, weight: .medium))
+            if online.enabled, online.signedIn, online.room.isEmpty, game.source != .demo,
+               game.preview || online.state?.mapDemand == true {
+                VStack(alignment: .leading, spacing: 3) {
+                    Toggle("Help improve scenery", isOn: $online.suggestMapImprovements)
+                        .toggleStyle(.switch).controlSize(.small).font(.system(size: 13, weight: .semibold))
+                    Text("Count areas visited on this ride to prioritize map updates. Only totals are saved, without your name or route.")
+                        .font(.system(size: 12)).foregroundStyle(Paint.dim).fixedSize(horizontal: false, vertical: true)
+                }
             }
         }.padding(16).tile()
     }
