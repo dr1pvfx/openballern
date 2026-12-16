@@ -135,12 +135,16 @@ struct RoamLaunch: View {
                 Text(MapHelp.roam).foregroundStyle(Paint.dim).fixedSize(horizontal: false, vertical: true)
                 WeatherPicker(settings: $weather)
                 HStack {
+                    #if os(macOS)
                     Text("Finish anytime with F").foregroundStyle(Paint.dim)
+                    #else
+                    Text("Finish anytime").foregroundStyle(Paint.dim)
+                    #endif
                     Spacer()
                     Button("Use free roam") {
                         guard consent, let start = draft.start else { return }
                         game.chooseRoam(start)
-                        if game.ride.roam != nil { game.conditions.settings = weather }
+                        if game.ride.roam != nil { game.weatherSettings = weather }
                     }.buttonStyle(Press(accent: true, small: true))
                         .disabled(!consent || draft.start == nil || !game.preview)
                 }
@@ -150,7 +154,7 @@ struct RoamLaunch: View {
         .onAppear {
             if let start = game.world.track?.roamStart { draft = RoamDraft(start) }
             consent = false
-            weather = game.conditions.settings
+            weather = game.weatherSettings
         }
     }
 }

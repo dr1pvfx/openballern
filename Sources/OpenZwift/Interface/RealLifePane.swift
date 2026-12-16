@@ -112,7 +112,7 @@ struct RealLifePane: View {
         } isTargeted: { targeted = $0 }
         .task {
             roaming = game.world.track?.isRoaming == true
-            weather = game.conditions.settings
+            weather = game.weatherSettings
             selected = roaming ? nil : game.world.track?.sourceRoute
             if let selected, game.world.track?.outbound == nil {
                 oneWay.insert(min(selected.id, selected.reverseID))
@@ -257,7 +257,7 @@ struct RealLifePane: View {
                             if game.world.track == course {
                                 game.scenery.mapStyle = nil
                                 game.liveEarth = stream
-                                game.conditions.settings = weather
+                                game.weatherSettings = weather
                             }
                         }.buttonStyle(Press(accent:true,small:true)).disabled(busy || status == nil)
                             .help("Return to ride setup with this route, map and weather.")
@@ -378,14 +378,6 @@ struct EarthCredits: View {
     }
 }
 
-struct RideConditionsPicker: View {
-    @ObservedObject var conditions: LocalWeather
-
-    var body: some View {
-        WeatherPicker(settings: $conditions.settings)
-    }
-}
-
 struct EarthSettings: View {
     @ObservedObject var game: Game
     @ObservedObject var online: Multiplayer
@@ -417,7 +409,7 @@ struct EarthSettings: View {
                 }
                 RoamControlsGuide(controls: game.roamControls)
                     .onChange(of: game.roamControls.clickSteering) { _, _ in game.objectWillChange.send() }
-                RideConditionsPicker(conditions: game.conditions)
+                WeatherPicker(settings: $game.weatherSettings)
             } else {
                 HStack(spacing:15) {
                     TrackMapView(track:track,distance:0,overview:true).frame(width:171,height:84)
@@ -444,7 +436,7 @@ struct EarthSettings: View {
                             .buttonStyle(.plain).help("Keep using local maps and the selected weather.")
                     }
                 }.font(.system(size: 12, weight: .semibold))
-                RideConditionsPicker(conditions: game.conditions)
+                WeatherPicker(settings: $game.weatherSettings)
             }
             if online.riding || (game.preview && online.enabled) {
                 HStack {

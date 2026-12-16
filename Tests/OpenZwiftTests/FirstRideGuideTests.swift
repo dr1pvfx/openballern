@@ -88,7 +88,7 @@ final class FirstRideGuideTests: XCTestCase {
             GeoPoint(latitude: -0.009, longitude: 0.011, elevation: 12)
         ])
         game.chooseRoute(route)
-        game.conditions.settings.mode = .manual
+        game.weatherSettings.mode = .manual
         try await checkPanel(SetupPanel(game: game, devices: game.devices), name: "GPX")
         game.open(.realLife)
         try await checkPanel(SetupPanel(game: game, devices: game.devices), name: "Routes")

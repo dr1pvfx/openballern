@@ -13,6 +13,46 @@ final class RideOptionsTests: XCTestCase {
         }
     }
 
+    @MainActor
+    func testOfflineManualWeatherAppliesAtStartAndClearsIndependently() throws {
+        let game = Game(previewOnly: true)
+        let track = try RealTrack(name: "Morning ride", coordinates: [
+            GeoPoint(latitude: -0.011, longitude: 0.011, elevation: 10),
+            GeoPoint(latitude: -0.009, longitude: 0.011, elevation: 12)
+        ])
+        game.chooseRoute(track)
+        game.weatherSettings = RideWeatherSettings(mode: .manual, windKPH: 18, fromDegrees: 90, rainMM: 5, hour: 21)
+        game.chooseRoute(track, turnAround: false)
+        XCTAssertFalse(game.liveEarth)
+        game.start()
+        XCTAssertEqual(game.ride.weather?.manualHour, 21)
+        XCTAssertEqual(game.ride.weather?.wind, 5)
+        XCTAssertNotNil(game.visiblePrecipitation)
+        XCTAssertNil(game.conditions.current)
+        game.liveEarth = true
+        game.weatherSettings.mode = .off
+        XCTAssertTrue(game.liveEarth)
+        XCTAssertNil(game.ride.weather)
+        XCTAssertNil(game.visiblePrecipitation)
+    }
+
+    @MainActor
+    func testWeatherConsentResetsWithProfileAndRoute() throws {
+        let game = Game(previewOnly: true)
+        let track = try XCTUnwrap(RealTrack.premade().first)
+        game.chooseRoute(track)
+        game.liveEarth = true
+        game.weatherSettings.mode = .live
+        XCTAssertTrue(game.saveRider(Rider(name: "Other rider")))
+        XCTAssertEqual(game.weatherSettings.mode, .off)
+        XCTAssertFalse(game.liveEarth)
+        game.chooseRoute(track)
+        game.weatherSettings.mode = .manual
+        game.chooseWorld(.azure)
+        XCTAssertNil(game.ride.weather)
+        XCTAssertEqual(game.weatherSettings.mode, .off)
+    }
+
     func testManualWindRainAndLighting() throws {
         var settings = RideWeatherSettings()
         XCTAssertEqual(settings.mode, .off)

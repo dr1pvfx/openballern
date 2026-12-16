@@ -66,7 +66,7 @@ extension Panel {
             ]
         case .history:
             return [
-                ("Recorded rides", "Review or export rides saved for this local rider. Demos stay out of history."),
+                ("Recorded rides", "Review or export saved rides. Use Connected apps to link Strava. Demos stay out of history."),
                 ("Interrupted ride", "If a recovery appears, resume it before starting a new ride or save the recorded portion.")
             ]
         case .speed:

@@ -55,15 +55,21 @@ final class Game: ObservableObject {
     // saved route to online services on app launch.
     @Published var liveEarth = false {
         didSet {
-            if !liveEarth { stopEarth() }
+            if !liveEarth {
+                scenery.stop()
+                scene?.scenery = nil
+                expandedMap = false
+            }
         }
     }
 
-    // The session's live-map consent gates all requests. Weather can
-    // be switched off independently, including while steering in free roam.
-    @Published var useRealWeather = true {
+    // Map streaming and live weather have independent consent. Neither
+    // setting is restored from a profile or copied to another rider.
+    @Published var weatherSettings = RideWeatherSettings() {
         didSet {
-            if !useRealWeather { stopWeather() }
+            guard weatherSettings != oldValue else { return }
+            stopWeather()
+            if ride.world.track != nil { ride.weather = weatherSettings.manual }
         }
     }
 
@@ -86,11 +92,17 @@ final class Game: ObservableObject {
             scenery.update(track: track, distance: ride.routeDistance, online: liveEarth,
                             roam: ride.roam?.pose, server: online.mapServer)
         }
-        guard liveEarth else { return }
-        installStreets()
-        guard useRealWeather, ride.roam?.ready != false else { return }
-        conditions.update(track: track, distance: ride.routeDistance, location: ride.roam == nil ? nil : ride.location)
-        ride.weather = conditions.current
+        if liveEarth { installStreets() }
+        guard ride.roam?.ready != false else { return }
+        switch weatherSettings.mode {
+        case .off:
+            ride.weather = nil
+        case .manual:
+            ride.weather = weatherSettings.manual
+        case .live:
+            conditions.update(track: track, distance: ride.routeDistance, location: ride.roam == nil ? nil : ride.location)
+            ride.weather = conditions.current
+        }
     }
 
     func installStreets() {
@@ -130,6 +142,7 @@ final class Game: ObservableObject {
         stopEarth()
         online.shareLocation = false
         liveEarth = true
+        weatherSettings = RideWeatherSettings()
         mode = .free
         world = .real(track)
         ride = Ride(rider: library.rider, source: idleInput, mode: .free, world: world)
@@ -152,6 +165,10 @@ final class Game: ObservableObject {
         }
         if world != choice || choice.track != nil {
             stopEarth()
+            if world.track?.sourceRoute != choice.track?.sourceRoute {
+                liveEarth = false
+                weatherSettings = RideWeatherSettings()
+            }
             online.shareLocation = false
         }
         var rider = library.rider
@@ -444,8 +461,11 @@ final class Game: ObservableObject {
 
     private func previewRide() {
         resetSteering()
-        if ride.roam != nil {
+        let course = library.rider.preferredWorld ?? .azure
+        if ride.roam != nil || ride.world.track?.sourceRoute != course.track?.sourceRoute {
+            stopEarth()
             liveEarth = false
+            weatherSettings = RideWeatherSettings()
             online.shareLocation = false
         }
         preview = true
@@ -453,7 +473,6 @@ final class Game: ObservableObject {
         wasPaused = false
         result = nil
         usesControl = false
-        let course = library.rider.preferredWorld ?? .azure
         world = course
         ride = Ride(rider: library.rider, source: idleInput, mode: .free, world: course)
     }
@@ -477,6 +496,7 @@ final class Game: ObservableObject {
             guard online.apply(join) else { return }
             if ride.roam != nil { liveEarth = false }
             stopEarth()
+            weatherSettings = RideWeatherSettings()
             world = join.world
             if join.world.track?.isRoaming == true {
                 // Location consent is confirmed on the friend detail page.
@@ -503,6 +523,7 @@ final class Game: ObservableObject {
         milestones = RideMilestones()
         refreshProgress()
         ride = next
+        if next.world.track != nil { ride.weather = weatherSettings.manual }
         world = next.world
         source = next.source
         mode = next.mode
@@ -783,6 +804,7 @@ final class Game: ObservableObject {
             resetSteering()
             roamControls.clickSteering = false
             liveEarth = false
+            weatherSettings = RideWeatherSettings()
             coach.enabled = false
             online.reset()
             online.selectProfile(rider.id, defaults: previewOnly ? nil : .standard)
@@ -935,6 +957,7 @@ final class Game: ObservableObject {
             }
             stopEarth()
             liveEarth = false
+            weatherSettings = RideWeatherSettings()
             online.shareLocation = false
             recoveredRides.removeAll { $0.id == item.id }
             beginRide(restored, recovered: recovery)

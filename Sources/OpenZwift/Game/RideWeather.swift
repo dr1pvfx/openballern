@@ -106,9 +106,6 @@ struct RideWeather: Equatable, Sendable {
 
 @MainActor
 final class LocalWeather: ObservableObject {
-    @Published var settings = RideWeatherSettings() {
-        didSet { if settings != oldValue { stop() } }
-    }
     @Published private(set) var current: RideWeather?
     @Published private(set) var status = "Weather off"
     private var trackID: String?

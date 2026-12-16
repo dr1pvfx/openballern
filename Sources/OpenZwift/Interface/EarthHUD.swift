@@ -69,7 +69,7 @@ struct EarthHUD: View {
                     .font(.system(size:12,weight:.semibold)).foregroundStyle(.cyan)
                     .help("Extra rolling resistance at your current speed.")
                 }
-            } else if conditions.settings.mode == .live {
+            } else if game.weatherSettings.mode == .live {
                 Text(conditions.status).foregroundStyle(Paint.dim).font(.system(size:12))
             }
             HStack(spacing:5) {

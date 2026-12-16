@@ -144,11 +144,13 @@ struct SetupPanel: View {
                     Spacer()
                     Button("Ride setup") { game.panel = .setup }.buttonStyle(Press())
                 } else {
-                    Button { rideOptions = true } label: {
-                        Label("Ride options", systemImage: "slider.horizontal.3")
-                    }.buttonStyle(Press())
-                        .help("Gear range, traffic and display settings")
-                        .popover(isPresented: $rideOptions) { options }
+                    if hasRideOptions {
+                        Button { rideOptions = true } label: {
+                            Label("Ride options", systemImage: "slider.horizontal.3")
+                        }.buttonStyle(Press())
+                            .help("Adjust the options available for this ride and power source.")
+                            .popover(isPresented: $rideOptions) { options }
+                    }
                     if game.startOnDesktop { Label("Desktop", systemImage: "macwindow").foregroundStyle(Paint.mint) }
                     if game.ride.roam == nil && game.trafficEnabled {
                         Label("Traffic on", systemImage: "car.fill").foregroundStyle(Paint.mint)
@@ -172,6 +174,18 @@ struct SetupPanel: View {
         }.padding(24).frame(width: 828, height: 610).glass(25)
     }
 
+    private var showsGearRange: Bool {
+        game.source == .bluetooth && ((game.mode == .free && !game.startFreeERG) || game.mode == .twenty)
+    }
+
+    private var hasRideOptions: Bool {
+        #if os(macOS)
+        true
+        #else
+        game.ride.roam == nil || showsGearRange
+        #endif
+    }
+
     private var options: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack {
@@ -184,7 +198,7 @@ struct SetupPanel: View {
                 .help("Show ride data over your desktop. Use the bike in the menu bar for controls.")
             #endif
             if game.ride.roam == nil { TrafficControls(game: game) }
-            if game.source == .bluetooth && ((game.mode == .free && !game.startFreeERG) || game.mode == .twenty) {
+            if showsGearRange {
                 Picker("Gear range", selection: $game.strength) {
                     Text("Light").tag(0.65)
                     Text("Standard").tag(1.0)
