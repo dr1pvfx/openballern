@@ -249,8 +249,12 @@ private struct StravaShortcut: View {
             HStack(spacing: 12) {
                 ManualStravaButton(ride: ride) { game.problem = $0 }
                     .disabled(uploads.running.contains(ride.id))
-                Text("Choose the map-free FIT on Strava.")
+                    .fixedSize()
+                Text(ride.exportKind == .realLife
+                     ? "Choose the file with “-map” and set visibility to “Only You”."
+                     : "Choose the map-free FIT on Strava.")
                     .font(.system(size: 13)).foregroundStyle(Paint.dim)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
     }
