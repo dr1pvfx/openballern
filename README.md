@@ -1,16 +1,12 @@
 # openballern
 
-**Alpha Stage 2 · 0.2.0 · Apple silicon Mac and WebGL 2 preview**
+**Alpha Stage 2 · 0.2.1 · Apple silicon Mac, Windows, Linux and WebGL 2**
 
 [Ride in your browser](https://ballern.finn.wtf/ride/) · [Windows and Linux builds](Platforms/README.md) · [Build and install on your iPad](Platforms/iPad/README.md#install-on-your-own-ipad)
 
-Try the released 8 km Azure Coast loop with simulated power in a modern browser. The [development builds](Platforms/README.md#ride-from-this-checkout) share eight worlds, GPX, [local photogrammetry](Photogrammetry.md#ride-on-windows-linux-or-webgl), continuous Atlas free roam, opt-in weather, offline street packs, a 3D Garage with 14 bikes, local rider profiles, workouts and optional FTMS control across Windows, Linux and WebGL. Use **Ride together** to sign in, meet friends or join a scheduled ride. Companion imports saved routes, colors and workouts and accepts measured activities. A matching server supports opt-in measured competition on built-in courses. Nearby media and Atlas require a configured server. Physical trainer control still needs device testing.
+Start with simulated power in your browser. The [portable clients](Platforms/README.md#ride-from-this-checkout) share eight worlds, GPX, [local photogrammetry](Photogrammetry.md#ride-on-windows-linux-or-webgl), continuous Atlas free roam, opt-in weather, offline street packs, a 3D Garage with 14 bikes, local rider profiles, workouts and optional FTMS control across Windows, Linux and WebGL. Use **Ride together** to sign in, meet friends or join a scheduled ride. Companion imports saved routes, colors and workouts and accepts measured activities. A matching server supports opt-in measured competition on built-in courses. Nearby media and Atlas require a configured server. Physical trainer control still needs device testing.
 
-[Download the Mac app](https://github.com/dr1pvfx/openballern/releases/download/v0.2.0-alpha.1/openballern-macOS-arm64.zip) · [Website](https://ballern.finn.wtf) · [Ride Atlas](https://ballern.finn.wtf/atlas) · [Build from source](#build-and-verification)
-
-[Download experimental ULTRA](https://github.com/dr1pvfx/openballern/releases/download/v0.1.6-alpha.7/openballern-ULTRA-macOS-arm64.zip) · [4K captures](https://ballern.finn.wtf/#ultra) · [Ride Hamburg](Platforms/Ultra/README.md#ride-a-local-hamburg-survey)
-
-ULTRA is a separate Mac app with a bundled Unreal Engine 5.9 renderer. Keep the controls open and ride any of the eight built-in worlds, a GPX route or [Free roam](#real-life--free-roam) in the second window. Both editions use the same local rider library. Run one edition at a time. Live street coverage varies by location. The optional Hamburg photo pack is a separate [local build](Photogrammetry.md).
+[Download the Mac app](https://github.com/dr1pvfx/openballern/releases/download/v0.2.1-alpha.2/openballern-macOS-arm64.zip) · [Website](https://ballern.finn.wtf) · [Ride Atlas](https://ballern.finn.wtf/atlas) · [Build from source](#build-and-verification)
 
 > Early hardware tests exposed excessive trainer resistance. The revised controls still need verification on a physical trainer. See [First ride](#first-ride) before pairing.
 

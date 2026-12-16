@@ -6,7 +6,7 @@ The landscape iPad app runs on iPadOS 17 or later. It shares the Swift ride simu
 - Use **−** and **+** for gears or ERG adjustments. Hold the arrows to steer in free roam and the hand button to brake. With proximity chat enabled on a fixed course, hold the microphone to talk. Bluetooth Click controls, gamepads and keyboard shortcuts are also available.
 - On a connected trainer, use **End & release** to finish. Losing foreground focus pauses a ride, mutes voice, and requests release of trainer control. A request does not guarantee a mechanical reset. Stop pedaling if resistance feels excessive. Verify pause, release, disconnect and reconnection on a real trainer before relying on them.
 - Use the share sheet to save FIT and CSV files or send them to another app. Rider data stays in the app container unless you choose to share it.
-- Open **More → Coach** for local ride cues and spoken workout instructions. Desktop overlays, external CLI/MCP tools, Sparkle and Unreal are Mac features.
+- Open **More → Coach** for local ride cues and spoken workout instructions. Desktop overlays, external CLI/MCP tools and Sparkle are Mac features.
 
 ## Install on your own iPad
 

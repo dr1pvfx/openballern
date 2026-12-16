@@ -24,7 +24,7 @@
     <div class="wrap top">
       <a class="brand" href="/"><img src="/assets/mark.svg" alt="" width="42" height="40">openballern</a>
       <nav id="sections" aria-label="Main">
-        <a href="#gameplay">Gameplay</a><a href="#ultra">ULTRA</a><a href="#garage">Garage</a><a href="#training">Training</a><a href="#setup">Setup</a><a href="/atlas">Atlas</a>
+        <a href="#gameplay">Gameplay</a><a href="#garage">Garage</a><a href="#training">Training</a><a href="#setup">Setup</a><a href="/atlas">Atlas</a>
         <a href="/connections">Connections</a>
       </nav>
       <div class="actions account-links">
@@ -37,14 +37,14 @@
   <main>
     <section class="hero" aria-label="openballern for Mac and web">
       <div class="intro">
-        <div class="eyebrow"><i></i> Alpha Stage 2 · Mac and web</div>
+        <div class="eyebrow"><i></i> Alpha Stage 2 · Mac, Windows, Linux and web</div>
         <h1 class="display">Full gas.<br><em>Indoors.</em></h1>
         <p>Ride eight worlds with friends on Mac, iPad or in your browser. Try a workout with simulated power or pair a compatible bike.</p>
         <div class="actions">
           <a class="btn hot" href="/download"><svg aria-hidden="true"><use href="#save"/></svg>Download for Mac</a>
           <a class="watch" href="/ride/"><svg aria-hidden="true"><use href="#play"/></svg>Ride in browser</a>
         </div>
-        <div class="requirements">Apple silicon · macOS 14+ · <a href="#ultra">ULTRA in 4K</a></div>
+        <div class="requirements">Apple silicon · macOS 14+ · <a href="#setup">Windows and Linux</a></div>
       </div>
       <figure class="scenery" id="worlds" aria-label="World previews">
         <img id="scene" src="/assets/azure.png" fetchpriority="high" alt="A sunny coastal road passes a lighthouse" width="1280" height="720">
@@ -84,121 +84,6 @@
             <strong>Pedal stroke</strong><span>From 98 rpm to coasting</span>
           </button>
         </div>
-      </div>
-    </section>
-    <section class="dark" aria-labelledby="ultra-title" id="ultra">
-      <div class="wrap feature">
-        <div class="ultra-lead">
-          <div class="ultra-copy">
-            <div class="eyebrow"><i></i> Experimental · Alpha 0.1.6</div>
-            <h2 class="display" id="ultra-title">Your roads<br>in <em>ULTRA.</em></h2>
-            <p>Climb Alpine Divide, chase the lights of Midnight Circuit or steer through your own city. Unreal Engine 5.9 draws all eight worlds, GPX routes and live streets while the Mac app runs your workout.</p>
-            <a class="btn hot" href="https://github.com/dr1pvfx/openballern/releases/download/v0.1.6-alpha.7/openballern-ULTRA-macOS-arm64.zip"><svg aria-hidden="true"><use href="#save"/></svg>Download ULTRA for Mac</a>
-            <p class="ultra-meta">Separate app · Apple silicon · macOS 14+<br>Includes the renderer. Hamburg 3D maps are optional.</p>
-          </div>
-          <button data-clip="ultra-hamburg">
-            <span class="poster"><img src="/assets/ultra-hamburg-poster.webp" width="1600" height="900" loading="lazy" alt="Following the rider on the Hamburg circuit"><svg aria-hidden="true"><use href="#play"/></svg></span>
-            <span class="ultra-label">Into the bend <small>4K film</small></span>
-          </button>
-        </div>
-        <div class="ultra-strip">
-          <button data-clip="ultra-rider">
-            <span class="poster"><img src="/assets/ultra-rider-poster.webp" width="960" height="540" loading="lazy" alt="The animated rider and spinning cranks in profile"><svg aria-hidden="true"><use href="#play"/></svg></span>
-            <span class="ultra-label">In motion <small>4K film</small></span>
-          </button>
-          <figure>
-            <button data-zoom data-full="ultra-portrait.webp" class="shot">
-              <img src="/assets/ultra-portrait-preview.webp" width="960" height="540" loading="lazy" alt="A close-up of the ULTRA rider on the Hamburg route">
-              <svg aria-hidden="true"><use href="#expand"/></svg>
-            </button>
-            <figcaption class="ultra-label">Rider detail <small>4K still</small></figcaption>
-          </figure>
-          <figure>
-            <button data-zoom data-full="ultra-course.webp" class="shot">
-              <img src="/assets/ultra-course-preview.webp" width="960" height="540" loading="lazy" alt="The GPX road fitted to Hamburg’s aerial survey in ULTRA">
-              <svg aria-hidden="true"><use href="#expand"/></svg>
-            </button>
-            <figcaption class="ultra-label">The course <small>4K still</small></figcaption>
-          </figure>
-        </div>
-        <details id="ultra-worlds">
-          <summary>Explore all eight worlds and free roam in 4K</summary>
-          <p>These are in-engine captures from the Mac. The last view uses live street data in Hamburg. Compare it with the local aerial survey in the film above.</p>
-          <div class="ultra-strip">
-            <figure>
-              <button data-zoom data-full="ultra-azure.webp" class="shot">
-                <img src="/assets/ultra-azure-preview.webp" width="960" height="540" loading="lazy" alt="Climbing above the sea on Azure Coast">
-                <svg aria-hidden="true"><use href="#expand"/></svg>
-              </button>
-              <figcaption class="ultra-label">Azure Coast <small>4K</small></figcaption>
-            </figure>
-            <figure>
-              <button data-zoom data-full="ultra-dunes.webp" class="shot">
-                <img src="/assets/ultra-dunes-preview.webp" width="960" height="540" loading="lazy" alt="Palm trees along the sand dunes in the late sun">
-                <svg aria-hidden="true"><use href="#expand"/></svg>
-              </button>
-              <figcaption class="ultra-label">Suncrest Dunes <small>4K</small></figcaption>
-            </figure>
-            <figure>
-              <button data-zoom data-full="ultra-fjord.webp" class="shot">
-                <img src="/assets/ultra-fjord-preview.webp" width="960" height="540" loading="lazy" alt="A bend high above the water at Glacier Fjord">
-                <svg aria-hidden="true"><use href="#expand"/></svg>
-              </button>
-              <figcaption class="ultra-label">Glacier Fjord <small>4K</small></figcaption>
-            </figure>
-            <figure>
-              <button data-zoom data-full="ultra-alpine.webp" class="shot">
-                <img src="/assets/ultra-alpine-preview.webp" width="960" height="540" loading="lazy" alt="Snow and fir trees along the Alpine Divide climb">
-                <svg aria-hidden="true"><use href="#expand"/></svg>
-              </button>
-              <figcaption class="ultra-label">Alpine Divide <small>4K</small></figcaption>
-            </figure>
-            <figure>
-              <button data-zoom data-full="ultra-blossom.webp" class="shot">
-                <img src="/assets/ultra-blossom-preview.webp" width="960" height="540" loading="lazy" alt="A vermilion gate and pink canopies in Blossom Valley">
-                <svg aria-hidden="true"><use href="#expand"/></svg>
-              </button>
-              <figcaption class="ultra-label">Blossom Valley <small>4K</small></figcaption>
-            </figure>
-            <figure>
-              <button data-zoom data-full="ultra-canyon.webp" class="shot">
-                <img src="/assets/ultra-canyon-preview.webp" width="960" height="540" loading="lazy" alt="A rider passing sandstone formations in Copper Canyon">
-                <svg aria-hidden="true"><use href="#expand"/></svg>
-              </button>
-              <figcaption class="ultra-label">Copper Canyon <small>4K</small></figcaption>
-            </figure>
-            <figure>
-              <button data-zoom data-full="ultra-ember.webp" class="shot">
-                <img src="/assets/ultra-ember-preview.webp" width="960" height="540" loading="lazy" alt="A lava flow along the open road on Ember Ridge">
-                <svg aria-hidden="true"><use href="#expand"/></svg>
-              </button>
-              <figcaption class="ultra-label">Ember Ridge <small>4K</small></figcaption>
-            </figure>
-            <figure>
-              <button data-zoom data-full="ultra-midnight.webp" class="shot">
-                <img src="/assets/ultra-midnight-preview.webp" width="960" height="540" loading="lazy" alt="Neon guardrails and towers at Midnight Circuit">
-                <svg aria-hidden="true"><use href="#expand"/></svg>
-              </button>
-              <figcaption class="ultra-label">Midnight Circuit <small>4K</small></figcaption>
-            </figure>
-            <figure>
-              <button data-zoom data-full="ultra-live.webp" class="shot">
-                <img src="/assets/ultra-live-preview.webp" width="960" height="540" loading="lazy" alt="A mapped bridge on the Alster in live free roam">
-                <svg aria-hidden="true"><use href="#expand"/></svg>
-              </button>
-              <figcaption class="ultra-label">Hamburg · Free roam <small>4K</small></figcaption>
-            </figure>
-          </div>
-        </details>
-        <details>
-          <summary>How do I ride in ULTRA?</summary>
-          <p>Open <strong>openballern ULTRA</strong> and choose ULTRA. Keep the Mac controls open next to the ride window. Choose a world or open Real Life → Free roam, enter coordinates and allow live scenery. You need a nearby mapped street and an internet connection to roam. Press <kbd>C</kbd> in the controls to change cameras or <kbd>V</kbd> in the Unreal window for a close-up.</p>
-          <p>For this scenery, <a href="https://github.com/dr1pvfx/openballern/blob/main/Photogrammetry.md">build a Hamburg photo pack</a> first. In Real Life, choose GPX route → Try Hamburg → Realistic. Import the pack under Local 3D maps, then choose Use route. Without a survey you’ll ride a generated road. Aerial scans can have gaps and soft textures at street level.</p>
-          <p>Want the lighter download? <a href="/download">Get the standard Mac app</a>. Each edition checks for its own updates.</p>
-        </details>
-        <p class="ultra-meta">Captured frame by frame on Mac with simulated ride data. Playback speed is independent of live performance.
-          <a href="https://www.govdata.de/suche/daten/oberflachenmodelle-hamburg-3d-mesh">3D-Mesh Hamburg 2022</a>, Freie und Hansestadt Hamburg, LGV ·
-          <a href="https://www.govdata.de/dl-de/by-2-0">dl-de/by-2-0</a>. Cropped, converted and fitted to the route. Route © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a> via FOSSGIS OSRM. Elevations from Open-Meteo and Copernicus GLO-90.</p>
       </div>
     </section>
     <section class="wrap feature" id="garage">
@@ -273,7 +158,7 @@
     <section id="setup" class="setup light">
       <div class="wrap split">
         <div class="getting-started">
-          <div class="eyebrow"><i class="stripes"></i> Alpha Stage 2 · 0.2.0</div>
+          <div class="eyebrow"><i class="stripes"></i> Alpha Stage 2 · 0.2.1</div>
           <h2 class="display">Start your first ride.</h2>
           <p>Pair your Bluetooth smart trainer in Devices, choose a route or workout, and start from Ride setup.</p>
           <a class="btn hot" href="/download"><svg aria-hidden="true"><use href="#save"/></svg>Download for Mac</a>
@@ -288,7 +173,7 @@
           <details>
             <summary>Can I ride on Windows, Linux or my phone?</summary>
             <p><a href="/ride/">Ride in your browser</a> with WebGL 2. Choose a world, bike and workout. Start solo with simulated power or sign in to join an unranked room. Import a GPX, load workouts from Companion or join friends with a room code. Compatible browsers can record FTMS bike data. Experimental resistance control requires a separate opt-in and still needs physical testing.</p>
-            <p>The development launchers also support multiplayer and Companion. For the older offline Alpha Stage 2 preview, download the unsigned <a href="https://github.com/dr1pvfx/openballern/releases/download/v0.2.0-alpha.1/ride-windows-amd64.exe">Windows x64</a> or <a href="https://github.com/dr1pvfx/openballern/releases/download/v0.2.0-alpha.1/ride-linux-amd64">Linux x64</a> preview. Launch it from a terminal and keep it open while riding. Press Ctrl+C to quit. <a href="https://github.com/dr1pvfx/openballern/blob/main/Platforms/README.md">Setup and checksums</a></p>
+            <p>For offline rides, multiplayer and Companion, download the unsigned <a href="https://github.com/dr1pvfx/openballern/releases/download/v0.2.1-alpha.2/ride-windows-amd64.exe">Windows x64</a> or <a href="https://github.com/dr1pvfx/openballern/releases/download/v0.2.1-alpha.2/ride-linux-amd64">Linux x64</a> launcher. Launch it from a terminal and keep it open while riding. Press Ctrl+C to quit. <a href="https://github.com/dr1pvfx/openballern/blob/main/Platforms/README.md">Setup and checksums</a></p>
           </details>
           <details>
             <summary>What hardware can I try?</summary>

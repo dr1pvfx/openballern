@@ -6,26 +6,15 @@ if [[ -z ${OPENBALLERN_HEAVY_TICKET:-} ]]; then
 fi
 configuration=release
 bundle=openballern.app
-renderer=
 if [[ $# == 1 && $1 == --dev ]]; then
     configuration=debug
     bundle=openballern-dev.app
-elif [[ $# == 2 && $1 == --ultra ]]; then
-    bundle="openballern ULTRA.app"
-    renderer=$2
-    test -f "$renderer/Contents/Info.plist"
-    test -s "$renderer/Contents/UE/BallernUltra/Content/Paks/BallernUltra-Mac.ucas"
-    executable=$(plutil -extract CFBundleExecutable raw "$renderer/Contents/Info.plist")
-    [[ $executable == BallernUltra* && -x "$renderer/Contents/MacOS/$executable" ]]
 elif [[ $# != 0 ]]; then
-    echo "Usage: $0 [--dev | --ultra COOKED_APP]" >&2
+    echo "Usage: $0 [--dev]" >&2
     exit 2
 fi
 app="${OPENBALLERN_APP_OUTPUT:-$PWD/dist/$bundle}"
 swift_build=(swift build -c "$configuration" -j "$OPENBALLERN_JOBS" --product openballern)
-if [[ -n $renderer ]]; then
-    swift_build+=(-Xswiftc -DOPENBALLERN_ULTRA)
-fi
 if [[ $configuration == release ]]; then
     swift_build+=(-Xswiftc -file-prefix-map -Xswiftc "$PWD=."
                   -Xswiftc -debug-prefix-map -Xswiftc "$PWD=.")
@@ -46,18 +35,6 @@ ditto --norsrc --noextattr "$products/Sparkle.framework" "$app/Contents/Framewor
 cp -X Resources/Info.plist "$app/Contents/"
 # The release script restores the feed URL before signing with Developer ID.
 plutil -remove SUFeedURL "$app/Contents/Info.plist"
-if [[ -n $renderer ]]; then
-    plutil -replace CFBundleIdentifier -string local.openzwift.ride.ultra "$app/Contents/Info.plist"
-    for key in CFBundleName CFBundleDisplayName; do
-        plutil -replace "$key" -string "openballern ULTRA" "$app/Contents/Info.plist"
-    done
-    helper="$app/Contents/Helpers/BallernUltra.app"
-    [[ ! -e $helper ]] || { echo "Use a fresh ULTRA output path." >&2; exit 1; }
-    mkdir -p "$app/Contents/Helpers"
-    ditto --norsrc --noextattr "$renderer" "$helper"
-    plutil -replace CFBundleIdentifier -string local.openzwift.ride.ultra.renderer "$helper/Contents/Info.plist"
-    codesign --force --sign - "$helper"
-fi
 cp -X Resources/Land.json Resources/Hamburg.gpx "$app/Contents/Resources/"
 cp -X Resources/Worlds/*.jpg "$app/Contents/Resources/Worlds/"
 mkdir -p "$app/Contents/Resources/RSVE/Tracks" "$app/Contents/Resources/RSVE/Maps"

@@ -13,7 +13,7 @@ import (
 )
 
 const releaseFile = "openballern-macOS-arm64.zip"
-const releaseURL = "https://github.com/dr1pvfx/openballern/releases/download/v0.2.0-alpha.1/" + releaseFile
+const releaseURL = "https://github.com/dr1pvfx/openballern/releases/download/v0.2.1-alpha.2/" + releaseFile
 const siteCSP = "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; media-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
 
 // Keep the site distinct from the JSON API. No generic directory server,
