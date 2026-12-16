@@ -1,12 +1,12 @@
 # openballern for iPad
 
-The landscape iPad app runs on iPadOS 17 or later. It shares the Swift ride simulation, Metal renderer, SwiftUI editors, account and multiplayer clients, LiveKit media, and Bluetooth trainer controls with the Mac app. Choose **Continue offline** and **Try with simulated power** in the first ride guide to ride without hardware or an account. Demo rides do not update history or FTP.
+The landscape iPad app runs on iPadOS 17 or later. It shares the Swift ride simulation, Metal renderer, SwiftUI editors, account and multiplayer clients, LiveKit media, and Bluetooth trainer controls with the Mac app. Choose **Continue offline**, then **Start demo** to ride without hardware or an account. For a guided start on a built-in free ride, open **Settings → First ride**. Demo rides do not update history or FTP.
 
-- Choose **Worlds** for the eight looping courses. **Real Life** includes Hamburg and five other GPX routes, Files import, [route preloading and adjustable weather](../../MapStudio.md). Tap **?** for help on each setup screen.
+- Choose **Worlds** for the eight looping courses. **Real world** includes Atlas and RSVE routes, **Use own GPX** for Files, GPS free roam and [route preloading](../../MapStudio.md). Choose **ERG workout** for workouts, FTP tests and the Builder. Open **Advanced options** for weather and ride controls. Tap the gear in the header for settings and help.
 - Use **−** and **+** for gears or ERG adjustments. Hold the arrows to steer in free roam and the hand button to brake. With proximity chat enabled on a fixed course, hold the microphone to talk. Bluetooth Click controls, gamepads and keyboard shortcuts are also available.
 - On a connected trainer, use **End & release** to finish. Losing foreground focus pauses a ride, mutes voice, and requests release of trainer control. A request does not guarantee a mechanical reset. Stop pedaling if resistance feels excessive. Verify pause, release, disconnect and reconnection on a real trainer before relying on them.
 - Use the share sheet to save FIT and CSV files or send them to another app. Rider data stays in the app container unless you choose to share it.
-- Open **More → Coach** for local ride cues and spoken workout instructions. Desktop overlays, external CLI/MCP tools and Sparkle are Mac features.
+- Open **Settings → Coach** for local ride cues and spoken workout instructions. Desktop overlays, external CLI/MCP tools and Sparkle are Mac features.
 
 ## Install on your own iPad
 

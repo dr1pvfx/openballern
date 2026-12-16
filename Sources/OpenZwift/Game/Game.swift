@@ -7,7 +7,7 @@ import Combine
 import UniformTypeIdentifiers
 
 enum Panel: String, CaseIterable {
-    case welcome = "Welcome"
+    case welcome = "Welcome", training = "Workouts", advanced = "Advanced options"
     case setup = "Ride setup", devices = "Devices", workouts = "Builder", riders = "Riders", friends = "Friends", history = "History"
     #if os(iOS)
     case coach = "Coach"
@@ -15,7 +15,7 @@ enum Panel: String, CaseIterable {
     case coach = "AI Trainer"
     #endif
     case speed = "Speed model"
-    case career = "Career", worlds = "Worlds", online = "Online", realLife = "Real Life"
+    case career = "Career", worlds = "Worlds", online = "Online", realLife = "Real world"
     var icon: String {
         switch self {
         case .speed: return "speedometer"
@@ -26,6 +26,8 @@ enum Panel: String, CaseIterable {
         case .realLife: return "map.fill"
         case .welcome: return "person.crop.circle"
         case .setup: return "bicycle"
+        case .training: return "chart.bar.fill"
+        case .advanced: return "slider.horizontal.3"
         case .devices: return "antenna.radiowaves.left.and.right"
         case .workouts: return "slider.horizontal.3"
         case .riders: return "person.2.fill"
@@ -137,7 +139,8 @@ final class Game: ObservableObject {
         online.shareLocation = false
         liveEarth = true
         weatherSettings = RideWeatherSettings()
-        mode = .free
+        // Keep the chosen session separate from the idle preview, just as
+        // chooseWorld does for fixed routes and built-in loops.
         world = .real(track)
         ride = Ride(rider: library.rider, source: idleInput, mode: .free, world: world)
         pedalClock = PedalClock()
@@ -171,7 +174,7 @@ final class Game: ObservableObject {
         world = choice
         ride = Ride(rider: rider, source: idleInput, mode: .free, world: choice)
         pedalClock = PedalClock()
-        panel = .setup
+        if panel != .advanced { panel = .setup }
     }
     let strava = StravaLogin()
     let stravaUploads = StravaAutoUpload()
@@ -449,7 +452,9 @@ final class Game: ObservableObject {
             return
         }
         paused = wasPaused || rideBackup?.needsPause(ride) == true
-        panel = preview && !allowsDemoRides ? .setup : nil
+        // Closing a pre-ride page returns to the ride card. Only the home
+        // screen itself can dismiss setup to show a development demo.
+        panel = preview && (!allowsDemoRides || (panel != nil && panel != .setup)) ? .setup : nil
         lastTick = 0
     }
 
