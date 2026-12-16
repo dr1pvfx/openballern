@@ -344,7 +344,7 @@ export function room(read,loadFriend,colors) {
         const distance = rider.distance + seconds*rider.speed;
         const d = distance - ride.distance;
         const gap = ride.world.track ? d : d - Math.round(d/length)*length;
-        if (gap > -10 && gap < 120) result.push({gap, distance,bike:rider.bike,palette:rider.palette, lane: -1.2 * Math.max(0, 1-Math.abs(gap)/3), color:rider.green ? 0x31c571 : rider.color, turns: rider.turns + seconds*rider.rpm/60});
+        if (gap > -10 && gap < 120) result.push({gap, distance,speed:rider.speed,bike:rider.bike,palette:rider.palette, lane: -1.2 * Math.max(0, 1-Math.abs(gap)/3), color:rider.green ? 0x31c571 : rider.color, turns: rider.turns + seconds*rider.rpm/60});
       }
       return result;
     }

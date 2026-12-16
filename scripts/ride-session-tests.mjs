@@ -452,3 +452,16 @@ assert.equal((await area.fetchMap("maps/game/8194/8192")).status,404);
 await assert.rejects(openArea(new Blob([areaFile.slice(0,-1),"X"])));
 await assert.rejects(openArea(new Blob([areaFile,"X"])));
 console.log("Shift trials, parked vehicles, equipment and bounded offline street packs passed.");
+import { riderTurn } from "../Platforms/web/scene.js";
+const seamStart=riderTurn(scene,0),seamEnd=riderTurn(scene,scene.length);
+assert.ok(Math.abs(seamStart.bend-seamEnd.bend)<.001);
+const curve={world:{track:true},length:40,route:new Float32Array(41*7)};
+for (let i=0;i<=40;i++) {
+  const theta=(i-20)/25;
+  curve.route.set([Math.sin(theta),.1,-Math.cos(theta)],i*7+3);
+}
+const apex=riderTurn(curve,20);
+assert.ok(apex.bend>.039 && apex.bend<.041);
+assert.ok(Math.abs(apex.forward[1]-.1/Math.hypot(1,.1))<1e-6);
+for (const d of [0,.5,39.9,40]) assert.ok(riderTurn(curve,d).forward.every(Number.isFinite));
+console.log("Centered cornering, retained grade and lap seam passed.");

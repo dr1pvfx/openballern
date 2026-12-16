@@ -452,7 +452,7 @@ async function start() {
     ride.advance(dt, value);
     if (!ride.done && previous!==Math.floor(ride.time/15)) checkpoint(ride);
     try {
-      buffering = !draw(ride.distance, ride.turns, view, others, ride.weather, ride.time);
+      buffering = !draw(ride.distance, ride.turns, view, others, ride.weather, ride.time, ride.speed);
     } catch (error) {
       console.error(error);
       paused = true;

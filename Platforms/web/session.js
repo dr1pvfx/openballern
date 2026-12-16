@@ -193,7 +193,7 @@ export class Ride {
         const gap = ((start+speed*this.time-this.distance+12)%spacing+spacing)%spacing-12;
         if (gap>115) continue;
         const lane = -1.15*clamp((8-Math.abs(gap))/5,0,1);
-        others.push({gap, lane, color:speed===7?0xfcc149:0xef4384, distance:speed*this.time, turns:1.35*this.time});
+        others.push({gap, lane, speed, color:speed===7?0xfcc149:0xef4384, distance:speed*this.time, turns:1.35*this.time});
       }
     }
     for (const {gap,lane=0,car,ghost,parked} of others) {
