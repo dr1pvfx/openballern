@@ -9,7 +9,7 @@ final class RideTests: XCTestCase {
         app.launch()
         if app.buttons["Continue offline"].waitForExistence(timeout: 10) {
             tap("Continue offline")
-            if app.buttons["Skip guide"].waitForExistence(timeout: 3) { tap("Skip guide") }
+            XCTAssertTrue(app.buttons["Start demo"].waitForExistence(timeout: 10))
         }
     }
 
@@ -31,15 +31,19 @@ final class RideTests: XCTestCase {
         XCTAssertTrue(app.buttons["Close Garage"].waitForExistence(timeout: 10))
         capture("Garage")
         tap("Close Garage")
-        if !app.buttons["Start demo"].exists { tap("Ride menu") }
+        XCTAssertTrue(app.buttons["Start demo"].waitForExistence(timeout: 5))
+        tap("Settings")
         tap("Devices")
         XCTAssertTrue(app.buttons["Scan Bluetooth"].waitForExistence(timeout: 5))
         capture("Devices")
+        tap("Ride setup")
+        tap("ERG workout")
         tap("Builder")
         capture("Builder")
+        tap("Profile")
         tap("Riders")
         capture("Profile")
-        tap("More")
+        tap("Settings")
         tap("Coach")
         capture("Coach")
         tap("Multiplayer")
@@ -49,6 +53,7 @@ final class RideTests: XCTestCase {
     func testFirstRideGuide() {
         tap("Worlds")
         tap("Azure Coast")
+        tap("Settings")
         tap("First ride")
         XCTAssertTrue(app.buttons["Scan Bluetooth"].waitForExistence(timeout: 5))
         tap("Try with simulated power")
@@ -59,6 +64,21 @@ final class RideTests: XCTestCase {
         tap("Start demo")
         tap("Finish ride")
         XCTAssertTrue(app.buttons["New ride"].waitForExistence(timeout: 10))
+    }
+
+    func testFTPTestKeepsLocationAndCanReturnToFreeRide() {
+        tap("Worlds")
+        tap("Glacier Fjord")
+        tap("ERG workout")
+        tap("FTP tests")
+        tap("Ramp test · Lite")
+        XCTAssertTrue(app.staticTexts["Glacier Fjord"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Ramp test · Lite"].exists)
+        tap("Advanced options")
+        tap("Ride setup")
+        tap("Free ride")
+        XCTAssertFalse(app.staticTexts["Ramp test · Lite"].exists)
+        XCTAssertTrue(app.staticTexts["Glacier Fjord"].exists)
     }
 
     func testDemoRide() {
@@ -83,11 +103,12 @@ final class RideTests: XCTestCase {
     }
 
     func testOfflineRouteAndWorkout() {
-        tap("Real Life")
+        tap("Real world")
         XCTAssertTrue(app.buttons["Use route"].waitForExistence(timeout: 15))
         capture("RealLife")
         tap("Use route")
         tap("ERG workout")
+        tap("Steady endurance")
         tap("Start demo")
         XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Finish ride'")).firstMatch.waitForExistence(timeout: 15))
         capture("Workout")

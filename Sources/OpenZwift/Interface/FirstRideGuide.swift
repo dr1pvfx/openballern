@@ -176,7 +176,7 @@ struct FirstRideGuide: View {
                 hint("gauge.with.dots.needle.50percent", "Pedal steadily above 45 rpm to start. Use − and + to shift gears.")
                 hint("stop.circle.fill", "If resistance feels too high, stop pedaling. Choose End & release to finish.")
             }
-            hint("person.crop.circle", "You can change your weight, height and FTP in Riders from Ride setup.")
+            hint("person.crop.circle", "You can change your weight, height and FTP under Profile → Riders.")
         }
     }
 

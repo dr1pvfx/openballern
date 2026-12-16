@@ -8,27 +8,37 @@ struct MenuHelp: View {
     var body: some View {
         IconButton(icon: "questionmark.circle", label: "Help with \(title)", size: 38) { open = true }
             .popover(isPresented: $open) {
-                VStack(alignment: .leading, spacing: 15) {
-                    HStack {
-                        Text(title).font(.system(size: 20, weight: .bold, design: .rounded))
-                        Spacer()
-                        IconButton(icon: "xmark", label: "Close help", size: 28) { open = false }
-                    }
-                    ForEach(tips.indices, id: \.self) { i in
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(tips[i].0).fontWeight(.bold).foregroundStyle(Paint.mint)
-                            Text(tips[i].1).fixedSize(horizontal: false, vertical: true)
-                        }
-                    }
-                }.font(.system(size: 14)).padding(20).frame(width: 360)
-                    .foregroundStyle(.white).preferredColorScheme(.dark)
+                SetupTips(title: title, tips: tips)
             }
     }
 }
 
+struct SetupTips: View {
+    let title: String
+    let tips: [(String, String)]
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 15) {
+            HStack {
+                Text(title).font(.system(size: 20, weight: .bold, design: .rounded))
+                Spacer()
+                IconButton(icon: "xmark", label: "Close help", size: 28) { dismiss() }
+            }
+            ForEach(tips.indices, id: \.self) { i in
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(tips[i].0).fontWeight(.bold).foregroundStyle(Paint.mint)
+                    Text(tips[i].1).fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }.font(.system(size: 14)).padding(20).frame(width: 360)
+            .foregroundStyle(.white).preferredColorScheme(.dark)
+    }
+}
+
 extension Panel {
-    static let setupTabs: [Panel] = [.setup, .devices, .riders, .workouts, .friends]
-    static let moreTabs: [Panel] = [.history, .coach, .speed]
+    static let profilePages: [Panel] = [.riders, .career, .history]
+    static let settingsPages: [Panel] = [.devices, .speed, .coach]
 
     var setupHelp: String { tips.first?.1 ?? rawValue }
 
@@ -39,7 +49,19 @@ extension Panel {
                 ("Free ride", "Choose a world or a real route. Pair a trainer in Devices, then start and pedal above 45 rpm."),
                 ("Gears or ERG?", "Shift with − and + to ride at your own pace. ERG adjusts trainer resistance to hold a target in watts."),
                 ("Workouts and tests", "Choose a workout for timed intervals. A ramp or 20 min test estimates your functional threshold power (FTP), which sets your training zones."),
-                ("Ride options", "Change gear feel and traffic before you start. On a loop, race the green sprint from 250 to 450 m.")
+                ("Advanced options", "Adjust shifting, target watts, traffic or weather before you start."),
+                ("Navigation", "Use the arrow keys or a gamepad to highlight choices. Return or A selects. Delete or B goes back from Worlds and Workouts.")
+            ]
+        case .training:
+            return [
+                ("Workouts", "Choose a session, then pick your location. The trainer holds each interval’s target power."),
+                ("FTP tests", "Choose a ramp or a 20 minute test to estimate your functional threshold power. Use Bluetooth for a result."),
+                ("Builder", "Create a workout or edit a saved session.")
+            ]
+        case .advanced:
+            return [
+                ("Power", "Free rides allow shifting or holding a target power. Change the gear range to adjust resistance when shifting."),
+                ("Location", "Map, weather and steering options depend on your location.")
             ]
         case .devices:
             return [
@@ -83,14 +105,14 @@ extension Panel {
         case .worlds:
             return [
                 ("Pick a loop", "Select a world to return to setup. Distance and ascent are for one lap. Suncrest Dunes is the shortest."),
-                ("Real Life", "Follow a real route or steer freely through mapped streets.")
+                ("Real world", "Go back and choose Real world for GPX routes and free roam.")
             ]
         case .realLife:
             return [
-                ("Route", "Pick a premade course for offline riding or import a GPX file. Use route takes you back to setup. Steering is automatic."),
-                ("Free roam", "Pick a start, allow online maps and steer at junctions. You can finish anywhere."),
+                ("Route", "Browse Atlas classics, RSVE and saved routes or choose Use own GPX. Use route takes you back to setup. Steering is automatic."),
+                ("Free roam", "Choose a city or enter a GPS point, allow online maps and steer at junctions. You can finish anywhere."),
                 ("Stream or preload?", MapHelp.maps + " Choose Preload route to save the whole map before riding."),
-                ("Weather", MapHelp.weather)
+                ("Weather", "In ride setup, open Advanced options. " + MapHelp.weather)
             ]
         case .online, .welcome:
             return [

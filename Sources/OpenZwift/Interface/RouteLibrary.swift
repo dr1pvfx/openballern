@@ -85,6 +85,7 @@ private extension AtlasStream.Route {
 struct RouteLibrary: View {
     let catalog: RouteCatalog
     let selected: RealTrack?
+    let cursor: String?
     let select: (RouteCatalog.Entry) -> Void
 
     var body: some View {
@@ -95,17 +96,17 @@ struct RouteLibrary: View {
                         Text(section.id.uppercased()).captionStyle().padding(.vertical, 3)
                             .accessibilityAddTraits(.isHeader)
                         ForEach(section.entries) { entry in
-                            row(entry).id(entry.id)
+                            row(entry).rideCursor(entry.id == cursor).id(entry.id)
                         }
                     }
-                }.padding(.trailing, 6)
+                }.padding(5)
             }
-            .onChange(of: selected.map(RouteCatalog.key), initial: true) { _, key in
+            .onChange(of: cursor ?? selected.map(RouteCatalog.key), initial: true) { _, key in
                 if let key { reader.scrollTo(key) }
             }
             .onChange(of: catalog.classics.count) { _, _ in
                 // The online catalog can arrive after the local selection.
-                if let selected { reader.scrollTo(RouteCatalog.key(selected)) }
+                if let key = cursor ?? selected.map(RouteCatalog.key) { reader.scrollTo(key) }
             }
         }
     }
