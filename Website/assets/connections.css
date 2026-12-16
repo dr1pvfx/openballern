@@ -76,3 +76,14 @@ button:disabled { opacity: .6; cursor: wait }
   }
   .top .text-link { font-size: .86rem }
 }
+
+.auto-upload { flex: 1 0 100%; padding-top: .5rem }
+.auto-upload button { display: flex; align-items: center; gap: .75rem; width: 100%; text-align: left }
+.auto-upload button::before {
+  content: ""; flex: 0 0 2.8rem; height: 1.6rem; border-radius: 2rem;
+  background: radial-gradient(circle at .8rem 50%, white .57rem, transparent .61rem) #666c7b;
+}
+.auto-upload button[aria-checked=true]::before {
+  background: radial-gradient(circle at 2rem 50%, white .57rem, transparent .61rem) #106442;
+}
+.auto-upload small { display: block; max-width: 54ch; line-height: 1.45 }
