@@ -14,7 +14,7 @@ if (loopback) {
 }
 export const desktop = !!key;
 export const connected = desktop || ["/ride/", "/ride/index.html"].includes(location.pathname);
-export const protocols = id => ["openballern.demo."+id, ...(desktop ? [key] : [])];
+export const protocols = (id,measured=false) => [(measured ? "openballern.measured." : "openballern.demo.")+id, ...(desktop ? [key] : [])];
 
 export function request(path, options = {}) {
   const headers = { "X-Companion":"web", ...options.headers };

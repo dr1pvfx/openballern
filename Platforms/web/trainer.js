@@ -89,6 +89,7 @@ export class Controller {
       await Promise.all([ack,this.point.writeValueWithResponse(Uint8Array.from(packet))]);
       if (this.closed) throw Error("Disconnected");
       this.applied=packet;
+      this.appliedAt=performance.now();
     } finally { clearTimeout(timer); this.pending=null; }
   }
   async start() {
@@ -154,4 +155,49 @@ export class Controller {
   fail() {
     if (!this.closed) { this.close();this.drop(); }
   }
+}
+
+// Observe normal, rider-initiated shifts. This sampler never requests control
+// or writes a load. Use sensor notification times, not repeated video frames.
+export class ShiftTrial {
+  constructor() {this.samples=[];}
+  observe(ride,sample,controller,at) {
+    if (!ride?.control || !sample || sample.rpm<35 || ride.target || !controller?.running ||
+        controller.closed || controller.releasing || !Number.isFinite(at)) {
+      this.reset();
+      return;
+    }
+    const {gear,grade}=ride;
+    const target=gradeTarget(grade,gear,ride.options.shifting);
+    const packet=controller.applied;
+    const applied=packet?.[0]===17 ? (packet[3]+256*packet[4])<<16>>16 : null;
+    if (this.shift && (gear!==this.shift.to || at-this.shift.start>15000 || Math.abs(grade-this.shift.grade)>.25)) this.reset();
+    if (controller.pending || applied!==target) {
+      this.samples=[];
+      this.ready=null;
+      return;
+    }
+    if (this.samples.length && (this.samples.at(-1).gear!==gear || at-this.samples.at(-1).at>2000 ||
+        Math.abs(grade-this.samples[0].grade)>.25)) this.samples=[];
+    if (at<=this.samples.at(-1)?.at || at<controller.appliedAt) return;
+    this.samples.push({at,gear,grade,watts:sample.watts,rpm:sample.rpm});
+    while (this.samples.length>64 || at-this.samples[0].at>4500) this.samples.shift();
+    this.ready=null;
+    if (this.samples.length<3 || at-this.samples[0].at<3000) return;
+    const mean=key=>this.samples.reduce((sum,s)=>sum+s[key],0)/this.samples.length;
+    const rpm=mean("rpm");
+    if (this.samples.some(s=>Math.abs(s.rpm-rpm)>5)) return;
+    const window={gear,grade,target,rpm:Math.round(rpm),watts:Math.round(mean("watts"))};
+    if (!this.shift) {this.ready=window;return;}
+    const {before,start}=this.shift;
+    const ack=controller.appliedAt>=start ? Math.round(controller.appliedAt-start) : null;
+    this.reset();
+    return {before,after:window,ack};
+  }
+  begin(to,now) {
+    const before=this.ready;
+    this.reset();
+    if (before && Math.abs(to-before.gear)===1) this.shift={before,to,start:now,grade:before.grade};
+  }
+  reset() {this.shift=this.ready=null;this.samples=[];}
 }

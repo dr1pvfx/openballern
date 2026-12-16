@@ -39,7 +39,114 @@ enum RideAssets {
         }
     }
 
+    // Tag stock geometry by rendering the same kit with distinct swatches.
+    // Keep original RGB and material for every vertex without a matching selector.
+    static let swatches = [
+        "skinColor","eyeColor","hairColor","lipColor","helmetColor","helmetTrim","strapColor","lensColor",
+        "eyewearColor","shortsColor","socksColor","gloveColor","shoeColor","collarColor","cuffColor",
+        "sleeveColor","pocketColor","zipColor","hemColor","accentColor","graphicColor","logoColor",
+        "forkColor","topTubeColor","tapeColor","hoodColor","postColor","saddleColor","stemColor",
+        "brakeColor","leverColor","rimColor","hubColor","spokeColor","sidewallColor","valveColor",
+        "chainColor","cassetteColor","crankColor","pedalColor","bagColor","bottleColor"
+    ]
+    struct Point: Hashable {
+        let p: SIMD3<Float>
+        let n: SIMD4<Int8>
+        init(_ v: WorldVertex) { p = .init(v.x,v.y,v.z); n = v.normal }
+    }
+    static func tagged(_ kit: RiderKit, _ vertices: [WorldVertex],
+                       render: (RiderKit) -> [WorldVertex]) -> [WorldVertex] {
+        var test = kit
+        var design = kit.design ?? [:]
+        let marker: UInt32 = 0xa40120
+        for (i,key) in swatches.enumerated() {
+            design[key] = String(format: "#%06x", marker + UInt32(i))
+        }
+        test.design = design
+        var tags = [Point:UInt32]()
+        for v in render(test) {
+            let code = (v.rgb & 0xffffff) &- marker
+            if code < swatches.count { tags[Point(v)] = (160 + code) << 24 }
+        }
+        return vertices.map { v in
+            var out = v
+            if let tag = tags[Point(v)], v.rgb >> 24 != 1 { out.rgb = tag | (v.rgb & 0xffffff) }
+            return out
+        }
+    }
+
+    struct Load: Encodable {
+        let mass, inertia, efficiency, drag, rolling: Double
+        init(_ kit: RiderKit) {
+            let b = BikePhysics(kit: kit)
+            mass = b.mass
+            inertia = b.rotatingMass
+            efficiency = b.efficiency
+            drag = b.dragArea
+            rolling = b.rolling(on: .paved)
+        }
+    }
+    struct Part: Encodable {
+        let name: String
+        let level, offset, count: Int
+        let load: Load
+    }
+    struct Build: Encodable {
+        let stock: Load
+        var wheels = [Part]()
+        var equipment = [Part]()
+        var ranges = [[Int]]()
+    }
+
+    static func equipment(_ kit: RiderKit, _ body: RiderBody) -> [WorldVertex] {
+        var m = WorldMesh()
+        m.joint = 4
+        let f = kit.model.fit
+        BikeMesh.equipment(&m, kit, contact: f.saddle + Cyclist.saddleOffset(f, body: body))
+        return m.vertices
+    }
+
+    static func parts(_ bike: ClubBike, index: Int, to output: URL) throws -> Build {
+        var stock = RiderKit()
+        stock.select(bike)
+        var build = Build(stock: Load(stock))
+        var bytes = Data()
+        func part(_ name: String, _ level: Int, _ kit: RiderKit, _ vertices: [WorldVertex]) -> Part {
+            let entry = Part(name: name, level: level, offset: bytes.count, count: vertices.count, load: Load(kit))
+            if !vertices.isEmpty { append(vertices, to: &bytes) }
+            return entry
+        }
+        func wheels(_ kit: RiderKit) -> [WorldVertex] {
+            var m = WorldMesh()
+            BikeRunningGear.append(to: &m, kit: kit)
+            return m.vertices.filter { $0.normal.w == 6 || $0.normal.w == 7 }
+        }
+        for wheel in RiderKit.Wheels.allCases {
+            var kit = stock
+            kit.factoryWheels = false
+            kit.wheels = wheel
+            build.wheels.append(part(wheel.rawValue, wheel.level, kit, tagged(kit, wheels(kit), render: wheels)))
+        }
+        for (name,bag,bottles,guards) in [
+            ("Bare","None","None","None"), ("Race","None","Single","None"),
+            ("Endurance","Frame bag","Double","None"), ("Tour","Panniers","Double","Full"),
+            ("Rain","None","Single","Clip-on"), ("Repair kit","Saddle roll","Double","None")
+        ] {
+            var kit = stock
+            kit.design = ["bag":bag,"bottles":bottles,"guards":guards]
+            let vertices = tagged(kit, equipment(kit,.standard)) { equipment($0,.standard) }
+            build.equipment.append(part(name, 1, kit, vertices))
+        }
+        try bytes.write(to: output.appendingPathComponent(String(format: "parts-%02d", index)))
+        return build
+    }
+
+
     struct Catalog: Encodable {
+        let colors = RideAssets.swatches
+        var builds = [Build]()
+        let finishes = RiderKit.Finish.allCases.map { ["name":$0.rawValue,"color":String(format:"#%06x",$0.rgb),"level":String($0.level)] }
+
         var awards = [Award]()
         var worlds = [Course]()
         // Use the native solver for every bike and size so hands and feet
@@ -60,10 +167,12 @@ enum RideAssets {
         catalog.plans.append(Plan(Mode.twenty.rawValue, Mode.twenty.plan(.sweetSpot), test: true))
         precondition(ClubBike.allCases.count == 14)
         for (index, bike) in ClubBike.allCases.enumerated() {
+            var build = try parts(bike, index: index, to: output)
             for (fit, measurements) in catalog.fits.enumerated() {
                 let body = RiderBody(height: Double(measurements[0]), weight: Double(measurements[1]))
-                try export(bike, index: index, fit: fit, body: body, to: output)
+                build.ranges.append(try export(bike, index: index, fit: fit, body: body, to: output))
             }
+            catalog.builds.append(build)
         }
         var first = 0
         for (index, world) in RideWorld.allCases.enumerated() {
@@ -118,7 +227,7 @@ enum RideAssets {
         print("\(world.name) · \(length) m · \(length / Coast.block) road blocks · \(vertices.count / 3) resident triangles")
     }
 
-    private static func export(_ bike: ClubBike, index: Int, fit: Int, body: RiderBody, to output: URL) throws {
+    private static func export(_ bike: ClubBike, index: Int, fit: Int, body: RiderBody, to output: URL) throws -> [Int] {
         var kit = RiderKit()
         kit.select(bike)
         let phases = 96
@@ -141,8 +250,19 @@ enum RideAssets {
             }
         }
 
-        try write("OBK1", phases, bike.fit.wheelRadius.bitPattern, [matrices], Cyclist.mesh(kit: kit, body: body).vertices,
+        let original = Cyclist.mesh(kit: kit, body: body).vertices
+        let gear = equipment(kit, body)
+        var start = 0
+        if let first = gear.first {
+            start = original.indices.first { i in
+                Point(original[i]) == Point(first) && i + gear.count <= original.count &&
+                    zip(original[i...],gear).allSatisfy { Point($0) == Point($1) }
+            }!
+        }
+        let vertices = tagged(kit, original) { Cyclist.mesh(kit: $0, body: body).vertices }
+        try write("OBK1", phases, bike.fit.wheelRadius.bitPattern, [matrices], vertices,
                   to: output.appendingPathComponent(String(format: fit == 0 ? "bike-%02d" : "fit-\(fit)-%02d", index)))
+        return [start,gear.count]
     }
 
     // Explicit little-endian fields keep Swift padding out of the wire format.

@@ -89,6 +89,14 @@ async function bikeRide(page) {
   await page.click("#menu");
   await page.click("#bike");
   await page.getByText("191 W · 86 rpm").waitFor();
+  await page.locator("#tuning > summary").click();
+  await page.fill("#trainer-name","Studio trainer");
+  await page.fill("#shift-curve label:first-child input","1.2");
+  await page.click("#store-trainer");
+  await page.getByText("Saved locally · Studio trainer").waitFor();
+  await page.click("#reset-shifting");
+  await page.click("#use-trainer");
+  assert.equal(await page.inputValue("#shift-curve label:first-child input"),"1.2");
   await page.locator("#device > summary").click();
   await page.check("#remember");
   await page.click("#start");
@@ -152,7 +160,16 @@ async function bikeRide(page) {
   await page.click("#start");
   await page.waitForFunction(()=>document.querySelector("#watts").textContent==="204");
   assert.equal(await page.isVisible("#control"),false);
-  console.log("Bike notifications, recovery, rewards, FIT/CSV upload and independent power and cadence passed.");
+  await page.click("#online");
+  await page.check("#ranked");
+  await page.fill("#code",code);
+  await page.click("#join button");
+  await page.waitForSelector("#group",{state:"hidden"});
+  await page.click("#online");
+  await page.locator("#account").filter({hasText:"Measured"}).waitFor();
+  await page.click("#leave");
+  await page.locator("#group").waitFor({state:"hidden"});
+  console.log("Bike notifications, recovery, rewards, FIT/CSV upload and measured class passed.");
 }
 
 async function check(browser) {
@@ -175,6 +192,26 @@ async function check(browser) {
   await a.selectOption("#tracks",route);
   await a.getByText(/Hill · 1.11 km/).waitFor();
   assert.equal(await a.inputValue("#tracks"),"gpx-"+route.slice(7));
+  await a.route("**/v1/connections",r=>r.fulfill({json:{providers:[
+    {id:"strava",connected:true,available:true,readRides:true,account:"fixture"}
+  ]}}));
+  await a.route("**/v1/connections/strava/rides",r=>{
+    const body=r.request().postDataJSON();
+    assert.ok(r.request().headers()["x-rider-id"]);
+    assert.equal(body.account,"fixture");
+    if (body.page===1) return r.fulfill({json:{rides:[],more:true}});
+    if (body.page===2) return r.fulfill({json:{rides:[{name:"Hill",distance:1110,selection:"choice"}],more:false}});
+    assert.equal(body.selection,"choice");
+    return r.fulfill({json:{id:route.slice(7)}});
+  });
+  await a.click("#strava summary");
+  await a.click("#browse-rides");
+  await a.click("#older-rides");
+  a.once("dialog", dialog=>dialog.accept());
+  await a.click("#import-ride");
+  await a.locator("#import-message").filter({hasText:"Route ready"}).waitFor();
+  assert.equal(await a.inputValue("#tracks"),"gpx-"+route.slice(7));
+  console.log("Strava pagination and route import with a synthetic provider passed.");
   await a.selectOption("#plan","custom");
   await a.fill("#plan-name","Saved from ride");
   a.once("dialog", dialog=>dialog.accept());
@@ -257,6 +294,15 @@ async function check(browser) {
     await p.waitForFunction(()=>document.body.dataset.world==="azure");
   }
   console.log("Opt-in street positions, friend join and map markers passed.");
+  let shared,withdrawn=false;
+  b.on("websocket",socket=>socket.on("framereceived",({payload})=>{
+    if (!socket.url().includes("/v1/ride?")) return;
+    const frame=JSON.parse(payload);
+    for (const rider of frame.riders||[]) if (rider.name==="Apple") {
+      if (rider.design) shared=JSON.parse(Buffer.from(rider.design,"base64").toString("utf8"));
+      if (shared && rider.design==="") withdrawn=true;
+    }
+  }));
   await join(a);
   await join(b);
   await a.waitForFunction(() => document.getElementById("online").textContent === "2 in ride");
@@ -281,6 +327,17 @@ async function check(browser) {
   }
   await a.click("#online");
   await a.getByText(/Pear · \d+ W/).waitFor();
+  assert.equal(shared,undefined);
+  await a.check("#share-colors");
+  const until=async predicate=>{
+    for (let i=0;i<80 && !predicate();i++) await new Promise(resolve=>setTimeout(resolve,75));
+    assert.ok(predicate());
+  };
+  await until(()=>!!shared);
+  assert.deepEqual(Object.keys(shared).sort(),["clubBike","frameColor","jerseyColor"]);
+  await a.uncheck("#share-colors");
+  await until(()=>withdrawn);
+  console.log("Opt-in shared colors and withdrawal passed.");
   await a.click("#peers button:text('Cheer')");
   await b.click("#online");
   await b.getByText("Apple cheered you on!").waitFor();

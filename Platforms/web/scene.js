@@ -1,5 +1,5 @@
 import { photoLayer } from "./photos.js";
-import { districtTile, vehicleMesh } from "./routes.js";
+import { districtTile, vehicleMesh, scooterMesh } from "./routes.js";
 
 // Binary contract with Platforms/Export.swift. Keep geometry on the GPU and
 // send just the road frame and one skeletal pose per draw.
@@ -44,7 +44,8 @@ export function readBike(bytes) {
 const vertex = `#version 300 es
 layout(location=0) in vec3 position;
 layout(location=1) in vec4 tint;
-uniform vec3 jersey, stock, enamel;
+uniform vec3 jersey, stock, enamel, peerPaint;
+uniform vec4 palette[48];
 layout(location=2) in vec4 normal;
 uniform mat4 bones[32];
 uniform mat3 road, camera, riderFrame;
@@ -84,6 +85,8 @@ void main() {
   color = survey ? vec3(tint.xy,0.) : tint.bgr;
   if (joint >= 4) {
     if (int(round(tint.a*255.)) == 1) color = jersey;
+    else if (peer && street>=160 && street<207 && palette[street-160].a>.5) color=palette[street-160].rgb;
+    else if (peer && palette[47].a>.5 && distance(color,peerPaint)<.001) color=palette[47].rgb;
     else if (!peer && distance(color,stock)<.001) color = enamel;
     if (joint == 6 || joint == 7) {
       mat2 roll = mat2(wheel.x, wheel.y, -wheel.y, wheel.x);
@@ -141,9 +144,10 @@ void main() {
   float light = dot(lightingNormal, sun);
   vec3 haze = night ? vec3(.18,.16,.35) : vec3(.82,.92,1.);
   vec3 c = color;
-  if (printed && joint==5 && torso.z>0.) {
+  if (printed && joint==5) {
     vec2 uv=vec2(torso.x,.39-torso.y)/.26+.5;
     if (all(greaterThanEqual(uv,vec2(0.))) && all(lessThanEqual(uv,vec2(1.)))) {
+      uv.x=torso.z>0. ? uv.x*.5 : 1.-uv.x*.5;
       vec4 ink=texture(decal,uv);
       c=mix(c,ink.rgb,ink.a);
     }
@@ -201,6 +205,32 @@ export function sample(data, stride, index, field) {
   return mix(data[offset], data[offset + stride], index - i);
 }
 
+// Match RideWorld.riderTurn in road metres. Average axes so a turn
+// through north stays continuous, with the original grade and centreline.
+export function riderTurn(scene,local) {
+  const {route,length,world}=scene;
+  const at=(d,i)=>sample(route,7,d,i);
+  const forward=unit([at(local,3),at(local,4),at(local,5)]);
+  const right=unit(cross(forward,[0,1,0]));
+  if (world.roam) return {forward,right,bend:0};
+  let x=2*right[0],z=2*right[2],dx=0,dz=0;
+  for (let j=-3;j<=3;j++) {
+    if (!j) continue;
+    const d=local+j*1.5;
+    const p=world.track ? Math.max(0,Math.min(length,d)) : (d+length)%length;
+    const a=-at(p,5),b=at(p,3),norm=Math.hypot(a,b)||1;
+    x+=a/norm;
+    z+=b/norm;
+    dx-=Math.sign(j)*a/norm;
+    dz-=Math.sign(j)*b/norm;
+  }
+  const bias=Math.max(0,.1-x*right[0]-z*right[2]);
+  const axis=unit([x+bias*right[0],0,z+bias*right[2]]);
+  const h=Math.hypot(forward[0],forward[2]);
+  return {right:axis,forward:[axis[2]*h,forward[1],-axis[0]*h],bend:(dx*axis[2]-dz*axis[0])/18};
+}
+const lean=(bend,speed)=>Math.max(-.23,Math.min(.23,bend*speed*speed/9.81));
+
 export const cameras = [
   { title: "Chase", eye: [-.66, 1.94, 4.65], look: [.66, -1.08, -4.65], tangent: .45 },
   { title: "Wide", eye: [-2.15, 3.2, 7.6], look: [2.15, -1.9, -8.6], tangent: .51 },
@@ -219,11 +249,11 @@ export async function load(path) {
 
 export function renderer(gl, scene, model, jersey = 0xff5322, stock, enamel, print, bikes=[]) {
   const { vertices, route } = scene;
-  const peerBikes=new Map();
+  const peerBikes=new Map(),plain=new Float32Array(48*4);
   let disposed=false;
   const shader = program(gl);
   const locations = {};
-  for (const name of ["storm","printed","decal","patches", "patchCount", "survey", "bones", "road", "origin", "camera", "lens", "eye", "wheel", "offset", "peer", "riderFrame", "riderPosition", "night", "jersey", "stock", "enamel"]) {
+  for (const name of ["peerPaint","palette","storm","printed","decal","patches", "patchCount", "survey", "bones", "road", "origin", "camera", "lens", "eye", "wheel", "offset", "peer", "riderFrame", "riderPosition", "night", "jersey", "stock", "enamel"]) {
     locations[name] = gl.getUniformLocation(shader, name);
   }
   function mesh() {
@@ -251,7 +281,8 @@ export function renderer(gl, scene, model, jersey = 0xff5322, stock, enamel, pri
     }
     for (const id of ids) {
       if (peerBikes.has(id)) continue;
-      const slot={},index=bikes.findIndex(b=>b.id===id);
+      const index=bikes.findIndex(b=>b.id===id);
+      const slot={paint:parseInt(bikes[index].paint.slice(1),16)};
       peerBikes.set(id,slot);
       load("bike-"+String(index).padStart(2,"0")+".gz").then(readBike).then(peer=>{
         if (disposed || gl.isContextLost() || peerBikes.get(id)!==slot) return;
@@ -273,7 +304,7 @@ export function renderer(gl, scene, model, jersey = 0xff5322, stock, enamel, pri
   }
   const horizon = vertices.length / 20;
   const count = horizon + model.vertices.length / 20;
-  const car = vehicleMesh();
+  const car = vehicleMesh(),damaged=vehicleMesh(true),scooter=scooterMesh();
   function paint(rgb) {
     gl.uniform3f(locations.jersey, (rgb >> 16 & 255)/255, (rgb >> 8 & 255)/255, (rgb & 255)/255);
   }
@@ -286,10 +317,12 @@ export function renderer(gl, scene, model, jersey = 0xff5322, stock, enamel, pri
   colorAt("enamel",enamel??stock);
   gl.uniform1i(locations.night, scene.world.id === "midnight");
   const rider = mesh();
-  gl.bufferData(gl.ARRAY_BUFFER, count*20+car.length, gl.STATIC_DRAW);
+  gl.bufferData(gl.ARRAY_BUFFER, count*20+car.length+damaged.length+scooter.length, gl.STATIC_DRAW);
   gl.bufferSubData(gl.ARRAY_BUFFER, 0, vertices);
   gl.bufferSubData(gl.ARRAY_BUFFER, vertices.length, model.vertices);
   gl.bufferSubData(gl.ARRAY_BUFFER,count*20,car);
+  gl.bufferSubData(gl.ARRAY_BUFFER,count*20+car.length,damaged);
+  gl.bufferSubData(gl.ARRAY_BUFFER,count*20+car.length+damaged.length,scooter);
   gl.enable(gl.DEPTH_TEST);
   if (gl.getError() !== gl.NO_ERROR) throw Error("WebGL scene upload failed");
 
@@ -370,24 +403,35 @@ export function renderer(gl, scene, model, jersey = 0xff5322, stock, enamel, pri
 
   const bones = new Float32Array(32 * 16);
   let activeView;
-  function pose(distance, turns, bike=model) {
+  function pose(distance, turns, bike=model, bank=0) {
     const {radius,poses,phases}=bike;
     const t = (turns % 1) * phases;
     const a = Math.floor(t) * bones.length;
     const b = (a + bones.length) % poses.length;
     for (let i = 0; i < bones.length; i++) bones[i] = mix(poses[a+i], poses[b+i], t % 1);
+    if (bank) {
+      const c=Math.cos(bank),s=Math.sin(bank);
+      for (let i=0;i<bones.length;i+=4) {
+        const x=bones[i],y=bones[i+1];
+        bones[i]=x*c+y*s;
+        bones[i+1]=y*c-x*s;
+      }
+    }
     gl.uniformMatrix4fv(locations.bones, false, bones);
     gl.uniform2f(locations.wheel, Math.cos(-distance/radius), Math.sin(-distance/radius));
   }
-  function frame(local, matrix, position, shift, lane) {
+  function frame(local, matrix, position, shift, lane, tilt=0, speed=0) {
     const at = i => sample(route, 7, local, i);
-    const forward = unit([at(3), at(4), at(5)]);
-    const right = unit(cross(forward, [0,1,0]));
-    gl.uniformMatrix3fv(matrix, false, [...right, ...cross(right,forward), ...forward.map(x => -x)]);
+    const {forward,right,bend}=riderTurn(scene,local);
+    tilt+=lean(bend,speed);
+    const up=cross(right,forward);
+    const c=Math.cos(tilt),s=Math.sin(tilt);
+    gl.uniformMatrix3fv(matrix,false,[...right.map((x,i)=>x*c-up[i]*s),...up.map((x,i)=>x*c+right[i]*s),...forward.map(x=>-x)]);
     gl.uniform3fv(position, right.map((v,i) => at(i) + shift*delta[i] + v*lane));
+    return bend;
   }
-  function draw(distance, turns, view, riders = [], weather, time=0) {
-    prepare(distance);
+  function draw(distance, turns, view, riders = [], weather, time=0, speed=0) {
+    if (!scene.studio) prepare(distance);
     const lap = Math.floor(distance / scene.length);
     const local = scene.world.roam ? 0 : scene.block ? Math.min(scene.length,distance) : distance % scene.length;
     for (const slot of pool) {
@@ -404,10 +448,10 @@ export function renderer(gl, scene, model, jersey = 0xff5322, stock, enamel, pri
       gl.viewport(0, 0, w, h);
       activeView = undefined;
     }
-    frame(local, locations.road, locations.origin, 0, 0);
+    const bend=frame(local, locations.road, locations.origin, 0, 0);
     if (view !== activeView) {
       activeView = view;
-      const { eye, look, tangent } = cameras[view];
+      const { eye, look, tangent } = scene.studio ? view : cameras[view];
       const back = unit(look).map(x => -x);
       const x = unit(cross([0,1,0],back));
       const y = cross(back,x);
@@ -416,7 +460,7 @@ export function renderer(gl, scene, model, jersey = 0xff5322, stock, enamel, pri
       const zoom = Math.min(1, (w/h) / (view === 3 ? 1 : .6)) / tangent;
       gl.uniform2f(locations.lens, zoom*h/w, zoom);
     }
-    pose(distance, turns);
+    pose(distance, turns,model,lean(bend,speed));
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     gl.uniform3f(locations.offset, 0, 0, 0);
     if (peerBikes.size || riders.length) nearbyModels(riders);
@@ -436,13 +480,18 @@ export function renderer(gl, scene, model, jersey = 0xff5322, stock, enamel, pri
           gl.uniformMatrix3fv(locations.riderFrame,false,[c,0,s,0,1,0,-s,0,c]);
           gl.uniform3fv(locations.riderPosition,rider.position);
         } else frame(scene.block ? d : d - shift*scene.length, locations.riderFrame, locations.riderPosition,
-          scene.block ? 0 : shift, rider.lane ?? -1.2 - (i%2)*1.1);
+          scene.block ? 0 : shift, rider.lane ?? -1.2 - (i%2)*1.1,
+          rider.scooter && rider.impact!=null ? Math.min(1.48,5*rider.impact**2+1.6*rider.impact) : 0,rider.speed);
         const other=peerBikes.get(rider.bike);
         gl.bindVertexArray(other?.model ? other.vao : ownVAO);
         if (rider.car) {
-          gl.drawArrays(gl.TRIANGLES,count,car.length/20);
+          if (rider.scooter) gl.drawArrays(gl.TRIANGLES,count+(car.length+damaged.length)/20,scooter.length/20);
+          else if (rider.impact!=null) gl.drawArrays(gl.TRIANGLES,count+car.length/20,damaged.length/20);
+          else gl.drawArrays(gl.TRIANGLES,count,car.length/20);
           continue;
         }
+        gl.uniform4fv(locations.palette,other?.model && rider.palette || plain);
+        colorAt("peerPaint",other?.paint);
         paint(rider.color ?? 0x38ccde);
         pose(rider.distance, rider.turns, other?.model);
         if (other?.model) gl.drawArrays(gl.TRIANGLES,0,other.model.vertices.length/20);
