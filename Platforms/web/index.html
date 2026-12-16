@@ -294,9 +294,10 @@
           <button type="button" id="open-area">Open area</button>
         </div>
         <input hidden type="file" id="area-file" accept=".obarea">
-        <div class="note">Download up to nine map tiles around the virtual start. Open an area to ride within its coverage without requesting streets online. The file includes the start coordinates.</div>
+        <div class="note">Download up to nine tiles around the virtual start. Open an area for offline free roam or to use its scenery on a GPX. The file includes the start coordinates.</div>
         <output id="atlas-message"></output>
       </details>
+      <label id="atlas-choice" class="check" hidden><input type="checkbox" id="atlas-stream" autocomplete="off"> Stream missing Atlas scenery · Share nearby tile addresses with the game server during this GPX ride</label>
       <label id="weather-choice" class="check" hidden><input type="checkbox" id="weather"> Live weather · Send approximate virtual coordinates to Open-Meteo during this ride</label>
       <div id="route-info" class="note"></div>
       <div class="pair">

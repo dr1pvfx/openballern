@@ -104,7 +104,7 @@ export function buildTrack(points,length,id,name) {
   const loop=Math.hypot(route[7*length],route[7*length+2])<=Math.min(50,length*.1);
   const descent=Math.max(0,climb-height+anchor.ele);
   return {world,route,length,anchor,coordinates,project,loop,descent,climb,vertices:new Uint8Array(),
-    block:index=>roadBlock(route,length,index)};
+    block:(index,map)=>roadBlock(route,length,index,false,map)};
 }
 
 // Keep the coordinate origin fixed when reversing a route.
@@ -139,7 +139,7 @@ export function routeVariant(source,reverse,returning) {
   const gate=Math.floor(end/100);
   return {...source,source,reverse,returning,length,route,world:{...source.world,id,name,ascent,length},
     startGPS:{lat:start.latitude,lon:start.longitude},turnAt:returning ? end : null,
-    block:index=>roadBlock(route,end,returning && index>gate ? 2*gate-index : index,returning)};
+    block:(index,map)=>roadBlock(route,end,returning && index>gate ? 2*gate-index : index,returning,map)};
 }
 
 // Build only visible low-poly terrain. Colors and normals use OB03 packing.
@@ -186,8 +186,9 @@ function geometry() {
   }
   return {face,box,tree,bytes:()=>new Uint8Array(words.buffer,0,used*4)};
 }
-function roadBlock(route,length,index,returning=false) {
-  const {face,tree,bytes}=geometry();
+function roadBlock(route,length,index,returning=false,map) {
+  const mesh=geometry(), {face,tree,bytes}=mesh;
+  map?.draw?.(mesh);
   const point=(d,lane,y=0) => {
     const at = Math.max(0,Math.min(length,d));
     const get = k=>route[at*7+k];
@@ -202,9 +203,14 @@ function roadBlock(route,length,index,returning=false) {
     strip(-5,-4.86,.02,0xfffcde);
     strip(1.86,2,.02,0xfffcde);
     if (d%6===0) strip(-1.55,-1.45,.02,0xfffcde);
+    const mapped=map?.contains(point(d,0));
     for (const side of [-1,1]) {
-      strip(-1.5+side*3.5,side*90,-.025,0x84b868);
-      if (d%18===0) {
+      const verge=-1.5+side*3.5;
+      if (mapped) {
+        const edge=verge+side*1.5;
+        face(point(d,verge),point(d,edge,-.45),point(d+2,edge,-.45),point(d+2,verge),0x84b868);
+      } else strip(verge,side*90,-.025,0x84b868);
+      if (!mapped && d%18===0) {
         const [x,y,z] = point(d,side*(8+3*Math.sin(d)));
         tree(x,y,z,5.5+2*Math.cos(d*.21),side===1);
         tree(x+side*7,y,z,7+2*Math.sin(d),false);
@@ -358,11 +364,11 @@ async function unpack(response) {
   } finally { await reader.cancel(); }
 }
 
-async function streetCell(x,y,width,east,south,fetchMap,stitch) {
+async function mapCell(x,y,fetchMap,allowReviewed=true) {
   const response=await fetchMap("atlas-tiles/"+x+"/"+y);
   let atlas;
   if (response.ok) atlas=await unpack(response);
-  else if (response.status===404) {
+  else if (response.status===404 && allowReviewed) {
     const reviewed=await fetchMap("maps/game/"+x+"/"+y);
     if (!reviewed.ok) throw Error();
     atlas={version:1,tile:await reviewed.json()};
@@ -371,15 +377,21 @@ async function streetCell(x,y,width,east,south,fetchMap,stitch) {
   if (atlas.version!==1 || tile.version!==1 || tile.x!==x || tile.y!==y || tile.style!=="game" ||
       !Array.isArray(tile.objects) || tile.objects.length>4000 || ways.length>5000 || trees.length>20000 ||
       tile.heights.length!==4225 || !tile.heights.every(v=>Number.isFinite(v) && v>=-600 && v<=9200) ||
-      !tile.credit || credits.length>4) throw Error();
+      !Array.isArray(ways) || !Array.isArray(trees) || !Array.isArray(credits) || credits.length>4 ||
+      ![tile.credit,...credits].every(s=>typeof s==="string" && s.length>0 && s.length<=2048)) throw Error();
   const ground=(u,v)=>{
     const a=Math.max(0,Math.min(64,u*64)),b=Math.max(0,Math.min(64,v*64));
     const i=Math.min(63,Math.floor(a)),j=Math.min(63,Math.floor(b));
     const line=k=>tile.heights[65*k+i]*(1-a+i)+tile.heights[65*k+i+1]*(a-i);
     return line(j)*(1-b+j)+line(j+1)*(b-j);
   };
+  return {tile,ways,trees,credits:[tile.credit,...credits],ground,reviewed:!response.ok};
+}
+
+async function streetCell(x,y,width,east,south,fetchMap,stitch) {
+  const {tile,ways,trees,credits,ground}=await mapCell(x,y,fetchMap);
   stitch(tile.heights);
-  const scene={credits:[tile.credit,...credits]};
+  const scene={credits};
   const {face,box,bytes}=geometry();
   const point=(u,v,h=0)=>[u*width,ground(u,v)+h,v*width];
   const valid=p=>Array.isArray(p) && p.length>=2 && p.slice(0,2).every(t=>Number.isFinite(t)&&t>=0&&t<=1);
@@ -483,6 +495,203 @@ async function streetCell(x,y,width,east,south,fetchMap,stitch) {
     });
   };
   return scene;
+}
+
+// A fixed GPX keeps its route samples, grade, direction, gates and distance.
+// Only the scenery mesh can change when a tile finishes loading.
+export function mappedTrack(track,local,online) {
+  if (!track.world.track || !(local || online)) return track;
+  const {route,length}=track,world={...track.world};
+  const cells=new Map(),pending=new Set(),retry=new Map();
+  let block=-1,revision=0,probe=0,visible=[];
+  const fetchMap=async path=>{
+    const saved=await local?.(path);
+    return saved?.ok || !online ? saved : online(path);
+  };
+  function load(x,y,key) {
+    pending.add(key);
+    // A reviewed tile is useful now, but generated coverage can arrive
+    // later. Recheck only Atlas and retain the current mesh on failure.
+    const refresh=cells.has(key);
+    const request=refresh ? mapCell(x,y,online,false) : mapCell(x,y,fetchMap);
+    request.catch(error=>{
+      if (!refresh && local && online) return mapCell(x,y,local);
+      throw error;
+    }).then(cell=>{
+      if (!wanted.has(key)) return;
+      cells.set(key,projectCell(track,cell));
+      if (cell.reviewed && online) retry.set(key,Date.now()+30000);
+      else retry.delete(key);
+      revision++;
+    }).catch(()=>{
+      if (wanted.has(key)) retry.set(key,Date.now()+30000);
+    }).finally(()=>{pending.delete(key);probe=0;});
+  }
+  // Request the current area only, even after a jump, reversal or recovery.
+  // Never wait on scenery to start a ride or advance the workout clock.
+  const wanted=new Set();
+  function update(distance,now=Date.now()) {
+    const next=Math.floor(distance/100);
+    if (block===next && now<probe) return revision;
+    const moved=block!==next;
+    block=next;
+    probe=now+30000;
+    const at=7*Math.min(length,Math.floor(distance));
+    const {latitude,longitude}=track.coordinates(route[at],route[at+2]);
+    const rad=latitude*Math.PI/180;
+    const east=(longitude+180)/360*16384, south=(1-Math.asinh(Math.tan(rad))/Math.PI)*8192;
+    const margin=Math.min(.99,320/(40075016.686*Math.cos(rad)/16384));
+    wanted.clear();
+    if (Math.abs(latitude)<=85) for (const i of [0,-1,1]) for (const j of [0,-1,1]) {
+      const col=Math.floor(east)+i,y=Math.floor(south)+j,x=(col+16384)%16384;
+      if (east<col-margin || east>col+1+margin || south<y-margin || south>y+1+margin) continue;
+      const key=x+","+y;
+      wanted.add(key);
+      const due=retry.has(key) ? retry.get(key)<=now : !cells.has(key);
+      if (pending.size<2 && due && !pending.has(key)) load(x,y,key);
+    }
+    for (const key of cells.keys()) if (!wanted.has(key)) {cells.delete(key);revision++;}
+    for (const key of retry.keys()) if (!wanted.has(key)) retry.delete(key);
+    visible=Array.from(cells.values());
+    world.credit=[...new Set([track.world.credit,...visible.flatMap(c=>c.credits)].filter(Boolean))].join(" · ");
+    if (moved && visible.length) revision++;
+    return revision;
+  }
+  return {...track,world,scenery:{update},block(index) {
+    if (!visible.length) return track.block(index);
+    return track.block(index,{
+      contains:([x,,z])=>visible.some(c=>c.contains(x,z)),
+      draw:index===block ? mesh=>drawSurvey(mesh,track,block,visible) : null
+    });
+  }};
+}
+
+// Convert Web Mercator cells to the GPX's fixed local frame, including
+// tracks crossing the date line. Do this once per cell, never per frame.
+function projectCell(track,{tile,ways,trees,credits,ground}) {
+  const corner=(x,y)=>track.project(Math.atan(Math.sinh(Math.PI*(1-y/8192)))*180/Math.PI,x*360/16384-180);
+  const a=corner(tile.x,tile.y),b=corner(tile.x+1,tile.y+1);
+  const w=b.x-a.x,h=b.z-a.z;
+  if (!(w>0 && h>0)) throw Error();
+  const contains=(x,z)=>x>=a.x && x<b.x && z>=a.z && z<b.z;
+  const elevation=(x,z)=>ground((x-a.x)/w,(z-a.z)/h);
+  const point=([u,v])=>{
+    if (!(Number.isFinite(u) && u>=0 && u<=1 && Number.isFinite(v) && v>=0 && v<=1)) throw Error();
+    return [a.x+w*u,a.z+h*v];
+  };
+  const buildings=[],roads=[],plants=[];
+  let budget=96000;
+  function path(points) {
+    if (!Array.isArray(points) || (budget-=points.length)<0) throw Error();
+    return points.map(point);
+  }
+  function road(points,size) {
+    if (!(Number.isFinite(size) && size>0 && size<=25)) throw Error();
+    roads.push({points:path(points),size});
+  }
+  for (const [kind,size,line] of ways) if (!["wall","fence","hedge"].includes(kind)) road(line,size);
+  for (const {kind,points,height,color} of tile.objects) {
+    if (!Array.isArray(points) || points.length>256) throw Error();
+    if (!ways.length && ["road","path","cycleway"].includes(kind)) road(points,kind==="road"?6:3);
+    if (kind==="building" && Number.isFinite(height) && height>=1 && height<=1000 && points.length>=3) {
+      buildings.push({points:path(points),height,color:/^#[0-9a-f]{6}$/i.test(color)?parseInt(color.slice(1),16):0xdeb799});
+    }
+    if (!trees.length && kind==="tree" && points.length) plants.push([...point(points[0]),6]);
+  }
+  for (const tree of trees) {
+    const height=tree[2];
+    if (Number.isFinite(height) && height>0 && height<=85) plants.push([...point(tree),height]);
+  }
+  return {contains,elevation,credits,roads,buildings,plants};
+}
+
+function drawSurvey({face,tree},track,block,cells) {
+  const {route,length}=track;
+  const center=Math.min(length,block*100+50),cx=route[7*center],cz=route[7*center+2];
+  const nearby=(x,z)=>Math.abs(x-cx)<240 && Math.abs(z-cz)<240;
+  const altitude=(x,z)=>cells.find(c=>c.contains(x,z))?.elevation(x,z);
+  // GPX elevation is relative to the start, unlike surveyed heights. Fit
+  // nearby terrain to the riding line without changing the riding line.
+  const path=[];
+  for (let d=Math.max(0,center-350);;d=Math.min(length,d+6)) {
+    const x=route[7*d],z=route[7*d+2];
+    path.push({x,z,y:route[7*d+1],alt:altitude(x,z)});
+    if (d>=Math.min(length,center+350)) break;
+  }
+  function sample(x,z) {
+    let best=Infinity,y=0,alt,fx=0,fz=0;
+    for (let i=1;i<path.length;i++) {
+      const a=path[i-1],b=path[i],dx=b.x-a.x,dz=b.z-a.z;
+      const t=Math.max(0,Math.min(1,((x-a.x)*dx+(z-a.z)*dz)/(dx*dx+dz*dz||1)));
+      const d=(x-a.x-dx*t)**2+(z-a.z-dz*t)**2;
+      if (d>=best) continue;
+      best=d;
+      fx=dx;fz=dz;
+      y=a.y+(b.y-a.y)*t;
+      alt=a.alt!=null && b.alt!=null ? a.alt+(b.alt-a.alt)*t : a.alt??b.alt;
+    }
+    const distance=Math.sqrt(best),rise=alt==null ? 0 : (altitude(x,z)??alt)-alt;
+    return {distance,fx,fz,y:y-.32+Math.max(-distance*.5,Math.min(distance*.5,rise))*Math.min(1,distance/12)};
+  }
+  const point=(x,z,h=0)=>[x,sample(x,z).y+h,z];
+  let prev;
+  for (let x=cx-240;x<=cx+240;x+=6) {
+    const row=[];
+    for (let z=cz-240;z<=cz+240;z+=6) {
+      const i=row.length;
+      row.push(point(x,z));
+      if (prev && i) face(prev[i-1],row[i-1],row[i],prev[i],0x92b679);
+    }
+    prev=row;
+  }
+  let budget=9000,trees=300;
+  for (const cell of cells) {
+    for (const {points,size} of cell.roads) {
+      for (let i=1;i<points.length && budget>0;i++) {
+        const [x,z]=points[i-1],[u,v]=points[i],dx=u-x,dz=v-z;
+        if (Math.min(x,u)>cx+240 || Math.max(x,u)<cx-240 || Math.min(z,v)>cz+240 || Math.max(z,v)<cz-240) continue;
+        const span=Math.hypot(dx,dz),steps=Math.ceil(span/5);
+        const edge=(n,k)=>point(x+dx*n/steps-dz*k*size/span,z+dz*n/steps+dx*k*size/span,.12);
+        for (let n=0;n<steps && budget-->0;n++) {
+          const px=x+dx*(n+.5)/steps,pz=z+dz*(n+.5)/steps;
+          if (!nearby(px,pz)) continue;
+          // Don't draw a second lane beneath the GPX. Preserve crossings.
+          const {distance,fx,fz}=sample(px,pz);
+          if (distance<4 && Math.abs(dx*fx+dz*fz)>.9*span*Math.hypot(fx,fz)) continue;
+          face(edge(n,-.5),edge(n,.5),edge(n+1,.5),edge(n+1,-.5),0x01565968);
+        }
+      }
+    }
+    for (const {points,height,color} of cell.buildings) {
+      if (budget<=0 || !points.some(([x,z])=>nearby(x,z))) continue;
+      // The GPX may cross a building footprint due to GPS drift. Check
+      // its whole extent so a wall cannot span the camera or the road.
+      const xs=points.map(p=>p[0]),zs=points.map(p=>p[1]);
+      const x0=Math.min(...xs)-6,x1=Math.max(...xs)+6,z0=Math.min(...zs)-6,z1=Math.max(...zs)+6;
+      if (path.some(p=>p.x>x0 && p.x<x1 && p.z>z0 && p.z<z1)) continue;
+      const base=points.map(([x,z])=>point(x,z));
+      const roof=Math.max(...base.map(p=>p[1]))+height;
+      const top=points.map(([x,z])=>[x,roof,z]);
+      const winding=Math.sign(points.reduce((area,[x,z],i)=>{
+        const [u,v]=points[(i+1)%points.length];
+        return area+x*v-z*u;
+      },0));
+      for (let i=0;i<points.length;i++,budget--) {
+        const j=(i+1)%points.length;
+        const dx=xs[j]-xs[i],dz=zs[j]-zs[i],scale=127*winding/(Math.hypot(dx,dz)||1);
+        const normal=(Math.round(dz*scale)&255)|((Math.round(-dx*scale)&255)<<16);
+        if (normal) face(base[i],base[j],top[j],top[i],color,normal);
+        if (i>0 && j!==0) face(top[0],top[i],top[j],top[j],0x725759);
+      }
+    }
+    for (const [x,z,h] of cell.plants) {
+      if (!trees) break;
+      if (!nearby(x,z)) continue;
+      const {y,distance}=sample(x,z);
+      if (distance<6) continue;
+      tree(x,y,z,h,trees--%2);
+    }
+  }
 }
 
 // Keep a continuous coordinate frame around the virtual start. Tile addresses

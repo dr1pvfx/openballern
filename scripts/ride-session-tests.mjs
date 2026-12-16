@@ -354,7 +354,7 @@ await lost.start();
 assert.ok(lost.closed && dropped);
 console.log("Drafting, ramp and 20 minute estimates, GPX, roaming, FTMS release and failures passed.");
 
-import { atlasJSON, streetScene } from "../Platforms/web/routes.js";
+import { atlasJSON, streetScene, mappedTrack } from "../Platforms/web/routes.js";
 import { deflateRawSync } from "node:zlib";
 import { createHash } from "node:crypto";
 const encoded=Uint8Array.of(65,84,71,50,5,0,0,0,91,1,44,2,93,100,2,4);
@@ -375,6 +375,55 @@ assert.ok(streets.terrain.length>0 && streets.terrain.length%60===0);
 assert.ok(streets.passable(streets.start.x,streets.start.z));
 assert.equal(streets.passable(-10,50),false);
 await assert.rejects(streetScene(-.01,.01,async()=>response("bad")));
+// A GPX and workout keep exactly the same physics regardless of the scenery.
+const gpsRoute=buildTrack([{lat:-.010986328,lon:.01,ele:95,d:0},
+  {lat:-.010986328,lon:.015,ele:130,d:556}],556,"gpx-hill","Hill");
+gpsRoute.ids=["forward","reverse","return","backwards"];
+gpsRoute.world.credit="Original";
+assert.equal(mappedTrack(gpsRoute),gpsRoute);
+const surveyPaths=[];
+const surveyed=mappedTrack(gpsRoute,null,async path=>{surveyPaths.push(path);return response(checksum);});
+assert.deepEqual(surveyPaths,[]);
+surveyed.scenery.update(0);
+assert.deepEqual(surveyed.block(0),gpsRoute.block(0),"Unresolved maps never block the GPX");
+const waitForMap=async(scene,d=0,credit="Fixture")=>{
+  for (let i=0;i<100;i++) {
+    scene.scenery.update(d);
+    if (scene.world.credit.includes(credit)) return;
+    await new Promise(resolve=>setTimeout(resolve,5));
+  }
+  assert.fail("Generated scenery never appeared");
+};
+await waitForMap(surveyed);
+assert.equal(surveyed.world.credit,"Original · Fixture");
+assert.equal(gpsRoute.world.credit,"Original");
+assert.deepEqual(surveyPaths,["atlas-tiles/8192/8192"]);
+const mappedMesh=surveyed.block(0);
+assert.ok(mappedMesh.byteLength>gpsRoute.block(0).byteLength && mappedMesh.byteLength%60===0);
+const floats=new Float32Array(mappedMesh.buffer,0,mappedMesh.byteLength/4);
+for(let i=0;i<floats.length;i+=5) assert.ok(floats.subarray(i,i+3).every(Number.isFinite));
+const plainRide=new Ride(gpsRoute,null,{plan:plans[2]}),mappedRide=new Ride(surveyed,null,{plan:plans[2]});
+for(let i=0;i<20;i++) {
+  for(const ride of [plainRide,mappedRide]) ride.advance(1,210);
+  for(const key of ["distance","grade","ascent","target","time"]) assert.equal(mappedRide[key],plainRide[key]);
+}
+let generated=false;
+const reviewed=mappedTrack(routeVariant(gpsRoute,true,true),null,async path=>{
+  if (!path.startsWith("atlas-tiles/")) return Response.json({...tile,credit:"Reviewed"});
+  return generated ? response(checksum) : new Response(null,{status:404});
+});
+await waitForMap(reviewed,702,"Reviewed");
+assert.ok(reviewed.block(7).length>0 && reviewed.turnAt===556 && reviewed.world.id==="backwards");
+generated=true;
+reviewed.scenery.update(702,Date.now()+31_000);
+await waitForMap(reviewed,702);
+assert.equal(reviewed.world.credit,"Original · Fixture","Generated Atlas upgrades an existing reviewed tile");
+const badMap=mappedTrack(gpsRoute,null,async()=>response("bad"));
+badMap.scenery.update(0);
+await new Promise(resolve=>setTimeout(resolve,12));
+badMap.scenery.update(0);
+assert.deepEqual(badMap.block(0),gpsRoute.block(0));
+console.log("Atlas GPX mesh, attribution, direction, training load and local road fallback passed.");
 const streetRide=new Ride(streets,null);
 streetRide.advance(3,230);
 assert.ok(streetRide.distance>15 && streetRide.grade===0);
@@ -627,6 +676,13 @@ for (const [i,build] of builds.entries()) {
 }
 
 import {saveArea,openArea} from "../Platforms/web/routes.js";
+const pack=await openArea(await saveArea(-.010986328,.01,async path=>
+  path==="atlas-tiles/8192/8192" ? response(checksum) : new Response(null,{status:404})));
+let streamed=0;
+const offlineTrack=mappedTrack(gpsRoute,pack.fetchMap,()=>{streamed++;throw Error();});
+await waitForMap(offlineTrack);
+assert.deepEqual(offlineTrack.block(0),mappedMesh);
+assert.equal(streamed,0,"Loaded local Atlas must win without a network request");
 const areaFile=await saveArea(0,0,async path=>path.startsWith("atlas-") ? new Response(null,{status:404}) : new Response("reviewed"));
 const area=await openArea(areaFile);
 assert.equal(area.count,9);

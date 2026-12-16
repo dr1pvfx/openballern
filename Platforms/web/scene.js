@@ -314,7 +314,7 @@ export function renderer(gl, scene, model, jersey = 0xff5322, stock, enamel, pri
   const blocks = Math.ceil(scene.length / 100);
   const delta = [0,1,2].map(i => route[7 * scene.length + i] - route[i]);
   const pool = Array.from({length: scene.cells ? 9 : 5}, mesh);
-  let first;
+  let first,mapRevision;
   function prepare(distance) {
     if (scene.world.roam) {
       if (scene.cells) {
@@ -345,28 +345,33 @@ export function renderer(gl, scene, model, jersey = 0xff5322, stock, enamel, pri
       return;
     }
     const start = Math.floor(distance / 100) - 1;
-    if (first === start) return;
+    const revision=scene.scenery?.update(distance);
+    const changed=revision!==mapRevision;
+    if (first === start && !changed) return;
+    mapRevision=revision;
     first = start;
     for (let i = 0; i < pool.length; i++) {
       const index = start + i;
       const slot = pool[(index + pool.length) % pool.length];
-      if (slot.index === index) continue;
+      if (slot.index === index && !changed) continue;
       slot.index = index;
       slot.count = 0;
       const local = (index + blocks) % blocks;
-      const data = scene.block ? Promise.resolve(scene.block(index)) :
-        load(`road-${String(scene.world.first + local).padStart(3, "0")}.gz`);
-      data.then(bytes => {
+      function upload(bytes) {
         if (slot.index !== index || gl.isContextLost() || !gl.isBuffer(slot.buffer)) return;
         if (!bytes.byteLength || bytes.byteLength % 60) throw Error("Invalid road block");
         gl.bindBuffer(gl.ARRAY_BUFFER, slot.buffer);
         gl.bufferData(gl.ARRAY_BUFFER, bytes, gl.STATIC_DRAW);
         if (gl.getError() !== gl.NO_ERROR) throw Error("Road upload failed");
         slot.count = bytes.byteLength / 20;
-      }).catch(error => {
+      }
+      slot.error = null;
+      // GPX meshes are already available. Replacing the verge with a new
+      // survey must not signal a loading pause or release trainer control.
+      if (scene.block) upload(scene.block(index));
+      else load(`road-${String(scene.world.first + local).padStart(3, "0")}.gz`).then(upload).catch(error => {
         if (slot.index === index) slot.error = error;
       });
-      slot.error = null;
     }
   }
 

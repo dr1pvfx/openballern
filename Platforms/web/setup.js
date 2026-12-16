@@ -1,7 +1,7 @@
 import { garage } from "./garage.js";
 import { shiftFields, shiftProfile, gradeTarget } from "./trainer.js";
 import { connected, account, signedIn, request, post } from "./account.js";
-import { readTrack, routeVariant, district, streetScene, saveArea, openArea } from "./routes.js";
+import { readTrack, routeVariant, district, streetScene, saveArea, openArea, mappedTrack } from "./routes.js";
 import { recovery, storePlan, preference, remember } from "./library.js";
 import { clock, targetFor, heartTarget, winterDate, winterWeek, winterWeeks } from "./session.js";
 
@@ -23,9 +23,13 @@ export function setup(catalog, start, local, updatePower) {
   let selected = 0, weeklyMinutes;
   let imported = [];
   let generation = 0;
-  let extra = null, owner, invitation;
+  let extra = null, owner, invitation, localArea;
   const tracks = get("tracks"), info = get("route-info");
   const routes = new Map();
+  const atlasStream=get("atlas-stream");
+  let preferOnline=true;
+  atlasStream.onchange=()=>{if (extra?.published) preferOnline=atlasStream.checked;};
+  dialog.addEventListener("close",()=>{atlasStream.checked=false;});
   function clearInvite() {
     invitation=null;
     get("invite-start").textContent="";
@@ -34,6 +38,13 @@ export function setup(catalog, start, local, updatePower) {
     clearInvite();
     if (scene?.world.id!==extra?.world.id || scene?.cells!==extra?.cells) get("weather").checked=false;
     get("weather-choice").hidden=!scene?.coordinates;
+    get("open-area").textContent=scene?.world.track ? "Add area to GPX" : "Open area";
+    get("atlas-choice").hidden=!connected || !scene?.world.track;
+    // Keep an explicit choice when changing direction on the same GPX.
+    // A private import always starts with local maps only.
+    if ((scene?.source||scene)!==(extra?.source||extra)) {
+      atlasStream.checked=!!(scene?.published && signedIn && preferOnline && !localArea);
+    }
     extra=scene;
     get("gpx-start").disabled=!scene?.anchor;
     get("roam").setAttribute("aria-pressed",!!scene?.world.roam);
@@ -63,17 +74,19 @@ export function setup(catalog, start, local, updatePower) {
       const response=await fetch(file+".gpx");
       if (!response.ok) throw Error();
       const credit=file==="Hamburg" ? "" : "RSVE · Mapzen · Copernicus / EU-DEM";
-      await addTrack(await response.text(),name,token,credit,true);
+      await addTrack(await response.text(),name,token,credit,"bundle");
     } catch { if (token===generation) info.textContent="Unable to open the bundled route."; }
   };
-  async function addTrack(source,name,token,credit="",preset=false) {
+  async function addTrack(source,name,token,credit="",origin="private") {
     const scene=await readTrack(source,name);
     if (token!==generation) return;
+    const preset=origin==="bundle";
     if (!routes.has(scene.world.id)) {
       if (!preset && [...routes.values()].filter(r=>!r.preset).length>=4) throw Error("Reload before importing more than four tracks.");
       tracks.add(new Option(scene.world.name,scene.world.id));
     }
     scene.preset=preset;
+    scene.published=preset || origin==="featured";
     scene.world.credit=credit;
     routes.set(scene.world.id,scene);
     tracks.hidden=false;
@@ -181,6 +194,11 @@ export function setup(catalog, start, local, updatePower) {
   get("atlas").hidden=false;
   get("streets").hidden=get("classics").hidden=get("download-area").hidden=!connected;
   const publicFile=path=>request("/v1/"+path,{credentials:"omit",signal:AbortSignal.timeout(10000)});
+  function scenery(track) {
+    if (!track?.world.track) return track;
+    const stream=connected && atlasStream.checked;
+    return mappedTrack(track,localArea,stream ? publicFile : null);
+  }
   get("classics").onclick=async()=>{
     atlasMessage.textContent="Loading…";
     try {
@@ -201,7 +219,7 @@ export function setup(catalog, start, local, updatePower) {
     try {
       const res=await publicFile("atlas-classics/"+classic.value);
       if (!res.ok) throw Error();
-      await addTrack(await res.text(),classic.selectedOptions[0].textContent,token,"© OpenStreetMap contributors · FOSSGIS · Mapzen");
+      await addTrack(await res.text(),classic.selectedOptions[0].textContent,token,"© OpenStreetMap contributors · FOSSGIS · Mapzen","featured");
     } catch {atlasMessage.textContent="Unable to load this route.";}
   };
   get("city-start").onchange=e=>{
@@ -237,8 +255,16 @@ export function setup(catalog, start, local, updatePower) {
     e.target.value="";
     try {
       const {lat,lon,count,fetchMap}=await openArea(file);
+      if (token!==generation) return;
+      if (extra?.world.track) {
+        localArea=fetchMap;
+        atlasStream.checked=false;
+        atlasMessage.textContent="GPX scenery ready · "+count+" local tiles · Online map requests off";
+        return;
+      }
       const scene=await streetScene(lat,lon,fetchMap,get("bearing").valueAsNumber);
       if (token!==generation) return;
+      localArea=fetchMap;
       use(scene);
       get("lat").value=lat;
       get("lon").value=lon;
@@ -576,8 +602,12 @@ export function setup(catalog, start, local, updatePower) {
       break;
     }
     if (i<0 && !route) {info.textContent="Reimport the matching GPX to resume.";return;}
+    // Recovery can pick another route and immediately start. Never derive
+    // network permission from a previously recorded course.
+    const stream=route===extra && atlasStream.checked;
     if (i>=0) select(i); else use(route);
-    if (form.reportValidity()) start(i,{...record.config,extra:route,shifting:profile()},record);
+    atlasStream.checked=stream;
+    if (form.reportValidity()) start(i,{...record.config,extra:scenery(route),shifting:profile()},record);
   };
   const shiftControls=new Map();
   function profile() {
@@ -639,7 +669,7 @@ export function setup(catalog, start, local, updatePower) {
       info.textContent="The signed-in rider changed. Choose your friend again.";
       return;
     }
-    start(selected, {extra,custom,thresholdHR,weeklyMinutes,print,observe:get("observe-shifts").checked,shifting:profile(),weather:!!extra?.coordinates && get('weather').checked,ghost:get("ghost").checked,traffic:get("traffic").checked,bikeKg,cda,crr,tuned:bikeKg!==9||cda!==.32||crr!==.004, ...build(), plan: chosen(), replay: mode.value === "replay",
+    start(selected, {extra:scenery(extra),custom,thresholdHR,weeklyMinutes,print,observe:get("observe-shifts").checked,shifting:profile(),weather:!!extra?.coordinates && get('weather').checked,ghost:get("ghost").checked,traffic:get("traffic").checked,bikeKg,cda,crr,tuned:bikeKg!==9||cda!==.32||crr!==.004, ...build(), plan: chosen(), replay: mode.value === "replay",
       weight: +get("weight").value, ftp: +get("ftp").value }, null, mode.value==="replay" ? null : invitation);
   };
   get("cancel").onclick = () => dialog.close();
