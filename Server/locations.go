@@ -16,6 +16,7 @@ func (k roomKey) privateTrack() bool {
 
 func (p *peer) clearLocation() {
 	p.previous.Latitude, p.previous.Longitude, p.previous.RoamBearing = nil, nil, nil
+	p.previous.RouteBearing = nil
 }
 
 func (p *peer) sharing(now time.Time) bool {
@@ -26,8 +27,16 @@ func (p *peer) mapFresh(now time.Time) bool {
 	return !p.at.IsZero() && now.Sub(p.at) < 3*time.Second && now.Before(p.expires)
 }
 
-// Unlike nearby riders, map markers can cross tracks. Construct this view
-// from live coordinates, with each audience scoped to its room code.
+// Public rides share a map even when their road and chat use a code.
+// Never expose the code to a map viewer.
+func (p *peer) mapRoom() string {
+	if p.publicRide() {
+		return ""
+	}
+	return p.key.code
+}
+
+// Unlike nearby riders, map markers can cross tracks.
 type mapMarker struct {
 	id   string
 	data []byte
@@ -54,7 +63,12 @@ func (h *hub) locationFrames(now time.Time) map[string][]mapMarker {
 			TrackID   string  `json:"trackID"`
 		}{p.ID, p.Name, *p.previous.Latitude, *p.previous.Longitude, strings.TrimPrefix(p.key.world, "gpx-")})
 		if err == nil {
-			groups[p.key.code] = append(groups[p.key.code], mapMarker{p.ID, data})
+			marker := mapMarker{p.ID, data}
+			groups[p.key.code] = append(groups[p.key.code], marker)
+			if p.key.code != p.mapRoom() {
+				// Keep the room's copy for older clients and guests.
+				groups[""] = append(groups[""], marker)
+			}
 		}
 	}
 	for _, markers := range groups {
@@ -89,11 +103,12 @@ func (h *hub) publishLocations(now time.Time) map[string][]mapMarker {
 	groups := h.locationFrames(now)
 	snapshots := make(map[roomKey][]byte)
 	for _, p := range h.users {
-		if !p.previous.LiveMap || !p.mapFresh(now) {
+		grid := p.space == "grid" && p.publicRide()
+		if (!p.previous.LiveMap && !grid) || !p.mapFresh(now) {
 			continue
 		}
-		key := p.key
-		if laps[key.world] == 0 {
+		key := roomKey{world: p.key.world, code: p.mapRoom()}
+		if !grid && laps[key.world] == 0 {
 			if !p.sharing(now) {
 				continue
 			}
@@ -101,7 +116,9 @@ func (h *hub) publishLocations(now time.Time) map[string][]mapMarker {
 		}
 		data := snapshots[key]
 		if data == nil {
-			if key.world == "" {
+			if grid {
+				data = h.gridMapFrame(now)
+			} else if key.world == "" {
 				data = []byte(`{"type":"map","locations":[`)
 				for i, marker := range groups[key.code] {
 					if i > 0 {
@@ -111,7 +128,7 @@ func (h *hub) publishLocations(now time.Time) map[string][]mapMarker {
 				}
 				data = append(data, ']', '}')
 			} else {
-				data = h.rooms[key].courseMapFrame(now)
+				data = h.courseMapFrame(key, now)
 			}
 			snapshots[key] = data
 		}
@@ -123,15 +140,44 @@ func (h *hub) publishLocations(now time.Time) map[string][]mapMarker {
 	return groups
 }
 
-func (r *room) courseMapFrame(now time.Time) []byte {
+// The portable grid has no geographic coordinates. Keep its markers
+// separate from both real-world fixes and built-in lap distances.
+func (h *hub) gridMapFrame(now time.Time) []byte {
+	type marker struct {
+		ID   string  `json:"id"`
+		Name string  `json:"name"`
+		X    float64 `json:"x"`
+		Z    float64 `json:"z"`
+	}
+	positions := []marker{}
+	for _, p := range h.users {
+		if p.space == "grid" && p.publicRide() && p.listed(now) {
+			positions = append(positions, marker{p.ID, p.Name, *p.previous.GridX, *p.previous.GridZ})
+		}
+	}
+	slices.SortFunc(positions, func(a, b marker) int { return cmp.Compare(a.ID, b.ID) })
+	data, _ := json.Marshal(struct {
+		Type string   `json:"type"`
+		Grid []marker `json:"grid"`
+	}{"map", positions})
+	return data
+}
+
+func (h *hub) courseMapFrame(key roomKey, now time.Time) []byte {
 	type marker struct {
 		ID       string  `json:"id"`
 		Name     string  `json:"name"`
 		Distance float64 `json:"distance"`
 	}
-	positions := make([]marker, 0, len(r.peers))
-	for _, p := range r.peers {
-		if p.mapFresh(now) {
+	// Each built-in world gets one shared public map. Room-only maps
+	// still scan just their own peers, including on legacy clients.
+	peers := h.users
+	if key.code != "" {
+		peers = h.rooms[key].peers
+	}
+	positions := []marker{}
+	for _, p := range peers {
+		if p.key.world == key.world && (p.key.code == key.code || p.mapRoom() == key.code) && p.mapFresh(now) {
 			positions = append(positions, marker{p.ID, p.Name, p.position})
 		}
 	}

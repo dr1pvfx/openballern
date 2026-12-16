@@ -53,13 +53,14 @@ func TestRoamJoinTickPolicy(t *testing.T) {
 	for _, tc := range []struct {
 		who     ticket
 		query   string
-		allowed bool
+		capable bool
+		legacy  bool // The test tick has no liveMap flag.
 	}{
-		{a, "world=azure&room=FRIENDS", false},
-		{a, "world=" + world, false},
-		{a, "world=" + world + "&room=" + planned.Room + "&friends=1", false},
-		{guest, "world=" + world + "&room=CITY", false},
-		{a, "world=" + world + "&room=CITY", true},
+		{a, "world=azure&room=FRIENDS", false, false},
+		{a, "world=" + world, true, false},
+		{a, "world=" + world + "&room=" + planned.Room + "&friends=1", false, false},
+		{guest, "world=" + world + "&room=CITY", false, false},
+		{a, "world=" + world + "&room=CITY", true, true},
 	} {
 		ctx, cancel := context.WithTimeout(t.Context(), 4*time.Second)
 		c, err := f.dial(ctx, tc.who.Token, tc.query)
@@ -72,7 +73,7 @@ func TestRoamJoinTickPolicy(t *testing.T) {
 			t.Fatal(err)
 		}
 		var state struct{ RoamJoin bool }
-		if err := wsjson.Read(ctx, c, &state); err != nil || state.RoamJoin != tc.allowed {
+		if err := wsjson.Read(ctx, c, &state); err != nil || state.RoamJoin != tc.capable {
 			cancel()
 			t.Fatal("wrong capability for connection", err)
 		}
@@ -83,7 +84,7 @@ func TestRoamJoinTickPolicy(t *testing.T) {
 		_, _, err = c.Read(ctx)
 		cancel()
 		c.CloseNow()
-		if tc.allowed && err != nil || !tc.allowed && websocket.CloseStatus(err) != websocket.StatusPolicyViolation {
+		if tc.legacy && err != nil || !tc.legacy && websocket.CloseStatus(err) != websocket.StatusPolicyViolation {
 			t.Fatal("incorrect roam-bearing policy", err)
 		}
 	}

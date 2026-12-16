@@ -110,12 +110,15 @@ type joinTarget struct {
 	Distance  float64 `json:"distance"`
 	Demo      bool    `json:"demo"`
 
-	// Only a confirmed friend's explicit join can return a current roam fix.
-	GridX         *float64 `json:"gridX,omitempty"`
-	GridZ         *float64 `json:"gridZ,omitempty"`
-	RoamLatitude  *float64 `json:"roamLatitude,omitempty"`
-	RoamLongitude *float64 `json:"roamLongitude,omitempty"`
-	RoamBearing   *float64 `json:"roamBearing,omitempty"`
+	// Only an accepted friend's explicit join can return a current virtual fix.
+	GridX          *float64 `json:"gridX,omitempty"`
+	GridZ          *float64 `json:"gridZ,omitempty"`
+	RoamLatitude   *float64 `json:"roamLatitude,omitempty"`
+	RoamLongitude  *float64 `json:"roamLongitude,omitempty"`
+	RoamBearing    *float64 `json:"roamBearing,omitempty"`
+	RouteLatitude  *float64 `json:"routeLatitude,omitempty"`
+	RouteLongitude *float64 `json:"routeLongitude,omitempty"`
+	RouteBearing   *float64 `json:"routeBearing,omitempty"`
 }
 
 func (a *app) join(w http.ResponseWriter, r *http.Request, s session) {
