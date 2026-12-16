@@ -232,7 +232,7 @@ export function riderTurn(scene,local) {
 const lean=(bend,speed)=>Math.max(-.23,Math.min(.23,bend*speed*speed/9.81));
 
 export const cameras = [
-  { title: "Chase", eye: [-.66, 1.94, 4.65], look: [.66, -1.08, -4.65], tangent: .45 },
+  { title: "Chase", eye: [0, 1.94, 4.65], look: [0, -1.08, -4.65], tangent: .45 },
   { title: "Wide", eye: [-2.15, 3.2, 7.6], look: [2.15, -1.9, -8.6], tangent: .51 },
   { title: "First person", eye: [0, 1.65, -.55], look: [0, -.13, -1], tangent: .57 },
   { title: "Drive side", eye: [2.15, 1.03, .28], look: [-2.15, -.09, -.4], tangent: .62 }
