@@ -282,7 +282,7 @@ Choose **Profile → Career** in the header or press **P** during a ride. Press 
 ![Local career with synthetic ride history](Preview/Career.png)
 
 - **Riders** creates separate local profiles. Each keeps its own records, FTP, XP, badges, goals, equipment and best free-ride ghost. Finish your current ride before switching. The leaderboard only compares profiles on this Mac.
-- **Badges** has 24 lifetime awards. Select one to see its requirements and progress. Pin an earned badge to your name on the HUD.
+- **Badges** has 25 lifetime awards. Select one to see its requirements and progress. Pin an earned badge to your name on the HUD.
 - **Missions** has three weekly and three monthly goals. Pick one to track on the HUD. Distance, climbing and time update while you ride. Riding days and completed workouts update on save. Weeks start on Monday in local time. A weekly streak stays active until an entire week passes without a recorded ride.
 - **Stats** charts distance, riding time, ascent, average power and work across the last 7 days, 30 days or all time. Select a metric and move the pointer over the bars to inspect a date. All-time records include 5-second, 1-minute, 5-minute and 20-minute average power and the fastest unassisted lap of the selected world.
 - **Garage** opens the 3D designer. Each level from 2 through 20 adds another classic color, pattern or equipment option under **Originals**. You can preview every item at any level.
@@ -363,6 +363,10 @@ The **20 min test** has 20 minutes of preparation, a self-paced 20-minute effort
 Only recorded Bluetooth efforts can offer an update. Pausing, opening the menu or losing sensor data during the measured effort invalidates it. The summary compares your starting FTP with the estimate. **Apply FTP** saves the estimate to that rider. Choosing **New ride** without applying keeps the old value.
 
 [Ramp setup](Preview/Ramp.png) · [Test summary](Preview/FTP-Result.png)
+
+### Workout library and winter plan
+
+Choose **ERG workout → Library** to search 580 workouts across 15 categories by name, training goal or time available. Preview the intervals and their published method. Choose fixed watts, FTP targets or heart-rate feedback. In **Winter plan**, complete all four 45-minute rides each week for 13 weeks in one season to earn **Winter Madness**. See [training sources, heart-rate setup and the January 1 – April 1 calendar](Workouts.md).
 
 ### Workout builder
 

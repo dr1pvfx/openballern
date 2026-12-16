@@ -60,6 +60,7 @@ final class WorkoutLibraryTests: XCTestCase {
     @MainActor
     func testSelectingHeartSessionRequiresPersonalThresholdAndStartsCorrectRide() throws {
         let game = Game(previewOnly: true)
+        game.open(.training)
         let session = try XCTUnwrap(WorkoutLibrary.sessions.first { $0.heartPercent == 79 })
         var filter = WorkoutFilter()
         filter.apply(session, to: game)

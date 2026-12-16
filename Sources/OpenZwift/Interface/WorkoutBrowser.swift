@@ -42,15 +42,13 @@ struct WorkoutFilter {
     }
 
     @MainActor func apply(_ item: TrainingSession, to game: Game) {
-        guard game.preview, canSelect(item) else { return }
+        guard game.preview, game.panel == .training, canSelect(item) else { return }
         var rider = game.library.rider
         if item.heartPercent != nil, rider.cyclingThresholdHR != Int(threshold) {
             rider.cyclingThresholdHR = Int(threshold)
             guard game.saveRider(rider) else { return }
         }
-        game.selected = item.workout
-        game.mode = .workout
-        game.panel = .setup
+        RideSession.workout(item.workout).select(in: game)
     }
 }
 
@@ -217,7 +215,7 @@ struct WorkoutBrowser: View {
             } else {
                 Text("Enter your cycling threshold (80–220 bpm).").foregroundStyle(Paint.gold)
             }
-            Text("Saved to this rider when selected. Pair a heart sensor for automatic targets. Missing HR stops increases.")
+            Text("Pair a heart sensor for automatic targets. If the signal drops, power won’t increase.")
                 .foregroundStyle(Paint.dim).fixedSize(horizontal: false, vertical: true)
         }.font(.system(size: 13))
     }

@@ -54,7 +54,8 @@ extension Panel {
             ]
         case .training:
             return [
-                ("Workouts", "Choose a session, then pick your location. The trainer holds each interval’s target power."),
+                ("Library", "Choose a focus and time limit, review the intervals, then select your workout. Heart rate sessions use your cycling threshold and a paired heart sensor."),
+                ("Winter plan", "Ride all four 45-minute sessions each week from January 1 through April 1 to earn Winter Madness."),
                 ("FTP tests", "Choose a ramp or a 20 minute test to estimate your functional threshold power. Use Bluetooth for a result."),
                 ("Builder", "Create a workout or edit a saved session.")
             ]
