@@ -421,6 +421,18 @@ private struct RideCamera {
             let incline = steering.map { Float($0.grade/100) } ?? slope
             let turn = isRoaming ? min(0.16,max(-0.16,bend*1.6)) : bend*1.6
             look = normalize(h + up*(incline - pitch) + r.right*(turn-side/(wide ? 9 : 5.5)))
+            if !cockpit, let gate = world.track?.outbound?.length {
+                // Keep the chase camera inside the goalposts as it swings
+                // through 180 degrees. Ease in and out over the last 8 m.
+                let gap = max(gate - distance, distance - gate - RealTrack.turnLength)
+                let t = Float(max(0, min(1, 1 - gap / 8)))
+                let blend = t*t*(3 - 2*t)
+                let offset = h * Float(2.85) + r.right * Float(0.56)
+                let close = rider - offset + up * Float(2.2)
+                eye += (close - eye) * blend
+                let focus = normalize(offset - up * Float(1.16))
+                look = normalize(look + (focus - look) * blend)
+            }
         }
         let surface = isRoaming && scenery?.trackID == world.track?.id ? scenery?.roamSurface : nil
         if let surface, !cockpit {
@@ -722,8 +734,12 @@ private final class RideRenderer {
             }
             revision = snapshot?.revision
         }
-        let block = Int(floor(state.meters / Float(Coast.block)))
-        let range = (block-1)...(block+5)
+        // Cache a single road on an out-and-back. On return the visible
+        // road lies at decreasing stations, including across block boundaries.
+        let trip = world.track?.outbound == nil ? nil : world.track
+        let station = trip?.roadDistance(at: state.distance) ?? Double(state.meters)
+        let block = Int(floor(station / Double(Coast.block)))
+        let range = (block - (trip == nil ? 1 : 5))...(block + 5)
         // Aerial scans should show the photographed streets. The ordinary
         // GPX lane stays cached and returns immediately at riding height.
         let showRoad = !state.aerialPreview || surfaces.isEmpty

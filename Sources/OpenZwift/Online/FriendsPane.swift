@@ -204,6 +204,11 @@ struct SocialRoute {
 
     static func matching(_ track: RealTrack, id: String?) throws -> RealTrack {
         if let id, id == "gpx-" + track.reverseID { return try track.reversed() }
+        if let id, !track.isLoop, !track.isRoaming {
+            let trip = track.rideRoute()
+            if id == "gpx-" + trip.id { return trip }
+            if id == "gpx-" + trip.reverseID { return try trip.reversed() }
+        }
         guard id == nil || id == "gpx-" + track.id else {
             throw OnlineError.message("Different route. Ask for the original GPX and try again.")
         }

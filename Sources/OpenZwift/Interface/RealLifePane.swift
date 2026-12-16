@@ -50,6 +50,7 @@ struct RealLifePane: View {
     @State private var targeted = false
     @State private var roaming = false
     @State private var strava = false
+    @State private var oneWay = Set<String>()
     @State private var gpxLive = false
     @State private var classics = [AtlasStream.Route]()
     @State private var catalog = AtlasStream()
@@ -106,7 +107,10 @@ struct RealLifePane: View {
             gpxLive = !roaming && game.liveEarth
             mapStyle = game.scenery.mapStyle
             lastQuality = mapStyle?.quality
-            selected = roaming ? nil : game.world.track
+            selected = roaming ? nil : game.world.track?.sourceRoute
+            if let selected, game.world.track?.outbound == nil {
+                oneWay.insert(min(selected.id, selected.reverseID))
+            }
             let includeSaved = !game.previewOnly
             let (saved, builtIn) = await Task.detached {
                 (includeSaved ? RealTrack.saved() : [], RealTrack.premade())
@@ -265,6 +269,8 @@ struct RealLifePane: View {
                     .font(.system(size:11.5)).foregroundStyle(Paint.dim).fixedSize(horizontal:false,vertical:true)
             }.frame(width:263)
             if let t = selected {
+                let key = min(t.id, t.reverseID)
+                let course = t.rideRoute(turnAround: !oneWay.contains(key))
                 VStack(alignment:.leading,spacing:8) {
                     HStack {
                         Text(t.name).font(.system(size:17,weight:.bold)).lineLimit(1)
@@ -273,7 +279,10 @@ struct RealLifePane: View {
                             Text("Route").tag(false)
                             Text("3D").tag(true)
                         }.pickerStyle(.segmented).labelsHidden().frame(width: 110)
-                        Button("Reverse") { reverse(t) }.buttonStyle(Press(small:true)).disabled(busy)
+                        Button { reverse(t) } label: {
+                            Label(t.isLoop ? "Reverse loop" : "Reverse", systemImage: "arrow.left.arrow.right")
+                        }.buttonStyle(Press(small:true)).disabled(busy)
+                            .help(t.isLoop ? "Ride the loop in the opposite direction" : "Start at the other end")
                         if !browsingPremade && tracks.contains(t) && !busy {
                             IconButton(icon:"trash",label:"Remove local route",size:30) { confirm = true }
                         }
@@ -282,14 +291,21 @@ struct RealLifePane: View {
                         MapOverview(track: t, style: mapStyle, refresh: refresh,
                                     initialDistance: mapStyle == .realistic ? scanStart ?? 0 : 0, liveServer:liveServer).id(t.id)
                     } else {
-                        TrackMapView(track:t,distance:0,overview:true)
+                        TrackMapView(track:course,distance:0,overview:true)
                     }
                     HStack {
-                        Text(RideWorld.real(t).distanceLabel+"   ↑ \(t.ascent) m").digits(15)
+                        Text(RideWorld.real(course).distanceLabel+"   ↑ \(course.ascent) m").digits(15)
+                        if !t.isLoop {
+                            Toggle("Turn around", isOn: Binding(
+                                get: { !oneWay.contains(key) },
+                                set: { if $0 { oneWay.remove(key) } else { oneWay.insert(key) } }
+                            )).toggleStyle(.switch).controlSize(.small).font(.system(size: 12, weight: .semibold))
+                                .disabled(busy).help("Turn at the checkered gate and ride back to the start")
+                        }
                         Spacer()
                         Text(t.elevationNote).foregroundStyle(Paint.dim).lineLimit(2).font(.system(size:11))
                     }
-                    ProfileGraph(distance:0,world:.real(t),marker:false).frame(height:44)
+                    ProfileGraph(distance:0,world:.real(course),marker:false).frame(height:44)
                     HStack {
                         if mapStyle == .realistic {
                             Button { survey = t } label: {
@@ -312,8 +328,8 @@ struct RealLifePane: View {
                         }
                         Spacer()
                         Button("Use route") {
-                            game.chooseWorld(.real(t))
-                            if game.world.track == t {
+                            game.chooseRoute(t, turnAround: course.outbound != nil)
+                            if game.world.track == course {
                                 game.scenery.mapStyle = mapStyle
                                 game.liveEarth = gpxLive
                             }
@@ -462,7 +478,15 @@ struct EarthSettings: View {
                     VStack(alignment:.leading,spacing:4) {
                         Text(game.world.distanceLabel+"  ·  ↑ \(track.ascent) m").digits(15)
                         ProfileGraph(distance:0,world:game.world,marker:false).frame(height:45)
-                        Text("Auto-steer to the GPX finish").foregroundStyle(Paint.dim).font(.system(size:12))
+                        if game.preview && !track.isLoop {
+                            Toggle("Turn around at goal", isOn: Binding(
+                                get: { track.outbound != nil },
+                                set: { game.chooseRoute(track, turnAround: $0) }
+                            )).toggleStyle(.switch).controlSize(.small).font(.system(size: 12, weight: .semibold))
+                        } else {
+                            Text(track.outbound == nil ? "Auto-steer to the finish" : "Out and back")
+                                .foregroundStyle(Paint.dim).font(.system(size:12))
+                        }
                     }
                 }
                 LiveRideSettings(game:game)

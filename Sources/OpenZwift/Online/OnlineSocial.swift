@@ -81,7 +81,11 @@ struct RideJoin: Equatable {
         guard SocialFields.world(raw) else { throw OnlineError.badResponse }
         let id = String(raw.dropFirst(4))
         let track: RealTrack?
-        if let tracks { track = tracks.first { $0.id == id } }
+        if let tracks {
+            track = tracks.first { $0.id == id } ?? tracks.first {
+                !$0.isRoaming && !$0.isLoop && RealTrack.returnID(for: $0.id) == id
+            }?.rideRoute()
+        }
         else { track = RealTrack.load(id: id) }
         guard let track else {
             throw OnlineError.message("Import the same GPX in Real Life, with the same direction, before joining.")

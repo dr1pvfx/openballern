@@ -42,7 +42,9 @@ final class Game: ObservableObject {
     let roamControls = RoamControls()
     @Published var world: RideWorld = .azure {
         didSet {
-            if world != oldValue { scenery.mapStyle = nil }
+            if world != oldValue && (world.track == nil || world.track?.sourceRoute != oldValue.track?.sourceRoute) {
+                scenery.mapStyle = nil
+            }
         }
     }
     private var trafficVisible: Bool { !desktopActive && !preview }
@@ -108,10 +110,10 @@ final class Game: ObservableObject {
 
     func forgetRoute(_ route: RealTrack) {
         guard preview else { return }
-        for i in library.riders.indices where library.riders[i].preferredWorld?.track == route {
+        for i in library.riders.indices where library.riders[i].preferredWorld?.track?.sourceRoute == route.sourceRoute {
             library.riders[i].preferredWorld = .azure
         }
-        if world.track == route {
+        if world.track?.sourceRoute == route.sourceRoute {
             stopEarth()
             online.shareLocation = false
             previewRide()
@@ -133,6 +135,12 @@ final class Game: ObservableObject {
         ride = Ride(rider: library.rider, source: idleInput, mode: .free, world: world)
         pedalClock = PedalClock()
         panel = .setup
+    }
+
+    /// Individual imports default to a return trip. Scheduled rides and
+    /// recovery already specify a precise course and use it unchanged.
+    func chooseRoute(_ route: RealTrack, turnAround: Bool = true) {
+        chooseWorld(.real(route.rideRoute(turnAround: turnAround)))
     }
 
     func chooseWorld(_ choice: RideWorld) {

@@ -16,8 +16,17 @@ struct EarthHUD: View {
                 VStack(spacing:7) {
                     HStack {
                         Image(systemName:"map.fill").foregroundStyle(Paint.mint)
-                        Text(scenery.snapshot?.areaLabel ?? ride.roam?.start.name ?? "Real Life")
-                            .font(.system(size:14,weight:.bold)).lineLimit(1)
+                        if let gate = track.outbound?.length {
+                            let remaining = gate - ride.routeDistance
+                            let meters = remaining > 0 ? remaining : track.length - ride.routeDistance
+                            let label = remaining > 0 ? "Turn" : "Finish"
+                            Text(meters < 1000 ? "\(label) in \(Int(ceil(meters))) m" :
+                                String(format: "%@ in %.1f km", label, meters / 1000))
+                                .font(.system(size: 14, weight: .bold)).lineLimit(1)
+                        } else {
+                            Text(scenery.snapshot?.areaLabel ?? ride.roam?.start.name ?? "Real Life")
+                                .font(.system(size:14,weight:.bold)).lineLimit(1)
+                        }
                         Spacer()
                         if online.state?.hasMap == true { Label("\(online.locations.count+1)",systemImage:"person.2.fill").foregroundStyle(Paint.mint) }
                         Image(systemName:"arrow.up.left.and.arrow.down.right").font(.system(size:12))
