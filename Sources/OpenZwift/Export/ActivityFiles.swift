@@ -64,7 +64,7 @@ struct ActivityFiles {
 
     /// Keep a rider-facing copy separate from the archive so it can be moved
     /// or deleted after uploading. Never replace a previous download.
-    func downloadFIT(_ ride: RideSummary, to folder: URL, kind: RideExportKind = .virtual) throws -> URL {
+    func downloadFIT(_ ride: RideSummary, to folder: URL, kind: RideExportKind) throws -> URL {
         let source = try export(ride, kind: kind)
         guard try ActivityFIT.complete(Data(contentsOf: source)) else { throw CocoaError(.fileReadCorruptFile) }
         let stamp = ride.date.formatted(.iso8601.timeSeparator(.omitted).timeZoneSeparator(.omitted))

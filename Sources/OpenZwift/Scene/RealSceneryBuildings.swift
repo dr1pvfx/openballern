@@ -35,8 +35,12 @@ extension RealSceneryMesh {
             let rgb = value.count == 7 && value.hasPrefix("#") ? UInt32(value.dropFirst(),radix:16) : nil
             let material = shape.tags["atlasMaterial"]
             let palette = Self.materials[material ?? ""] ?? Self.walls
-            paint = material == nil
-                ? rgb ?? Self.named[value] ?? palette[seed % palette.count] : palette[seed % palette.count]
+            let surveyed = shape.tags["atlasPaint"].flatMap { value -> UInt32? in
+                guard value.hasPrefix("#"), value.utf8.count == 7 else { return nil }
+                return UInt32(value.dropFirst(),radix:16)
+            }
+            paint = surveyed ?? (material == nil
+                ? rgb ?? Self.named[value] ?? palette[seed % palette.count] : palette[seed % palette.count])
             curtainWall = elevation >= 28 || (elevation >= 12 && seed % 5 == 0)
             residential = material != nil && material != "industrial" && elevation < 14 && !curtainWall
             let sampled = material != nil ? rgb : nil
