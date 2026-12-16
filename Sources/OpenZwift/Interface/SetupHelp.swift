@@ -49,7 +49,7 @@ extension Panel {
                 ("Free ride", "Choose a world or a real route. Pair a trainer in Devices, then start and pedal above 45 rpm."),
                 ("Gears or ERG?", "Shift with − and + to ride at your own pace. ERG adjusts trainer resistance to hold a target in watts."),
                 ("Workouts and tests", "Choose a workout for timed intervals. A ramp or 20 min test estimates your functional threshold power (FTP), which sets your training zones."),
-                ("Advanced options", "Adjust shifting, target watts, traffic or weather before you start."),
+                ("Advanced options", "Adjust shifting, target watts or traffic. Real-world rides also have a weather selector below Location."),
                 ("Navigation", "Use the arrow keys or a gamepad to highlight choices. Return or A selects. Delete or B goes back from Worlds and Workouts.")
             ]
         case .training:
@@ -111,9 +111,10 @@ extension Panel {
         case .realLife:
             return [
                 ("Route", "Browse Atlas classics, RSVE and saved routes or choose Use own GPX. Use route takes you back to setup. Steering is automatic."),
+                ("Direction", "Reverse swaps the ends of the route. An out-and-back ride finishes at the start after the gold turn marker."),
                 ("Free roam", "Choose a city or enter a GPS point, allow online maps and steer at junctions. You can finish anywhere."),
                 ("Stream or preload?", MapHelp.maps + " Choose Preload route to save the whole map before riding."),
-                ("Weather", "In ride setup, open Advanced options. " + MapHelp.weather)
+                ("Weather", "Set weather below Location in ride setup or in Advanced options. " + MapHelp.weather)
             ]
         case .online, .welcome:
             return [

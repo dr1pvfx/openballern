@@ -100,6 +100,18 @@ final class FirstRideGuideTests: XCTestCase {
         game.chooseRoute(route)
         game.weatherSettings.mode = .manual
         try await checkPanel(SetupPanel(game: game, devices: game.devices), name: "GPX")
+        game.chooseRoute(route, turnAround: false)
+        game.weatherSettings.mode = .live
+        try await checkPanel(SetupPanel(game: game, devices: game.devices), name: "OneWay")
+        let hamburg = try XCTUnwrap(RealTrack.cityRoutes().first)
+        game.chooseRoute(hamburg)
+        game.weatherSettings.mode = .manual
+        try await checkPanel(SetupPanel(game: game, devices: game.devices), name: "Return")
+        game.open(.realLife)
+        try await checkPanel(SetupPanel(game: game, devices: game.devices), name: "ReturnRoutes")
+        game.chooseRoute(try hamburg.reversed(), turnAround: false)
+        game.weatherSettings.mode = .live
+        try await checkPanel(SetupPanel(game: game, devices: game.devices), name: "Reverse")
         game.open(.advanced)
         try await checkPanel(SetupPanel(game: game, devices: game.devices), name: "Advanced")
         game.open(.realLife)
@@ -108,6 +120,7 @@ final class FirstRideGuideTests: XCTestCase {
         try await checkPanel(ManualWeatherEditor(settings: .constant(manual)).background(Paint.ink)
             .frame(width: 828, height: 610), name: "Weather")
         game.chooseRoam(RoamStart(name: "City", latitude: 53.55, longitude: 10, bearing: 0))
+        try await checkPanel(SetupPanel(game: game, devices: game.devices), name: "RoamHome")
         game.open(.realLife)
         try await checkPanel(SetupPanel(game: game, devices: game.devices), name: "Roam")
     }

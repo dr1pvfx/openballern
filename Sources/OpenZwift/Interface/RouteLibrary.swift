@@ -36,6 +36,14 @@ struct RouteCatalog {
         cities.contains { $0.covers(track) } || rsve.contains { $0.covers(track) }
     }
 
+    /// Prefer the original geometry and full title over rebuilding or
+    /// overwriting a file when the rider switches back.
+    func storedDirection(_ reversed: Bool, of course: RealTrack) -> RealTrack? {
+        let track = course.sourceRoute
+        if track.isReversed == reversed { return track }
+        return (cities + rsve + saved).first { $0.id == track.reverseID && $0.isReversed == reversed }
+    }
+
     var sections: [Section] {
         var seen = Set<String>()
         func unique(_ tracks: [RealTrack]) -> [RealTrack] {
@@ -119,7 +127,7 @@ struct RouteLibrary: View {
             let distance = RideWorld.real(route).distanceLabel
             let detail = [country, distance, "↑ \(route.ascent) m"].compactMap { $0 }.joined(separator: "  ·  ")
             Button { select(.local(route, country: country)) } label: {
-                label(route.sourceRoute.name, detail, active: active) {
+                label(route.routeTitle, detail, active: active) {
                     RouteTrace(track: route, color: active ? Paint.orange : Paint.mint)
                 }
             }.buttonStyle(.plain)

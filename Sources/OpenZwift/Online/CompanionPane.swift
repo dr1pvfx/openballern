@@ -13,6 +13,7 @@ struct CompanionPane: View {
     @State private var status: String?
     @State private var busy = false
     @State private var withFiles = true
+    @State private var reversedRoutes = Set<String>()
     @State private var confirmation: String?
     @State private var confirmed: (() -> Void)?
     @State private var transfer: Task<Void, Never>?
@@ -246,9 +247,14 @@ struct CompanionPane: View {
                 Text(route.name).fontWeight(.bold).lineLimit(1)
                 Spacer()
                 Text(String(format:"%.2f km · %d m ↑", route.distance / 1000, route.ascent)).digits(14)
-                Button("Reverse") { prepare(nil, world:"gpx-" + route.id, data:data, reverse:true) }
-                    .buttonStyle(Press(small:true)).help("Use this route in the opposite direction")
-                Button("Use route") { prepare(nil, world:"gpx-" + route.id, data:data) }
+                Toggle("Reverse", isOn: Binding(
+                    get: { reversedRoutes.contains(route.id) },
+                    set: { if $0 { reversedRoutes.insert(route.id) } else { reversedRoutes.remove(route.id) } }
+                )).toggleStyle(.switch).controlSize(.small).fixedSize()
+                    .accessibilityLabel("Reverse " + route.name)
+                Button("Use route") {
+                    prepare(nil, world: "gpx-" + route.id, data: data, reverse: reversedRoutes.contains(route.id))
+                }
                     .buttonStyle(Press(accent:true, small:true))
             }.padding(11).tile()
         }
