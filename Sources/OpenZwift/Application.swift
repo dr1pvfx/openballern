@@ -336,6 +336,11 @@ enum OpenballernApp {
         var kit = RiderKit(jersey: .raspberry, pattern: .sash, helmet: .pearl, shell: .stripe)
         kit.select(.brff)
         game.saveKit(kit)
+        game.showRiderPicker()
+        try capture("rider-picker")
+        game.chooseRider(library.rider)
+        try capture("rider-sign-in")
+        game.close()
         game.openCareer()
         for tab in CareerTab.allCases {
             game.careerTab = tab

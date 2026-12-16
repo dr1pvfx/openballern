@@ -72,7 +72,7 @@ extension Panel {
             ]
         case .riders:
             return [
-                ("Local profiles", "Select a rider or create one. Save and use makes that profile active. Switching profiles signs you out."),
+                ("Local profiles", "Save and use switches to that rider and checks their saved login. Use Profile → Switch rider to choose again."),
                 ("Measurements", "Height and weight affect your speed. Enter your own measurements before comparing results."),
                 ("FTP", "Functional threshold power sets your zones and workout targets. Estimate it here or take a test in Ride setup.")
             ]
@@ -117,6 +117,7 @@ extension Panel {
             ]
         case .online, .welcome:
             return [
+                ("Shared devices", "Remember me saves this rider’s session in Keychain. Anyone using this device profile can choose a remembered rider. Sign out to forget that login."),
                 ("Multiplayer", "Sign in to ride with others. Leave the room blank for public riding or agree on a code to ride together."),
                 ("Companion", "Use your website setup to bring in your profile and kit. Review routes, plans and workouts before your next ride.")
             ]

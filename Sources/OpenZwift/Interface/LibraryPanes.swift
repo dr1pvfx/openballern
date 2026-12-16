@@ -83,7 +83,10 @@ struct Profiles: View {
                     Button("Save and use") {
                         guard let watts, measurements.apply(to: &draft) else { return }
                         draft.ftp = watts
-                        if game.saveRider(draft) { game.panel = .setup }
+                        let switching = draft.id != game.library.active
+                        if game.saveRider(draft) {
+                            game.panel = switching && game.online.hasLogin ? .welcome : .setup
+                        }
                     }.buttonStyle(Press(accent: true, small: true)).disabled(!ready)
                 }.font(.system(size: 12))
             }.padding(15).tile()

@@ -98,6 +98,9 @@ struct SetupPanel: View {
     private func menu(profile: Bool) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(profile ? "Profile" : "Settings").font(.title3.bold()).padding(8)
+            if profile && game.preview {
+                menuLink("Switch rider", icon: "person.2.fill") { game.showRiderPicker() }
+            }
             ForEach(profile ? Panel.profilePages : Panel.settingsPages, id: \.self) { item in
                 menuLink(item.rawValue, icon: item.icon) {
                     if item == .career { game.openCareer() } else { game.open(item) }
