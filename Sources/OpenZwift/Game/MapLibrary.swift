@@ -255,14 +255,19 @@ actor MapLibrary {
         }
         if style == .normal { return (atlas.tile, atlas) }
         if let hit = cache.object(forKey:key) { return (hit.tile, atlas) }
+        guard let tile = Self.textured(atlas) else { return nil }
+        cache.setObject(Entry(tile),forKey:key)
+        return (tile, atlas)
+    }
+
+    static func textured(_ atlas: AtlasTile) -> MapTile? {
         guard let jpeg = atlas.ground, jpeg.starts(with:[0xff,0xd8]),
               let source = CGImageSourceCreateWithData(jpeg as CFData,nil),
               let properties = CGImageSourceCopyPropertiesAtIndex(source,0,nil) as? [CFString:Any],
               let width = properties[kCGImagePropertyPixelWidth] as? Int, (1...1024).contains(width),
               properties[kCGImagePropertyPixelHeight] as? Int == width,
-              let tile = MapTile(survey:atlas.tile,source:source,credit:atlas.tile.credit) else { return nil }
-        cache.setObject(Entry(tile),forKey:key)
-        return (tile, atlas)
+              CGImageSourceGetCount(source) == 1 else { return nil }
+        return MapTile(survey:atlas.tile,source:source,credit:atlas.tile.credit)
     }
 
     /// The prebuilt pack is a read-only fallback for all rides crossing
@@ -334,6 +339,11 @@ actor MapLibrary {
         guard let handle = try? FileHandle(forReadingFrom: url) else { return nil }
         defer { try? handle.close() }
         guard let source = try? handle.read(upToCount: 2_097_153), !source.isEmpty, source.count <= 2_097_152 else { return nil }
+        return Self.unpack(source, limit: limit)
+    }
+
+    static func unpack(_ source: Data, limit: Int) -> Data? {
+        guard !source.isEmpty, source.count <= 2_097_152 else { return nil }
         var result = Data(count: limit+1)
         let size = result.withUnsafeMutableBytes { destination in
             source.withUnsafeBytes { input in

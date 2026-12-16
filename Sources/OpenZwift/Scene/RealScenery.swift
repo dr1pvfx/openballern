@@ -21,9 +21,15 @@ final class RealScenery: ObservableObject {
     private var latestPosition = SceneryPoint.zero
     private var earliest = Date.distantPast
     private var retry = Date.distantFuture
+    private var probe = Date.distantFuture
     private var revision = 0
 
-    init(source: RealScenerySource = RealScenerySource()) { self.source = source }
+    private let clock: () -> Date
+
+    init(source: RealScenerySource = RealScenerySource(), clock: @escaping () -> Date = { Date() }) {
+        self.source = source
+        self.clock = clock
+    }
 
     func update(track: RealTrack, distance: Double, online: Bool, roam: RoamPose? = nil,
                 server: OnlineServer = .defaultMaps) {
@@ -54,8 +60,21 @@ final class RealScenery: ObservableObject {
             task = nil
         }
         guard task == nil else { return }
-        let now = Date()
-        guard now >= earliest, lastPosition == nil || moved >= (track.isRoaming ? 110 : 135) || now >= retry else { return }
+        let now = clock()
+        guard now >= earliest else { return }
+        if lastPosition != nil, moved < (track.isRoaming ? 110 : 135), now < retry {
+            // A complete fallback scene can still gain an Atlas tile while
+            // stopped. Only rebuild its mesh if the probe finds new data.
+            guard now >= probe, online, let pending = snapshot?.pendingAtlas, !pending.isEmpty else { return }
+            probe = now.addingTimeInterval(30)
+            task = Task { [weak self, source] in
+                let arrived = await source.hasNewAtlas(pending, server:server)
+                guard !Task.isCancelled, let self else { return }
+                self.task = nil
+                if arrived { self.retry = .distantPast }
+            }
+            return
+        }
         revision &+= 1
         let request = revision
         lastPosition = position
@@ -70,7 +89,8 @@ final class RealScenery: ObservableObject {
                 self.displayedPosition = position
                 self.snapshot = scene
                 self.status = scene.description
-                self.retry = scene.partial ? Date().addingTimeInterval(45) : .distantFuture
+                self.probe = scene.pendingAtlas.isEmpty ? .distantFuture : self.clock().addingTimeInterval(30)
+                self.retry = scene.partial ? self.clock().addingTimeInterval(45) : .distantFuture
             } else if !online || mapStyle == .realistic {
                 self.snapshot = nil
                 self.displayedPosition = nil
@@ -81,7 +101,7 @@ final class RealScenery: ObservableObject {
                 self.status = self.snapshot == nil ? offline : "Scenery paused"
                 // A slow partial response may no longer cover the rider.
                 // Retain the previous usable patch and page the current one.
-                self.retry = Date().addingTimeInterval(scene == nil ? 45 : 4)
+                self.retry = self.clock().addingTimeInterval(scene == nil ? 45 : 4)
             }
         }
     }
@@ -94,6 +114,7 @@ final class RealScenery: ObservableObject {
         lastPosition = nil
         displayedPosition = nil
         earliest = .distantPast
+        probe = .distantFuture
         retry = .distantFuture
         snapshot = nil
         status = "GPX only"
@@ -112,6 +133,7 @@ struct RealScenerySnapshot: Sendable {
     let buildingCount: Int
     private(set) var roamSurface: RoamSurface? = nil
     var mapCredits: [String] = []
+    var pendingAtlas: [RealTileID] = []
 
     func segment(_ index: Int,track: RealTrack) -> (WorldMesh,Int) {
         Self.road(index,track:track,offline:track.id != trackID, survey: !context.photogrammetry.isEmpty)
@@ -180,6 +202,7 @@ actor RealScenerySource {
     private let session: URLSession
     private let library: MapLibrary
     private let community: CommunityMaps
+    private let stream: AtlasStream
     private let offline: OfflineMaps
     private let photoScene: PhotoMapScene
     private var preparedVectors = [RealTileID:(track: String, data: Data, features: [RealMapFeature])]()
@@ -195,9 +218,10 @@ actor RealScenerySource {
     private var hostRetry = [String:Date]()
 
     init(library: MapLibrary = .shared, community: CommunityMaps = CommunityMaps(),
-         offline: OfflineMaps = .shared, photoMaps: PhotoMapLibrary = .shared) {
+         offline: OfflineMaps = .shared, photoMaps: PhotoMapLibrary = .shared, stream: AtlasStream = AtlasStream()) {
         self.library = library
         self.community = community
+        self.stream = stream
         self.offline = offline
         photoScene = PhotoMapScene(library: photoMaps)
         let config = URLSessionConfiguration.ephemeral
@@ -207,6 +231,11 @@ actor RealScenerySource {
         config.timeoutIntervalForResource = 10
         config.httpAdditionalHeaders = ["User-Agent":"\(AppIdentity.name)/\(AppIdentity.version) macOS GPX scenery"]
         session = URLSession(configuration:config)
+    }
+
+    func hasNewAtlas(_ ids: [RealTileID], server: OnlineServer) async -> Bool {
+        let found = await stream.nearby(ids, server:server)
+        return !found.isEmpty
     }
 
     private func bytes(_ url: URL,limit: Int) async throws -> Data {
@@ -344,19 +373,37 @@ actor RealScenerySource {
         var enhancements = [RealTileID:MapTile]()
         var surveys = [SurveyDetails]()
         var atlasCredits = Set<String>()
-        var hasAtlas = false
+        var atlases = [RealTileID:AtlasTile]()
+        var pending = [RealTileID]()
         var bundled = 0, downloaded = false, surveyed = false, live = false
         for id in maps {
             guard !Task.isCancelled else { return nil }
             var tile = await library.local(id, style: style ?? .normal)
             if tile == nil && style == nil { tile = await library.local(id, style: .high) }
-            if tile == nil, !track.isRoaming, let (base, atlas) = await library.atlas(id, style: style ?? .normal) {
+            if let tile {
+                enhancements[id] = tile
+            } else if let (base, atlas) = await library.atlas(id, style:style ?? .normal) {
                 enhancements[id] = base
-                features += atlas.features(track:track, near:point)
+                atlases[id] = atlas
+            } else if online {
+                pending.append(id)
+            }
+        }
+        let streamed = await stream.nearby(pending, server:server)
+        for (id, cell) in streamed {
+            enhancements[id] = cell.base(style)
+            atlases[id] = cell.atlas
+        }
+        for id in maps {
+            guard !Task.isCancelled else { return nil }
+            var tile = enhancements[id]
+            if let atlas = atlases[id] {
                 atlasCredits.formUnion(atlas.credits)
-                hasAtlas = true
-                hasMap = true
-                coverage.insert(id)
+                if !track.isRoaming {
+                    features += atlas.features(track:track, near:point)
+                    hasMap = true
+                    coverage.insert(id)
+                }
                 continue
             }
             if tile == nil && online { tile = await community.approved(id, style: style, server: server) }
@@ -411,7 +458,21 @@ actor RealScenerySource {
             guard online, unavailable[tile] == nil else { partial = true; continue }
             do {
                 if tile.z == 14 {
-                    features += try await vector(tile,track:track)
+                    let streets = try await vector(tile,track:track)
+                    if let atlas = atlases[tile] {
+                        // Free roam needs live junctions, bridges and courtyard
+                        // holes for steering and collisions. Replace only the
+                        // measured vegetation and street furniture layers.
+                        features += streets.filter {
+                            !($0.isMappedTree && !atlas.trees.isEmpty) &&
+                            !($0.category == "street_lamp" && !atlas.lamps.isEmpty)
+                        }
+                        features += atlas.features(track:track, near:point).filter {
+                            ($0.isMappedTree && !atlas.trees.isEmpty) || $0.category == "street_lamp" || $0.layer == "vegetation"
+                        }
+                    } else {
+                        features += streets
+                    }
                     hasMap = true
                     coverage.insert(tile)
                 } else {
@@ -436,7 +497,9 @@ actor RealScenerySource {
             guard let center = maps.first, coverage.contains(center) else { return nil }
         }
         let source: RealSceneryMesh.MapSource
-        if hasAtlas {
+        if !streamed.isEmpty {
+            source = .streamed
+        } else if !atlases.isEmpty {
             source = .atlas
         } else if bundled > 0 && bundled == enhancements.count {
             source = .premade
@@ -457,6 +520,7 @@ actor RealScenerySource {
             credits.insert("© OpenStreetMap contributors (ODbL) · https://osm.org/copyright")
         }
         scene?.mapCredits = credits.sorted()
+        scene?.pendingAtlas = pending.filter { streamed[$0] == nil }
         return scene
     }
 }
