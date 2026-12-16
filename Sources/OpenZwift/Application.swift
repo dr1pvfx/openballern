@@ -172,6 +172,15 @@ enum OpenballernApp {
             try capture("Free-Setup")
             game.mode = .workout
             try capture("Workouts")
+            game.panel = .training
+            game.selected = WorkoutLibrary.sessions.first { $0.source == .short }!.workout
+            try capture("Workout-Library")
+            game.selected = WorkoutLibrary.sessions.first { $0.heartPercent == 79 }!.workout
+            try capture("Heart-Rate")
+            game.selected = WinterPlan.sessions[8 * 4].workout
+            try capture("Winter-Plan")
+            game.panel = .setup
+            game.selected = .sweetSpot
             game.mode = .ramp
             try capture("Ramp")
             game.rampProtocol = .lite

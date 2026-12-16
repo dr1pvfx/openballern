@@ -67,6 +67,33 @@ export function gamepadInput(pad) {
   return {steer:button(15)-button(14)||stick,brake:brake>.05 ? brake : 0};
 }
 
+// Match the native ride clock. After loss of signal retain reductions only.
+class HeartRateControl {
+  offset = 0;
+  interrupt() {
+    this.offset = Math.min(0, this.offset);
+    this.sum = this.count = 0;
+    this.settled = false;
+  }
+  constructor() { this.interrupt(); }
+  sample(bpm, goal, ftp, pedalling) {
+    if (!(bpm >= 40 && bpm <= 240 && pedalling)) return this.interrupt();
+    this.sum += bpm;
+    if (++this.count < (this.settled ? 30 : 60)) return;
+    const mean = Math.round(this.sum / this.count);
+    const step = clamp(Math.floor(ftp / 50), 1, 5), max = Math.floor(ftp / 10);
+    if (mean < goal - 3 && bpm < goal - 3) this.offset = Math.min(max, this.offset + step);
+    if (mean > goal + 3 && bpm > goal + 3) this.offset = Math.max(-max, this.offset - step);
+    this.sum = this.count = 0;
+    this.settled = true;
+  }
+}
+
+export function heartTarget(plan, threshold) {
+  return plan?.heartPercent && threshold >= 80 && threshold <= 220 ?
+    Math.round(threshold * plan.heartPercent / 100) : null;
+}
+
 export class Ride {
   constructor(scene, physics, options = {}) {
     const {plan=null, ftp=220, weight=75, replay=false, sensor=false} = options;
@@ -85,6 +112,8 @@ export class Ride {
     this.physics = physics;
     this.world = scene.world;
     this.plan = plan;
+    this.pulse = new HeartRateControl();
+    this.goal = options.custom ? null : heartTarget(plan, options.thresholdHR);
     this.ftp = ftp;
     this.weight = weight;
     this.replay = replay;
@@ -107,7 +136,12 @@ export class Ride {
     this.nextCar=sensor ? 120+Math.random()*120 : 8;
   }
   get block() { return this.plan?.blocks[this.index]; }
-  get target() { return this.erg ? this.setpoint : targetFor(this.block, this.ftp, this.bias); }
+  get heartGoal() { return this.block && this.index === 2 ? this.goal : null; }
+  get target() {
+    if (this.erg) return this.setpoint;
+    const watts = targetFor(this.block, this.ftp, this.bias);
+    return this.heartGoal && watts ? clamp(watts + this.pulse.offset, 30, 800) : watts;
+  }
   get done() { return this.ended || (!!this.world.track && this.distance >= this.scene.length) || (this.replay ? this.distance >= this.scene.length : !!this.plan && !this.block); }
   get position() { return (this.replay || this.world.track) && this.distance >= this.scene.length ? this.scene.length : this.distance % this.scene.length; }
   get grade() { return this.world.roam ? this.scene.route[6] : sample(this.scene.route, 7, this.position, 6); }
@@ -138,6 +172,7 @@ export class Ride {
   }
   get ramp() { return this.plan?.test && this.plan.blocks[0].absolute; }
   interrupt() {
+    this.pulse.interrupt();
     if (this.testing) this.assessment.interrupted = true;
     this.sprint = null;
   }
@@ -288,6 +323,7 @@ export class Ride {
       const y = () => sample(this.scene.route, 7, this.position, 1);
       const height = y();
       const [watts, rpm] = this.power(effort);
+      if (this.heartGoal && !(effort?.bpm >= 40 && effort.bpm <= 240)) this.pulse.interrupt();
       if (this.testing) this.assessment.add(watts,dt,this.ramp);
       const neutral=!this.world.roam && !this.world.track && this.position>=200 && this.position<=450;
       const eligible=!this.brake && !this.obstructed && !this.plan?.test && !neutral && watts>0 && rpm>0;
@@ -337,6 +373,7 @@ export class Ride {
         this.time = Math.round(this.time);
         this.points.push([this.time, Math.round(watts), Math.round(rpm), this.sensor ? effort.bpm : null, this.distance.toFixed(2),
           (this.speed * 3.6).toFixed(2), this.grade.toFixed(2), this.target || this.replay || this.sensor ? null : this.gear, this.target]);
+        if (this.heartGoal) this.pulse.sample(effort?.bpm, this.heartGoal, this.ftp, watts > 0 && rpm >= 55);
       }
       this.blockTime += dt;
       if (block && this.blockTime + 1e-8 >= block.seconds) {
@@ -475,10 +512,32 @@ function periodKeys(date) {
   const day=Date.UTC(d.getFullYear(),d.getMonth(),d.getDate())/86400000;
   return {day,week:day-(d.getDay()+6)%7,month:12*d.getFullYear()+d.getMonth()};
 }
+// Use local day numbers so changes of utc offset do not shift session dates.
+export function winterWeek(date) {
+  const d = new Date(date), year = d.getFullYear();
+  if (d.getMonth() > 3 || (d.getMonth() === 3 && d.getDate() > 1)) return null;
+  const offset = periodKeys(d).day - Date.UTC(year, 0, 1) / 86400000;
+  return Math.min(12, Math.floor(offset / 7));
+}
+export function winterDate(year, slot) {
+  return slot === 51 ? new Date(year, 3, 1) :
+    new Date(year, 0, 1 + 7 * Math.floor(slot / 4) + 2 * (slot % 4));
+}
+
+export function winterWeeks(completed) {
+  const slots = new Set(completed);
+  let weeks = 0;
+  for (let first = 0; first < 52; first += 4) {
+    if ([0,1,2,3].every(n => slots.has(first + n))) weeks++;
+  }
+  return weeks;
+}
+
 export function awardsFor(catalog,c,now=Date.now()) {
   const {week,month}=periodKeys(now);
   const w=c.week?.key===week ? c.week : {},m=c.month?.key===month ? c.month : {};
   const scores={
+    "winter.madness":Math.max(0, ...Object.values(c.winter || {}).map(winterWeeks)),
     rides:c.count,km:c.distance/1000,climb:c.ascent,hours:c.seconds/3600,weeks:c.streak,
     "workout.custom":c.custom,"workout.10":c.workouts,test:c.tests,variety:[c.free,c.tests,c.workouts].filter(Boolean).length,
     "week.time":w.seconds/60,"week.coast":w.distance/1000,"week.days":w.days?.length,
@@ -511,6 +570,14 @@ export function recordCareer(c,ride,catalog) {
     }
   }
   if (workout) c.workouts=(c.workouts||0)+1;
+  const slot = ride.plan?.winterSlot;
+  if (workout && !custom && seconds === 2700 && Number.isInteger(slot) && slot >= 0 && slot < 52 &&
+      winterWeek(ride.started) === Math.floor(slot / 4)) {
+    const year = new Date(ride.started).getFullYear();
+    const winter = c.winter ??= {};
+    const completed = winter[year] ??= [];
+    if (!completed.includes(slot)) completed.push(slot);
+  }
   if (!ride.plan) c.free=true;
   if (ride.plan?.test && ride.assessment.estimate(ride.ramp)) c.tests=(c.tests||0)+1;
   c.longest=Math.max(distance,c.longest||0);

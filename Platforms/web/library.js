@@ -171,9 +171,10 @@ export function checkpoint(ride,complete=false) {
   } else {
     if (ride.scene.terrain) return;
     const state=Object.fromEntries(fields.map(k=>[k,ride[k]]));
-    const {plan,weight,ftp,model,fit,jersey,paint,custom,weeklyMinutes,ghost,traffic,bikeKg,cda,crr,tuned,inertia,efficiency,design,art}=ride.options;
+    state.pulseOffset=ride.pulse.offset;
+    const {plan,thresholdHR,weight,ftp,model,fit,jersey,paint,custom,weeklyMinutes,ghost,traffic,bikeKg,cda,crr,tuned,inertia,efficiency,design,art}=ride.options;
     data.resume={world:ride.world.id,name:ride.world.name,state,
-      config:{plan,weight,ftp,model,fit,jersey,paint,custom,weeklyMinutes,ghost,traffic,bikeKg,cda,crr,tuned,inertia,efficiency,design,art}, pose:ride.world.roam ? [...ride.scene.route.slice(0,7)] : null};
+      config:{plan,thresholdHR,weight,ftp,model,fit,jersey,paint,custom,weeklyMinutes,ghost,traffic,bikeKg,cda,crr,tuned,inertia,efficiency,design,art}, pose:ride.world.roam ? [...ride.scene.route.slice(0,7)] : null};
   }
   display();
   write();
@@ -181,6 +182,8 @@ export function checkpoint(ride,complete=false) {
 export function restore(ride,record) {
   for (const k of fields) if (Object.hasOwn(record.state,k)) ride[k]=record.state[k];
   if (record.pose && ride.world.roam) ride.scene.route.set(record.pose);
+  const offset = record.state.pulseOffset;
+  if (Number.isInteger(offset)) ride.pulse.offset = Math.max(-Math.floor(ride.ftp / 10), Math.min(0, offset));
   ride.assessment.interrupted=true;
   ride.speed=ride.soloSpeed=0;
 }

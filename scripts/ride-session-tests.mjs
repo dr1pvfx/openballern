@@ -16,7 +16,7 @@ padFixture.buttons[15]={value:1};
 assert.deepEqual(gamepadInput(padFixture),{steer:1,brake:.65});
 
 const asset = name => readFileSync("dist/ride-lab/web/" + name);
-const { worlds, plans, bikes } = JSON.parse(asset("rides.json"));
+const { worlds, plans, bikes, training, winter, phases } = JSON.parse(asset("rides.json"));
 assert.equal(worlds.length, 8);
 assert.equal(plans.length, 9);
 assert.equal(bikes.length,14);
@@ -416,7 +416,62 @@ assert.deepEqual(loadPacket({grade:200},undefined,custom),[17,0,0,137,254,40,20]
 
 import {recordCareer,awardsFor} from "../Platforms/web/session.js";
 const awards=JSON.parse(asset("rides.json")).awards;
-assert.equal(awards.length,30);
+assert.equal(awards.length,31);
+assert.ok(training.length >= 500);
+const categories = new Set(training.map(p => p.focus));
+assert.equal(categories.size, 15);
+for (const category of categories) {
+  assert.ok(training.some(p => p.focus === category && p.blocks.reduce((s,b)=>s+b.seconds,0) <= 2700), category);
+}
+assert.ok(training.every(p => p.url.startsWith("https://") && p.blocks.length <= 100));
+assert.equal(winter.length, 52);
+assert.equal(phases.length, 13);
+import {winterWeek, winterDate} from "../Platforms/web/session.js";
+for (const [slot, plan] of winter.entries()) {
+  assert.equal(plan.winterSlot, slot);
+  assert.equal(plan.blocks.reduce((s,b)=>s+b.seconds,0),2700);
+  for (const year of [2027,2028]) assert.equal(winterWeek(winterDate(year,slot)),Math.floor(slot/4));
+}
+assert.equal(winterDate(2028,51).getTime(),new Date(2028,3,1).getTime());
+assert.equal(winterWeek(new Date(2027,3,2)),null);
+const hrPlan = training.find(p => p.heartPercent === 79);
+const adaptive = new Ride(scene,null,{sensor:true,plan:hrPlan,thresholdHR:170,ftp:200});
+const sensor = {watts:135,rpm:85,bpm:120};
+adaptive.advance(539,sensor);
+assert.equal(adaptive.heartGoal, 134);
+assert.equal(adaptive.target, 136);
+adaptive.advance(2,sensor);
+assert.equal(adaptive.target, 140);
+assert.equal(adaptive.points.at(-1)[8], 140);
+adaptive.advance(.1,{...sensor,bpm:null});
+assert.equal(adaptive.target, 136);
+adaptive.advance(120,{...sensor,bpm:165});
+assert.equal(adaptive.target, 124);
+adaptive.interrupt();
+assert.equal(adaptive.target, 124);
+adaptive.skip();
+assert.equal(adaptive.target, 90);
+const season = {};
+const win = (slot,year=2027,changes={}) => recordCareer(season, {
+  sensor:true, time:2700, options:{}, distance:10000, ascent:20, peak:230,
+  started:winterDate(year,slot).getTime(), plan:winter[slot], ...changes
+}, awards);
+win(0); win(0); win(1); win(2); win(3,2028);
+win(3,2027,{skipped:true});
+win(3,2027,{started:winterDate(2027,4).getTime()});
+win(3,2027,{options:{custom:true}});
+const madness = () => awardsFor(awards,season).find(a=>a.id==="winter.madness");
+assert.equal(madness().value,0);
+assert.ok(!win(3).awards.some(a=>a.id==="winter.madness"));
+assert.equal(madness().value,1);
+for (let slot = 4; slot < 51; slot++) win(slot);
+win(51,2028);
+assert.equal(madness().value,12);
+assert.ok(!madness().earned);
+assert.ok(win(51).awards.some(a=>a.id==="winter.madness"));
+assert.ok(!win(51).awards.some(a=>a.id==="winter.madness"));
+assert.equal(madness().value,13);
+console.log(training.length, "workouts, pulse feedback, winter dates and badge passed.");
 const career={},example={sensor:true,time:90,distance:700,ascent:23,options:{},peak:220,started:new Date(2026,2,23).getTime()};
 assert.equal(recordCareer(career,{...example,sensor:false},awards),null);
 assert.equal(recordCareer(career,example,awards).xp,25);

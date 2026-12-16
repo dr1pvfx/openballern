@@ -66,7 +66,12 @@ enum RideSession: Identifiable {
 struct RideWorkouts: View {
     @ObservedObject var game: Game
     let inputEnabled: Bool
-    @State private var tests = false
+    private enum Page: String, CaseIterable {
+        case quick = "Quick picks", library = "Library", winter = "Winter plan", tests = "FTP tests"
+    }
+    @State private var page = Page.quick
+    @State private var filter = WorkoutFilter()
+    private var tests: Bool { page == .tests }
     @State private var cursor: String?
 
     private var sessions: [RideSession] {
@@ -80,47 +85,85 @@ struct RideWorkouts: View {
                 Text("Choose a workout").font(.system(size: 24, weight: .heavy, design: .rounded))
                 Spacer()
                 Text("\(game.library.rider.ftp) W FTP").digits(14).foregroundStyle(Paint.mint)
-                Picker("Category", selection: $tests) {
-                    Text("Workouts").tag(false)
-                    Text("FTP tests").tag(true)
-                }.labelsHidden().pickerStyle(.segmented).frame(width: 248)
+                Picker("Category", selection: $page) {
+                    ForEach(Page.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                }.labelsHidden().pickerStyle(.segmented).frame(width: 414)
             }
-            if tests {
-                Text("Use a trainer for an FTP result. Pausing or losing power during the measured effort invalidates the test.")
-                    .foregroundStyle(Paint.dim).fixedSize(horizontal: false, vertical: true)
-            }
-            ScrollViewReader { reader in
-                ScrollView {
-                    LazyVStack(spacing: 10) {
-                        ForEach(sessions) { session in
-                            row(session).id(session.id)
-                        }
-                    }.padding(5)
-                }
-                .onChange(of: cursor ?? RideSession.selected(in: game)?.id, initial: true) { _, value in
-                    if let value { reader.scrollTo(value) }
-                }
-            }
-            if tests {
-                Text("Ramp test  ·  Finish with the flag when you can’t hold the target. FTP is 75% of your best minute after warm-up.\n20 min test  ·  Use the gears for a steady effort. FTP is 95% of the average power for those 20 minutes.")
-                    .font(.system(size: 13)).lineSpacing(4).foregroundStyle(Paint.dim)
+            if page == .library || page == .winter {
+                WorkoutBrowser(game: game, filter: $filter, winter: page == .winter)
+            } else {
+                quickPicks
             }
         }
         .font(.system(size: 14))
-        .onAppear { tests = game.mode.isTest }
-        .onChange(of: tests) { _, _ in cursor = nil }
+        .onAppear {
+            filter.threshold = game.library.rider.cyclingThresholdHR.map(String.init) ?? ""
+            if game.mode.isTest {
+                page = .tests
+            } else if game.mode == .workout, let session = WorkoutLibrary.byID[game.selected.id] {
+                filter.selection = session.id
+                if let slot = WinterPlan.slots[session.id] {
+                    filter.week = slot / 4
+                    page = .winter
+                } else {
+                    filter.focus = session.focus
+                    page = .library
+                }
+            }
+        }
+        .onChange(of: page) { _, _ in cursor = nil }
         .modifier(RideMenuInput(game: game, panel: .training, enabled: inputEnabled, handle: navigate))
     }
 
+    @ViewBuilder private var quickPicks: some View {
+        if tests {
+            Text("Use a trainer for an FTP result. Pausing or losing power during the measured effort invalidates the test.")
+                .foregroundStyle(Paint.dim).fixedSize(horizontal: false, vertical: true)
+        }
+        ScrollViewReader { reader in
+            ScrollView {
+                LazyVStack(spacing: 10) {
+                    ForEach(sessions) { session in
+                        row(session).id(session.id)
+                    }
+                }.padding(5)
+            }
+            .onChange(of: cursor ?? RideSession.selected(in: game)?.id, initial: true) { _, value in
+                if let value { reader.scrollTo(value) }
+            }
+        }
+        if tests {
+            Text("Ramp test  ·  Finish with the flag when you can’t hold the target. FTP is 75% of your best minute after warm-up.\n20 min test  ·  Use the gears for a steady effort. FTP is 95% of the average power for those 20 minutes.")
+                .font(.system(size: 13)).lineSpacing(4).foregroundStyle(Paint.dim)
+        }
+    }
+
     private func navigate(_ action: RideMenuAction) {
+        switch action {
+        case .back:
+            game.panel = .setup
+            return
+        case .left, .right:
+            let pages = Page.allCases
+            let current = pages.firstIndex(of: page) ?? 0
+            page = pages[min(pages.count - 1, max(0, current + (action == .left ? -1 : 1)))]
+            return
+        default: break
+        }
+        if page == .library || page == .winter {
+            let items = filter.choices(winter: page == .winter)
+            guard let item = filter.selected(in: items),
+                  let index = items.firstIndex(where: { $0.id == item.id }) else { return }
+            if action == .confirm { filter.apply(item, to: game) }
+            else { filter.selection = items[min(items.count - 1, max(0, index + (action == .up ? -1 : 1)))].id }
+            return
+        }
         let options = sessions
         guard !options.isEmpty else { return }
         let currentID = cursor ?? RideSession.selected(in: game)?.id
         let i = options.firstIndex { $0.id == currentID }
         switch action {
-        case .back: game.panel = .setup
-        case .left: tests = false
-        case .right: tests = true
+        case .back, .left, .right: break
         case .up: cursor = options[max(0, (i ?? 1) - 1)].id
         case .down: cursor = options[min(options.count - 1, (i ?? -1) + 1)].id
         case .confirm: options[i ?? 0].select(in: game)
@@ -159,8 +202,10 @@ extension Workout {
     func targetSummary(ftp: Int) -> String {
         let powers = blocks.map { $0.watts(ftp: ftp) }
         guard let low = powers.min(), let high = powers.max() else { return "No intervals" }
-        let units = blocks.allSatisfy(\.absolute) ? "Fixed watts" :
-            (blocks.contains(where: \.absolute) ? "FTP + fixed" : "Scales with FTP")
+        let units: String
+        if blocks.allSatisfy(\.absolute) { units = "Fixed watts" }
+        else if WorkoutLibrary.byID[id]?.heartPercent != nil { units = "HR guided" }
+        else { units = blocks.contains(where: \.absolute) ? "FTP + fixed" : "Scales with FTP" }
         let range = low == high ? "\(high) W" : "\(low)–\(high) W"
         return "\(range)  ·  \(units)"
     }

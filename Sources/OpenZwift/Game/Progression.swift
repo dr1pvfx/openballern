@@ -79,6 +79,7 @@ struct Progression: Equatable {
     let title: String
     let badges: [Badge]
     let challenges: [Challenge]
+    let winter: WinterPlan.Progress
     let rideXP, badgeXP, challengeXP: Int
     let rides, seconds, streak, bestStreak, longestSeconds, peakWatts, bestFTP: Int
     let distance, ascent, longestDistance, mostAscent: Double
@@ -104,6 +105,8 @@ struct Progression: Equatable {
         var weeks = [Date: Volume]()
         var months = [Date: Volume]()
         var lifetime = Volume()
+        var winter = WinterPlan.Progress()
+        let winterCalendar = WinterPlan.calendar(timeZone)
         var ids = Set<UUID>()
         var timeRecord = 0, powerRecord = 0, ftpRecord = 0
         var distanceRecord = 0.0, climbRecord = 0.0
@@ -125,7 +128,10 @@ struct Progression: Equatable {
             let mode = Mode(rawValue: ride.mode ?? ride.title) ?? .workout
             let completed = mode == .workout && (ride.workoutCompleted ?? (ride.mode == nil))
             let custom = completed && (ride.customWorkout ?? !Workout.presets.contains { $0.name == ride.title })
-            if completed { workouts += 1 }
+            if completed {
+                workouts += 1
+                winter.record(ride, calendar: winterCalendar)
+            }
             if mode == .free { freeRides += 1 }
             if mode.isTest, let result = ride.ftp, result > 0 {
                 tests += 1
@@ -178,8 +184,13 @@ struct Progression: Equatable {
             + months.values.reduce(0) { $0 + Self.reward($1.monthly) }
 
         let variety = [freeRides, workouts, tests].filter { $0 > 0 }.count
+        self.winter = winter
         badges = lifetime.badges(rides: rides, workouts: workouts, tests: tests,
-                                 variety: variety, bestStreak: bestStreak)
+                                 variety: variety, bestStreak: bestStreak) + [
+            Badge(WinterPlan.badgeID, "Winter Madness", "snowflake",
+                  "Finish all four 45-minute plan rides each week for 13 weeks in one winter.",
+                  Double(winter.bestSeason), 13, "weeks", 520)
+        ]
         rideXP = base
         badgeXP = Self.reward(badges)
         xp = rideXP + badgeXP + challengeXP

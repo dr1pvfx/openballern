@@ -29,6 +29,24 @@ enum RideAssets {
         }
     }
 
+    struct Training: Encodable {
+        let name, focus, guidance, source: String
+        let url: URL
+        let heartPercent, winterSlot: Int?
+        let blocks: [Step]
+
+        init(_ session: TrainingSession) {
+            name = session.workout.name
+            focus = session.focus.rawValue
+            guidance = session.focus.guidance
+            source = session.source.rawValue
+            url = session.source.url
+            heartPercent = session.heartPercent
+            winterSlot = WinterPlan.slots[session.id]
+            blocks = Plan(name, session.workout.blocks).blocks
+        }
+    }
+
     struct Award: Encodable {
         let id, name, detail, period, unit: String
         let target, xp: Int
@@ -299,6 +317,9 @@ enum RideAssets {
         // stay planted on the contact points through the full pedal cycle.
         let fits = [[178, 75], [160, 56], [168, 77], [180, 98], [193, 88]]
         let bikes = ClubBike.allCases.map { ["id": $0.id, "name": $0.name, "paint": String(format: "#%06x", $0.paint)] }
+        let training = WorkoutLibrary.sessions.map(Training.init)
+        let winter = WinterPlan.sessions.map(Training.init)
+        let phases = WinterPlan.phases
         var plans = Workout.presets.map { Plan($0.name, $0.blocks) }
     }
 

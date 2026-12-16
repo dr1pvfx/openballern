@@ -3,7 +3,7 @@ import { shiftFields, shiftProfile, gradeTarget } from "./trainer.js";
 import { connected, account, request, post } from "./account.js";
 import { readTrack, routeVariant, district, streetScene, saveArea, openArea } from "./routes.js";
 import { recovery, storePlan, preference, remember } from "./library.js";
-import { clock, targetFor } from "./session.js";
+import { clock, targetFor, heartTarget, winterDate, winterWeek, winterWeeks } from "./session.js";
 
 const get = id => document.getElementById(id);
 const svg = (name, attrs) => {
@@ -306,6 +306,8 @@ export function setup(catalog, start, local, updatePower) {
   const build=garage(catalog,()=>print,selectBike);
 
   mode.add(new Option("Free ride", "free"));
+  mode.add(new Option("Workout library · " + catalog.training.length + " rides", "library"));
+  mode.add(new Option("Winter Improvement · 4 × 45 min", "winter"));
   for (const [i, plan] of plans.entries()) {
     mode.add(new Option(plan.name + " · " + clock(duration(plan)), String(i)));
   }
@@ -346,7 +348,57 @@ export function setup(catalog, start, local, updatePower) {
       return { name: "Interval " + (i+1), seconds: +length.value, percent: +target.value, absolute: unit.value === "W" };
     });
   }
+  const focus = get("training-focus"), choice = get("training-choice"), weeks = get("winter-week");
+  const threshold = get("threshold-hr");
+  focus.add(new Option("All categories", ""));
+  for (const name of new Set(catalog.training.map(p => p.focus))) focus.add(new Option(name, name));
+  function filterLibrary() {
+    const normalize = text => text.toLowerCase().replaceAll("₂","2").replace(/[\s-]/g,"");
+    const query = normalize(get("training-search").value);
+    const limit = +get("training-time").value * 60;
+    const matches = catalog.training.map((p, i) => ({p, i, seconds:duration(p)})).filter(({p, seconds}) =>
+      (!focus.value || p.focus === focus.value) && seconds <= limit &&
+      normalize(p.focus + " " + p.name + " " + p.source).includes(query));
+    matches.sort((a,b) => a.seconds - b.seconds);
+    const previous = choice.value;
+    choice.replaceChildren(...matches.map(({p,i,seconds}) => new Option(clock(seconds) + " · " + p.name, String(i))));
+    if (matches.some(({i}) => String(i) === previous)) choice.value = previous;
+    get("training-count").textContent = matches.length ? "Workouts · " + matches.length : "No matches · change filters";
+  }
+  for (const id of ["training-focus","training-time","training-search"]) get(id).oninput = filterLibrary;
+  filterLibrary();
+
+  const today = new Date();
+  const season = today.getFullYear() + Number(today.getMonth() >= 9);
+  let winterSlot = (winterWeek(today) ?? 0) * 4;
+  catalog.phases.forEach((phase,i) => weeks.add(new Option("Week " + (i + 1) + " · " + phase, String(i))));
+  weeks.value = String(winterSlot / 4);
+  weeks.oninput = () => { winterSlot = +weeks.value * 4; };
+  function winterPreview() {
+    const completed = preference("career")?.winter?.[season] || [];
+    const start = +weeks.value * 4;
+    const count = completed.filter(n => n >= start && n < start + 4).length;
+    get("winter-progress").textContent = "Jan 1 – Apr 1, " + season + "  ·  " + count + "/4 this week  ·  " +
+      completed.length + "/52 rides  ·  " + winterWeeks(completed) + "/13 weeks  ·  45 min each";
+    const rows = catalog.winter.slice(start, start + 4).map(plan => {
+      const row = document.createElement("button"), date = document.createElement("span");
+      const slot = plan.winterSlot;
+      row.type = "button";
+      row.setAttribute("aria-pressed", String(winterSlot === slot));
+      date.textContent = winterDate(season, slot).toLocaleDateString(undefined, {month:"short",day:"numeric"});
+      row.append(date, (completed.includes(slot) ? "✓ " : "") + plan.name.split(" · ")[1]);
+      row.onclick = () => {
+        winterSlot = slot;
+        preview();
+        get("winter-rides").children[slot - start].focus();
+      };
+      return row;
+    });
+    get("winter-rides").replaceChildren(...rows);
+  }
   function chosen() {
+    if (mode.value === "library") return catalog.training[choice.value];
+    if (mode.value === "winter") return catalog.winter[winterSlot];
     if (mode.value.startsWith("local-")) return local[Number(mode.value.slice(6))];
     if (mode.value === "custom") return { name: get("plan-name").value.trim() || "Custom workout", blocks: readBlocks() };
     if (mode.value.startsWith("saved-")) return imported[Number(mode.value.slice(6))];
@@ -355,6 +407,20 @@ export function setup(catalog, start, local, updatePower) {
   function preview() {
     updatePower();
     const plan = chosen();
+    const library = mode.value === "library", winter = mode.value === "winter";
+    get("training-library").hidden = choice.disabled = !library;
+    get("winter-plan").hidden = !winter;
+    if (winter) winterPreview();
+    get("training-detail").hidden = !(library || winter) || !plan;
+    get("training-pulse").hidden = threshold.disabled = !library || !plan?.heartPercent;
+    if ((library || winter) && plan) {
+      get("training-guide").textContent = plan.focus + " · " + plan.guidance;
+      get("training-source").textContent = "Method adapted from " + plan.source + " ↗";
+      get("training-source").href = plan.url;
+      const goal = heartTarget(plan, +threshold.value);
+      get("pulse-goal").textContent = (goal ? "Target " + goal + " bpm" : plan.heartPercent + "% of threshold HR") +
+        ". Pair a heart sensor for automatic targets. Trainer control is optional. Missing HR stops increases.";
+    }
     get("editor").hidden = mode.value !== "custom";
     for (const el of blocks.querySelectorAll("input,select")) el.disabled = get("editor").hidden;
     get("add").disabled = blocks.children.length >= 100;
@@ -363,14 +429,27 @@ export function setup(catalog, start, local, updatePower) {
     chart.replaceChildren();
     const label = get("preview");
     if (!plan) {
-      label.textContent = mode.value === "free" ? "Change gears or switch to a fixed target during your ride." :
+      label.textContent = library ? "No workout selected." : mode.value === "free" ? "Change gears or switch to a fixed target during your ride." :
         "Watch the recorded demo for one lap. Power controls are off.";
       return;
     }
     const ftp = +get("ftp").value;
-    if (!form.checkValidity()) { label.textContent = "Check your interval and rider settings."; return; }
+    if (!form.checkValidity()) {
+      get("training-intervals").replaceChildren();
+      label.textContent = threshold.validity.valid ? "Check your interval and rider settings." : "Enter your cycling threshold to continue.";
+      return;
+    }
     const total = duration(plan);
     const targets = plan.blocks.map(block => targetFor(block, ftp));
+    if (library || winter) {
+      get("training-intervals").replaceChildren(...plan.blocks.map((block, i) => {
+        const row = document.createElement("div"), time = document.createElement("span"), power = document.createElement("strong");
+        time.textContent = clock(block.seconds);
+        power.textContent = targets[i] + " W";
+        row.append(block.name, time, power);
+        return row;
+      }));
+    }
     const max = Math.max(...targets, ftp);
     let offset = 0;
     plan.blocks.forEach((block, i) => {
@@ -413,7 +492,12 @@ export function setup(catalog, start, local, updatePower) {
   get("add").onclick = () => { add({ seconds: 60, percent: 70 }); preview(); blocks.lastChild.querySelector("input").focus(); };
   get("repeat").onclick = () => { readBlocks().slice(-2).forEach(add); preview(); blocks.scrollTop = blocks.scrollHeight; };
   form.oninput = preview;
-  mode.onchange = preview;
+  mode.onchange = () => {
+    preview();
+    if (mode.value === "library" || mode.value === "winter") {
+      mode.parentElement.scrollIntoView({block:"start"});
+    }
+  };
 
   const sync = get("companion");
   sync.hidden = !connected;
@@ -543,7 +627,8 @@ export function setup(catalog, start, local, updatePower) {
     event.preventDefault();
     const bikeKg=+get("bike-kg").value,cda=+get("cda").value,crr=+get("crr").value;
     const custom=mode.value==="custom" || mode.value.startsWith("local-") || mode.value.startsWith("saved-");
-    start(selected, {extra,custom,weeklyMinutes,print,observe:get("observe-shifts").checked,shifting:profile(),weather:!!extra?.coordinates && get('weather').checked,ghost:get("ghost").checked,traffic:get("traffic").checked,bikeKg,cda,crr,tuned:bikeKg!==9||cda!==.32||crr!==.004, ...build(), plan: chosen(), replay: mode.value === "replay",
+    const thresholdHR = threshold.disabled ? undefined : +threshold.value;
+    start(selected, {extra,custom,thresholdHR,weeklyMinutes,print,observe:get("observe-shifts").checked,shifting:profile(),weather:!!extra?.coordinates && get('weather').checked,ghost:get("ghost").checked,traffic:get("traffic").checked,bikeKg,cda,crr,tuned:bikeKg!==9||cda!==.32||crr!==.004, ...build(), plan: chosen(), replay: mode.value === "replay",
       weight: +get("weight").value, ftp: +get("ftp").value });
   };
   get("cancel").onclick = () => dialog.close();

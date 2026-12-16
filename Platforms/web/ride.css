@@ -222,6 +222,7 @@ summary { cursor: pointer }
 #atlas-message { display: block }
 #credit { position: fixed; bottom: 1px; left: 3px; max-width: 90vw; max-height: 28px; overflow: auto; padding: 2px 6px; background: var(--panel); font-size: 10px }
 #paint { height: 39px; padding: 3px }
+#setup { scroll-padding: 14px 0 70px }
 #start { position: sticky; bottom: 0; justify-content: center; box-shadow: 0 0 0 5px #0e1629 }
 #streets-map { cursor:zoom-in; display:none; width:min(190px,32vw); background:#132a30; border-radius:9px; fill:none; max-height:22vh }
 body:is([data-world="roam"],[data-world^="streets-"]) #streets-map { display:block }
@@ -299,3 +300,16 @@ body:not([data-world]) > canvas {
   .welcome-body { padding: 12px 20px }
   #welcome-info, #welcome a { margin: 6px 0 }
 }
+
+#training-detail, #winter-plan, #training-library {
+  border-radius: 12px; background: #101d34; padding: 1px 14px 14px; margin-top: 10px;
+}
+#training-source { color: #86e4e0; font-size: 13px }
+#winter-rides { display: grid; gap: 6px }
+#winter-rides button { height: auto; text-align: left; padding: 10px 12px; font-size: 14px; justify-content: start }
+#winter-rides button[aria-pressed=true] { box-shadow: inset 0 0 0 2px #70d7ff; background: #173c53 }
+#winter-rides span { color: #90e9ed; min-width: 70px }
+#winter-progress { color: #90e9ed }
+#training-intervals { max-height: 214px; overflow: auto; margin-top: 6px }
+#training-intervals div { display: grid; grid-template-columns: 1fr auto auto; gap: 16px; padding: 6px 0; border-top: 1px solid #ffffff16 }
+#training-intervals strong { color: #86e4e0; text-align: right; min-width: 62px }

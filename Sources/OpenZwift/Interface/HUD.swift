@@ -477,7 +477,10 @@ extension Ride {
     }
 
     func intervalPowerLabel(_ block: Interval) -> String {
-        block.powerLabel(ftp: rider.ftp, bias: bias, wattsOnly: mode == .ramp)
+        if heartGoal != nil, block.id == current?.id, let target {
+            return "\(target) W"
+        }
+        return block.powerLabel(ftp: rider.ftp, bias: bias, wattsOnly: mode == .ramp)
     }
 
     var rampEstimateLabel: String? {
@@ -613,7 +616,7 @@ private struct WorkoutPanel: View {
                 HStack(spacing: 9) {
                     Text("\(ride.index + 1)/\(ride.blocks.count)").digits(13)
                         .padding(.horizontal, 7).frame(height: 22).background(.white.opacity(0.09), in: Capsule())
-                    Text(block.name).font(.system(size: 16, weight: .bold)).truncationMode(.tail)
+                    Text(ride.pulseStatus ?? block.name).font(.system(size: 16, weight: .bold)).truncationMode(.tail)
                         .layoutPriority(-1).help(block.name)
                     Spacer(minLength: 0)
                     if ride.target != nil {
