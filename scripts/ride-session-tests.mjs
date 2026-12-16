@@ -418,7 +418,11 @@ import {recordCareer,awardsFor} from "../Platforms/web/session.js";
 const awards=JSON.parse(asset("rides.json")).awards;
 assert.equal(awards.length,31);
 assert.ok(training.length >= 500);
-assert.equal(new Set(training.map(p => p.focus)).size, 15);
+const categories = new Set(training.map(p => p.focus));
+assert.equal(categories.size, 15);
+for (const category of categories) {
+  assert.ok(training.some(p => p.focus === category && p.blocks.reduce((s,b)=>s+b.seconds,0) <= 2700), category);
+}
 assert.ok(training.every(p => p.url.startsWith("https://") && p.blocks.length <= 100));
 assert.equal(winter.length, 52);
 assert.equal(phases.length, 13);

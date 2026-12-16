@@ -45,7 +45,7 @@ enum WorkoutFocus: String, CaseIterable {
     var guidance: String {
         switch self {
         case .aerobic: "Keep the pressure light enough to chat. Stay seated through the changes in load."
-        case .fat: "Settle into low Zone 2. This is aerobic practice, not a measurement of your personal Fatmax."
+        case .fat: "Settle into low Zone 2 at a conversational pace. Your personal Fatmax requires a separate measurement."
         case .recovery: "Spin easily with a relaxed grip. Back off if your legs feel heavy."
         case .pulse: "Let your breathing settle. The trainer adjusts power gradually during the main block."
         case .fixed: "The wattage stays fixed when FTP changes. Pick a level that feels conversational."

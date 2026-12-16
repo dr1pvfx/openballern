@@ -57,6 +57,27 @@ final class WorkoutLibraryTests: XCTestCase {
         XCTAssertEqual(filter.choices(winter: true).map(\.id), WinterPlan.sessions.suffix(4).map(\.id))
     }
 
+    @MainActor
+    func testSelectingHeartSessionRequiresPersonalThresholdAndStartsCorrectRide() throws {
+        let game = Game(previewOnly: true)
+        let session = try XCTUnwrap(WorkoutLibrary.sessions.first { $0.heartPercent == 79 })
+        var filter = WorkoutFilter()
+        filter.apply(session, to: game)
+        XCTAssertNotEqual(game.selected.id, session.id)
+        filter.threshold = "170"
+        filter.apply(session, to: game)
+        XCTAssertEqual(game.library.rider.cyclingThresholdHR, 170)
+        XCTAssertEqual(game.selected.id, session.id)
+        XCTAssertEqual(game.mode, .workout)
+        XCTAssertEqual(game.panel, .setup)
+        game.start()
+        XCTAssertEqual(game.ride.summary.workoutID, session.id)
+        XCTAssertEqual(game.ride.blocks, session.workout.blocks)
+        game.skip()
+        game.skip()
+        XCTAssertEqual(game.ride.heartGoal, 134)
+    }
+
     func testShortOptionsCoverEachFocus() {
         for focus in WorkoutFocus.allCases {
             let durations = WorkoutLibrary.sessions.filter { $0.focus == focus }.map { $0.workout.duration }

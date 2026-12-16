@@ -222,6 +222,7 @@ summary { cursor: pointer }
 #atlas-message { display: block }
 #credit { position: fixed; bottom: 1px; left: 3px; max-width: 90vw; max-height: 28px; overflow: auto; padding: 2px 6px; background: var(--panel); font-size: 10px }
 #paint { height: 39px; padding: 3px }
+#setup { scroll-padding: 14px 0 70px }
 #start { position: sticky; bottom: 0; justify-content: center; box-shadow: 0 0 0 5px #0e1629 }
 #streets-map { cursor:zoom-in; display:none; width:min(190px,32vw); background:#132a30; border-radius:9px; fill:none; max-height:22vh }
 body:is([data-world="roam"],[data-world^="streets-"]) #streets-map { display:block }

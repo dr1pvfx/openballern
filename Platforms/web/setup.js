@@ -434,7 +434,11 @@ export function setup(catalog, start, local, updatePower) {
       return;
     }
     const ftp = +get("ftp").value;
-    if (!form.checkValidity()) { label.textContent = "Check your interval and rider settings."; return; }
+    if (!form.checkValidity()) {
+      get("training-intervals").replaceChildren();
+      label.textContent = threshold.validity.valid ? "Check your interval and rider settings." : "Enter your cycling threshold to continue.";
+      return;
+    }
     const total = duration(plan);
     const targets = plan.blocks.map(block => targetFor(block, ftp));
     if (library || winter) {
@@ -488,7 +492,12 @@ export function setup(catalog, start, local, updatePower) {
   get("add").onclick = () => { add({ seconds: 60, percent: 70 }); preview(); blocks.lastChild.querySelector("input").focus(); };
   get("repeat").onclick = () => { readBlocks().slice(-2).forEach(add); preview(); blocks.scrollTop = blocks.scrollHeight; };
   form.oninput = preview;
-  mode.onchange = preview;
+  mode.onchange = () => {
+    preview();
+    if (mode.value === "library" || mode.value === "winter") {
+      mode.parentElement.scrollIntoView({block:"start"});
+    }
+  };
 
   const sync = get("companion");
   sync.hidden = !connected;

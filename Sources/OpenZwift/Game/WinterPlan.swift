@@ -11,7 +11,7 @@ enum WinterPlan {
     ]
 
     // Days 1 and 5 carry the main load. Day 7 stays easy because day 1
-    // follows immediately. Weeks 4, 8 and 12 cut intensity, not ride time.
+    // follows immediately. Weeks 4, 8 and 12 reduce intensity at the same duration.
     static let sessions: [TrainingSession] = {
         var list = [TrainingSession]()
         func append(_ name: String, _ focus: WorkoutFocus, _ source: TrainingSource, _ steps: [Interval]) {
