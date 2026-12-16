@@ -209,9 +209,9 @@ function renderProviders(list) {
     if (!p.available) state.textContent += (p.connected ? " · " : "") + "Unavailable on this server";
     if (p.id === "strava") {
       if (!p.available) {
-        state.textContent += ". To re-ride, export GPX from Strava and choose Real Life → Import GPX in the app.";
+        state.textContent += ". The server needs Strava app credentials. On Mac, use Connected apps → Personal Strava or export GPX and choose Real Life → Import GPX.";
       } else if (p.connected && p.importOnly) {
-        state.textContent += " · Ride import only";
+        state.textContent += " · Ride import only. Disconnect and reconnect with upload access to enable automatic uploads.";
       } else if (p.connected && !p.readRides) {
         state.textContent += " · Uploads only. Disconnect and reconnect with activity access to re-ride.";
       } else if (!p.connected) {
@@ -227,6 +227,29 @@ function renderProviders(list) {
       button.setAttribute("aria-label", button.textContent + " " + p.name);
       button.onclick = () => p.connected ? disconnect(p) : connect(p);
       row.append(button);
+    }
+    if (p.id === "strava" && p.connected && p.available && !p.importOnly && typeof p.autoUpload === "boolean") {
+      const box = document.createElement("div");
+      box.className = "auto-upload";
+      const toggle = document.createElement("button");
+      toggle.type = "button";
+      toggle.setAttribute("role", "switch");
+      toggle.setAttribute("aria-checked", String(p.autoUpload));
+      toggle.textContent = "Auto-upload to Strava";
+      const info = document.createElement("small");
+      info.id = "auto-details";
+      info.textContent = "Send new trainer rides when you finish in the Mac app while signed in. Includes power, cadence and recorded heart rate. No route map. Requests Only Me.";
+      toggle.setAttribute("aria-describedby", info.id);
+      toggle.onclick = () => run(notice, async () => {
+        const enabled = !p.autoUpload;
+        const result = await request("connections/strava/auto-upload", {account: p.account, enabled});
+        if (result.autoUpload !== enabled) throw new Error("Refresh to check your Strava settings.");
+        p.autoUpload = enabled;
+        toggle.setAttribute("aria-checked", String(enabled));
+        message(notice, enabled ? "Automatic uploads are on for new trainer rides." : "Automatic uploads are off.");
+      });
+      box.append(toggle, info);
+      row.append(box);
     }
     return row;
   });

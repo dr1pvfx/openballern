@@ -163,6 +163,7 @@ final class Game: ObservableObject {
         panel = .setup
     }
     let strava = StravaLogin()
+    let stravaUploads = StravaAutoUpload()
     let coach: Trainer
     let bikeAudio: BikeAudio
     #if os(macOS)
@@ -519,6 +520,7 @@ final class Game: ObservableObject {
             $0.riderID == library.active && $0.courseID == world.rawValue && $0.input == RideInput.bluetooth.rawValue
         }.compactMap(\.bestSprint).min() ?? .infinity
         pack = RiderPack()
+        if !previewOnly && next.source == .bluetooth { stravaUploads.begin(online: online) }
         if recovered == nil && !previewOnly && online.enabled { online.start(ride: ride) }
         requestedAt = nil
         lastTick = 0
@@ -672,6 +674,9 @@ final class Game: ObservableObject {
                 problem = message + " " + error.localizedDescription
             }
             if library.history.first?.id == summary.id {
+                if archived && summary.riderID == library.active {
+                    stravaUploads.finish(summary, online: online, login: strava)
+                }
                 if rodeOnline { online.uploadFinishedRide(summary) }
                 refreshProgress(now: summary.date)
                 if progress.rides > before.rides {

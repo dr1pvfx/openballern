@@ -208,6 +208,7 @@ func (a *app) access(ctx context.Context, id string, p provider, t providerToken
 	}
 	newToken.Athlete = t.Athlete
 	newToken.ImportOnly = t.ImportOnly
+	newToken.AutoUpload = t.AutoUpload
 	newToken.ReadRides = t.ReadRides && (newToken.Scope == "" || canReadRides(newToken.Scope))
 	res, err := a.db.Exec("UPDATE connections SET credentials=$1 WHERE account=$2 AND provider=$3 AND athlete=$4",
 		a.links.seal(id, p, newToken), id, p.id, t.Athlete)

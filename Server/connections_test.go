@@ -232,3 +232,57 @@ func TestProviderOAuth(t *testing.T) {
 		})
 	}
 }
+
+func TestStravaAutoUploadConsent(t *testing.T) {
+	f := withConnections(t, func(r *http.Request) (int, string) {
+		switch r.URL.Path {
+		case "/oauth/token":
+			return 200, fmt.Sprintf(`{"access_token":"new","refresh_token":"rotated","expires_at":%d,"token_type":"Bearer"}`, time.Now().Unix()+3600)
+		case "/api/v3/uploads":
+			return 201, `{"id":777,"activity_id":42}`
+		case "/oauth/revoke":
+			return 200, "{}"
+		}
+		t.Errorf("unexpected path %s", r.URL.Path)
+		return 500, ""
+	})
+	m := f.member(t, "alice")
+	other := f.member(t, "other")
+	p := addLink(t, f, m, "strava")
+	check := func(want bool) {
+		t.Helper()
+		var listing struct{ Providers []linkStatus }
+		f.api(t, "/v1/connections", nil, m.Token, 200, &listing)
+		item := listing.Providers[0]
+		if item.AutoUpload == nil || *item.AutoUpload != want {
+			t.Fatal("wrong consent")
+		}
+	}
+	const path = "/v1/connections/strava/auto-upload"
+	on := map[string]any{"account": "123", "enabled": true}
+	check(false)
+	postFIT(t, f, m, "strava", "123", sampleFIT(), 403, true)
+	f.api(t, path, on, other.Token, 409, nil)
+	f.api(t, path, map[string]any{"account": "456", "enabled": true}, m.Token, 409, nil)
+	f.api(t, path, map[string]string{"account": "123"}, m.Token, 400, nil)
+	f.api(t, path, on, m.Token, 200, nil)
+	check(true)
+	postFIT(t, f, m, "strava", "123", sampleFIT(), 200, true)
+	check(true) // Token rotation kept consent.
+	f.api(t, path, map[string]any{"account": "123", "enabled": false}, m.Token, 200, nil)
+	check(false)
+	postFIT(t, f, m, "strava", "123", sampleFIT(), 403, true)
+	f.api(t, path, on, m.Token, 200, nil)
+	f.api(t, "/v1/connections/strava/disconnect", struct{}{}, m.Token, 200, nil)
+	addLink(t, f, m, "strava")
+	check(false)
+	grant, err := f.app.credentials(m.ID, p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	grant.ImportOnly = true
+	if _, err = f.app.db.Exec("UPDATE connections SET credentials=$1 WHERE account=$2", f.app.links.seal(m.ID, p, grant), m.ID); err != nil {
+		t.Fatal(err)
+	}
+	f.api(t, path, on, m.Token, 403, nil)
+}

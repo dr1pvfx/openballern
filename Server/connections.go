@@ -100,6 +100,7 @@ func (a *app) connectionRoutes() {
 	a.HandleFunc("GET /connections/result", connectionResult)
 	a.HandleFunc("POST /v1/connections/{provider}/disconnect", a.auth(a.useProvider(a.disconnect)))
 	a.HandleFunc("POST /v1/connections/{provider}/rides", a.auth(a.useProvider(a.stravaRides)))
+	a.HandleFunc("POST /v1/connections/{provider}/auto-upload", a.auth(a.useProvider(a.setAutoUpload)))
 	a.HandleFunc("POST /v1/connections/{provider}/uploads", a.auth(a.useProvider(a.sendRide)))
 	a.HandleFunc("GET /v1/connections/{provider}/uploads/{upload}", a.auth(a.useProvider(a.checkRide)))
 }
@@ -112,6 +113,7 @@ type linkStatus struct {
 	Account    string `json:"account"`
 	ReadRides  bool   `json:"readRides,omitempty"`
 	ImportOnly bool   `json:"importOnly,omitempty"`
+	AutoUpload *bool  `json:"autoUpload,omitempty"`
 }
 
 func (a *app) listConnections(w http.ResponseWriter, _ *http.Request, s session) {
@@ -132,11 +134,56 @@ func (a *app) listConnections(w http.ResponseWriter, _ *http.Request, s session)
 			t, err := a.credentials(s.ID, p)
 			if err == nil && t.Athlete == athlete {
 				status.ReadRides, status.ImportOnly = t.ReadRides, t.ImportOnly
+				if !t.ImportOnly {
+					status.AutoUpload = &t.AutoUpload
+				}
 			}
 		}
 		out = append(out, status)
 	}
 	reply(w, 200, map[string]any{"providers": out})
+}
+
+// Keep consent with the encrypted grant. A new authorization always starts
+// with uploads off, even if the same athlete reconnects. useProvider serializes
+// this update with token rotation, disconnects and upload submissions.
+func (a *app) setAutoUpload(w http.ResponseWriter, r *http.Request, s session, p provider) {
+	var input struct {
+		Account string `json:"account"`
+		Enabled *bool  `json:"enabled"`
+	}
+	if !decode(w, r, &input) {
+		return
+	}
+	if input.Enabled == nil || p.id != "strava" {
+		fail(w, 400, "Choose a Strava upload setting.")
+		return
+	}
+	t, err := a.credentials(s.ID, p)
+	if err != nil {
+		socialReply(w, nil, err)
+		return
+	}
+	if input.Account != t.Athlete {
+		fail(w, 409, "Linked account changed. Refresh connections first.")
+		return
+	}
+	if t.ImportOnly {
+		fail(w, 403, "Reconnect Strava with upload access.")
+		return
+	}
+	t.AutoUpload = *input.Enabled
+	res, err := a.db.Exec("UPDATE connections SET credentials=$1 WHERE account=$2 AND provider=$3 AND athlete=$4",
+		a.links.seal(s.ID, p, t), s.ID, p.id, t.Athlete)
+	if err != nil {
+		unavailable(w)
+		return
+	}
+	if n, err := res.RowsAffected(); err != nil || n != 1 {
+		unavailable(w)
+		return
+	}
+	reply(w, 200, map[string]bool{"autoUpload": t.AutoUpload})
 }
 
 func (c *connections) find(id string) (provider, bool) {
@@ -375,6 +422,7 @@ type providerToken struct {
 	Expires    int64
 	ReadRides  bool   `json:",omitempty"`
 	ImportOnly bool   `json:",omitempty"`
+	AutoUpload bool   `json:",omitempty"`
 	Scope      string `json:"-"` // Only used to check the exchange response.
 }
 
