@@ -2,10 +2,12 @@ import SwiftUI
 
 struct DesktopLauncher: View {
     @ObservedObject var game: Game
+    var onPresentation: (Bool) -> Void = { _ in }
     @State private var configure = false
 
     var body: some View {
         IconButton(icon: "rectangle.on.rectangle", label: "Desktop HUD  ·  O") { configure = true }
+            .onChange(of: configure) { _, open in onPresentation(open) }
             .popover(isPresented: $configure, arrowEdge: .top) {
                 DesktopControls(game: game, settings: game.desktopSettings, running: false,
                                 close: { configure = false }, switchMode: {
