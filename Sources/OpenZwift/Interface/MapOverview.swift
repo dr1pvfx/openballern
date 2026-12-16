@@ -1,15 +1,17 @@
 import SwiftUI
 
-/// A local inspection of the same mesh the rider will see. Scrubbing
-/// never moves the current ride or requests tiles from a server.
+/// Scrubbing never moves the rider. Only an explicit live preview may
+/// request the same nearby tile IDs as a ride.
 struct MapOverview: View {
     let track: RealTrack
     let style: RideMapLook?
     let refresh: Int
     var initialDistance: Double = 0
+    var liveServer: OnlineServer?
 
     private struct Position: Hashable {
         let style: RideMapLook?
+        let server: URL?
         let meters: Int
         let refresh: Int
     }
@@ -48,12 +50,17 @@ struct MapOverview: View {
                             }
                         }
                         .overlay(alignment: .topLeading) {
-                            if style == .realistic && snapshot.context.photogrammetry.isEmpty {
+                            if snapshot.description.hasPrefix("Live Atlas") {
+                                Text("Live Atlas").font(.system(size: 11, weight: .semibold))
+                                    .padding(6).background(.black.opacity(0.7), in: Capsule()).padding(8)
+                            } else if style == .realistic && snapshot.context.photogrammetry.isEmpty {
                                 Text("Outside scan · Game").font(.system(size: 11, weight: .semibold))
                                     .padding(6).background(.black.opacity(0.7), in: Capsule()).padding(8)
                             }
                         }
                         .help(snapshot.mapCredits.joined(separator: "\n"))
+                } else if !loading, liveServer != nil {
+                    Text("No live scenery here yet. Retrying…").foregroundStyle(Paint.dim)
                 } else if !loading {
                     Text(style == .realistic ? "No local survey here. Open Local 3D maps to import one." :
                         "No offline scenery here yet. Download the map or import local tiles.")
@@ -71,17 +78,29 @@ struct MapOverview: View {
         }
         .onAppear { fraction = initialDistance / track.length }
         .onChange(of: initialDistance) { _, value in fraction = value / track.length }
-        .task(id: Position(style: style, meters: Int(fraction * track.length), refresh: refresh)) {
+        .task(id: Position(style: style, server: liveServer?.url, meters: Int(fraction * track.length), refresh: refresh)) {
             loading = true
             let distance = fraction * track.length
             do { try await Task.sleep(nanoseconds: 160_000_000) } catch { return }
-            revision &+= 1
-            let scene = await source.load(track: track, distance: distance, revision: revision,
-                                          online: false, look: style)
-            guard !Task.isCancelled else { return }
-            snapshot = scene
-            renderedDistance = distance
-            loading = false
+            while !Task.isCancelled {
+                revision &+= 1
+                let scene = await source.load(track: track, distance: distance, revision: revision,
+                                              online: liveServer != nil, look: style, server: liveServer ?? .defaultMaps)
+                guard !Task.isCancelled else { return }
+                snapshot = scene
+                renderedDistance = distance
+                loading = false
+                guard let liveServer else { return }
+                do {
+                    if let scene {
+                        guard !scene.pendingAtlas.isEmpty else { return }
+                        repeat { try await Task.sleep(for:.seconds(30)) }
+                        while !(await source.hasNewAtlas(scene.pendingAtlas, server:liveServer))
+                    } else {
+                        try await Task.sleep(for:.seconds(45))
+                    }
+                } catch { return }
+            }
         }
     }
 }

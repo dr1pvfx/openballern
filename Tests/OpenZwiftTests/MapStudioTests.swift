@@ -31,6 +31,9 @@ private final class MapFixture: URLProtocol {
         let code: Int
         let data: Data
         switch path {
+        case "/v1/atlas-tiles/8678/5295":
+            code = 404
+            data = Data()
         case "/v1/login":
             code = 200
             data = Data(#"{"token":"map-session","id":"me","name":"Fixture","guest":false}"#.utf8)
@@ -235,7 +238,8 @@ final class MapStudioTests: XCTestCase {
         let region = MapRegion(track: route)
         XCTAssertEqual(region.ids, [fixtureID])
         let library = MapLibrary(directory: directory.appendingPathComponent("tiles"))
-        let source = RealScenerySource(library: library, community: CommunityMaps(session: session()))
+        let source = RealScenerySource(library: library, community: CommunityMaps(session: session()),
+                                       stream: AtlasStream(session:session()))
         let approved = await source.load(track: route, distance: 0, revision: 1, server: server)
         XCTAssertEqual(approved?.mapCredits, ["Local survey"])
         XCTAssertEqual(approved?.partial, false)
@@ -246,7 +250,7 @@ final class MapStudioTests: XCTestCase {
         _ = try await library.install([input], in: MapRegion(track: try track()), style: .normal)
         let edited = await source.load(track: route, distance: 0, revision: 2, server: server)
         XCTAssertEqual(edited?.mapCredits, ["My edits"])
-        XCTAssertEqual(MapFixture.requests.withLock { $0 }, ["/v1/maps/auto/8678/5295"])
+        XCTAssertEqual(MapFixture.requests.withLock { $0 }, ["/v1/atlas-tiles/8678/5295","/v1/maps/auto/8678/5295"])
     }
 
     func testDownloadsAreAnonymousBoundedByRegionAndStyle() async throws {

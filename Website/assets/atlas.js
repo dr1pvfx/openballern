@@ -4,6 +4,7 @@ const number = n => n.toLocaleString('en-US');
 const key = ([x,y]) => x * 16384 + y;
 const game = '#67e7c4', preview = '#ff642e';
 let width, height, scale, minimum, cx, cy, land, pins = [], selected;
+let streaming = false;
 let places = [], cells = new Map(), current, checking = false;
 
 function world() {
@@ -73,8 +74,9 @@ function list() {
 $('input').oninput = list;
 
 function update(base, pack, community, mapped = [], classics = []) {
-  const state = JSON.stringify([base,pack,community,mapped,classics]);
+  const state = JSON.stringify([base,pack,community,mapped,classics,streaming]);
   if (current === state) return;
+  $('#stream').hidden = !streaming;
   const {bundled} = base, {routes,tiles} = pack;
   const index = new Map();
   function add(row, field) {
@@ -128,7 +130,7 @@ function update(base, pack, community, mapped = [], classics = []) {
   for (const rows of areas.values()) {
     const [x,y] = rows[0], lon = (x+.5)*360/16384-180;
     const lat = Math.atan(Math.sinh(Math.PI*(1-(y+.5)/8192)))*180/Math.PI;
-    places.push({group:'Live mapping',preview:true,name:lat.toFixed(2)+'°, '+lon.toFixed(2)+'°',
+    places.push({group:streaming?'Live Atlas':'Live mapping',preview:!streaming,name:lat.toFixed(2)+'°, '+lon.toFixed(2)+'°',
       info:number(rows.length)+' mapped tiles',cells:rows});
   }
   $('#total').textContent = number(cells.size);
@@ -147,6 +149,7 @@ async function read(url, optional = false) {
   const response = await fetch(url,{cache:'no-cache',signal:AbortSignal.timeout(15000)});
   if (optional && response.status === 404) return {routes:[],tiles:[]};
   if (!response.ok) throw Error('Coverage unavailable');
+  if (url === '/v1/atlas-coverage') streaming = response.headers.get('X-Atlas-Streaming') === '1';
   return response.json();
 }
 async function refresh() {
@@ -224,9 +227,9 @@ function draw() {
     const x = sx(c.x), y = sy(c.y);
     if (x < -size || y < -size || x > width || y > height) continue;
     ctx.globalAlpha = !focus || focus.has(id) ? 1 : .24;
-    ctx.fillStyle = c.bundled || c.approved ? game : preview;
+    ctx.fillStyle = c.bundled || c.approved || (c.mapped && streaming) ? game : preview;
     ctx.fillRect(x,y,size,size);
-    if ((c.preview || c.mapped) && (c.bundled || c.approved)) {
+    if ((c.preview || (c.mapped && !streaming)) && (c.bundled || c.approved || (c.mapped && streaming))) {
       ctx.fillStyle = preview;
       ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(x+size,y);ctx.lineTo(x,y+size);ctx.fill();
     }
@@ -263,7 +266,7 @@ function pick(x,y) {
   if (i<0 || j<0 || i>=16384 || j>=16384) return;
   const c = cells.get(key([i,j]));
   if (!c) return zoom(2,x,y);
-  const sources = [c.bundled && 'Bundled',c.approved && 'Community',c.preview && 'Atlas preview',c.mapped && 'Live mapping'].filter(Boolean);
+  const sources = [c.bundled && 'Bundled',c.approved && 'Community',c.preview && 'Atlas preview',c.mapped && (streaming?'Live Atlas':'Live mapping')].filter(Boolean);
   $('#classic').hidden = true;
   $('#focus').textContent = sources.join(' + ');
   $('#detail').textContent = '14 / '+i+' / '+j+(c.preview?' · '+number(c.preview[2])+' tree crowns · '+number(c.preview[3])+' building parts':'');

@@ -50,6 +50,12 @@ struct RealLifePane: View {
     @State private var targeted = false
     @State private var roaming = false
     @State private var gpxLive = false
+    @State private var classics = [AtlasStream.Route]()
+    @State private var catalog = AtlasStream()
+
+    private var liveServer: OnlineServer? {
+        gpxLive && !roaming && mapStyle != .realistic && !game.previewOnly ? game.online.mapServer : nil
+    }
 
     var body: some View {
         VStack(spacing:10) {
@@ -112,6 +118,12 @@ struct RealLifePane: View {
                 selected = builtIn.first ?? tracks.first
                 browsingPremade = !builtIn.isEmpty
             }
+        }
+        .task(id: liveServer?.url) {
+            classics = []
+            guard let server = liveServer else { return }
+            let routes = try? await catalog.routes(server:server)
+            if !Task.isCancelled { classics = routes ?? [] }
         }
         .onChange(of: gpxLive) { _, allow in
             if !allow && game.ride.roam == nil { game.liveEarth = false }
@@ -209,9 +221,10 @@ struct RealLifePane: View {
             return scanStart == nil ? "Import a survey in Local 3D maps." :
                 "Local scan · Offline scenery fills gaps."
         }
+        if liveServer != nil { return "Live Atlas loads nearby scenery as you ride. High adds imagery where available." }
         if selected.map(isPremade) == true { return "Normal and High are ready offline." }
         return mapStyle == .game(.high) ? "High uses satellite imagery where available." :
-            "Download low-poly scenery or import an AI map. Live adds approved maps."
+            "Turn on Live scenery for Atlas routes and automatic tile streaming."
     }
 
     private var routes: some View {
@@ -224,10 +237,22 @@ struct RealLifePane: View {
                     .font(.system(size: 11.5)).foregroundStyle(Paint.dim).fixedSize(horizontal: false, vertical: true)
                 Toggle(mapStyle == .realistic ? "Live data" : (!gpxLive && game.useRealWeather ? "Live scenery & weather" : "Live scenery"),isOn:$gpxLive)
                     .toggleStyle(.switch).font(.system(size:14,weight:.bold)).disabled(busy)
+                if let server = liveServer, !classics.isEmpty {
+                    Menu {
+                        ForEach(classics) { route in
+                            Button("\(route.name) · \(route.country) · \(String(format:"%.1f", Double(route.metres)/1000)) km") {
+                                let client = catalog
+                                load { try await client.track(route, server:server) }
+                            }
+                        }
+                    } label: {
+                        Label("Atlas routes", systemImage:"globe.europe.africa")
+                    }.disabled(busy).help("Save a featured GPX to this Mac. Live scenery streams nearby tiles as you ride.")
+                }
                 if gpxLive { RealWeatherToggle(game:game).disabled(busy) }
                 Text(mapStyle == .realistic ?
                      "Live can send positions to Open-Meteo for weather and missing GPX heights. 3D surveys stay local." :
-                     "Live sends tile IDs to map services and the game server. Open-Meteo gets positions for weather and missing GPX heights.")
+                     "Live previews and rides send nearby tile IDs to map services and the game server. Open-Meteo gets positions for weather and missing GPX heights.")
                     .font(.system(size:11.5)).foregroundStyle(Paint.dim).fixedSize(horizontal:false,vertical:true)
             }.frame(width:263)
             if let t = selected {
@@ -246,7 +271,7 @@ struct RealLifePane: View {
                     }
                     if inspecting {
                         MapOverview(track: t, style: mapStyle, refresh: refresh,
-                                    initialDistance: mapStyle == .realistic ? scanStart ?? 0 : 0).id(t.id)
+                                    initialDistance: mapStyle == .realistic ? scanStart ?? 0 : 0, liveServer:liveServer).id(t.id)
                     } else {
                         TrackMapView(track:t,distance:0,overview:true)
                     }
@@ -340,7 +365,7 @@ struct RealLifePane: View {
                 }
                 selected = route
                 inspecting = false
-                message = browsingPremade ? nil : "GPX ready. Download the map for offline 3D or use live scenery."
+                message = browsingPremade ? nil : (liveServer == nil ? "GPX ready. Download the map for offline 3D or use live scenery." : "GPX ready. Preview in 3D or choose Use route to ride.")
             } catch { if !Task.isCancelled { message = error.localizedDescription } }
         }
     }
