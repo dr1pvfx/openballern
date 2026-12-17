@@ -151,7 +151,7 @@ struct RideWorkouts: View {
         default: break
         }
         if page == .library || page == .winter {
-            let items = filter.choices(winter: page == .winter)
+            let items = filter.choices(winter: page == .winter, completions: game.progress.workoutCompletions)
             guard let item = filter.selected(in: items),
                   let index = items.firstIndex(where: { $0.id == item.id }) else { return }
             if action == .confirm { filter.apply(item, to: game) }

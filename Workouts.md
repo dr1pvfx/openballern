@@ -2,6 +2,8 @@
 
 On Mac or iPad, open **ERG workout → Library**. In the browser or a Windows or Linux ride, open **Ride mode → Workout library**. Choose a focus, set the time available and search by name or interval pattern. The preview shows the full duration, including recovery. Set FTP for the active rider before choosing an effort.
 
+**Featured** shows up to three rides that match all your filters. The rides you’ve completed most often on the active local rider profile come first. The count includes saved, measured workouts completed without skipping. Ties favor classic sessions, then rides close to 45 minutes. A **Classic pick** fills an open spot when you have fewer than three matching rides in your history. On portable clients, per-workout counts start with this update and require local history to be enabled. Select a card to preview the ride.
+
 ## Choose a ride
 
 - **Recovery, Fat burn and Aerobic base** use easy or conversational efforts. Fat burn is a low-intensity endurance category. The rider's individual peak fat oxidation intensity would require separate measurement.

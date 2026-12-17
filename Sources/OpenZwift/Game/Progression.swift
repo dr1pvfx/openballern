@@ -80,6 +80,7 @@ struct Progression: Equatable {
     let badges: [Badge]
     let challenges: [Challenge]
     let winter: WinterPlan.Progress
+    private(set) var workoutCompletions = [UUID: Int]()
     let rideXP, badgeXP, challengeXP: Int
     let rides, seconds, streak, bestStreak, longestSeconds, peakWatts, bestFTP: Int
     let distance, ascent, longestDistance, mostAscent: Double
@@ -130,6 +131,9 @@ struct Progression: Equatable {
             let custom = completed && (ride.customWorkout ?? !Workout.presets.contains { $0.name == ride.title })
             if completed {
                 workouts += 1
+                if ride.workoutCompleted == true, !custom, let id = ride.workoutID, WinterPlan.slots[id] == nil {
+                    workoutCompletions[id, default: 0] += 1
+                }
                 winter.record(ride, calendar: winterCalendar)
             }
             if mode == .free { freeRides += 1 }

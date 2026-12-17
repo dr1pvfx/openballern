@@ -531,7 +531,7 @@ assert.equal(gradeTarget(0,13,custom),390);
 assert.equal(gradeTarget(18,24,custom),500);
 assert.deepEqual(loadPacket({grade:200},undefined,custom),[17,0,0,137,254,40,20]);
 
-import {recordCareer,awardsFor} from "../Platforms/web/session.js";
+import {recordCareer,awardsFor,featuredWorkouts} from "../Platforms/web/session.js";
 const awards=JSON.parse(asset("rides.json")).awards;
 assert.equal(awards.length,31);
 assert.ok(training.length >= 500);
@@ -541,6 +541,15 @@ for (const category of categories) {
   assert.ok(training.some(p => p.focus === category && p.blocks.reduce((s,b)=>s+b.seconds,0) <= 2700), category);
 }
 assert.ok(training.every(p => p.url.startsWith("https://") && p.blocks.length <= 100));
+assert.equal(new Set(training.map(p => p.libraryID)).size, training.length);
+assert.ok(training.every(p => p.libraryID && Number.isInteger(p.featuredOrder)));
+assert.equal(new Set(training.map(p => p.featuredOrder)).size, training.length);
+assert.ok(winter.every(p => !p.libraryID));
+const allMatches = training.map((p,i) => ({p,i}));
+assert.deepEqual(featuredWorkouts(allMatches).map(({p}) => p.name),
+  ["Base miles · 45 min", "Sweet pairs · 45 min", "VO₂ max · 4 × 4 min"]);
+assert.deepEqual(featuredWorkouts([]), []);
+assert.deepEqual(featuredWorkouts(allMatches.slice(0,1)), [allMatches[0]]);
 assert.equal(winter.length, 52);
 assert.equal(phases.length, 13);
 import {winterWeek, winterDate} from "../Platforms/web/session.js";
@@ -600,6 +609,15 @@ assert.ok(!win(51).awards.some(a=>a.id==="winter.madness"));
 assert.equal(madness().value,13);
 console.log(training.length, "workouts, pulse feedback, winter dates and badge passed.");
 const career={},example={sensor:true,time:90,distance:700,ascent:23,options:{},peak:220,started:new Date(2026,2,23).getTime()};
+const riderStats = {workouts: 10};
+const recordWorkout = (plan, changes = {}) => recordCareer(riderStats, {...example, plan,
+  time:plan.blocks.reduce((s,b)=>s+b.seconds,0), ...changes}, awards);
+for (const index of [0,1,1,2,2,2,3,3,3,3]) recordWorkout(training[index]);
+for (const changes of [{sensor:false},{skipped:true},{block:{}},{options:{custom:true}}]) recordWorkout(training[0],changes);
+assert.equal(riderStats.workoutCompletions[training[0].libraryID],1);
+assert.deepEqual(featuredWorkouts(allMatches,riderStats.workoutCompletions).map(m => m.i),[3,2,1]);
+assert.deepEqual(featuredWorkouts(allMatches.slice(0,3),riderStats.workoutCompletions).map(m => m.i),[2,1,0]);
+assert.deepEqual(allMatches.slice(0,4).map(m => m.i),[0,1,2,3]);
 assert.equal(recordCareer(career,{...example,sensor:false},awards),null);
 assert.equal(recordCareer(career,example,awards).xp,25);
 assert.equal(recordCareer(career,example,awards).xp,5);
