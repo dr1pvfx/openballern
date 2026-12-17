@@ -50,6 +50,10 @@
 #street:after{content:"";position:absolute;right:3px;top:31%;width:7px;height:7px;border:solid var(--green);border-width:0 2px 2px 0;transform:rotate(45deg)}
 #street:focus-within{outline:2px solid var(--green)}
 #chapters{opacity:0;position:absolute;inset:0;width:100%;height:100%;z-index:1}
+      #maps{pointer-events:auto;display:inline-flex;gap:3px;margin-top:12px;padding:4px;align-items:center;border-radius:12px;text-shadow:none}
+      #maps button{min-width:72px;font-size:13px;font-weight:700;border-radius:8px;padding:8px 13px}
+      #maps kbd{font:600 11px ui-monospace,monospace;border:1px solid #ffffff47;border-radius:5px;color:#cad5d8;padding:2px 5px;margin:0 6px}
+      @media(max-width:680px),(max-height:520px){#maps{margin-top:7px}#maps button{min-width:56px;padding:7px 10px}#maps kbd{display:none}}
 </style>
   </head>
   <body>
@@ -57,9 +61,14 @@
     ><canvas id="aerial" hidden aria-label="North-up aerial photography"></canvas>
     <div id="shade"></div>
     <header>
-      <div class="label"><span class="flag">ATLAS PRO</span> Ride replay</div>
+      <div class="label"><span class="flag" id="brand">ATLAS PRO</span> Ride replay</div>
       <h1 id="title"></h1>
       <div id="sub"></div>
+      <div class="panel" id="maps" role="group" aria-label="Scenery map" hidden>
+        <button data-map="pro" aria-pressed="true" title="Enhanced PRO scenery">PRO</button>
+        <button data-map="qwen" aria-pressed="false" title="Original Qwen scenery">Qwen</button>
+        <kbd title="Press M to swap maps" aria-hidden="true">M</kbd>
+      </div>
     </header>
     <button class="panel" id="inset" title="Toggle aerial photography">
       <canvas id="mini"></canvas
@@ -151,6 +160,10 @@
       <p>
         Drag the scene to look around. Scroll to zoom. Select a camera again to reset it. In Photo, click near
         the orange route to jump there.
+      </p>
+      <p id="comparison" hidden>
+        Press M or choose PRO or Qwen to change the scenery and aerial imagery at your current position.
+        Qwen uses the original archived tiles. Both maps share the route, camera, street labels and renderer.
       </p>
       <p id="notes"></p>
       <p>

@@ -4,7 +4,18 @@ import { landscape, height } from './scene.js'
 const el = (id) => document.getElementById(id)
 const data = JSON.parse(el('data').textContent)
 el('data').remove()
-const { line, focus, size, tiles } = data,
+let tiles = data.tiles
+const maps = { pro: { tiles } }
+if (data.qwen) {
+  maps.qwen = { tiles: data.qwen }
+  // The builder stores identical photo data only once, in matching tile order.
+  for (const [i, tile] of data.qwen.entries()) {
+    if (tile.sharedGround) tile.ground = tiles[i].ground
+  }
+  el('brand').textContent = 'ATLAS'
+  el('comparison').hidden = false
+}
+const { line, focus, size } = data,
   end = line.at(-1),
   length = end[3],
   duration = end[2]
@@ -484,6 +495,22 @@ function engine() {
   resize()
   return { scene, draw, resize }
 }
+// Keep the clock and camera independent of the visible map. Prebuilt groups
+// let both paused and playing comparisons switch on the next animation frame.
+function switchMap(key) {
+  const active = maps[key]
+  tiles = active.tiles
+  for (const map of Object.values(maps)) {
+    if (map.group) map.group.visible = map === active
+  }
+  for (const button of document.querySelectorAll('[data-map]')) {
+    button.setAttribute('aria-pressed', String(button.dataset.map === key))
+  }
+  dirty = true
+}
+for (const button of document.querySelectorAll('[data-map]')) {
+  button.onclick = () => switchMap(button.dataset.map)
+}
 function switchView(mode) {
   if (!graphics) mode = 'photo'
   if (mode !== 'photo') prior = mode
@@ -536,7 +563,9 @@ seek.onpointermove = (e) => {
 seek.onpointerleave = seek.onpointerup = () => (el('tip').hidden = true)
 addEventListener('keydown', (e) => {
   if (el('guide').open || e.altKey || e.ctrlKey || e.metaKey || e.target.tagName === 'SELECT') return
-  if (e.code === 'Space') {
+  if (e.code === 'KeyM' && !el('maps').hidden) {
+    if (!e.repeat) switchMap(tiles === data.tiles ? 'qwen' : 'pro')
+  } else if (e.code === 'Space') {
     play(!playing)
   } else if (e.code === 'ArrowRight' || e.code === 'ArrowLeft')
     jump(dist + (e.code === 'ArrowRight' ? 1 : -1) * (e.shiftKey ? 500 : 50))
@@ -613,32 +642,41 @@ async function start() {
     graphics = null
   }
   const progress = el('progress')
-  progress.max = tiles.length
+  progress.max = tiles.length * Object.keys(maps).length
   let count = 0
-  for (const t of tiles) {
-    t.X = (t.x - focus[0]) * size
-    t.Z = (t.y - focus[1]) * size
-    if (t.ground) {
-      t.image = new Image()
-      t.image.src = 'data:image/jpeg;base64,' + t.ground
-      await t.image.decode()
-    }
+  for (const map of Object.values(maps)) {
+    tiles = map.tiles
     if (graphics) {
-      const bytes = Uint8Array.from(atob(t.body), (c) => c.charCodeAt(0))
-      const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate'))
-      const record = await new Response(stream).json()
-      record.details.ground = t.ground
-      t.grid = record.tile.heights
-      await landscape(graphics.scene, record, focus, size)
+      map.group = new T.Group()
+      graphics.scene.add(map.group)
     }
-    delete t.body
-    delete t.ground
-    progress.value = ++count
-    el('status').textContent = 'Building scenery · ' + count + ' / ' + tiles.length
-    await new Promise((resolve) => setTimeout(resolve, 0))
+    for (const t of tiles) {
+      t.X = (t.x - focus[0]) * size
+      t.Z = (t.y - focus[1]) * size
+      if (t.ground) {
+        t.image = new Image()
+        t.image.src = 'data:image/jpeg;base64,' + t.ground
+        await t.image.decode()
+      }
+      if (graphics) {
+        const bytes = Uint8Array.from(atob(t.body), (c) => c.charCodeAt(0))
+        const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate'))
+        const record = await new Response(stream).json()
+        record.details.ground = t.ground
+        t.grid = record.tile.heights
+        await landscape(map.group, record, focus, size)
+      }
+      delete t.body
+      delete t.ground
+      progress.value = ++count
+      el('status').textContent = 'Building scenery · ' + count + ' / ' + progress.max
+      await new Promise((resolve) => setTimeout(resolve, 0))
+    }
+    if (graphics) map.group.add(trail())
   }
-  if (graphics) graphics.scene.add(trail())
-  else {
+  switchMap('pro')
+  el('maps').hidden = !data.qwen
+  if (!graphics) {
     el('inset').hidden = true
     el('notes').textContent += ' WebGL 2 is unavailable here. Open the file in Safari or Chrome for 3D.'
   }
