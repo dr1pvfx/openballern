@@ -237,13 +237,13 @@ export async function landscape(scene, record, origin, size) {
   }
   blocks.flush(scene)
 
-  function house([outline, roof, walls, tint]) {
+  function house([outline, roof, walls, tint, paint, detailed = true]) {
     const u = outline.reduce((s, p) => s + p[0], 0) / outline.length / 1e5
     const v = outline.reduce((s, p) => s + p[1], 0) / outline.length / 1e5
     const look = d.look?.[Number(u >= 0.5) + 2 * Number(v >= 0.5)]
     const base = height(tile.heights, u, v)
     blocks.at(X + u * size, Z + v * size)
-    const facade = pick(palette[look] || palette.mixed, random())
+    const facade = paint || pick(palette[look] || palette.mixed, random())
     const top = tint || pick(roofs, random()),
       roofColor = new T.Color(top)
     roofColor.lerp(new T.Color(0x9d7e6a), 0.12)
@@ -277,7 +277,7 @@ export async function landscape(scene, record, origin, size) {
         )
         const indices = T.ShapeUtils.triangulateShape(flat[0], flat.slice(1)).flat()
         blocks.face(rings.flat(), isRoof ? roofColor : facade, 0.94 + 0.12 * random(), indices)
-        if (isRoof || len < 2.6) continue
+        if (!detailed || isRoof || len < 2.6) continue
         const upper = ring.filter((p) => p[1] > base + 1.9).map((p) => p[1] - base)
         if (!upper.length) continue
         const floors = Math.floor((Math.min(...upper) + 0.4) / 2.85)
