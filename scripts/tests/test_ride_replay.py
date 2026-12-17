@@ -3,6 +3,7 @@ import tempfile
 import unittest
 from pathlib import Path
 import zlib
+from unittest.mock import patch
 
 from scripts.world_tiles import replay
 
@@ -69,6 +70,37 @@ class ReplayTests(unittest.TestCase):
         self.assertAlmostEqual(data["crossings"][0][1], data["line"][-1][3], places=2)
         self.assertEqual(credits, {"test"})
         self.assertEqual(data["line"][1][-1], "Example")
+        with self.assertRaisesRegex(ValueError, "PRO overlay"):
+            replay.corridor(data, self.root, original=True)
+
+    def test_compare_keeps_route_and_reorders_original_photos(self):
+        data = self.load(self.segment())
+        data["line"][0].append("Street")
+        data.update(
+            tiles=[dict(x=1, y=2, ground="same"), dict(x=1, y=3, ground="pro")],
+            credits=["PRO"],
+            crossings=[[2, 4]],
+        )
+        old = [dict(x=1, y=3, ground="old"), dict(x=1, y=2, ground="same")]
+
+        def previous(route, atlas, *, original):
+            self.assertTrue(original)
+            self.assertEqual(len(route["line"][0]), 6)
+            route["line"][0].append("")
+            route["crossings"] = []
+            return old, {"Archived"}
+
+        with patch.object(replay, "corridor", side_effect=previous):
+            replay.add_qwen(data, self.root)
+        self.assertEqual(data["line"][0][-1], "Street")
+        self.assertEqual(data["crossings"], [[2, 4]])
+        self.assertEqual(data["credits"], ["Archived", "PRO"])
+        self.assertEqual(data["qwen"][0], dict(x=1, y=2, sharedGround=True))
+        self.assertEqual(data["qwen"][1]["ground"], "old")
+        self.assertEqual(data["tiles"][1]["ground"], "pro")
+        with patch.object(replay, "corridor", return_value=([], set())):
+            with self.assertRaisesRegex(ValueError, "whole replay corridor"):
+                replay.add_qwen(data, self.root)
 
     def test_inline_track_text_cannot_close_script(self):
         target = self.root / "view.html"
