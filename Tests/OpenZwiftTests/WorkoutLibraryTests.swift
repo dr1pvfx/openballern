@@ -33,6 +33,62 @@ final class WorkoutLibraryTests: XCTestCase {
         }
     }
 
+    func testFeaturedRidesFollowEveryFilterAndKeepTheRestInOrder() {
+        let catalog = WorkoutLibrary.sessions
+        let names = Set(catalog.map { $0.workout.name })
+        XCTAssertTrue(Set(WorkoutLibrary.classicPicks).isSubset(of: names))
+        var filter = WorkoutFilter()
+        XCTAssertEqual(filter.choices(winter: false).prefix(3).map { $0.workout.name },
+                       Array(WorkoutLibrary.classicPicks.prefix(3)))
+        let counts = Dictionary(uniqueKeysWithValues: catalog.enumerated().map { ($1.id, $0 + 1) })
+        for focus in WorkoutFocus.allCases {
+            filter.focus = focus
+            for limit in [0, 30, 45, 60, 90] {
+                filter.minutes = limit
+                let expected = catalog.filter { $0.focus == focus && (limit == 0 || $0.workout.duration <= limit * 60) }
+                let result = filter.choices(winter: false, completions: counts)
+                XCTAssertEqual(result.prefix(3).map(\.id), expected.reversed().prefix(3).map(\.id))
+                XCTAssertEqual(result.count, expected.count)
+                XCTAssertEqual(Set(result.map(\.id)), Set(expected.map(\.id)))
+                let rest = result.dropFirst(3).map { $0.workout.duration }
+                XCTAssertEqual(rest, rest.sorted())
+            }
+        }
+        filter = WorkoutFilter(focus: .pulse, minutes: 45, query: "aerobic pulse")
+        let three = filter.choices(winter: false, completions: counts)
+        XCTAssertEqual(three.map { $0.workout.duration }, [2700, 2400, 1800])
+        filter.selection = three.last?.id
+        XCTAssertEqual(filter.selected(in: three)?.id, three.last?.id)
+        filter.minutes = 30
+        XCTAssertEqual(filter.choices(winter: false, completions: counts).count, 1)
+        filter.query = "sprint"
+        XCTAssertTrue(filter.choices(winter: false, completions: counts).isEmpty)
+        filter.week = 0
+        XCTAssertEqual(filter.choices(winter: true, completions: counts).map(\.id), WinterPlan.sessions.prefix(4).map(\.id))
+    }
+
+    func testFeaturedRidesUseOnlyDistinctCompletedActivitiesForCurrentRider() {
+        let rider = Rider(), other = Rider()
+        let item = WorkoutLibrary.sessions[0]
+        func summary(_ owner: Rider, source: RideInput = .bluetooth) -> RideSummary {
+            var ride = Ride(rider: owner, source: source, mode: .workout, workout: item.workout)
+            ride.advance(seconds: Double(item.workout.duration), sample: .init(watts: 150, rpm: 85, bpm: 130))
+            return ride.summary
+        }
+        let ride = summary(rider)
+        var partial = summary(rider), custom = summary(rider), future = summary(rider)
+        partial.workoutCompleted = false
+        custom.customWorkout = true
+        future.date = .distantFuture
+        let history = [ride, ride, summary(rider), partial, custom, future, summary(other), summary(rider, source: .demo)]
+        let counts = Progression(rider: rider, history: history).workoutCompletions
+        XCTAssertEqual(counts, [item.id: 2])
+        XCTAssertEqual(Progression(rider: other, history: history).workoutCompletions, [item.id: 1])
+        let result = WorkoutFilter().choices(winter: false, completions: counts)
+        XCTAssertEqual(result.first?.id, item.id)
+        XCTAssertEqual(result.dropFirst().prefix(2).map { $0.workout.name }, Array(WorkoutLibrary.classicPicks.prefix(2)))
+    }
+
     func testBrowserFiltersAndHeartThreshold() throws {
         var filter = WorkoutFilter()
         filter.query = "seiler"

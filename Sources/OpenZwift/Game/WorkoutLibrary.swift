@@ -319,4 +319,23 @@ enum WorkoutLibrary {
     }()
 
     static let byID = Dictionary(uniqueKeysWithValues: (sessions + WinterPlan.sessions).map { ($0.id, $0) })
+
+    // Shared tie-breaker for the native and portable libraries. Start with
+    // representative formats, then prefer sessions close to 45 minutes.
+    static let classicPicks = [
+        "Base miles · 45 min", "Sweet pairs · 45 min", "VO₂ max · 4 × 4 min",
+        "Tempo express · 30 min", "Soft pedal · 30 min", "VO₂ sampler · 30 min",
+        "Low cruise · 45 min", "Aerobic pulse · 45 min", "Steady 120 W · 45 min",
+        "Seiler · 4 × 8 min", "Short over-unders · 45 min", "Crest · 3 × 8m · 30s finish",
+        "30/15 · 3 × 13", "Breakaway · 5 × 30s · 5m reset", "Jump · 6 × 10s",
+        "Crit · 3 sets of 20/40"
+    ]
+    static let featuredOrder: [UUID: Int] = {
+        let priority = Dictionary(uniqueKeysWithValues: classicPicks.enumerated().map { ($1, $0) })
+        let ranked = sessions.map { item in
+            let name = item.workout.name
+            return (item.id, (priority[name] ?? priority.count, abs(item.workout.duration - 2700), name))
+        }.sorted { $0.1 < $1.1 }
+        return Dictionary(uniqueKeysWithValues: ranked.enumerated().map { ($1.0, $0) })
+    }()
 }

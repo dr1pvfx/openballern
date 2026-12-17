@@ -664,6 +664,12 @@ export function awardsFor(catalog,c,now=Date.now()) {
     return {...item,value,target,earned:value>=target};
   });
 }
+export function featuredWorkouts(matches, counts = {}) {
+  const rides = p => counts[p.libraryID] || 0;
+  return [...matches].sort(({p:a}, {p:b}) =>
+    rides(b) - rides(a) || a.featuredOrder - b.featuredOrder).slice(0, 3);
+}
+
 export function recordCareer(c,ride,catalog) {
   if (!ride.sensor || !(ride.time>=1) || !(ride.distance>0 || ride.average>0 || ride.joules>0)) return null;
   const {day,week,month}=periodKeys(ride.started);
@@ -685,6 +691,11 @@ export function recordCareer(c,ride,catalog) {
     }
   }
   if (workout) c.workouts=(c.workouts||0)+1;
+  if (workout && !custom && ride.plan.libraryID) {
+    const counts = c.workoutCompletions ??= {};
+    const id = ride.plan.libraryID;
+    counts[id] = (counts[id] || 0) + 1;
+  }
   const slot = ride.plan?.winterSlot;
   if (workout && !custom && seconds === 2700 && Number.isInteger(slot) && slot >= 0 && slot < 52 &&
       winterWeek(ride.started) === Math.floor(slot / 4)) {

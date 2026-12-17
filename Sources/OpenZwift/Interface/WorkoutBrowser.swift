@@ -22,15 +22,31 @@ struct WorkoutFilter {
         }
     }()
 
-    func choices(winter: Bool) -> [TrainingSession] {
+    static let featuredLimit = 3
+
+    func choices(winter: Bool, completions: [UUID: Int] = [:]) -> [TrainingSession] {
         if winter { return Array(WinterPlan.sessions[(week * 4)..<(week * 4 + 4)]) }
         let term = Self.normalized(query)
-        return Self.index.compactMap { row in
+        let matches: [TrainingSession] = Self.index.compactMap { row in
             guard focus == nil || row.item.focus == focus,
                   minutes == 0 || row.seconds <= minutes * 60,
                   term.isEmpty || row.search.contains(term) else { return nil }
             return row.item
         }
+        // Keep controller navigation in the same order as the cards and
+        // preserve the usual duration/name ordering in the rest of the list.
+        var top: [(item: TrainingSession, rank: (Int, Int))] = []
+        for item in matches {
+            let rank = (-(completions[item.id] ?? 0), WorkoutLibrary.featuredOrder[item.id] ?? Int.max)
+            let position = top.firstIndex { rank < $0.rank } ?? top.count
+            if position < Self.featuredLimit {
+                top.insert((item, rank), at: position)
+                if top.count > Self.featuredLimit { top.removeLast() }
+            }
+        }
+        let featured = top.map(\.item)
+        let ids = Set(featured.map(\.id))
+        return featured + matches.filter { !ids.contains($0.id) }
     }
 
     func selected(in choices: [TrainingSession]) -> TrainingSession? {
@@ -65,21 +81,41 @@ struct WorkoutBrowser: View {
     private var completed: Set<Int> { game.progress.winter.completed[season] ?? [] }
 
     var body: some View {
-        let items = filter.choices(winter: winter)
+        let items = filter.choices(winter: winter, completions: game.progress.workoutCompletions)
         let selected = filter.selected(in: items)
+        let picks = items.prefix(winter ? 0 : WorkoutFilter.featuredLimit)
+        let remaining = items.dropFirst(picks.count)
         VStack(spacing: 12) {
             if winter { schedule } else { controls(count: items.count) }
             if let selected {
                 HStack(alignment: .top, spacing: 16) {
-                    ScrollViewReader { reader in
-                        ScrollView {
-                            LazyVStack(spacing: 8) {
-                                ForEach(items) { item in
-                                    row(item, active: item.id == selected.id).id(item.id)
+                    VStack(alignment: .leading, spacing: 8) {
+                        if !picks.isEmpty {
+                            Label("Featured", systemImage: "star.fill").captionStyle(Paint.mint)
+                                .help("Your most completed matches come first. Classic picks fill any remaining spots.")
+                            HStack(spacing: 8) {
+                                ForEach(picks) { item in
+                                    card(item, active: item.id == selected.id)
                                 }
                             }.padding(2)
+                            if !remaining.isEmpty { Text("More workouts").captionStyle(Paint.dim) }
                         }
-                        .onChange(of: selected.id, initial: true) { _, value in reader.scrollTo(value) }
+                        ScrollViewReader { reader in
+                            ScrollView {
+                                LazyVStack(spacing: 8) {
+                                    ForEach(remaining) { item in
+                                        row(item, active: item.id == selected.id).id(item.id)
+                                    }
+                                }.padding(2)
+                            }
+                            .onChange(of: selected.id, initial: true) { _, value in
+                                if picks.contains(where: { $0.id == value }) {
+                                    if let first = remaining.first { reader.scrollTo(first.id, anchor: .top) }
+                                } else {
+                                    reader.scrollTo(value)
+                                }
+                            }
+                        }
                     }
                     details(selected).frame(width: 330)
                 }
@@ -88,6 +124,24 @@ struct WorkoutBrowser: View {
                                        description: Text("Try a longer time limit or a different category."))
             }
         }
+    }
+
+    private func card(_ item: TrainingSession, active: Bool) -> some View {
+        let plan = item.workout
+        let count = game.progress.workoutCompletions[item.id, default: 0]
+        let includesTime = plan.name.hasSuffix(" · \(plan.duration / 60) min")
+        return Button { filter.selection = item.id } label: {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 4) {
+                    Text(count == 0 ? "Classic pick" : "Ridden \(count)×").foregroundStyle(count == 0 ? Paint.dim : Paint.mint)
+                    Spacer(minLength: 0)
+                    Text(includesTime ? item.focus.rawValue : durationText(plan.duration)).monospacedDigit()
+                }.font(.system(size: 12, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.8)
+                Text(plan.name).font(.system(size: 14, weight: .bold)).lineLimit(2, reservesSpace: true)
+                    .minimumScaleFactor(0.8).multilineTextAlignment(.leading)
+                BlockGraph(blocks: plan.blocks, ftp: ftp).frame(height: 26).accessibilityHidden(true)
+            }.padding(10).frame(maxWidth: .infinity, alignment: .leading).tile(active).contentShape(Rectangle())
+        }.buttonStyle(.plain).accessibilityAddTraits(active ? .isSelected : [])
     }
 
     private func controls(count: Int) -> some View {
@@ -103,7 +157,7 @@ struct WorkoutBrowser: View {
                 ForEach([30, 45, 60, 90], id: \.self) { Text("Up to \($0) min").tag($0) }
             }.labelsHidden().frame(width: 145)
             TextField("Search VO₂, sprints, 30/15…", text: $filter.query).fieldStyle()
-            Text("\(count) rides").digits(13).foregroundStyle(Paint.dim)
+            Text(count == 1 ? "1 ride" : "\(count) rides").digits(13).foregroundStyle(Paint.dim)
             IconButton(icon: "arrow.counterclockwise", label: "Reset filters", size: 34) {
                 filter.focus = nil
                 filter.minutes = 0
