@@ -5,7 +5,8 @@ With the viewer dependencies installed in $WEB and NODE_PATH=$WEB/node_modules:
   python3 -m scripts.world_tiles.replay ride.gpx Atlas "$WEB/replay.js" private.html
 
 Run via scripts/heavy. Requires Shapely 2. Optionally add --survey for local
-prepare.py detailz files and --credit for their attribution. Do not publish
+prepare.py detailz files and --credit for their attribution. Use --qwen with
+the archived pre-PRO Atlas directory for an A/B comparison. Do not publish
 the result. It contains exact track positions and times.
 """
 
@@ -61,7 +62,7 @@ def track(path):
     return dict(focus=[x0, y0], size=scale, start=t0.timestamp(), line=line)
 
 
-def corridor(data, atlas, survey=None):
+def corridor(data, atlas, survey=None, *, original=False):
     from shapely import LineString, Point, Polygon, box, STRtree, prepare, get_parts
     from shapely.affinity import affine_transform
 
@@ -92,6 +93,8 @@ def corridor(data, atlas, survey=None):
             continue
         raw = inflate(f.read_bytes(), 8 << 20, -15)
         src = json.loads(geometry.expand(raw, 8 << 20))
+        if original and "pro" in src:
+            raise ValueError("Expected original Qwen scenery, found a PRO overlay")
         tile = src["tile"]
         if (a, b) != (tile["x"], tile["y"]):
             raise ValueError("Atlas address mismatch")
@@ -198,6 +201,26 @@ def corridor(data, atlas, survey=None):
     return records, credits
 
 
+def add_qwen(data, atlas):
+    """Keep replay metadata and the camera path fixed while swapping scenery."""
+    # The corridor pass annotates samples and computes its own camera lifts.
+    # Work on separate samples and never supply the PRO building survey here.
+    route = dict(focus=data["focus"], size=data["size"], line=[row[:6] for row in data["line"]])
+    original, credits = corridor(route, atlas, original=True)
+    by_address = {(t["x"], t["y"]): t for t in original}
+    previous = []
+    for tile in data["tiles"]:
+        other = by_address.get((tile["x"], tile["y"]))
+        if other is None:
+            raise ValueError("Original archive does not cover the whole replay corridor")
+        if tile.get("ground") and tile["ground"] == other.get("ground"):
+            del other["ground"]
+            other["sharedGround"] = True
+        previous.append(other)
+    data["qwen"] = previous
+    data["credits"] = sorted(set(data["credits"]) | credits)
+
+
 def viewer(data, bundle, output):
     license_text = (bundle.parent / "node_modules/three/LICENSE").read_text()
     script = "/*\n" + license_text + "*/\n" + bundle.read_text()
@@ -216,6 +239,7 @@ if __name__ == "__main__":
     ap.add_argument("--survey", type=Path)
     ap.add_argument("--credit")
     ap.add_argument("--title", default="Ride replay")
+    ap.add_argument("--qwen", type=Path, help="Pre-PRO Atlas directory to compare")
     args = ap.parse_args()
     if args.survey and not args.credit:
         ap.error("Supply --credit for the survey")
@@ -224,4 +248,6 @@ if __name__ == "__main__":
     if args.credit:
         credits.add(args.credit)
     data.update(tiles=tiles, credits=sorted(credits), title=args.title)
+    if args.qwen:
+        add_qwen(data, args.qwen)
     viewer(data, args.bundle, args.output)
