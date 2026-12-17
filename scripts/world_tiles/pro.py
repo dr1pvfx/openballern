@@ -423,6 +423,43 @@ def road_unique(ways):
     return list({(w[0], tuple(map(tuple, w[2]))): w for w in ways}.values())
 
 
+def surveyed_buildings(scene, solids, credit):
+    """Use a complete cell of prepared CityGML faces, never a clipped route strip."""
+    from shapely import Point, STRtree
+
+    if not credit.strip() or not 1 <= len(solids) <= 5000:
+        raise ValueError("Expected credited, complete survey within the building budget")
+    tile, overlay = scene["tile"], scene["pro"]
+    scale = 40075016.686 / 16384 / math.cosh(math.pi * (1 - (tile["y"] + 0.5) / 8192))
+    buildings = [(i, o) for i, o in enumerate(tile["objects"]) if o["kind"] == "building"]
+    facades = {f["index"]: f for f in overlay["facades"]}
+
+    def center(points, unit=1):
+        return Point(*(sum(axis) / (unit * len(points)) for axis in list(zip(*points))[:2]))
+
+    index = STRtree([center(o["points"]) for _, o in buildings])
+    faces, styles = [], []
+    for outline, roofs, walls, *extra in solids:
+        if len(outline) < 3 or not roofs or not walls:
+            raise ValueError("Incomplete building survey")
+        # Same bounded correspondence as the ride replay. Keep measured roof
+        # tint separate from wall paint, even when the footprint is replaced.
+        near = index.query_nearest(center(outline, 100000), max_distance=5 / scale, all_matches=False)
+        i, obj = buildings[near[0]] if len(near) else (None, {})
+        if i in facades:
+            styles.append(dict(facades[i], index=len(faces)))
+        faces.append([outline, roofs, walls, (extra[0] if extra else None) or obj.get("color")])
+    overlay["solidFacades"] = styles
+    scene["solids"] = faces
+    if not any(credit in item for item in scene["credits"]):
+        if len(scene["credits"]) < 4:
+            scene["credits"].append(credit)
+        else:
+            scene["credits"][-1] += " · " + credit
+    if any(len(item.encode()) > 2048 for item in scene["credits"]):
+        raise ValueError("Exceeded credit budget")
+
+
 def pack(scene):
     raw = build.encode(scene)
     if len(raw) > 8 << 20:
@@ -433,7 +470,7 @@ def pack(scene):
     return data
 
 
-def run(root, vector_cache, ortho_cache, keys):
+def run(root, vector_cache, ortho_cache, keys, buildings=None, credit=""):
     photos = {}
     if ortho_cache:
         photos = json.loads((ortho_cache / "sources.json").read_bytes())["tiles"]
@@ -457,6 +494,13 @@ def run(root, vector_cache, ortho_cache, keys):
                 lod = root / "LoD2" / f"{x}-{y}.json"
                 survey = [json.loads(row) for row in lod.read_text().splitlines()] if lod.exists() else []
                 stats = refine(scene, regional, layers, image, sources, survey)
+                if buildings:
+                    path = buildings / f"{x}-{y}.detailz"
+                    if path.is_file():
+                        solids = json.loads(build.inflate(path.read_bytes(), 48 << 20))["solids"]
+                        if solids:
+                            surveyed_buildings(scene, solids, credit)
+                            stats["solids"] = len(solids)
                 data = pack(scene)
                 ride.write_cell(root / "Atlas", x, y, data)
                 counts.update(stats)
@@ -482,10 +526,16 @@ if __name__ == "__main__":
     parser.add_argument("--keys", type=Path)
     parser.add_argument("--vectors", type=Path)
     parser.add_argument("--ortho", type=Path)
+    parser.add_argument("--buildings", type=Path, help="Full-cell .detailz building surveys from prepare")
+    parser.add_argument("--building-credit", default="")
     args = parser.parse_args()
+    if args.buildings and (not args.buildings.is_dir() or not args.building_credit.strip()):
+        parser.error("--buildings requires an existing folder and --building-credit")
     run(
         args.root,
         args.vectors or args.root / "Source",
         args.ortho,
         json.loads((args.keys or args.root / "keys.json").read_bytes()),
+        args.buildings,
+        args.building_credit,
     )

@@ -419,11 +419,11 @@ actor RealScenerySource {
             if tile == nil && style == nil { tile = await library.local(id, style: .high) }
             if let tile {
                 enhancements[id] = tile
-            } else if let (base, atlas) = await library.atlas(id, style:style ?? .normal) {
+            } else if let (base, atlas) = await library.atlas(id, style:style) {
                 enhancements[id] = base
                 atlases[id] = atlas
             } else if let saved = await offline.atlas(id, server: server) {
-                enhancements[id] = saved.tile
+                enhancements[id] = saved.base(style)
                 atlases[id] = saved
             } else if online {
                 // A GPX preload may contain only basic vectors from a time

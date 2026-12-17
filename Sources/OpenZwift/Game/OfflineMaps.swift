@@ -5,12 +5,14 @@ struct OfflineMapStatus: Equatable, Sendable {
     var total: Int
     var saved = 0
     var included = 0
+    var installed = 0
+    var installedPro = 0
     var bytes = 0
     // A complete download can still consist of basic vectors + terrain.
     fileprivate(set) var basicAreas = Set<RealTileID>()
 
     var complete: Bool { total > 0 && saved == total }
-    var downloaded: Int { saved - included }
+    var downloaded: Int { saved - included - installed }
 }
 
 enum OfflineMapError: LocalizedError {
@@ -32,8 +34,9 @@ enum OfflineMapError: LocalizedError {
 /// accounts and community submissions. All rides share a single copy by XYZ.
 actor OfflineMaps {
     static let shared = OfflineMaps(directory: FileManager.default.urls(for: .applicationSupportDirectory,
-        in: .userDomainMask)[0].appendingPathComponent("OpenZwift/OfflineMaps", isDirectory: true))
+        in: .userDomainMask)[0].appendingPathComponent("OpenZwift/OfflineMaps", isDirectory: true), library: .shared)
 
+    private let library: MapLibrary?
     private let directory: URL
     private let session: URLSession
     private let pacing: Duration
@@ -50,8 +53,9 @@ actor OfflineMaps {
     }
 
     // The ephemeral session disables cookies, cached credentials and redirects.
-    init(directory: URL, session: URLSession = .multiplayerSession(),
+    init(directory: URL, library: MapLibrary? = nil, session: URLSession = .multiplayerSession(),
          pacing: Duration = .milliseconds(350), requestLimit: Int = 3000, byteLimit: Int = 50_000_000) {
+        self.library = library
         self.directory = directory
         self.session = session
         self.pacing = pacing
@@ -142,13 +146,17 @@ actor OfflineMaps {
         return payload
     }
 
-    private func inventory(_ ids: [RealTileID], server: OnlineServer?) -> (OfflineMapStatus, [RealTileID]) {
+    private func inventory(_ ids: [RealTileID], server: OnlineServer?) async -> (OfflineMapStatus, [RealTileID]) {
         var status = OfflineMapStatus(total: ids.count)
         var missing = [RealTileID]()
         var needsTerrain = false
         for id in ids.reversed() {
             if Task.isCancelled { break }
-            if Self.included.contains(id) {
+            if id.z == 14, let tier = await library?.installedAtlas(id) {
+                status.installed += 1
+                if tier == .pro { status.installedPro += 1 }
+                status.saved += 1
+            } else if Self.included.contains(id) {
                 status.included += 1
                 status.saved += 1
             } else if id.z == 14, let server, let bytes = read(atlasFile(id, server: server), cap: 2 << 20) {
@@ -170,8 +178,8 @@ actor OfflineMaps {
         return (status, missing.reversed())
     }
 
-    func status(for track: RealTrack, server: OnlineServer? = nil) -> OfflineMapStatus {
-        inventory(Self.plan(for: track), server: server).0
+    func status(for track: RealTrack, server: OnlineServer? = nil) async -> OfflineMapStatus {
+        await inventory(Self.plan(for: track), server: server).0
     }
 
     func remove(_ track: RealTrack, server: OnlineServer? = nil) throws {
@@ -200,30 +208,31 @@ actor OfflineMaps {
 
     /// Explicitly refresh basic downloads without removing a working offline
     /// map first. Opening a route or starting an offline workout never does this.
-    func upgrade(_ track: RealTrack, server: OnlineServer, library: MapLibrary = .shared) async throws -> Int {
+    func upgrade(_ track: RealTrack, server: OnlineServer) async throws -> Int {
         guard !preparing else { throw OfflineMapError.busy }
         preparing = true
         defer { preparing = false }
-        let current = status(for: track, server: server)
+        let current = await status(for: track, server: server)
         try Task.checkCancellation()
         var budget = limits
         var count = 0
         for id in current.basicAreas.sorted(by: { ($0.y, $0.x) < ($1.y, $1.x) }) {
             try Task.checkCancellation()
-            if await library.atlas(id, style: .normal) != nil { continue }
+            if await library?.installedAtlas(id) != nil { continue }
             if try await saveAtlas(id, server: server, budget: &budget) != nil { count += 1 }
         }
         return count
     }
 
     /// No implicit continuation after a limit, failure, cancellation or restart.
-    func prepare(_ track: RealTrack, server: OnlineServer? = nil, progress: @Sendable (OfflineMapStatus) async -> Void = { _ in }) async throws {
+    func prepare(_ track: RealTrack, server: OnlineServer? = nil,
+                 progress: @Sendable (OfflineMapStatus) async -> Void = { _ in }) async throws {
         guard !preparing else { throw OfflineMapError.busy }
         preparing = true
         defer { preparing = false }
         try Task.checkCancellation()
         let ids = Self.plan(for: track)
-        var (status, missing) = inventory(ids, server: server)
+        var (status, missing) = await inventory(ids, server: server)
         try Task.checkCancellation()
         await progress(status)
         guard status.total > 0 else { throw OfflineMapError.unsupported }
@@ -241,7 +250,7 @@ actor OfflineMaps {
                 await progress(status)
             }
             try Task.checkCancellation()
-            (status, missing) = inventory(ids, server: server)
+            (status, missing) = await inventory(ids, server: server)
             await progress(status)
         }
         var planet: String?

@@ -137,6 +137,7 @@ actor MapLibrary {
     private let details = NSCache<NSString, MappedDetails>()
     private let surveyDirectory: URL?
     private let atlasDirectory: URL?
+    private let verifiedAtlas = NSCache<NSString, NSNumber>()
     private let atlasTiles = NSCache<NSString, AtlasTile>()
     private let surveys = NSCache<NSString, SurveyDetails>()
     private final class Entry {
@@ -147,6 +148,7 @@ actor MapLibrary {
     init(directory: URL, detailsDirectory: URL? = nil, surveyDirectory: URL? = nil, atlasDirectory: URL? = nil) {
         self.atlasDirectory = atlasDirectory
         atlasTiles.countLimit = 6
+        verifiedAtlas.countLimit = 4096
         self.directory = directory
         self.detailsDirectory = detailsDirectory
         self.surveyDirectory = surveyDirectory
@@ -232,7 +234,20 @@ actor MapLibrary {
         return versions
     }
 
-    func atlas(_ id: RealTileID, style: MapStyle) -> (MapTile, AtlasTile)? {
+    // Route checks can cover hundreds of tiles. Cache just the validated
+    // tier by file version, without retaining whole scenes or decoding photos.
+    enum InstalledAtlas: Int { case standard, pro }
+
+    func installedAtlas(_ id: RealTileID) -> InstalledAtlas? {
+        guard let (_, version) = atlasFile(id) else { return nil }
+        if let hit = verifiedAtlas.object(forKey: version as NSString) {
+            return InstalledAtlas(rawValue: hit.intValue)
+        }
+        guard let (_, tile) = atlas(id, style: .normal) else { return nil }
+        return tile.pro == nil ? .standard : .pro
+    }
+
+    func atlas(_ id: RealTileID, style: MapStyle?) -> (MapTile, AtlasTile)? {
         guard let (file, version) = atlasFile(id) else { return nil }
         let key = version as NSString
         let atlas: AtlasTile
@@ -243,10 +258,14 @@ actor MapLibrary {
                 else { return nil }
             atlas = decoded
             atlasTiles.setObject(atlas,forKey:key)
+            let tier: InstalledAtlas = atlas.pro == nil ? .standard : .pro
+            verifiedAtlas.setObject(NSNumber(value: tier.rawValue), forKey: key)
         }
-        if style == .normal { return (atlas.tile, atlas) }
+        if !atlas.wantsPhoto(style) { return (atlas.tile, atlas) }
         if let hit = cache.object(forKey:key) { return (hit.tile, atlas) }
-        guard let tile = Self.textured(atlas) else { return nil }
+        guard let tile = Self.textured(atlas) else {
+            return atlas.pro == nil ? nil : (atlas.tile, atlas)
+        }
         cache.setObject(Entry(tile),forKey:key)
         return (tile, atlas)
     }

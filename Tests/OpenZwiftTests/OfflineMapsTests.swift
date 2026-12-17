@@ -166,7 +166,7 @@ final class OfflineMapsTests: XCTestCase {
         let offline = await source.load(track: reverse, distance: 0, revision: 2, online: false, server: server)
         XCTAssertNil(offline?.atlasLabel)
         XCTAssertEqual(offline?.partial, false)
-        let updated = try await maps.upgrade(route, server: server, library: library)
+        let updated = try await maps.upgrade(route, server: server)
         XCTAssertEqual(updated, 1)
         let saved = await maps.status(for: reverse, server: server)
         XCTAssertTrue(saved.complete)
