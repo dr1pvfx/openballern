@@ -141,7 +141,7 @@ private struct HUD: View {
                                 WorkoutPanel(game: game)
                                 WorkoutCueCard(game: game, alerts: game.alerts)
                             }
-                        }.frame(width: 570).glass(16)
+                        }.frame(width: 586).glass(16)
                         Spacer()
                         VStack(spacing: 10) {
                             if let roam = ride.roam {
@@ -368,19 +368,20 @@ private struct RideStats: View {
             line
             stat("mountain.2.fill", "Climb", String(Int(ride.ascent)), "m")
             line
+            stat("flame.fill", "Estimated calories", String(ride.estimatedCalories), "kcal")
+            line
             stat("stopwatch.fill", "Time", durationText(Int(ride.elapsed)), "")
         }.padding(.horizontal, 7).frame(height: 44)
     }
 
     var line: some View { Rectangle().fill(Paint.line).frame(width: 1, height: 20) }
     func stat(_ icon: String, _ title: String, _ value: String, _ unit: String) -> some View {
-        HStack(spacing: 5) {
-            Image(systemName: icon).font(.system(size: 14, weight: .semibold)).foregroundStyle(Paint.mint)
-            HStack(alignment: .firstTextBaseline, spacing: 3) {
-                Text(value).digits(21)
-                if !unit.isEmpty { Text(unit).font(.system(size: 12, weight: .semibold)).foregroundStyle(Paint.dim) }
-            }.lineLimit(1).minimumScaleFactor(0.75)
+        let suffix = Text(unit.isEmpty ? "" : " \(unit)").font(.system(size: 12, weight: .semibold)).foregroundColor(Paint.dim)
+        return HStack(spacing: 4) {
+            Image(systemName: icon).font(.system(size: 13, weight: .semibold)).foregroundStyle(Paint.mint)
+            Text("\(value)\(suffix)").digits(19).lineLimit(1).minimumScaleFactor(0.7)
         }
+        .padding(.horizontal, 4)
         .frame(maxWidth: .infinity)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(title)

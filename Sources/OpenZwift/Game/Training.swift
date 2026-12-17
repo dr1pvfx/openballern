@@ -131,6 +131,12 @@ struct RidePoint: Codable {
     let erg: Int?
 }
 
+/// Estimate metabolic energy from rider work at 22% cycling efficiency.
+/// One dietary kilocalorie is 4,184 joules.
+private func estimatedKilocalories(joules: Double) -> Int {
+    Int(exactly: (max(0, joules) / (4184 * 0.22)).rounded()) ?? 0
+}
+
 struct RideSummary: Identifiable, Codable {
     var id = UUID()
     var date = Date()
@@ -145,6 +151,11 @@ struct RideSummary: Identifiable, Codable {
     let average: Int
     let peak: Int
     let kilojoules: Int
+    // Keep the HUD's precision on save. Older rides only have whole kJ.
+    var joules: Double? = nil
+    var estimatedCalories: Int {
+        estimatedKilocalories(joules: joules ?? Double(kilojoules) * 1000)
+    }
     let ftp: Int?
     let input: String
     var mode: String? = nil
@@ -306,6 +317,7 @@ struct Ride {
     var finished: Bool { routeComplete || (!blocks.isEmpty && index >= blocks.count) }
     var grade: Double { roam?.pose.grade ?? world.roadProfile(at: routeDistance).grade }
     var meanPower: Int { elapsed > 0 ? Int((joules / elapsed).rounded()) : 0 }
+    var estimatedCalories: Int { estimatedKilocalories(joules: joules) }
     var inTest: Bool { (mode == .twenty && current?.percent == 0) || (mode == .ramp && index > 0 && !finished) }
 
     init(rider: Rider, source: RideInput, mode: Mode, workout: Workout = .sweetSpot,
@@ -642,7 +654,8 @@ struct Ride {
 
     var summary: RideSummary {
         RideSummary(riderID: rider.id, title: title, duration: Int(elapsed), distance: distance, ascent: ascent,
-                    average: meanPower, peak: peak, kilojoules: Int((joules / 1000).rounded()), ftp: estimate, input: source.rawValue,
+                    average: meanPower, peak: peak, kilojoules: Int((joules / 1000).rounded()), joules: joules,
+                    ftp: estimate, input: source.rawValue,
                     mode: mode.rawValue, workoutCompleted: mode == .workout && index >= blocks.count && !skipped,
                     workoutID: workoutID, customWorkout: customWorkout, analytics: RideAnalytics(points: points, world: world, routeOffset: routeOffset),
                     routeID: world.track?.id, routeName: world.track?.name, routeLength: world.track?.length,

@@ -26,6 +26,7 @@ On a compatible server, connect Strava with activity access in Companion under *
 
 ### Graphics and ride data
 
+- The HUD and ride results show estimated calories (kcal) from your power over time, assuming 22% cycling efficiency. Work (kJ) shows the mechanical energy you delivered to the bike.
 - The ride panel plots power by FTP zone with a dashed FTP marker and an optional heart-rate line. The time window grows from 30 seconds to 60 seconds and then three minutes. Averages ignore missing pulse readings. The chart hides in small windows. On a desktop, moving the pointer or using the keyboard reveals idle controls. Select **Keep ride controls visible** to pin them. Steering stays available throughout free roam.
 
 ### Garage and saved streets
