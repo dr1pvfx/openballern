@@ -255,6 +255,8 @@ export class Ride {
   get position() { return (this.replay || this.world.track) && this.courseDistance >= this.scene.length ? this.scene.length : this.courseDistance % this.scene.length; }
   get grade() { return this.world.roam ? this.scene.route[6] : sample(this.scene.route, 7, this.position, 6); }
   get average() { return this.time ? Math.round(this.joules / this.time) : 0; }
+  // Match the native ride's estimate at 22% cycling efficiency.
+  get estimatedCalories() { return Math.round(this.joules / (4184 * .22)); }
   shift(direction) {
     if (this.replay || this.done || (this.sensor && !this.plan && !this.control)) return;
     if (this.erg) this.setpoint = clamp(this.setpoint + direction*5, 30, 800);

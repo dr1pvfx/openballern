@@ -40,13 +40,15 @@ struct Stats: View {
                         VStack(alignment: .leading, spacing: 7) {
                             HStack(spacing: 6) {
                                 Image(systemName: item.icon).foregroundStyle(metric == item ? Paint.orange : Paint.mint)
-                                Text(item.rawValue.uppercased()).captionStyle()
+                                Text(item.rawValue.uppercased()).captionStyle().minimumScaleFactor(0.85)
                             }
                             Text(item.formatted(data.totals)).digits(22).minimumScaleFactor(0.7)
                         }
-                        .padding(.horizontal, 12).frame(maxWidth: .infinity, minHeight: 72, alignment: .leading)
+                        .padding(.horizontal, 9).frame(maxWidth: .infinity, minHeight: 72, alignment: .leading)
                         .tile(metric == item)
-                    }.buttonStyle(.plain).help("Chart \(item.rawValue.lowercased()) over time")
+                    }.buttonStyle(.plain).help(item == .calories
+                        ? "Estimated from rider power at 22% cycling efficiency"
+                        : "Chart \(item.rawValue.lowercased()) over time")
                 }
             }
             HStack(spacing: 12) {
@@ -62,6 +64,7 @@ struct Stats: View {
 
 private enum TrainingMetric: String, CaseIterable {
     case distance = "Distance", time = "Ride time", climb = "Climbing", power = "Avg power", work = "Work"
+    case calories = "Calories"
 
     var icon: String {
         switch self {
@@ -69,7 +72,8 @@ private enum TrainingMetric: String, CaseIterable {
         case .time: return "stopwatch"
         case .climb: return "mountain.2.fill"
         case .power: return "bolt.fill"
-        case .work: return "flame.fill"
+        case .work: return "gearshape.2.fill"
+        case .calories: return "flame.fill"
         }
     }
 
@@ -80,6 +84,7 @@ private enum TrainingMetric: String, CaseIterable {
         case .climb: return "m"
         case .power: return "W"
         case .work: return "kJ"
+        case .calories: return "kcal"
         }
     }
 
@@ -90,6 +95,7 @@ private enum TrainingMetric: String, CaseIterable {
         case .climb: return totals.climb
         case .power: return totals.average
         case .work: return Double(totals.work)
+        case .calories: return Double(totals.estimatedCalories)
         }
     }
 

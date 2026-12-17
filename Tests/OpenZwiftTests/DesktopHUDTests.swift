@@ -16,6 +16,9 @@ final class DesktopHUDTests: XCTestCase {
         }
         XCTAssertEqual(DesktopPreset.minimal.initial, [.power, .heart, .cadence, .drive])
         XCTAssertTrue(DesktopPreset.full.initial.isSuperset(of: DesktopItem.graphs))
+        XCTAssertTrue(DesktopPreset.full.initial.contains(.calories))
+        XCTAssertTrue(DesktopItem.secondary.contains(.calories))
+        settings.toggle(.calories)
         settings.toggle(.heart)
         settings.toggle(.terrain)
         settings.preferences.preset = .full
@@ -29,6 +32,7 @@ final class DesktopHUDTests: XCTestCase {
         XCTAssertEqual(restored.preferences, settings.preferences)
         XCTAssertFalse(restored.preferences.items.contains(.cadenceGraph))
         restored.preferences.preset = .medium
+        XCTAssertTrue(restored.preferences.items.contains(.calories))
         XCTAssertFalse(restored.preferences.items.contains(.heart))
         XCTAssertTrue(restored.preferences.items.contains(.terrain))
         restored.preferences.resetPreset()
@@ -53,6 +57,8 @@ final class DesktopHUDTests: XCTestCase {
         XCTAssertEqual(DesktopMetric(.elapsed, ride: workout).value, "15:23")
         XCTAssertEqual(DesktopMetric(.heart, ride: workout).value, "142")
         XCTAssertEqual(DesktopMetric(.average, ride: workout).value, "132")
+        XCTAssertEqual(DesktopMetric(.calories, ride: workout).value, "132")
+        XCTAssertEqual(DesktopMetric(.calories, ride: workout).unit, "kcal")
         for item in DesktopItem.primary + DesktopItem.secondary {
             XCTAssertFalse(DesktopMetric(item, ride: workout).name.isEmpty)
         }

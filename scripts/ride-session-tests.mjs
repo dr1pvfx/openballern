@@ -94,6 +94,15 @@ const scenes = worlds.map((world, i) => {
 });
 assert.equal(offset,1000);
 const scene = scenes[0];
+const calories = new Ride(scene, null, {sensor:true});
+assert.equal(calories.estimatedCalories, 0);
+calories.advance(30, {watts:190, rpm:83});
+assert.equal(calories.estimatedCalories, 6);
+calories.advance(60, {watts:0, rpm:0});
+assert.equal(calories.estimatedCalories, 6);
+calories.advance(600, {watts:200, rpm:85});
+assert.equal(calories.estimatedCalories, 137);
+
 const joiner = new Ride(scene,null,{},scene.length-2);
 assert.equal(joiner.distance,0);
 assert.equal(joiner.position,scene.length-2);

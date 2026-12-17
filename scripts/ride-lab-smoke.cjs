@@ -92,6 +92,7 @@ async function smoke(browser, url) {
   assert.equal(await page.textContent("#play"), "Play");
   assert.equal(await page.textContent("#distance"), "0");
   assert.equal(await page.textContent("#speed"), "28.8");
+  assert.equal(await page.textContent("#calories"), "0");
   assert.equal(await page.textContent("#length"), "8000");
   assert.equal(await page.textContent("#lap"), "1");
   const live = await page.isVisible("#power");
@@ -103,6 +104,7 @@ async function smoke(browser, url) {
   }
   await page.click("#play");
   await page.waitForFunction(() => Number(document.querySelector("#distance").textContent) >= 2);
+  await page.waitForFunction(() => Number(document.querySelector("#calories").textContent) > 0);
   assert.equal(await page.isVisible("#workout-callout"),false);
   if (process.env.RIDE_METRICS) {
     const metrics = await page.evaluate(async () => {
@@ -153,6 +155,7 @@ async function smoke(browser, url) {
   }
   await page.click("#restart");
   assert.equal(await page.textContent("#distance"), "0");
+  assert.equal(await page.textContent("#calories"), "0");
   await page.setViewportSize({ width: 390, height: 844 });
   if (process.env.RIDE_MOBILE_CAPTURE) await page.screenshot({path: process.env.RIDE_MOBILE_CAPTURE});
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390);
@@ -352,6 +355,8 @@ async function smoke(browser, url) {
   await page.click("#finish");
   await page.locator("#summary").waitFor();
   assert.match(await page.textContent("#description"), /Skipped/);
+  assert.equal(await page.textContent("#results dt:text-is('Est. calories') + dd"),
+    (await page.textContent("#calories")) + " kcal");
   assert.equal(await page.isVisible("#strava-fit"), false);
   const download = page.waitForEvent("download");
   await page.click("#csv");

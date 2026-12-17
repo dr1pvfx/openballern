@@ -168,20 +168,21 @@ private struct DesktopNumbers: View {
     let opacity: Double
 
     var body: some View {
-        let columns = min(4, fields.count)
+        // The full workout layout has nine readings. Balance them over three rows.
+        let columns = fields.count == 9 ? 3 : 4
         VStack(spacing: 0) {
-            ForEach(0..<((fields.count + 3) / 4), id: \.self) { row in
+            ForEach(0..<((fields.count + columns - 1) / columns), id: \.self) { row in
                 if row > 0 { Rectangle().fill(Paint.line).frame(height: 1).padding(.horizontal, 12) }
                 HStack(spacing: 0) {
-                    ForEach(fields.dropFirst(4 * row).prefix(4), id: \.self) { item in
-                        if item != fields[row * 4] {
+                    ForEach(fields.dropFirst(columns * row).prefix(columns), id: \.self) { item in
+                        if item != fields[row * columns] {
                             Rectangle().fill(Paint.line).frame(width: 1, height: 32)
                         }
                         metric(item).frame(maxWidth: .infinity)
                     }
                 }.frame(height: 66)
             }
-        }.frame(width: CGFloat(columns) * 97.5).desktopCard(opacity)
+        }.frame(width: CGFloat(min(4, fields.count)) * 97.5).desktopCard(opacity)
     }
 
     private func metric(_ item: DesktopItem) -> some View {
@@ -232,7 +233,8 @@ struct DesktopMetric {
         case .average: result = ("Average", "waveform.path.ecg", "\(ride.meanPower)", "W", Paint.dim)
         case .peak: result = ("Peak", "arrow.up", "\(ride.peak)", "W", Paint.dim)
         case .climb: result = ("Climb", "mountain.2.fill", "\(Int(ride.ascent))", "m", Paint.dim)
-        case .work: result = ("Work", "flame.fill", "\(Int(ride.joules / 1000))", "kJ", Paint.dim)
+        case .work: result = ("Work", "gearshape.2.fill", "\(Int(ride.joules / 1000))", "kJ", Paint.dim)
+        case .calories: result = ("Calories", "flame.fill", "\(ride.estimatedCalories)", "kcal", Paint.dim)
         case .lap:
             let label = ride.world.track != nil ? "Route" : ride.partialLap ? "Lead-in" : "Lap \(ride.lap + 1)"
             result = (label, "flag.checkered", durationText(Int(ride.lapElapsed)), "", Paint.dim)

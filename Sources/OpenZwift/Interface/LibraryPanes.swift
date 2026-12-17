@@ -288,16 +288,17 @@ struct FinishView: View {
                 Label(String(format: "Best 200 m sprint  ·  %.2f s", time), systemImage: "flag.checkered")
                     .font(.system(size: 14, weight: .bold)).foregroundStyle(Paint.mint)
             }
-            Grid(horizontalSpacing: 12, verticalSpacing: 12) {
-                GridRow {
+            VStack(spacing: 12) {
+                HStack(spacing: 12) {
                     item("DISTANCE", String(format: "%.2f km", result.distance / 1000))
                     item("TIME", durationText(result.duration))
                     item("CLIMB", "\(Int(result.ascent)) m")
                 }
-                GridRow {
+                HStack(spacing: 12) {
                     item("AVG POWER", "\(result.average) W")
                     item("PEAK POWER", "\(result.peak) W")
                     item("WORK", "\(result.kilojoules) kJ")
+                    item("EST. CALORIES", "\(result.estimatedCalories) kcal")
                 }
             }
             if game.ride.source == .bluetooth {
@@ -377,7 +378,7 @@ struct FinishView: View {
     private func item(_ label: String, _ value: String) -> some View {
         VStack(spacing: 6) {
             Text(label).captionStyle()
-            Text(value).digits(21)
+            Text(value).digits(21).lineLimit(1).minimumScaleFactor(0.75)
         }.frame(maxWidth: .infinity).padding(.vertical, 14).tile()
     }
 }
