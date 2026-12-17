@@ -8,7 +8,7 @@ enum AppIdentity {
         let bundle = Bundle.main
         guard bundle.bundleIdentifier == "local.openzwift.ride",
               let version = bundle.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String else {
-            return "0.2.1"
+            return "0.2.2"
         }
         return version
     }()
