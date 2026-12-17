@@ -74,6 +74,14 @@ final class RealTrack: Hashable, Identifiable, Sendable {
     let outbound: RealTrack?
     var sourceRoute: RealTrack { outbound ?? self }
     let isLoop: Bool
+    // Direction is a property of the road, independent of the return leg.
+    let isReversed: Bool
+    static let reverseSuffix = " · Reverse"
+    var routeTitle: String {
+        if let outbound { return outbound.routeTitle }
+        guard isReversed, name.hasSuffix(Self.reverseSuffix) else { return name }
+        return String(name.dropLast(Self.reverseSuffix.count))
+    }
     static let turnLength = Double.pi * Drafting.lane
 
     static func returnID(for id: String) -> String {
@@ -83,6 +91,7 @@ final class RealTrack: Hashable, Identifiable, Sendable {
 
     private init(returningOn route: RealTrack) {
         outbound = route
+        isReversed = route.isReversed
         isLoop = false
         roamStart = nil
         id = Self.returnID(for: route.id)
@@ -127,6 +136,7 @@ final class RealTrack: Hashable, Identifiable, Sendable {
         if let recoveryID, !Self.validID(recoveryID) { throw RealTrackError.storage }
         outbound = nil
         isLoop = false
+        isReversed = false
         roundTripAscent = 0
         roamStart = roam
         map = TrackMap(latitude: roam.latitude, longitude: roam.longitude)
@@ -164,13 +174,15 @@ final class RealTrack: Hashable, Identifiable, Sendable {
 
     func reversed() throws -> RealTrack {
         if let outbound { return try outbound.reversed().rideRoute() }
-        let suffix = " · Reverse"
-        let title = name.hasSuffix(suffix) ? String(name.dropLast(suffix.count)) : String(name.prefix(70)) + suffix
+        let suffix = Self.reverseSuffix
+        let title = isReversed ? routeTitle : String(name.unicodeScalars.prefix(70)) + suffix
         return try RealTrack(name: title, note: elevationNote, map: map, ids: (reverseID, id),
-                             length: length, samples: samples.reversed())
+                             length: length, samples: samples.reversed(), isReversed: !isReversed)
     }
 
-    init(name: String, note: String, map: TrackMap, ids: (String, String), length: Double, samples: [SIMD3<Double>]) throws {
+    init(name: String, note: String, map: TrackMap, ids: (String, String), length: Double, samples: [SIMD3<Double>],
+         isReversed: Bool = false) throws {
+        self.isReversed = isReversed
         outbound = nil
         roamStart = nil
         guard (20...500_000).contains(length), (6...125_001).contains(samples.count) else { throw RealTrackError.distance }

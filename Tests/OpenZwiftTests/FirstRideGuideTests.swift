@@ -83,6 +83,16 @@ final class FirstRideGuideTests: XCTestCase {
             try await checkPanel(guide, name: step.title)
         }
         try await checkPanel(SetupPanel(game: game, devices: game.devices), name: "Setup")
+        game.open(.worlds)
+        try await checkPanel(SetupPanel(game: game, devices: game.devices), name: "Worlds")
+        game.open(.training)
+        try await checkPanel(SetupPanel(game: game, devices: game.devices), name: "Workouts")
+        game.mode = .ramp
+        try await checkPanel(SetupPanel(game: game, devices: game.devices), name: "Tests")
+        game.open(.setup)
+        game.source = .bluetooth
+        try await checkPanel(SetupPanel(game: game, devices: game.devices), name: "Ramp")
+        game.mode = .free
         let route = try RealTrack(name: "Morning loop", coordinates: [
             GeoPoint(latitude: -0.011, longitude: 0.011, elevation: 10),
             GeoPoint(latitude: -0.009, longitude: 0.011, elevation: 12)
@@ -90,14 +100,55 @@ final class FirstRideGuideTests: XCTestCase {
         game.chooseRoute(route)
         game.weatherSettings.mode = .manual
         try await checkPanel(SetupPanel(game: game, devices: game.devices), name: "GPX")
+        game.chooseRoute(route, turnAround: false)
+        game.weatherSettings.mode = .live
+        try await checkPanel(SetupPanel(game: game, devices: game.devices), name: "OneWay")
+        let hamburg = try XCTUnwrap(RealTrack.cityRoutes().first)
+        game.chooseRoute(hamburg)
+        game.weatherSettings.mode = .manual
+        try await checkPanel(SetupPanel(game: game, devices: game.devices), name: "Return")
+        game.open(.realLife)
+        try await checkPanel(SetupPanel(game: game, devices: game.devices), name: "ReturnRoutes")
+        game.chooseRoute(try hamburg.reversed(), turnAround: false)
+        game.weatherSettings.mode = .live
+        try await checkPanel(SetupPanel(game: game, devices: game.devices), name: "Reverse")
+        game.open(.advanced)
+        try await checkPanel(SetupPanel(game: game, devices: game.devices), name: "Advanced")
         game.open(.realLife)
         try await checkPanel(SetupPanel(game: game, devices: game.devices), name: "Routes")
         let manual = RideWeatherSettings(mode: .manual, windKPH: 23, fromDegrees: 315, rainMM: 2, hour: 18)
         try await checkPanel(ManualWeatherEditor(settings: .constant(manual)).background(Paint.ink)
             .frame(width: 828, height: 610), name: "Weather")
         game.chooseRoam(RoamStart(name: "City", latitude: 53.55, longitude: 10, bearing: 0))
+        try await checkPanel(SetupPanel(game: game, devices: game.devices), name: "RoamHome")
         game.open(.realLife)
         try await checkPanel(SetupPanel(game: game, devices: game.devices), name: "Roam")
+    }
+
+    @MainActor
+    func testSignedInRideSetupShowsPresenceWithoutPublishingAPreview() async throws {
+        _ = NSApplication.shared
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [StubLobby.self]
+        let online = Multiplayer(session: URLSession(configuration: config))
+        defer { online.reset() }
+        let game = Game(previewOnly: true, previewDemo: false, previewOnline: online)
+        online.address = "https://fixture.invalid"
+        await online.join(.login, email: "rider@example.com", password: "pass-for-test")
+        XCTAssertTrue(online.enabled)
+        let panel = SetupPanel(game: game, devices: game.devices)
+        game.chooseWorld(.azure)
+        try await checkPanel(panel, name: "SignedInWorld")
+        game.chooseRoute(try XCTUnwrap(RealTrack.cityRoutes().first))
+        try await checkPanel(panel, name: "SignedInGPX")
+        game.open(.advanced)
+        try await checkPanel(panel, name: "Scenery")
+        game.open(.online)
+        try await checkPanel(panel, name: "SignedInLobby")
+        XCTAssertFalse(online.shareLocation)
+        XCTAssertFalse(online.riding)
+        XCTAssertFalse(online.suggestMapImprovements)
+        XCTAssertFalse(online.uploadNewRides)
     }
 
     @MainActor

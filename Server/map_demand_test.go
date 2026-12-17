@@ -29,6 +29,7 @@ func TestDemandOnlyForOptedInRealMovement(t *testing.T) {
 			for i := 0; i <= 10; i++ {
 				m := markerTick(float64(i * 10))
 				m.LiveMap = true
+				m.PublicRide = mode == "no-consent"
 				m.MapDemand = mode != "no-consent"
 				if mode == "short" && i > 2 || mode == "revoked" && i%3 == 2 {
 					m.MapDemand = false

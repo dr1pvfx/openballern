@@ -28,21 +28,29 @@ type message struct {
 	VoiceToken bool     `json:"voiceToken,omitempty"`
 	MapDemand  bool     `json:"mapDemand,omitempty"`
 	LiveMap    bool     `json:"liveMap,omitempty"`
+	PublicRide bool     `json:"publicRide,omitempty"`
 	Latitude   *float64 `json:"latitude,omitempty"`
 	Longitude  *float64 `json:"longitude,omitempty"`
 
-	Heading     *float64 `json:"heading,omitempty"`
-	GridX       *float64 `json:"gridX,omitempty"`
-	GridZ       *float64 `json:"gridZ,omitempty"`
-	RoamBearing *float64 `json:"roamBearing,omitempty"`
+	Heading      *float64 `json:"heading,omitempty"`
+	GridX        *float64 `json:"gridX,omitempty"`
+	GridZ        *float64 `json:"gridZ,omitempty"`
+	RoamBearing  *float64 `json:"roamBearing,omitempty"`
+	RouteBearing *float64 `json:"routeBearing,omitempty"`
 }
 
 func (m message) valid() bool {
-	if (m.Friends != nil || m.LiveMap) && m.Type != "tick" {
+	if (m.Friends != nil || m.LiveMap || m.PublicRide) && m.Type != "tick" {
 		return false
 	}
-	// A roam fix is a separate, per-tick opt-in. The connection's friend
-	// flag or a previous map position cannot stand in for the current tick.
+	// A friend without the same GPX can start on the virtual streets at
+	// this point. Only a public fixed-route tick can supply that fallback.
+	if m.RouteBearing != nil && (!m.PublicRide || !m.LiveMap || m.Latitude == nil ||
+		m.RoamBearing != nil || m.Heading != nil || !(*m.RouteBearing >= 0 && *m.RouteBearing <= 360)) {
+		return false
+	}
+	// A roam join requires a position and heading from this same tick.
+	// A connection's friend flag alone cannot provide a position.
 	if m.RoamBearing != nil && (m.Friends == nil || !*m.Friends || m.Latitude == nil ||
 		!(*m.RoamBearing >= 0 && *m.RoamBearing <= 360)) {
 		return false

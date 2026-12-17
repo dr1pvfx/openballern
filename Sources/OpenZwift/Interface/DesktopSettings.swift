@@ -4,13 +4,13 @@ enum DesktopItem: String, CaseIterable, Codable {
     case power = "Power", heart = "Heart rate", cadence = "Cadence", drive = "Gear or target"
     case elapsed = "Time", distance = "Distance", speed = "Speed", grade = "Grade"
     case zone = "Power zone", ratio = "Watts / kg", average = "Avg power", peak = "Peak power"
-    case climb = "Climbing", work = "Work", lap = "Lap timer", remaining = "Time left"
+    case climb = "Climbing", work = "Work", calories = "Calories (kcal)", lap = "Lap timer", remaining = "Time left"
     case powerGraph = "Power trace", heartGraph = "Heart rate trace", cadenceGraph = "Cadence trace"
     case interval = "Interval timer", workout = "Workout graph", terrain = "Route profile / map"
     case mission = "Tracked mission", coach = "AI Trainer hints"
 
     static let primary: [Self] = [.power, .heart, .cadence, .drive, .elapsed, .distance, .speed, .grade]
-    static let secondary: [Self] = [.zone, .ratio, .average, .peak, .climb, .work, .lap, .remaining]
+    static let secondary: [Self] = [.zone, .ratio, .average, .peak, .climb, .work, .calories, .lap, .remaining]
     static let extras: [Self] = [.powerGraph, .heartGraph, .cadenceGraph, .workout, .interval, .terrain, .mission, .coach]
     static let graphs: Set<Self> = [.powerGraph, .heartGraph, .cadenceGraph]
 }

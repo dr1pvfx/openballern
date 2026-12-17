@@ -1,6 +1,7 @@
 // Run only against a disposable loopback server with a staged Website/ride.
 // Creates two synthetic accounts and a private workout. Never use live data.
 const { chromium } = require("playwright");
+const simulation = require("./ride-smoke-fixture.cjs");
 const { randomBytes, randomUUID } = require("node:crypto");
 const assert = require("node:assert/strict");
 const target = new URL(process.argv[2]);
@@ -33,6 +34,7 @@ async function post(page, path, data) {
 
 async function rider(browser, name) {
   const page = await browser.newPage({reducedMotion:"reduce"});
+  await simulation.install(page);
   page.setDefaultTimeout(9000);
   page.on("pageerror", error => errors.push(error.message));
   page.on("console", msg => { if (msg.type() === "error") errors.push(msg.text()); });
@@ -41,6 +43,15 @@ async function rider(browser, name) {
   const password = randomBytes(18).toString("hex");
   await post(page, "register", {username, name, email, password});
   await page.goto(desktop && name !== "Plum" ? await launch() : url);
+  let sockets=0;
+  page.on("websocket", ws=>{ if (ws.url().includes("/v1/ride?")) sockets++; });
+  if (name==="Apple" && !desktop) {
+    await page.click("#offline");
+    await page.click("#start");
+    await page.locator("main section").waitFor();
+    assert.equal(sockets,0,"A remembered Companion cookie must not override Continue offline");
+    await page.reload();
+  }
   await page.click("#welcome-login");
   if (desktop && name !== "Plum") {
     assert.equal(new URL(page.url()).hash,"");
@@ -53,10 +64,18 @@ async function rider(browser, name) {
   await page.locator("#setup").waitFor();
   assert.match(await page.textContent("#sync"), /saved workouts/);
   assert.equal(await page.isVisible("main"),false);
-  assert.ok(await page.isDisabled("#start"));
-  await page.check("#simulate");
+  assert.equal(await page.locator("#simulate, #demo-choice").count(), 0);
+  if (name==="Apple") {
+    await page.selectOption("#plan","replay");
+    await page.click("#start");
+    await page.locator("#mode").filter({hasText:"One-lap replay"}).waitFor();
+    assert.equal(sockets,0,"Replaying a lap must not publish a live ride");
+    await page.click("#menu");
+    await page.selectOption("#plan","free");
+  }
   await page.click("#start");
   await page.locator("main section").waitFor();
+  await page.locator("#online").filter({hasText:/in ride/}).waitFor();
   return page;
 }
 
@@ -132,6 +151,8 @@ async function pairClick(page) {
 }
 
 async function bikeRide(page) {
+  // Use the unmodified client for all measured rides.
+  await simulation.remove(page);
   // Synthetic notification source. Deliberately exposes no write characteristic.
   await page.addInitScript(simulatedBluetooth);
   await page.reload();
@@ -222,6 +243,8 @@ async function bikeRide(page) {
     };
   });
   await page.click("#meter");
+  await page.locator("#settings").evaluate(form => form.requestSubmit());
+  assert.ok(await page.isVisible("#setup"), "Power without cadence cannot start a ride");
   await page.click("#cadence");
   await page.getByText("204 W · 80 rpm").waitFor();
   await page.click("#start");
@@ -300,7 +323,7 @@ async function check(browser) {
   await b.click("#online");
   await b.locator("#social summary").click();
   await b.click("#friends button:text('Accept')");
-  await b.locator("#friends").getByText(/ · friend/).waitFor();
+  await b.locator("#friends button:text('Join')").waitFor();
   await b.fill("#event-title","Crossplay");
   const starts=new Date(Date.now()+300000);
   starts.setMinutes(starts.getMinutes()-starts.getTimezoneOffset());
@@ -308,67 +331,148 @@ async function check(browser) {
   await b.fill("#guests","Apple"+code);
   await b.click("#schedule button");
   await b.locator("#events").getByText(/Crossplay/).waitFor();
-  await b.click("#close-group");
-  console.log("Matching native GPX fingerprint, workout save, friends and scheduled ride passed.");
-  const positions=[];
+  b.once("dialog",acceptDialog);
+  await b.click("#events button:text('Join')");
+  await b.locator("#invite-start").filter({hasText:"Invite-only"}).waitFor();
+  await b.click("#cancel");
+  await b.locator("#online").filter({hasText:/in ride/}).waitFor();
+  console.log("Matching native GPX fingerprint, workout save, friends and scheduled ride review passed.");
+  const positions=[],tiles=[];
+  a.on("request",r=>{if (/\/v1\/(atlas-tiles|maps\/game)\//.test(r.url())) tiles.push(r.url());});
+  a.on("websocket",socket=>{
+    if (!socket.url().includes("/v1/ride?")) return;
+    socket.on("framesent",({payload})=>{
+      const data=JSON.parse(payload);
+      if (data.type==="tick" && data.publicRide) positions.push(data);
+    });
+  });
   for (const p of [a,b]) {
     await p.click("#menu");
+    if (p===a) {
+      await p.selectOption("#premade","Hamburg");
+      await p.locator("#route-info").filter({hasText:"Hamburg"}).waitFor();
+      assert.equal(await p.isVisible("#atlas-choice"),true);
+      assert.equal(await p.isChecked("#atlas-stream"),true);
+      await p.uncheck("#atlas-stream");
+      await p.check("#reverse-route");
+      assert.equal(await p.isChecked("#atlas-stream"),false,"Reversing a public GPX must keep its opt-out");
+    }
     await p.setInputFiles("#track-file",{name:"Hill.gpx",mimeType:"application/gpx+xml",buffer:Buffer.from(track)});
     await p.getByText(/Hill · Out & back/).waitFor();
+    assert.equal(await p.isChecked("#atlas-stream"),false);
     if (p===b) await p.check("#reverse-route");
     await p.click("#start");
     await p.waitForFunction(()=>document.querySelector("#course").textContent.includes("Hill"));
     await p.click("#course-map-toggle");
   }
-  a.on("websocket",socket=>{
-    if (!socket.url().includes("/v1/ride?")) return;
-    socket.on("framesent",({payload})=>{
-      const data=JSON.parse(payload);
-      if (data.type==="tick") positions.push(data.latitude);
-    });
-  });
-  await join(a);
-  await a.waitForFunction(()=>document.querySelector("#online").textContent==="1 in ride");
-  await a.click("#online");
-  await a.click("#leave");
-  assert.ok(positions.length>0 && positions.every(lat=>lat===undefined));
-  for (const p of [a,b]) {
-    await p.click("#online");
-    await p.check("#track-map");
-    await p.fill("#code",code);
-    assert.equal(await p.isChecked("#track-map"),false);
-    await p.check("#track-map");
-    await p.click("#join button");
-  }
   for (const p of [a,b]) {
     await p.waitForFunction(()=>document.querySelector("#online").textContent==="1 in ride" &&
       document.querySelector("#course-peers").getAttribute("d")?.includes("M"));
   }
-  assert.ok(positions.some(lat=>lat>=52 && lat<=52.01));
-  for (const p of [a,b]) {
-    await p.click("#online");
-    await p.click("#leave");
-  }
-  console.log("Opposite GPX directions stay separate and share markers only with consent.");
+  assert.ok(positions.length>0 && positions.every(t=>t.liveMap && t.friends &&
+    Number.isFinite(t.routeBearing) && t.latitude>=52 && t.latitude<=52.01));
+  await join(a);
+  await a.click("#play");
+  await b.waitForTimeout(600);
+  await b.click("#online");
+  await b.locator("#social summary").click();
+  b.once("dialog", d=>d.accept());
+  await b.click("#friends button:text('Join')");
+  await b.locator("#setup").waitFor();
+  assert.ok(positions.some(t=>t.paused && t.liveMap && t.friends));
+  assert.equal(await b.isChecked("#reverse-route"),false,"Join picks the matching local GPX direction");
+  await b.click("#start");
+  await b.waitForFunction(()=>document.querySelector("#online").textContent==="2 in ride");
+  await a.click("#play");
+  assert.deepEqual(tiles,[],"Online workouts must not disclose a private GPX to the map service without permission");
+  console.log("Public GPX markers, heading, paused coded ride and matching friend route passed.");
+  let localPack;
   for (const p of [a,b]) {
     await p.route("**/v1/atlas-tiles/**",async route=>{
       const [x,y]=route.request().url().split("/").slice(-2).map(Number);
       const tile={version:1,x,y,style:"game",credit:"Fixture",heights:Array(4225).fill(10),
         objects:[{kind:"road",points:[[0,.5],[1,.5]]}]};
-      const body=require("node:zlib").deflateRawSync(JSON.stringify({version:1,tile}));
+      const trees=[];
+      if (x===8192 && y===8192) {
+        tile.objects.push({kind:"road",points:[[.48,.4],[.48,.6]]});
+        for (const side of [-1,1]) for (let n=0;n<6;n++) {
+          const u=.46+n*.012,v=.5+side*.008,w=v+side*.006;
+          tile.objects.push({kind:"building",height:8+2*n,color:side===1?"#995f4a":"#ffc974",
+            points:[[u,v],[u+.006,v],[u+.006,w],[u,w]]});
+          trees.push([u,.5+side*.004,6,2]);
+        }
+      }
+      const body=require("node:zlib").deflateRawSync(JSON.stringify({version:1,tile,trees}));
       const hash=require("node:crypto").createHash("sha256").update(body).digest("hex");
+      if (x===8192 && y===8192 && !localPack) {
+        const header=Buffer.from(JSON.stringify({version:1,lat:-.010986328,lon:.01,
+          items:[{path:"atlas-tiles/8192/8192",size:body.length,hash}]}));
+        const size=Buffer.alloc(4);
+        size.writeUInt32LE(header.length);
+        localPack=Buffer.concat([size,header,body]);
+      }
       await route.fulfill({body,headers:{"X-Atlas-SHA256":hash}});
     });
   }
+  // The other rider does not have this file. Keep the current ride and
+  // request streets only after confirming the fallback on a second click.
+  const unowned='<gpx><trk><trkseg><trkpt lat="-0.010986328" lon="0.01"/><trkpt lat="-0.010986328" lon="0.02"/></trkseg></trk></gpx>';
+  await a.click("#menu");
+  await a.setInputFiles("#track-file",{name:"Unowned.gpx",mimeType:"application/gpx+xml",buffer:Buffer.from(unowned)});
+  await a.getByText(/Unowned · Out & back/).waitFor();
+  assert.equal(await a.isChecked("#atlas-stream"),false);
+  await a.check("#atlas-stream");
+  assert.deepEqual(tiles,[],"Choosing scenery alone must not request tiles");
+  await a.click("#start");
+  await a.locator("#course").filter({hasText:"Unowned"}).waitFor();
+  await a.locator("#credit").filter({hasText:"Fixture"}).waitFor();
+  await a.waitForFunction(()=>document.getElementById("watts").textContent==="220");
+  assert.ok(tiles.some(url=>url.includes("/atlas-tiles/8192/8192")));
+  if (process.env.RIDE_ATLAS_CAPTURE) await a.screenshot({path:process.env.RIDE_ATLAS_CAPTURE});
+  console.log("GPX scenery consent, generated terrain, attribution and workout passed.");
+  await a.waitForFunction(()=>document.querySelector("#online").textContent==="1 in ride");
+  await b.waitForTimeout(600);
+  await b.click("#online");
+  await b.locator("#social summary").click();
+  let prompted=false;
+  async function declineTiles(dialog) {
+    if (dialog.message().includes("isn’t loaded")) { prompted=true; await dialog.dismiss(); }
+    else await dialog.accept();
+  }
+  b.on("dialog",declineTiles);
+  await b.click("#friends button:text('Join')");
+  await b.locator("#social-status").filter({hasText:"Choose a friend"}).waitFor();
+  b.off("dialog",declineTiles);
+  assert.ok(prompted);
+  assert.equal(await b.isVisible("#setup"),false);
+  b.on("dialog",acceptDialog);
+  await b.click("#friends button:text('Join')");
+  await b.locator("#setup").waitFor();
+  b.off("dialog",acceptDialog);
+  await b.locator("#invite-start").filter({hasText:"Atlas streets"}).waitFor();
+  await b.click("#start");
+  await b.locator("#course").filter({hasText:"Atlas streets"}).waitFor();
+  await b.waitForFunction(()=>document.getElementById("map-peers").getAttribute("d")?.includes("M"));
+  console.log("Missing GPX asks before loading streets and starts only after review.");
   if (media) {
     await a.addInitScript(simulatedBluetooth);
     await a.reload();
     await a.click("#welcome-login");
-    await a.check("#simulate");
     await pairClick(a);
     await a.check("#click-talk");
   } else {
     await a.click("#menu");
+    const before=tiles.length;
+    await a.setInputFiles("#area-file",{name:"Hill.obarea",mimeType:"application/octet-stream",buffer:localPack});
+    await a.locator("#atlas-message").filter({hasText:"GPX scenery ready"}).waitFor({state:"attached"});
+    assert.equal(await a.isChecked("#atlas-stream"),false);
+    await a.click("#start");
+    await a.locator("#credit").filter({hasText:"Fixture"}).waitFor();
+    await a.locator("#course").filter({hasText:"Unowned"}).waitFor();
+    await a.waitForFunction(()=>document.querySelector("#elapsed").textContent==="00:01");
+    assert.equal(tiles.length,before,"Opening a local area must not make any map requests");
+    await a.click("#menu");
+    console.log("Local GPX scenery with no network fallback passed.");
   }
   await a.click("#atlas summary");
   await a.fill("#lat","-0.010986328");
@@ -383,21 +487,13 @@ async function check(browser) {
   }
   await a.click("#online");
   await a.fill("#code",code);
-  assert.equal(await a.locator("#join").evaluate(el=>el.checkValidity()),false);
-  await a.check("#public-atlas");
-  assert.equal(await a.isDisabled("#code"),true);
-  assert.equal(await a.isDisabled("#presence"),true);
-  await a.check("#location-share");
-  await a.uncheck("#public-atlas");
-  assert.equal(await a.isChecked("#location-share"),false);
-  await a.check("#location-share");
+  assert.equal(await a.locator("#join").evaluate(el=>el.checkValidity()),true);
   await a.check("#band");
-  await a.check("#presence");
   await a.click("#join button");
   await a.waitForFunction(()=>document.querySelector("#online").textContent==="1 in ride");
   // Two independent street starts must share a room, even without a friend invitation.
   await b.click("#menu");
-  await b.click("#atlas summary");
+  if (!await b.locator("#atlas").evaluate(el=>el.open)) await b.click("#atlas summary");
   await b.fill("#lat","-0.010986328");
   await b.fill("#lon","0.01010");
   await b.click("#streets");
@@ -406,7 +502,6 @@ async function check(browser) {
   await b.getByText("Atlas streets",{exact:true}).waitFor();
   await b.click("#online");
   await b.fill("#code",code);
-  await b.check("#location-share");
   await b.check("#band");
   await b.click("#join button");
   await b.waitForFunction(()=>document.querySelector("#draft").textContent.includes("Group pace"));
@@ -439,7 +534,7 @@ async function check(browser) {
   await b.click("#online");
   await b.click("#leave");
   await a.waitForFunction(()=>document.querySelector("#online").textContent==="1 in ride");
-  console.log("Independent Atlas starts, consent, live range, pacing and cheers passed.");
+  console.log("Independent Atlas starts, live range, pacing and cheers passed.");
   await b.click("#online");
   await b.locator("#social summary").click();
   b.on("dialog",acceptDialog);
@@ -450,11 +545,8 @@ async function check(browser) {
   await b.click("#start");
   await b.getByText("Atlas streets",{exact:true}).waitFor();
   await b.click("#online");
-  await b.locator("#location-share").waitFor();
   assert.equal((await b.inputValue("#code")).toLowerCase(),code);
-  assert.equal(await b.isChecked("#location-share"),false);
-  await b.check("#location-share");
-  await b.click("#join button");
+  await b.click("#close-group");
   for (const p of [a,b]) {
     await p.waitForFunction(()=>document.querySelector("#online").textContent==="2 in ride" &&
       document.getElementById("map-peers").getAttribute("d")?.includes("M"));
@@ -462,20 +554,13 @@ async function check(browser) {
   for (const p of [a,b]) {
     await p.click("#online");
     await p.click("#leave");
-    await p.click("#online");
-    await p.check("#public-atlas");
-    assert.equal(await p.isChecked("#location-share"),false);
-    await p.check("#location-share");
-    await p.click("#join button");
   }
   for (const p of [a,b]) {
     await p.waitForFunction(()=>document.querySelector("#online").textContent==="2 in ride" &&
       document.getElementById("map-peers").getAttribute("d")?.includes("M"));
   }
-  console.log("Public Atlas opt-in and shared map passed.");
+  console.log("Public Atlas automatic presence and shared map passed.");
   for (const p of [a,b]) {
-    await p.click("#online");
-    await p.click("#leave");
     await p.click("#menu");
     await p.click('[data-id="azure"]');
     await p.click("#roam");
@@ -484,8 +569,9 @@ async function check(browser) {
     await p.click("#online");
     if (p===a) {
       await p.fill("#code",code);
-      await p.check("#presence");
     } else {
+      await p.waitForFunction(()=>document.querySelector("#online").textContent==="1 in ride" &&
+        document.querySelector("#map-peers").getAttribute("d")?.includes("M"));
       await p.locator("#social summary").click();
       p.once("dialog",acceptDialog);
       await p.click("#friends button:text('Join')");
@@ -495,9 +581,7 @@ async function check(browser) {
       await p.click("#online");
       await p.locator("#join").waitFor();
       assert.equal((await p.inputValue("#code")).toLowerCase(),code);
-      assert.equal(await p.isChecked("#location-share"),false);
     }
-    await p.check("#location-share");
     await p.check("#band");
     await p.click("#join button");
   }
@@ -515,7 +599,7 @@ async function check(browser) {
     await p.click("#start");
     await p.waitForFunction(()=>document.body.dataset.world==="azure");
   }
-  console.log("Opt-in street positions, friend join and map markers passed.");
+  console.log("Public street positions, friend join and map markers passed.");
   let shared,withdrawn=false;
   b.on("websocket",socket=>socket.on("framereceived",({payload})=>{
     if (!socket.url().includes("/v1/ride?")) return;

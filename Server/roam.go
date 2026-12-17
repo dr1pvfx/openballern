@@ -26,7 +26,7 @@ func validSpace(space, world, code string, guest bool) bool {
 	case "grid":
 		return world == gridWorld
 	case "atlas":
-		return world == atlasWorld || (code != "" && world != gridWorld && len(world) == 36 && trackWorld.MatchString(world))
+		return world != gridWorld && len(world) == 36 && trackWorld.MatchString(world)
 	}
 	return false
 }

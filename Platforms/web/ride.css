@@ -4,7 +4,8 @@
   --ink: #0c1121;
   --orange: #ff7628;
   --panel: rgba(9, 15, 31, .92);
-  --edge: clamp(12px, 2.2vw, 36px);
+  --edge: clamp(10px, 1.3vw, 24px);
+  --hud-top: calc(var(--edge) + 66px);
   background: #98dcff;
   font-variant-numeric: tabular-nums;
 }
@@ -28,26 +29,66 @@ section, .brand, .course, .controls, #power, p, noscript, aside {
 }
 .brand {
   font-size: clamp(18px, 2vw, 28px); letter-spacing: -.075em; font-weight: 900;
-  font-style: italic; gap: .22em; padding: 12px 19px 12px 13px;
+  font-style: italic; gap: .22em; padding: 7px 14px 7px 10px;
 }
 .brand img { width: 1.28em }
-.course { padding: 10px 16px; height: auto; text-align: right; gap: 16px }
+.course { padding: 7px 12px; height: auto; text-align: right; gap: 12px }
+.course span { min-width: 0 }
+.course strong, #mode { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis }
 .course strong { font-size: 19px; letter-spacing: -.04em }
 small, #mode, label {
   display: block; font-size: 11px; font-weight: 750; text-transform: uppercase; letter-spacing: .1em;
 }
 #mode { color: #ffc294; margin-top: 4px }
 section {
-  top: calc(var(--edge) + 76px); display: grid; grid-template-columns: repeat(2, 1fr);
-  padding: 16px 19px; gap: 16px 22px; color: #c4cfdf; font-size: 13px;
+  top: var(--hud-top); display: grid; grid-template-columns: repeat(2, 1fr);
+  padding: 12px 14px; gap: 10px 16px; color: #c4cfdf; font-size: 13px;
 }
 small { margin-bottom: 4px }
 b { font-size: clamp(24px, 2.2vw, 38px); letter-spacing: -.05em; color: white; line-height: 1 }
 #watts { color: var(--orange) }
-aside { right: var(--edge); left: auto; top: calc(var(--edge) + 76px); padding: 12px 17px; gap: 6px; font-size: 14px; align-items: stretch; flex-direction: column }
+.calories { grid-column: 1 / -1; display: flex; align-items: baseline; justify-content: space-between; gap: 4px }
+.calories small { margin: 0 }
+.calories b { font-size: clamp(17px, 1.5vw, 25px) }
+aside { right: var(--edge); left: auto; top: var(--hud-top); padding: 10px 14px; gap: 4px; font-size: 14px; align-items: stretch; flex-direction: column }
 aside b { font-size: 19px }
 progress { accent-color: var(--orange); width: 100%; height: 6px }
-footer { bottom: var(--edge); gap: 8px; flex-direction: column }
+footer { bottom: var(--edge); gap: 6px; flex-direction: column; pointer-events: none }
+footer > * { pointer-events: auto }
+.workout {
+  position: fixed; top: var(--hud-top); left: 50%; transform: translateX(-50%);
+  width: min(440px, 43vw); background: var(--panel); border-radius: 12px;
+  box-shadow: 0 5px 16px #0e17241f; overflow: hidden; pointer-events: none;
+}
+.workout:has(#interval[hidden]) { display: none }
+#interval { justify-content: space-between; padding: 9px 14px; gap: 10px }
+#skip { pointer-events: auto; flex-shrink: 0 }
+#workout-callout {
+  --accent: #60efce;
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 9px 14px 10px 11px; gap: 10px; font-size: clamp(15px, 1.45vw, 20px);
+  border-top: 1px solid #ffffff26; border-left: 3px solid var(--accent);
+  background: #ffffff0c;
+}
+#workout-callout[data-kind="effort"] { --accent: #ff9559 }
+#workout-callout[data-kind="next"] { --accent: #ffce75 }
+#workout-callout[data-kind="drink"] { --accent: #63deff }
+#workout-callout[data-kind="pulse"] { --accent: #ff92ac }
+#callout-title, #callout-count { color: var(--accent) }
+#callout-count { font-size: 1.4em; font-weight: 800 }
+#callout-count:empty { display: none }
+@media (min-width: 640px) {
+  section, aside { max-width: 26vw }
+  .course { max-width: 32vw }
+}
+/* Leave the upper centre free for an active group video. */
+body:has(#broadcast:not([hidden]), #neighbors video) .workout {
+  position: static; transform: none; width: min(440px, 100%);
+}
+@media (prefers-reduced-motion:no-preference) {
+  #workout-callout { animation: cue-in .16s ease-out }
+  @keyframes cue-in { from { opacity: 0 } }
+}
 .controls { padding: 5px; gap: 4px }
 button {
   background: transparent; padding: 0 12px; height: 42px; border: 0; gap: 8px;
@@ -76,7 +117,6 @@ button[aria-pressed=true], #skip { background: #254452; color: #87fbea }
 #split { color: #ffce95; text-align: right }
 #down, #up { font-size: 21px }
 #next { text-transform: none; letter-spacing: 0; font-weight: 500; margin: 3px 0 0 }
-#interval { padding: 10px 15px; background: var(--panel); gap: 16px; border-radius: 12px }
 #step { color: #ffce95 }
 #level { margin-bottom: 3px }
 dialog {
@@ -125,23 +165,30 @@ dd { font-size: 21px; margin: 4px 0; letter-spacing: -.04em }
 #strava-export { margin-top: 12px }
 #strava-export a { color: #8fe1ff }
 @media (max-width: 840px), (max-height: 540px) {
+  :root { --hud-top: calc(var(--edge) + 56px) }
   .course { padding: 7px 10px; gap: 6px }
   .course strong { font-size: 15px }
   .brand { padding: 10px }
-  section, aside { top: calc(var(--edge) + 60px); padding: 10px; font-size: 11px; gap: 8px }
-  aside { gap: 3px; max-width: 49vw }
+  section, aside { padding: 9px; font-size: 11px; gap: 7px }
+  aside { gap: 3px }
   aside b { font-size: 16px }
   #profile { height: 30px }
-  section { grid-template-columns: 1fr }
+  section { grid-template-columns: repeat(2, minmax(0, 1fr)) }
   #mode, small, label { font-size: 9px }
   small { margin-bottom: 1px }
   b { font-size: 20px }
-  .controls { flex-direction: column }
+  #workout-callout { padding: 7px 11px; font-size: 14px }
   button { height: 36px; font-size: 14px; padding: 0 8px }
   #camera { width: 122px }
   #play { width: 70px }
   #split, #next { font-size: 11px }
   #interval { font-size: 13px; padding: 7px 11px }
+}
+@media (max-width: 639px) {
+  section, aside { max-width: calc(50vw - var(--edge) - 4px) }
+  .workout { position: static; transform: none; width: min(400px, 100%) }
+  .controls { flex-direction: column }
+  .course { max-width: 48vw }
 }
 @media (max-width: 400px) {
   .brand { font-size: 15px; padding: 7px }
@@ -152,14 +199,9 @@ dd { font-size: 21px; margin: 4px 0; letter-spacing: -.04em }
   dl { gap: 6px }
   dd { font-size: 17px }
 }
-@media (max-height: 600px) {
-  section { grid-template-columns: repeat(2, 1fr) }
-}
-@media (max-height: 540px) and (min-width: 650px) {
-  .controls { flex-direction: row }
+@media (max-height: 540px) and (min-width: 640px) {
   #effort { width: 110px }
-  section { grid-template-columns: repeat(3, 1fr) }
-  #interval { max-width: 65vw }
+  #workout-callout, #interval { padding: 5px 9px }
 }
 #signal { background: var(--panel); padding: 8px 14px; border-radius: 9px; font-size: 13px }
 #bike-tools:not([hidden]) { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-top: 12px; font-size: 13px }
@@ -217,11 +259,13 @@ summary { cursor: pointer }
 #social span, #social .row input { flex: 1; min-width: 90px; overflow-wrap: anywhere }
 #schedule button { margin: 12px 0 }
 #sensor-controls { margin: 0 }
+#sensor-controls, #interval > div, #workout-callout > div { min-width: 0; overflow-wrap: anywhere }
 #control { height: 34px; font-size: 13px; background: var(--panel) }
 #atlas button, #atlas-message { margin-top: 10px }
 #atlas-message { display: block }
 #credit { position: fixed; bottom: 1px; left: 3px; max-width: 90vw; max-height: 28px; overflow: auto; padding: 2px 6px; background: var(--panel); font-size: 10px }
 #paint { height: 39px; padding: 3px }
+#setup { scroll-padding: 14px 0 70px }
 #start { position: sticky; bottom: 0; justify-content: center; box-shadow: 0 0 0 5px #0e1629 }
 #streets-map { cursor:zoom-in; display:none; width:min(190px,32vw); background:#132a30; border-radius:9px; fill:none; max-height:22vh }
 body:is([data-world="roam"],[data-world^="streets-"]) #streets-map { display:block }
@@ -299,3 +343,29 @@ body:not([data-world]) > canvas {
   .welcome-body { padding: 12px 20px }
   #welcome-info, #welcome a { margin: 6px 0 }
 }
+
+#training-detail, #winter-plan, #training-library {
+  border-radius: 12px; background: #101d34; padding: 1px 14px 14px; margin-top: 10px;
+}
+#training-source { color: #86e4e0; font-size: 13px }
+#featured-title { font-size: 14px; margin: 12px 0 6px; color: #86e4e0 }
+#featured-rides { display: grid; grid-auto-columns: minmax(0, 1fr); grid-auto-flow: column; gap: 6px }
+#featured-rides button {
+  display: block; height: auto; text-align: left; padding: 9px; font-size: 13px; font-weight: 650;
+  overflow-wrap: anywhere;
+}
+#featured-rides span { display: block; color: #bfd1e7; font-size: 12px; font-weight: 500; margin-bottom: 4px }
+#featured-rides button[aria-pressed=true] { box-shadow: inset 0 0 0 2px #70d7ff; background: #173c53 }
+@media (max-width: 560px) {
+  #featured-rides { grid-auto-flow: row }
+  #featured-rides button { display: flex; justify-content: space-between; min-height: 44px }
+  #featured-rides span { order: 1; margin: 0; max-width: 43%; text-align: right }
+}
+#winter-rides { display: grid; gap: 6px }
+#winter-rides button { height: auto; text-align: left; padding: 10px 12px; font-size: 14px; justify-content: start }
+#winter-rides button[aria-pressed=true] { box-shadow: inset 0 0 0 2px #70d7ff; background: #173c53 }
+#winter-rides span { color: #90e9ed; min-width: 70px }
+#winter-progress { color: #90e9ed }
+#training-intervals { max-height: 214px; overflow: auto; margin-top: 6px }
+#training-intervals div { display: grid; grid-template-columns: 1fr auto auto; gap: 16px; padding: 6px 0; border-top: 1px solid #ffffff16 }
+#training-intervals strong { color: #86e4e0; text-align: right; min-width: 62px }

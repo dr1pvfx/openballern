@@ -1,0 +1,187 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:"
+    />
+    <title>Ride replay</title>
+    <style>
+      *{box-sizing:border-box}
+      :root{color-scheme:dark;--hot:#ff582b;--green:#87f4d0;--frost:#111b20e9;--pad:clamp(14px,2.4vw,36px)}
+      body{margin:0;background:#203135;color:#fff;font:500 14px/1.3 -apple-system,BlinkMacSystemFont,Arial,sans-serif;font-variant-numeric:tabular-nums;user-select:none;overflow:hidden}
+      button,select{font:inherit;color:inherit;cursor:pointer;border:none;background:none;display:inline-flex;justify-content:center;align-items:center;gap:6px;border-radius:10px;padding:10px;white-space:nowrap}button:hover,select:hover{background:#ffffff24}button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid var(--green)}
+      svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+      #world,#aerial,#shade{position:fixed;inset:0;width:100%;height:100%;touch-action:none;cursor:grab}#world:active,#aerial:active{cursor:grabbing}
+      #shade{pointer-events:none;background:linear-gradient(#00162085,transparent 27%,transparent 66%,#08141990)}
+      header{position:fixed;left:var(--pad);top:var(--pad);text-shadow:0 1px 9px #0a162b70;pointer-events:none}
+      label,.label,small{font:700 11px/1.4 ui-monospace,Menlo,monospace;text-transform:uppercase;letter-spacing:1.1px}
+      .label{display:flex;align-items:center;gap:8px} .flag{background:#fff;color:#15232b;display:inline-block;font:900 italic 15px/1 Impact,'Avenir Next Condensed',sans-serif;letter-spacing:-.25px;padding:4px 7px;border-radius:4px;text-shadow:none}
+      h1{font-size:clamp(25px,3.3vw,49px);letter-spacing:-.05em;line-height:1.14;margin:8px 0 3px}#sub{font-size:13px;font-weight:600}
+      .panel,dialog{background:var(--frost);box-shadow:0 6px 26px #0b151828;border:1px solid #ffffff25;backdrop-filter:blur(16px);border-radius:18px}
+      #inset{position:fixed;top:var(--pad);right:var(--pad);width:clamp(164px,16vw,244px);aspect-ratio:1.12;overflow:hidden;background:#223629;cursor:zoom-in;padding:0}
+      #mini{width:100%;height:100%;display:block}
+      #inset span{position:absolute;bottom:9px;right:9px;border-radius:8px;background:#0d191dd9;padding:5px 7px;font-size:11px;display:flex;align-items:center;gap:4px}#inset svg{width:14px;height:14px}
+      #dock{width:min(1020px,calc(100% - var(--pad) * 2));position:fixed;bottom:var(--pad);left:50%;transform:translateX(-50%);padding:16px 21px 12px}
+      .row{display:flex;gap:12px;align-items:center;justify-content:space-between}.cluster{display:flex;gap:6px;align-items:center}
+      #street{font-size:20px;font-weight:700;letter-spacing:-.5px;max-width:45vw;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+      #street svg{vertical-align:-3px;margin-right:5px;color:var(--green)}
+      #stats {display:flex;gap:20px}#stats b{font-size:17px;font-weight:650}small{color:#bac7cb;letter-spacing:.3px}#stats small{margin-left:4px}
+      #track{position:relative;height:54px;margin:6px 0 8px;cursor:ew-resize}
+      #profile{display:block;width:100%;height:100%}#seek{position:absolute;inset:0;appearance:none;background:transparent;width:100%;height:100%;margin:0;cursor:ew-resize;touch-action:none}
+      #seek::-webkit-slider-thumb{appearance:none;width:1px;height:54px;background:transparent}#seek::-moz-range-thumb{border:0;width:1px;background:none}
+      #tip{position:absolute;pointer-events:none;bottom:102%;background:#fff;color:#14222c;padding:6px 9px;border-radius:7px;transform:translateX(-50%);font:650 12px ui-monospace,monospace;white-space:nowrap}
+      #play{background:var(--hot);color:white;border-radius:50%;height:42px;width:42px}#play:hover{background:#ff7148}#play svg{fill:currentColor;stroke:none;width:22px;height:22px}
+      #mode{border:1px solid #ffffff22;border-radius:10px;padding:3px;gap:2px}
+      #mode button{font-weight:600;border-radius:7px;font-size:13px;padding:8px 12px}
+      button[aria-pressed=true]{color:#102a29;background:var(--green)}
+      #speed{background:#ffffff13;font-weight:650;font-size:13px;padding:9px 7px}#elapsed{font-size:14px;letter-spacing:0;font-weight:600;margin-inline:6px}#elapsed span{color:#b4c1c5}
+      #icons{gap:0}#icons button{padding:9px}
+      #hint{position:fixed;left:50%;top:var(--pad);transform:translateX(-50%);background:#102026cc;padding:8px 14px;border-radius:18px;pointer-events:none;font-size:12px;font-weight:600;transition:opacity .3s}
+      dialog{max-width:min(490px,92vw);padding:24px;color:white;line-height:1.5;user-select:text}dialog::backdrop{background:#0b1417a6}dialog h2{margin:0;font-size:24px}#credits{white-space:pre-line;overflow-wrap:anywhere;max-height:22vh;overflow:auto;color:#bfcccf;font-size:11px}
+      #loading{position:fixed;inset:0;background:#0d2026;color:#fff;display:grid;place-content:center;text-align:center;gap:12px;pointer-events:none}#loading strong{font:900 italic 45px Impact,'Avenir Next Condensed',sans-serif}progress{accent-color:var(--green);width:245px} [hidden]{display:none!important}
+      @media(max-width:850px){#hint{display:none}#dock{padding:12px}#mode button{padding:8px}#elapsed span{display:none}.cluster{gap:3px}#icons button{padding:6px}#stats{gap:11px}}
+      @media(max-width:680px){#inset{width:100px;border-radius:12px}#inset span{font-size:0;gap:0;bottom:5px;right:5px}header{max-width:calc(100% - 136px)}.label{font-size:9px;gap:5px}.flag{font-size:12px}#street{font-size:15px;max-width:48vw}#street svg{display:none}#stats b{font-size:13px}#stats small{font-size:9px;margin-left:2px}#stats{gap:7px}#altBox,#forward,#back,#full{display:none}#track{height:39px}#sub{font-size:11px}#mode{padding:2px}#mode button{font-size:12px;padding:7px 6px}#elapsed{margin:0;font-size:11px}#speed{font-size:12px;padding:7px 0}#play{height:34px;width:34px}.row{gap:5px}#icons button{padding:3px}#dock{padding:9px}#elapsed span{display:none}}
+      @media(max-width:410px){#elapsed,#light{display:none}#mode button{padding:7px 5px}}
+      @media(max-height:520px){#inset{width:105px}#dock{padding:6px 12px;bottom:6px}#track{height:28px;margin:0}#street{font-size:15px}#play{width:34px;height:34px}#hint{display:none}}
+    #street{position:relative;padding-right:19px}
+#street:after{content:"";position:absolute;right:3px;top:31%;width:7px;height:7px;border:solid var(--green);border-width:0 2px 2px 0;transform:rotate(45deg)}
+#street:focus-within{outline:2px solid var(--green)}
+#chapters{opacity:0;position:absolute;inset:0;width:100%;height:100%;z-index:1}
+      #maps{pointer-events:auto;display:inline-flex;gap:3px;margin-top:12px;padding:4px;align-items:center;border-radius:12px;text-shadow:none}
+      #maps button{min-width:72px;font-size:13px;font-weight:700;border-radius:8px;padding:8px 13px}
+      #maps kbd{font:600 11px ui-monospace,monospace;border:1px solid #ffffff47;border-radius:5px;color:#cad5d8;padding:2px 5px;margin:0 6px}
+      @media(max-width:680px),(max-height:520px){#maps{margin-top:7px}#maps button{min-width:56px;padding:7px 10px}#maps kbd{display:none}}
+</style>
+  </head>
+  <body>
+    <canvas id="world" aria-label="Interactive three-dimensional ride"></canvas
+    ><canvas id="aerial" hidden aria-label="North-up aerial photography"></canvas>
+    <div id="shade"></div>
+    <header>
+      <div class="label"><span class="flag" id="brand">ATLAS PRO</span> Ride replay</div>
+      <h1 id="title"></h1>
+      <div id="sub"></div>
+      <div class="panel" id="maps" role="group" aria-label="Scenery map" hidden>
+        <button data-map="pro" aria-pressed="true" title="Enhanced PRO scenery">PRO</button>
+        <button data-map="qwen" aria-pressed="false" title="Original Qwen scenery">Qwen</button>
+        <kbd title="Press M to swap maps" aria-hidden="true">M</kbd>
+      </div>
+    </header>
+    <button class="panel" id="inset" title="Toggle aerial photography">
+      <canvas id="mini"></canvas
+      ><span
+        ><svg viewBox="0 0 24 24"><path d="M4 10V4h6M14 4h6v6M20 14v6h-6M10 20H4v-6" /></svg
+        ><b id="miniLabel">Aerial</b></span
+      >
+    </button>
+    <div id="hint" hidden></div>
+    <section class="panel" id="dock" aria-label="Replay controls">
+      <div class="row">
+        <div id="street">
+          <svg viewBox="0 0 24 24">
+            <path d="M12 22S4 14 4 9a8 8 0 1 1 16 0c0 5-8 13-8 13" />
+            <circle cx="12" cy="9" r="2.5" /></svg
+          ><span id="road"></span><select id="chapters" title="Jump to street" aria-label="Jump to street"><option disabled selected>Jump to street</option></select>
+        </div>
+        <div id="stats">
+          <div><b id="km"></b><small id="total"></small></div>
+          <div><b id="pace"></b><small>km/h</small></div>
+          <div id="altBox"><b id="alt"></b><small>m</small></div>
+        </div>
+      </div>
+      <div id="track">
+        <canvas id="profile"></canvas
+        ><input
+          id="seek"
+          aria-label="Scrub ride distance in metres"
+          type="range"
+          min="0"
+          step="0.1"
+          value="0"
+        /><output id="tip" hidden></output>
+      </div>
+      <div class="row">
+        <div class="cluster">
+          <button id="play" title="Play or pause (space)" aria-label="Play">
+            <svg viewBox="0 0 24 24"><path id="playIcon" d="M6 3L22 12 6 21Z" /></svg>
+          </button>
+          <button id="back" title="Back 50 m (←)" aria-label="Back 50 metres">
+            <svg viewBox="0 0 24 24"><path d="M4 5v14M19 5L8 12l11 7z" /></svg>
+          </button>
+          <button id="forward" title="Forward 50 m (→)" aria-label="Forward 50 metres">
+            <svg viewBox="0 0 24 24"><path d="M20 5v14M5 5l11 7-11 7z" /></svg>
+          </button>
+          <select id="speed" aria-label="Playback speed">
+            <option value="1">1×</option>
+            <option value="2">2×</option>
+            <option value="4">4×</option>
+            <option value="8" selected>8×</option>
+            <option value="16">16×</option>
+            <option value="32">32×</option>
+          </select>
+          <div id="elapsed"><b id="now">00:00</b><span id="duration"></span></div>
+        </div>
+        <div id="mode" class="cluster">
+          <button data-view="follow" aria-pressed="true">Follow</button
+          ><button data-view="street">Street</button><button data-view="drone">Drone</button
+          ><button data-view="photo">Photo</button>
+        </div>
+        <div id="icons" class="cluster">
+          <button id="light" title="Toggle golden hour" aria-label="Toggle golden hour">
+            <svg viewBox="0 0 24 24">
+              <circle cx="12" cy="12" r="4" />
+              <path d="M12 1v3m0 16v3M1 12h3m16 0h3M4 4l2 2m12 12 2 2M4 20l2-2M18 6l2-2" />
+            </svg>
+          </button>
+          <button id="info" title="Controls and sources" aria-label="Controls and sources">
+            <svg viewBox="0 0 24 24">
+              <circle cx="12" cy="12" r="9" />
+              <path d="M12 11v6m0-10v.5" />
+            </svg>
+          </button>
+          <button id="full" title="Fullscreen" aria-label="Fullscreen">
+            <svg viewBox="0 0 24 24"><path d="M4 10V4h6M14 4h6v6M20 14v6h-6M10 20H4v-6" /></svg>
+          </button>
+        </div>
+      </div>
+    </section>
+    <dialog id="guide">
+      <div class="row">
+        <h2>Ride replay</h2>
+        <button id="close">Close ✕</button>
+      </div>
+      <p>
+        Drag the elevation profile to move along the GPX. Press space to play or pause, ← and → to move 50 m,
+        or Home and End to jump to either end. Click the distance bar at any time.
+      </p>
+      <p>
+        Drag the scene to look around. Scroll to zoom. Select a camera again to reset it. In Photo, click near
+        the orange route to jump there.
+      </p>
+      <p id="comparison" hidden>
+        Press M or choose PRO or Qwen to change the scenery and aerial imagery at your current position.
+        Qwen uses the original archived tiles. Both maps share the route, camera, street labels and renderer.
+      </p>
+      <p id="notes"></p>
+      <p>
+        Private offline file. It contains your exact track. Street labels are nearest matches. The 3D view
+        uses Atlas scenery with illustrated lighting, building finishes and vegetation. This is a separate
+        preview renderer.
+      </p>
+      <div id="credits"></div>
+    </dialog>
+    <div id="loading">
+      <strong>ATLAS PRO</strong><progress id="progress" value="0"></progress
+      ><span id="status">Preparing the route…</span>
+    </div>
+    <script id="data" type="application/json">
+      __DATA__
+    </script>
+    <script>
+      __CODE__
+    </script>
+  </body>
+</html>

@@ -204,6 +204,12 @@ struct Builder: View {
                         ForEach(game.library.workouts) { item in Button(item.name) { requestLoad(item) } }
                     }
                 }
+                if let session = WorkoutLibrary.byID[game.selected.id] {
+                    Button("Copy selected power targets") {
+                        let name = String(session.workout.name.prefix(35)) + " copy"
+                        requestLoad(Workout(name: name, blocks: session.workout.blocks))
+                    }
+                }
                 Section("Start from a preset") {
                     ForEach(Workout.presets) { item in
                         Button(item.name) { requestLoad(Workout(name: item.name + " copy", blocks: item.blocks)) }

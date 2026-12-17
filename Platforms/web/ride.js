@@ -1,13 +1,13 @@
 import { ShiftTrial } from "./trainer.js";
 import { buildModel, applyLoads, printSheet } from "./garage.js";
 import { cameras, load, readScene, renderer, sample } from "./scene.js";
-import { Ride, rideTrends, gamepadInput, refreshWeather, clamp, clock, targetFor } from "./session.js";
+import { Ride, rideTrends, gamepadInput, refreshWeather, clamp, clock, targetFor, workoutCallout } from "./session.js";
 import { clickController } from "./click.js";
 import { Bike } from "./bike.js";
 import { fit, saveRide } from "./activity.js";
 import { connected, welcome } from "./account.js";
 import { room } from "./room.js";
-import { library, mission, checkpoint, restore, ghostPose } from "./library.js";
+import { library, mission, checkpoint, restore, ghostPose, preference, remember } from "./library.js";
 import { setup } from "./setup.js";
 
 const get = id => document.getElementById(id);
@@ -140,6 +140,7 @@ function results(ride) {
     ["Ride time", clock(ride.time)], ["Distance", (ride.distance/1000).toFixed(2)+" km"],
     ["Climbing", Math.round(ride.ascent)+" m"], ["Avg power", ride.average+" W"],
     ["Peak power", Math.round(ride.peak)+" W"], ["Work", Math.round(ride.joules/1000)+" kJ"],
+    ["Est. calories", ride.estimatedCalories+" kcal"],
     ["Avg speed", (ride.time ? 3.6 * ride.distance / ride.time : 0).toFixed(1)+" km/h"],
     ["Full laps", ride.laps.length], ["Best sprint", ride.best ? ride.best.toFixed(2)+" s" : "—"]
   ];
@@ -163,7 +164,7 @@ function results(ride) {
   }));
   update("splits", ride.laps.map((time,i) => "Lap " + (i+1) + " · " + clock(time)).join("\n"));
   const ftp=ride.sensor && ride.plan?.test && ride.assessment.estimate(ride.ramp);
-  update("source", !ride.sensor ? "Demo data · excluded from records and FTP" :
+  update("source", !ride.sensor ? "Excluded from records and FTP" :
     ftp ? "Measured FTP estimate · "+ftp+" W" : ride.plan?.test ? "A continuous measured effort is required for FTP." : ride.ranked ? "Measured class entered" : "Measured ride · unranked");
   get("use-ftp").hidden=!ftp;
   get("use-ftp").textContent="Use "+ftp+" W for new rides";
@@ -171,7 +172,7 @@ function results(ride) {
   get("csv").disabled = !ride.points.length;
   function download(ext, type, content) {
     const link = document.createElement("a");
-    link.download = "openballern-" + (ride.sensor ? "bike-" : "demo-") + ride.world.id + "." + ext;
+    link.download = "openballern-" + (ride.sensor ? "bike-" : ride.replay ? "replay-" : "demo-") + ride.world.id + "." + ext;
     link.href = URL.createObjectURL(new Blob([content], { type }));
     link.click();
     setTimeout(() => URL.revokeObjectURL(link.href), 30000);
@@ -220,6 +221,9 @@ async function start() {
   ]);
   const physics = wasm?.instance?.exports;
   const local = await library(catalog,()=>canDiscard());
+  const callouts = get("show-callouts"), banner = get("workout-callout");
+  callouts.checked = preference("workoutCallouts") !== false;
+  callouts.onchange = () => remember("workoutCallouts", callouts.checked);
   const sound=rideSound();
   let scene, model, draw, profile, ride, options, frame, last;
   let nextHUD = 0, buffering = false, loading = false, view = 0;
@@ -237,17 +241,16 @@ async function start() {
     e.target.selectedIndex=0;
     trial.reset();
   };
-  const simulate = get("simulate");
   let pairingBusy = false;
+  const hasPowerSource = () => !!bike.device;
+  const canStart = replay => !pairingBusy && (replay ? !bike.device : hasPowerSource());
   function updatePower() {
     const replay = get("plan").value === "replay";
-    if (bike.device) simulate.checked = false;
-    get("demo-choice").hidden = !!bike.device || replay;
-    get("start").disabled = pairingBusy || !(bike.device || simulate.checked || replay);
-    update("start", replay ? "Start replay" : bike.device ? "Start ride" : simulate.checked ? "Start demo ride" : "Choose a power source");
-    update("notice", bike.device ? "Reads power, cadence and available heart rate. Set resistance on your bike. Measured tests can estimate FTP."
-      : replay ? "Watch a recorded lap." : simulate.checked ? "Simulated power. No trainer control or FTP updates."
-      : "Connect a bike or power meter, or choose a demo above.");
+    get("start").disabled = !canStart(replay);
+    update("start", replay ? "Start replay" : hasPowerSource() ? "Start ride" : "Choose a power source");
+    update("notice", replay ? (bike.device ? "Disconnect the bike before selecting a replay." : "Watch a recorded lap.")
+      : bike.device ? "Reads power, cadence and available heart rate. Set resistance on your bike. Measured tests can estimate FTP."
+      : "Connect a bike or power meter to ride.");
   }
   function showReading() {
     const sample = bike.sample();
@@ -360,7 +363,19 @@ async function start() {
   const input = () => ride?.sensor ? bike.sample() : +effort.value;
 
   const group = room(() => ({ride, paused: paused || buffering || loading, input: input()}),
-    (reply,valid)=>openSetup.friend(reply,valid),catalog.colors);
+    async (reply,valid)=>{
+      if (!await openSetup.friend(reply,valid)) return false;
+      resetInput();
+      paused=true;
+      group.mute();
+      ride.interrupt();
+      resume();
+      return true;
+    },catalog.colors,()=>{
+      if (!paused || loading || !scene || document.hidden) return;
+      group.nearby(ride,performance.now());
+      profile(ride.position);
+    });
 
   const click=clickController(bike,{
     active:()=>ride && !ride.done && !paused && !loading && !buffering && !document.hidden &&
@@ -372,10 +387,10 @@ async function start() {
     const hex=catalog.bikes[config.model].paint;
     return renderer(gl,scene,model,config.jersey,hex ? parseInt(hex.slice(1),16) : null,config.paint,printSheet(config.print,config.art),catalog.bikes);
   }
-  function reset() {
+  function reset(offset=0) {
     trial.reset();
     measuredShift=null;
-    ride = new Ride(scene, physics, options);
+    ride = new Ride(scene, physics, options, offset);
     if (scene.world.roam) profile=elevation(scene);
     ride.bike = catalog.bikes[options.model].id;
     ride.color = options.jersey;
@@ -385,15 +400,12 @@ async function start() {
     nextHUD = 0;
   }
 
-  async function begin(index, config, record = null) {
+  async function begin(index, config, record = null, invite = null) {
     if (record && !bike.sample()) {update("notice","Reconnect a bike with fresh power and cadence to resume.");return;}
-    if (loading || pairingBusy || (!bike.device && !config.replay && !simulate.checked)) return;
-    if (bike.device && config.replay) {
-      update("notice", "Disconnect the bike before selecting a replay.");
-      return;
-    }
+    if (loading || !canStart(config.replay)) return;
+    if (config.replay && (config.extra || config.plan || record)) return;
     if (bike.device && !bike.sample()) {
-      update("notice", "Wait for fresh power and cadence or disconnect to start a demo.");
+      update("notice", "Wait for fresh power and cadence to start.");
       return;
     }
     if (!canDiscard()) return;
@@ -424,7 +436,7 @@ async function start() {
       if (!record) applyLoads(catalog,config,model.loads);
       options = config;
       paused = !!record || (!ride && !config.sensor && matchMedia("(prefers-reduced-motion: reduce)").matches);
-      reset();
+      reset(invite?.offset);
       if (record) restore(ride,record);
       document.body.dataset.world = world.id;
       canvas.setAttribute("aria-label", "Animated 3D ride through " + world.name);
@@ -433,7 +445,7 @@ async function start() {
       update("credit",world.credit||"");
       document.querySelector("header").hidden = false;
       get("online").disabled = false;
-      update("mode", ride.sensor ? "Bike · read only" : ride.replay ? "Demo replay" : ride.plan ? "Training demo" : "Simulated ride");
+      update("mode", ride.sensor ? "Bike · read only" : ride.replay ? "One-lap replay" : "Simulated ride");
       update("length", scene.length);
       progress.max = scene.length;
     } catch (error) {
@@ -445,6 +457,7 @@ async function start() {
       return;
     }
     loading = menu.disabled = false;
+    group.start(invite);
     resume();
   }
 
@@ -510,7 +523,12 @@ async function start() {
     update("grade", ride.grade.toFixed(1));
     update("elapsed", clock(ride.time));
     update("ascent", Math.floor(ride.ascent));
+    update("calories", ride.estimatedCalories);
     update("distance", Math.floor(ride.world.roam ? ride.distance : ride.position));
+    if (scene.scenery) {
+      get("credit").hidden=!ride.world.credit;
+      update("credit",ride.world.credit||"");
+    }
     get("steering").hidden=!ride.world.roam;
     const drafting=ride.draft>.005 ? "Draft · "+Math.round(100*ride.draft)+"% less drag" : "";
     update("draft",ride.banded && ride.pace>0 ? "Group pace" : drafting);
@@ -525,9 +543,9 @@ async function start() {
     const toGate = Math.ceil(ride.world.sprintStart - ride.position);
     update("split", ride.world.roam ? scene.warning || (ride.obstructed ? "Turn toward the street" :
       (ride.distance/1000).toFixed(2)+" km · Heading "+((Math.round(ride.heading*180/Math.PI)%360+360)%360)+"°") :
-      scene.turnAt && ride.distance<scene.turnAt+5 ? (ride.distance>=scene.turnAt ? "Turning around" :
-        Math.ceil(scene.turnAt-ride.distance)+" m to turn") :
-      ride.world.track ? Math.ceil(scene.length-ride.distance)+" m to finish" : ride.sprint !== null ? "Sprint · " + (ride.time - ride.sprint).toFixed(1) + " s"
+      scene.turnAt && ride.courseDistance<scene.turnAt+5 ? (ride.courseDistance>=scene.turnAt ? "Turning around" :
+        Math.ceil(scene.turnAt-ride.courseDistance)+" m to turn") :
+      ride.world.track ? Math.ceil(scene.length-ride.courseDistance)+" m to finish" : ride.sprint !== null ? "Sprint · " + (ride.time - ride.sprint).toFixed(1) + " s"
       : toGate > 0 ? "Sprint in " + toGate + " m"
       : ride.best ? "Best sprint · " + ride.best.toFixed(2) + " s" : "Lap time · " + clock(ride.time - ride.lapStart));
     get("power").hidden = (ride.sensor && !ride.target && !ride.control) || ride.replay || ride.done || (!!ride.target && !!ride.plan?.test);
@@ -537,6 +555,15 @@ async function start() {
     update("level", ride.erg ? ride.target + " W target" : ride.target ?
       (100 + ride.bias) + "% intensity" : "Power · Gear " + ride.gear);
     const block = ride.block;
+    const cue = callouts.checked && !paused && !loading && !buffering && (!ride.sensor || value)
+      ? workoutCallout(ride) : null;
+    banner.hidden = !cue;
+    if (cue) {
+      if (banner.dataset.kind !== cue.kind) banner.dataset.kind = cue.kind;
+      update("callout-title", cue.title);
+      update("callout-text", cue.message);
+      update("callout-count", cue.countdown ? cue.countdown+"s" : "");
+    }
     get("interval").hidden = !block;
     if (block) {
       const blocks = ride.plan.blocks;
@@ -544,7 +571,8 @@ async function start() {
       const target = targetFor(next, ride.ftp, ride.bias);
       const left = Math.ceil(block.seconds - ride.blockTime);
       const remaining = blocks.slice(ride.index+1).reduce((sum,b) => sum+b.seconds, left);
-      update("step", block.name + " · " + (ride.target ? ride.target+" W" : "Self-paced") + " · " + clock(left));
+      const pulse = ride.heartGoal && (value?.bpm >= 40 && value.bpm <= 240 ? "HR goal " + ride.heartGoal + " bpm" : "Waiting for HR");
+      update("step", (pulse || block.name) + " · " + (ride.target ? ride.target+" W" : "Self-paced") + " · " + clock(left));
       update("next", (next ? "Next · " + next.name + (target ? " " + target + " W" : "") : "Final interval") +
         " · " + clock(remaining) + " left");
       get("skip").hidden = !!ride.plan.test;
@@ -597,7 +625,7 @@ async function start() {
     ride.advance(dt, value);
     if (!ride.done && previous!==Math.floor(ride.time/15)) checkpoint(ride);
     try {
-      buffering = !draw(ride.distance, ride.turns, view, others, ride.weather, ride.time, ride.speed);
+      buffering = !draw(ride.courseDistance, ride.turns, view, others, ride.weather, ride.time, ride.speed);
     } catch (error) {
       console.error(error);
       paused = true;
@@ -689,7 +717,7 @@ async function start() {
   get("finish").onclick = finish;
   play.onclick = () => {
     if (ride.done && ride.sensor) { menu.click(); return; }
-    if (ride.done) { group.leave(); reset(); }
+    if (ride.done) { group.leave(); reset(); group.start(); }
     paused = !paused;
     if (paused) {resetInput();group.mute();ride.interrupt();checkpoint(ride);}
     resume();
@@ -700,6 +728,7 @@ async function start() {
     release();
     group.leave();
     reset();
+    group.start();
     resume();
   };
   get("camera").onclick = () => {
@@ -741,7 +770,7 @@ async function start() {
     }
     if (event.code === "KeyH") document.body.classList.toggle("quiet");
     if (event.code === "KeyW" || event.code === "KeyS") {
-      if (!ride.replay && !ride.target) {
+      if (!ride.sensor && !ride.replay && !ride.target) {
         effort.value = +effort.value + (event.code === "KeyW" ? 10 : -10);
         effort.oninput();
       }

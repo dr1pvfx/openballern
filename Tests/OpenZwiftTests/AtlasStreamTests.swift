@@ -46,10 +46,11 @@ private final class AtlasFixture: URLProtocol {
     "heights":[\(Array(repeating:"10",count:4225).joined(separator:","))],
     "objects":[{"kind":"road","points":[[0.5,0.2],[0.5,0.8]]}]}
     """.utf8)
-    static func pack(x: Int = 8192) throws -> Data {
+    static func pack(x: Int = 8192, pro: Bool = false) throws -> Data {
         let tile = String(decoding:base,as:UTF8.self).replacingOccurrences(of:"\"x\":8192",with:"\"x\":\(x)")
+        let overlay = pro ? #","pro":{"version":1,"streets":[],"points":[],"areas":[],"roofs":[],"facades":[]}"# : ""
         let json = Data("""
-        {"version":1,"tile":\(tile),"credits":["Canopy"],"look":[],"trees":[[0.53,0.46,6,3]],
+        {"version":1,"tile":\(tile)\(overlay),"credits":["Canopy"],"look":[],"trees":[[0.53,0.46,6,3]],
          "lamps":[],"solids":[],"ways":[]}
         """.utf8)
         return try (json as NSData).compressed(using:.zlib) as Data
@@ -81,6 +82,41 @@ final class AtlasStreamTests: XCTestCase {
             GeoPoint(latitude:-0.009,longitude:0.011,elevation:10)])
     }
 
+    func testPreloadUsesInstalledProWithoutRequestAndRechecksReplacements() async throws {
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let route = try track()
+        let reverse = try route.reversed()
+        let file = directory.appendingPathComponent("8192/8192.atlas")
+        try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try AtlasFixture.pack(pro: true).write(to: file)
+        let library = MapLibrary(directory: directory, atlasDirectory: directory)
+        let store = OfflineMaps(directory: directory, library: library, session: session(), pacing: .zero)
+        try await store.prepare(route, server: server)
+        let ready = await store.status(for: reverse, server: server)
+        XCTAssertTrue(ready.complete)
+        XCTAssertEqual(ready.total, 1)
+        XCTAssertEqual(ready.installedPro, 1)
+        XCTAssertEqual(ready.downloaded, 0)
+        XCTAssertEqual(ready.bytes, 0)
+        let source = RealScenerySource(library: library, offline: store, stream: loader())
+        let frame = await source.load(track: reverse, distance: 0, revision: 1, online: false, style: .high, server: server)
+        XCTAssertEqual(frame?.atlasLabel, "Atlas PRO")
+        try await store.remove(route, server: server)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: file.path))
+        XCTAssertEqual(AtlasFixture.state.withLock { $0.paths }, [])
+
+        try Data([1, 2]).write(to: file, options: .atomic)
+        let broken = await store.status(for: route, server: server)
+        XCTAssertFalse(broken.complete)
+        let medium = try AtlasFixture.pack()
+        AtlasFixture.state.withLock { $0.tile = medium }
+        try await store.prepare(route, server: server)
+        XCTAssertEqual(AtlasFixture.state.withLock { $0.paths }, ["/v1/atlas-tiles/8192/8192"])
+        try AtlasFixture.pack(pro: true).write(to: file, options: .atomic)
+        let replaced = await store.status(for: route, server: server)
+        XCTAssertEqual(replaced, ready)
+    }
+
     func testPreloadedAtlasCoversBothDirectionsWithoutStreaming() async throws {
         defer { try? FileManager.default.removeItem(at: directory) }
         let route = try track()
@@ -109,6 +145,62 @@ final class AtlasStreamTests: XCTestCase {
         try await reopened.remove(reverse, server: server)
         let removed = await reopened.status(for: route, server: server)
         XCTAssertFalse(removed.complete)
+    }
+
+    func testPreviewAndRideShareVerifiedAtlasButNotOfflineOrAcrossServers() async throws {
+        let bytes = try AtlasFixture.pack(pro: true)
+        AtlasFixture.state.withLock { $0.tile = bytes }
+        let source = RealScenerySource(library: MapLibrary(directory: directory),
+                                       community: CommunityMaps(session: session()),
+                                       offline: OfflineMaps(directory: directory), stream: loader())
+        let route = try track()
+        let preview = await source.previewSource().load(track: route, distance: 0, revision: 1, server: server)
+        XCTAssertEqual(preview?.atlasLabel, "Live Atlas PRO")
+        AtlasFixture.state.withLock { $0.tile = nil }
+        let reverse = try route.reversed()
+        let ride = await source.load(track: reverse, distance: 0, revision: 1, server: server)
+        XCTAssertEqual(ride?.atlasLabel, "Live Atlas PRO")
+        XCTAssertEqual(ride?.trackID, reverse.id)
+        XCTAssertEqual(ride?.mapRoads.count, 1)
+        let offline = await source.load(track: reverse, distance: 0, revision: 2, online: false, server: server)
+        XCTAssertNil(offline)
+        XCTAssertEqual(AtlasFixture.state.withLock { $0.paths.count }, 1)
+        let other = await source.load(track: route, distance: 0, revision: 3, server: OnlineServer("https://other.invalid")!)
+        XCTAssertNil(other?.atlasLabel)
+        XCTAssertEqual(AtlasFixture.state.withLock { $0.paths.count }, 3)
+    }
+
+    @MainActor
+    func testInstalledProReplacesPreloadWhileStoppedOffline() async throws {
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let route = try track()
+        let bytes = try AtlasFixture.pack()
+        AtlasFixture.state.withLock { $0.tile = bytes }
+        let store = OfflineMaps(directory: directory, session: session(), pacing: .zero)
+        try await store.prepare(route, server: server)
+        let source = RealScenerySource(library: MapLibrary(directory: directory, atlasDirectory: directory),
+                                       community: CommunityMaps(session: session()), offline: store, stream: loader())
+        let controller = RealScenery(source: source, clock: { AtlasFixture.state.withLock { $0.time } })
+        defer { controller.stop() }
+        func waitForMap(_ expected: String) async throws {
+            for _ in 0..<200 {
+                controller.update(track: route, distance: 0, online: false, server: server)
+                if controller.snapshot?.atlasLabel == expected { return }
+                try await Task.sleep(for: .milliseconds(25))
+            }
+            XCTFail("Did not switch to \(expected)")
+        }
+        try await waitForMap("Atlas")
+        let file = directory.appendingPathComponent("8192/8192.atlas")
+        try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try AtlasFixture.pack(pro: true).write(to: file, options: .atomic)
+        AtlasFixture.state.withLock { $0.time.addTimeInterval(31) }
+        try await waitForMap("Atlas PRO")
+        XCTAssertEqual(controller.status, "Atlas PRO")
+        try Data([1, 2]).write(to: file, options: .atomic)
+        AtlasFixture.state.withLock { $0.time.addTimeInterval(31) }
+        try await waitForMap("Atlas")
+        XCTAssertEqual(AtlasFixture.state.withLock { $0.paths }, ["/v1/atlas-tiles/8192/8192"])
     }
 
     func testMissingThenPublishedAndOfflineIsolation() async throws {

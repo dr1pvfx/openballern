@@ -40,16 +40,32 @@ struct StravaCredentials: View {
 
 struct ManualStravaButton: View {
     let ride: RideSummary
-    var kind: RideExportKind = .virtual
+    let kind: RideExportKind
     let report: (String) -> Void
     @Environment(\.openURL) private var openURL
 
+    init(ride: RideSummary, kind: RideExportKind? = nil, report: @escaping (String) -> Void) {
+        self.ride = ride
+        self.kind = kind ?? ride.exportKind
+        self.report = report
+    }
+
     var body: some View {
         Button(action: save) {
-            Label("Save FIT & open Strava ↗", systemImage: "arrow.down.doc")
+            if kind == .realLife {
+                Label("Save mapped FIT & open Strava ↗", systemImage: "map.fill")
+            } else {
+                Label("Save FIT & open Strava ↗", systemImage: "arrow.down.doc")
+            }
         }
         .buttonStyle(Press(small: true))
-        .help("Save a FIT file and open Strava’s upload page. Choose the saved file on Strava.")
+        .help(kind == .realLife
+              ? "Save the simulated route and elevation as Road cycling. Choose “Only You” on Strava."
+              : "Save a Virtual cycling FIT without a map and open Strava’s upload page.")
+    }
+
+    func download(to folder: URL, files: ActivityFiles = .local) throws -> URL {
+        try files.downloadFIT(ride, to: folder, kind: kind)
     }
 
     private func save() {
@@ -57,11 +73,11 @@ struct ManualStravaButton: View {
             #if os(macOS)
             let downloads = try FileManager.default.url(for: .downloadsDirectory, in: .userDomainMask,
                                                          appropriateFor: nil, create: true)
-            let file = try ActivityFiles.local.downloadFIT(ride, to: downloads, kind: kind)
+            let file = try download(to: downloads)
             NSWorkspace.shared.activateFileViewerSelecting([file])
             openUploadPage()
             #else
-            let file = try ActivityFiles.local.downloadFIT(ride, to: FileManager.default.temporaryDirectory, kind: kind)
+            let file = try download(to: FileManager.default.temporaryDirectory)
             try iPadFiles.saveTemporaryCopy(file, onSave: openUploadPage)
             #endif
         } catch { report("Couldn’t save the FIT file. " + error.localizedDescription) }
@@ -119,7 +135,7 @@ struct StravaPane: View {
                 .onChange(of:includeRoute) { note = "" }
             }
             Text(kind == .realLife
-                 ? "The map includes your simulated start and finish. Direct uploads request “Only Me” and identify the trainer effort. For manual uploads, choose “Only Me” on Strava to keep these times off public leaderboards."
+                 ? "The map includes your simulated start and finish. Direct uploads request private visibility and identify the trainer effort. For manual uploads, choose “Only You” on Strava to keep these times off public leaderboards."
                  : "The FIT includes time, distance, speed, power, cadence and recorded heart rate without a route map. Your Strava privacy settings apply. Only upload this ride once.")
                 .fixedSize(horizontal: false, vertical: true).foregroundStyle(Paint.dim)
             if let activity = receipt?.activity {

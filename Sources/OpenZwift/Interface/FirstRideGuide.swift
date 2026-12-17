@@ -162,9 +162,10 @@ struct FirstRideGuide: View {
                 Label(plan.input == .demo ? "Simulated power" : devices.trainerName ?? "Trainer needed",
                       systemImage: "bicycle").lineLimit(1)
                 Spacer()
-                if online.identity != nil {
-                    Toggle(online.room.isEmpty ? "Ride in public" : "Ride in room \(online.roomLabel)",
-                           isOn: $online.participate).toggleStyle(.switch).fixedSize()
+                if online.identity?.guest == true {
+                    Toggle("Ride online", isOn: $online.guestOnline).toggleStyle(.switch).fixedSize()
+                } else if online.signedIn {
+                    FriendSharing(online: online)
                 } else {
                     Label("Offline", systemImage: "person.fill")
                 }
@@ -176,7 +177,7 @@ struct FirstRideGuide: View {
                 hint("gauge.with.dots.needle.50percent", "Pedal steadily above 45 rpm to start. Use − and + to shift gears.")
                 hint("stop.circle.fill", "If resistance feels too high, stop pedaling. Choose End & release to finish.")
             }
-            hint("person.crop.circle", "You can change your weight, height and FTP in Riders from Ride setup.")
+            hint("person.crop.circle", "You can change your weight, height and FTP under Profile → Riders.")
         }
     }
 

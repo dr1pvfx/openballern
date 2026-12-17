@@ -1,9 +1,9 @@
 import { garage } from "./garage.js";
 import { shiftFields, shiftProfile, gradeTarget } from "./trainer.js";
-import { connected, account, request, post } from "./account.js";
-import { readTrack, routeVariant, district, streetScene, saveArea, openArea } from "./routes.js";
+import { connected, account, signedIn, request, post } from "./account.js";
+import { readTrack, routeVariant, district, streetScene, saveArea, openArea, mappedTrack } from "./routes.js";
 import { recovery, storePlan, preference, remember } from "./library.js";
-import { clock, targetFor } from "./session.js";
+import { clock, targetFor, heartTarget, winterDate, winterWeek, winterWeeks, featuredWorkouts } from "./session.js";
 
 const get = id => document.getElementById(id);
 const svg = (name, attrs) => {
@@ -23,12 +23,28 @@ export function setup(catalog, start, local, updatePower) {
   let selected = 0, weeklyMinutes;
   let imported = [];
   let generation = 0;
-  let extra = null, owner;
+  let extra = null, owner, invitation, localArea;
   const tracks = get("tracks"), info = get("route-info");
   const routes = new Map();
+  const atlasStream=get("atlas-stream");
+  let preferOnline=true;
+  atlasStream.onchange=()=>{if (extra?.published) preferOnline=atlasStream.checked;};
+  dialog.addEventListener("close",()=>{atlasStream.checked=false;});
+  function clearInvite() {
+    invitation=null;
+    get("invite-start").textContent="";
+  }
   function use(scene) {
+    clearInvite();
     if (scene?.world.id!==extra?.world.id || scene?.cells!==extra?.cells) get("weather").checked=false;
     get("weather-choice").hidden=!scene?.coordinates;
+    get("open-area").textContent=scene?.world.track ? "Add area to GPX" : "Open area";
+    get("atlas-choice").hidden=!connected || !scene?.world.track;
+    // Keep an explicit choice when changing direction on the same GPX.
+    // A private import always starts with local maps only.
+    if ((scene?.source||scene)!==(extra?.source||extra)) {
+      atlasStream.checked=!!(scene?.published && signedIn && preferOnline && !localArea);
+    }
     extra=scene;
     get("gpx-start").disabled=!scene?.anchor;
     get("roam").setAttribute("aria-pressed",!!scene?.world.roam);
@@ -58,17 +74,19 @@ export function setup(catalog, start, local, updatePower) {
       const response=await fetch(file+".gpx");
       if (!response.ok) throw Error();
       const credit=file==="Hamburg" ? "" : "RSVE · Mapzen · Copernicus / EU-DEM";
-      await addTrack(await response.text(),name,token,credit,true);
+      await addTrack(await response.text(),name,token,credit,"bundle");
     } catch { if (token===generation) info.textContent="Unable to open the bundled route."; }
   };
-  async function addTrack(source,name,token,credit="",preset=false) {
+  async function addTrack(source,name,token,credit="",origin="private") {
     const scene=await readTrack(source,name);
     if (token!==generation) return;
+    const preset=origin==="bundle";
     if (!routes.has(scene.world.id)) {
       if (!preset && [...routes.values()].filter(r=>!r.preset).length>=4) throw Error("Reload before importing more than four tracks.");
       tracks.add(new Option(scene.world.name,scene.world.id));
     }
     scene.preset=preset;
+    scene.published=preset || origin==="featured";
     scene.world.credit=credit;
     routes.set(scene.world.id,scene);
     tracks.hidden=false;
@@ -86,6 +104,7 @@ export function setup(catalog, start, local, updatePower) {
     notice.textContent="";
   }
   dialog.addEventListener("close",clearActivities);
+  dialog.addEventListener("close",clearInvite);
   function working(busy) {
     browse.disabled=older.disabled=save.disabled=activity.disabled=busy;
   }
@@ -175,6 +194,11 @@ export function setup(catalog, start, local, updatePower) {
   get("atlas").hidden=false;
   get("streets").hidden=get("classics").hidden=get("download-area").hidden=!connected;
   const publicFile=path=>request("/v1/"+path,{credentials:"omit",signal:AbortSignal.timeout(10000)});
+  function scenery(track) {
+    if (!track?.world.track) return track;
+    const stream=connected && atlasStream.checked;
+    return mappedTrack(track,localArea,stream ? publicFile : null);
+  }
   get("classics").onclick=async()=>{
     atlasMessage.textContent="Loading…";
     try {
@@ -195,7 +219,7 @@ export function setup(catalog, start, local, updatePower) {
     try {
       const res=await publicFile("atlas-classics/"+classic.value);
       if (!res.ok) throw Error();
-      await addTrack(await res.text(),classic.selectedOptions[0].textContent,token,"© OpenStreetMap contributors · FOSSGIS · Mapzen");
+      await addTrack(await res.text(),classic.selectedOptions[0].textContent,token,"© OpenStreetMap contributors · FOSSGIS · Mapzen","featured");
     } catch {atlasMessage.textContent="Unable to load this route.";}
   };
   get("city-start").onchange=e=>{
@@ -231,8 +255,16 @@ export function setup(catalog, start, local, updatePower) {
     e.target.value="";
     try {
       const {lat,lon,count,fetchMap}=await openArea(file);
+      if (token!==generation) return;
+      if (extra?.world.track) {
+        localArea=fetchMap;
+        atlasStream.checked=false;
+        atlasMessage.textContent="GPX scenery ready · "+count+" local tiles · Online map requests off";
+        return;
+      }
       const scene=await streetScene(lat,lon,fetchMap,get("bearing").valueAsNumber);
       if (token!==generation) return;
+      localArea=fetchMap;
       use(scene);
       get("lat").value=lat;
       get("lon").value=lon;
@@ -306,6 +338,8 @@ export function setup(catalog, start, local, updatePower) {
   const build=garage(catalog,()=>print,selectBike);
 
   mode.add(new Option("Free ride", "free"));
+  mode.add(new Option("Workout library · " + catalog.training.length + " rides", "library"));
+  mode.add(new Option("Winter Improvement · 4 × 45 min", "winter"));
   for (const [i, plan] of plans.entries()) {
     mode.add(new Option(plan.name + " · " + clock(duration(plan)), String(i)));
   }
@@ -346,7 +380,76 @@ export function setup(catalog, start, local, updatePower) {
       return { name: "Interval " + (i+1), seconds: +length.value, percent: +target.value, absolute: unit.value === "W" };
     });
   }
+  const focus = get("training-focus"), choice = get("training-choice"), weeks = get("winter-week");
+  const featured = get("featured-rides");
+  const threshold = get("threshold-hr");
+  focus.add(new Option("All categories", ""));
+  for (const name of new Set(catalog.training.map(p => p.focus))) focus.add(new Option(name, name));
+  function filterLibrary() {
+    const normalize = text => text.toLowerCase().replaceAll("₂","2").replace(/[\s-]/g,"");
+    const query = normalize(get("training-search").value);
+    const limit = +get("training-time").value * 60;
+    const matches = catalog.training.map((p, i) => ({p, i, seconds:duration(p)})).filter(({p, seconds}) =>
+      (!focus.value || p.focus === focus.value) && seconds <= limit &&
+      normalize(p.focus + " " + p.name + " " + p.source).includes(query));
+    matches.sort((a,b) => a.seconds - b.seconds);
+    const counts = preference("career")?.workoutCompletions || {};
+    const picks = featuredWorkouts(matches, counts);
+    get("training-featured").hidden = !picks.length;
+    featured.replaceChildren(...picks.map(({p,i,seconds}) => {
+      const card = document.createElement("button"), detail = document.createElement("span");
+      const count = counts[p.libraryID];
+      card.type = "button";
+      card.value = String(i);
+      const info = p.name.endsWith(" · " + seconds / 60 + " min") ? p.focus : clock(seconds);
+      detail.textContent = (count ? "Ridden " + count + "×" : "Classic pick") + " · " + info;
+      card.append(detail, p.name);
+      card.onclick = () => {
+        choice.value = card.value;
+        preview();
+      };
+      return card;
+    }));
+    const previous = choice.value;
+    choice.replaceChildren(...matches.map(({p,i,seconds}) => new Option(clock(seconds) + " · " + p.name, String(i))));
+    if (matches.some(({i}) => String(i) === previous)) choice.value = previous;
+    else if (picks.length) choice.value = String(picks[0].i);
+    get("training-count").textContent = matches.length ? "Workouts · " + matches.length : "No matches · change filters";
+  }
+  for (const id of ["training-focus","training-time","training-search"]) get(id).oninput = filterLibrary;
+  filterLibrary();
+
+  const today = new Date();
+  const season = today.getFullYear() + Number(today.getMonth() >= 9);
+  let winterSlot = (winterWeek(today) ?? 0) * 4;
+  catalog.phases.forEach((phase,i) => weeks.add(new Option("Week " + (i + 1) + " · " + phase, String(i))));
+  weeks.value = String(winterSlot / 4);
+  weeks.oninput = () => { winterSlot = +weeks.value * 4; };
+  function winterPreview() {
+    const completed = preference("career")?.winter?.[season] || [];
+    const start = +weeks.value * 4;
+    const count = completed.filter(n => n >= start && n < start + 4).length;
+    get("winter-progress").textContent = "Jan 1 – Apr 1, " + season + "  ·  " + count + "/4 this week  ·  " +
+      completed.length + "/52 rides  ·  " + winterWeeks(completed) + "/13 weeks  ·  45 min each";
+    const rows = catalog.winter.slice(start, start + 4).map(plan => {
+      const row = document.createElement("button"), date = document.createElement("span");
+      const slot = plan.winterSlot;
+      row.type = "button";
+      row.setAttribute("aria-pressed", String(winterSlot === slot));
+      date.textContent = winterDate(season, slot).toLocaleDateString(undefined, {month:"short",day:"numeric"});
+      row.append(date, (completed.includes(slot) ? "✓ " : "") + plan.name.split(" · ")[1]);
+      row.onclick = () => {
+        winterSlot = slot;
+        preview();
+        get("winter-rides").children[slot - start].focus();
+      };
+      return row;
+    });
+    get("winter-rides").replaceChildren(...rows);
+  }
   function chosen() {
+    if (mode.value === "library") return catalog.training[choice.value];
+    if (mode.value === "winter") return catalog.winter[winterSlot];
     if (mode.value.startsWith("local-")) return local[Number(mode.value.slice(6))];
     if (mode.value === "custom") return { name: get("plan-name").value.trim() || "Custom workout", blocks: readBlocks() };
     if (mode.value.startsWith("saved-")) return imported[Number(mode.value.slice(6))];
@@ -355,6 +458,23 @@ export function setup(catalog, start, local, updatePower) {
   function preview() {
     updatePower();
     const plan = chosen();
+    const library = mode.value === "library", winter = mode.value === "winter";
+    get("training-library").hidden = choice.disabled = !library;
+    if (library) {
+      for (const card of featured.children) card.setAttribute("aria-pressed", String(card.value === choice.value));
+    }
+    get("winter-plan").hidden = !winter;
+    if (winter) winterPreview();
+    get("training-detail").hidden = !(library || winter) || !plan;
+    get("training-pulse").hidden = threshold.disabled = !library || !plan?.heartPercent;
+    if ((library || winter) && plan) {
+      get("training-guide").textContent = plan.focus + " · " + plan.guidance;
+      get("training-source").textContent = "Method adapted from " + plan.source + " ↗";
+      get("training-source").href = plan.url;
+      const goal = heartTarget(plan, +threshold.value);
+      get("pulse-goal").textContent = (goal ? "Target " + goal + " bpm" : plan.heartPercent + "% of threshold HR") +
+        ". Pair a heart sensor for automatic targets. Trainer control is optional. Missing HR stops increases.";
+    }
     get("editor").hidden = mode.value !== "custom";
     for (const el of blocks.querySelectorAll("input,select")) el.disabled = get("editor").hidden;
     get("add").disabled = blocks.children.length >= 100;
@@ -363,14 +483,27 @@ export function setup(catalog, start, local, updatePower) {
     chart.replaceChildren();
     const label = get("preview");
     if (!plan) {
-      label.textContent = mode.value === "free" ? "Change gears or switch to a fixed target during your ride." :
-        "Watch the recorded demo for one lap. Power controls are off.";
+      label.textContent = library ? "No workout selected." : mode.value === "free" ? "Change gears or switch to a fixed target during your ride." :
+        "Watch a recorded lap. Power controls are off.";
       return;
     }
     const ftp = +get("ftp").value;
-    if (!form.checkValidity()) { label.textContent = "Check your interval and rider settings."; return; }
+    if (!form.checkValidity()) {
+      get("training-intervals").replaceChildren();
+      label.textContent = threshold.validity.valid ? "Check your interval and rider settings." : "Enter your cycling threshold to continue.";
+      return;
+    }
     const total = duration(plan);
     const targets = plan.blocks.map(block => targetFor(block, ftp));
+    if (library || winter) {
+      get("training-intervals").replaceChildren(...plan.blocks.map((block, i) => {
+        const row = document.createElement("div"), time = document.createElement("span"), power = document.createElement("strong");
+        time.textContent = clock(block.seconds);
+        power.textContent = targets[i] + " W";
+        row.append(block.name, time, power);
+        return row;
+      }));
+    }
     const max = Math.max(...targets, ftp);
     let offset = 0;
     plan.blocks.forEach((block, i) => {
@@ -413,7 +546,12 @@ export function setup(catalog, start, local, updatePower) {
   get("add").onclick = () => { add({ seconds: 60, percent: 70 }); preview(); blocks.lastChild.querySelector("input").focus(); };
   get("repeat").onclick = () => { readBlocks().slice(-2).forEach(add); preview(); blocks.scrollTop = blocks.scrollHeight; };
   form.oninput = preview;
-  mode.onchange = preview;
+  mode.onchange = () => {
+    preview();
+    if (mode.value === "library" || mode.value === "winter") {
+      mode.parentElement.scrollIntoView({block:"start"});
+    }
+  };
 
   const sync = get("companion");
   sync.hidden = !connected;
@@ -486,8 +624,12 @@ export function setup(catalog, start, local, updatePower) {
       break;
     }
     if (i<0 && !route) {info.textContent="Reimport the matching GPX to resume.";return;}
+    // Recovery can pick another route and immediately start. Never derive
+    // network permission from a previously recorded course.
+    const stream=route===extra && atlasStream.checked;
     if (i>=0) select(i); else use(route);
-    if (form.reportValidity()) start(i,{...record.config,extra:route,shifting:profile()},record);
+    atlasStream.checked=stream;
+    if (form.reportValidity()) start(i,{...record.config,extra:scenery(route),shifting:profile()},record);
   };
   const shiftControls=new Map();
   function profile() {
@@ -543,13 +685,19 @@ export function setup(catalog, start, local, updatePower) {
     event.preventDefault();
     const bikeKg=+get("bike-kg").value,cda=+get("cda").value,crr=+get("crr").value;
     const custom=mode.value==="custom" || mode.value.startsWith("local-") || mode.value.startsWith("saved-");
-    start(selected, {extra,custom,weeklyMinutes,print,observe:get("observe-shifts").checked,shifting:profile(),weather:!!extra?.coordinates && get('weather').checked,ghost:get("ghost").checked,traffic:get("traffic").checked,bikeKg,cda,crr,tuned:bikeKg!==9||cda!==.32||crr!==.004, ...build(), plan: chosen(), replay: mode.value === "replay",
-      weight: +get("weight").value, ftp: +get("ftp").value });
+    const thresholdHR = threshold.disabled ? undefined : +threshold.value;
+    if (invitation && invitation.rider!==signedIn?.id) {
+      clearInvite();
+      info.textContent="The signed-in rider changed. Choose your friend again.";
+      return;
+    }
+    start(selected, {extra:scenery(extra),custom,thresholdHR,weeklyMinutes,print,observe:get("observe-shifts").checked,shifting:profile(),weather:!!extra?.coordinates && get('weather').checked,ghost:get("ghost").checked,traffic:get("traffic").checked,bikeKg,cda,crr,tuned:bikeKg!==9||cda!==.32||crr!==.004, ...build(), plan: chosen(), replay: mode.value === "replay",
+      weight: +get("weight").value, ftp: +get("ftp").value }, null, mode.value==="replay" ? null : invitation);
   };
   get("cancel").onclick = () => dialog.close();
   dialog.addEventListener("close", () => { generation++; get("sync").textContent = ""; });
   preview();
-  const open=()=>{preview();dialog.showModal();dialog.scrollTop=0;};
+  const open=()=>{filterLibrary();preview();dialog.showModal();dialog.scrollTop=0;};
   open.loadCompanion=loadCompanion;
   // Bluetooth identifiers are scoped to the origin. A launcher may get a
   // new identifier on restart, so always retain manual profile selection.
@@ -564,26 +712,61 @@ export function setup(catalog, start, local, updatePower) {
       get("trainer-status").textContent="Matched "+trainers[match].name+" · Choose Load settings to apply.";
     }
   };
+  // Joining opens a draft. Only the normal Start action can replace a
+  // recording, and choosing a different course discards the destination.
   open.friend=async(reply,valid)=>{
     const token=++generation;
-    if (reply.gridX!=null) {
-      if (!valid()) return;
-      const scene=district();
-      scene.start={x:reply.gridX,z:reply.gridZ,angle:reply.roamBearing*Math.PI/180};
-      scene.invite=reply.room;
+    if (!valid()) return;
+    const scheduled=/^OZE[A-Z2-7]{13}$/.test(reply.room);
+    const index=worlds.findIndex(w=>w.id===reply.world);
+    let offset=0;
+    if (index>=0) {
+      select(index);
+      offset=reply.distance%worlds[index].length;
+    } else {
+      if (!/^gpx-[a-f0-9]{32}$/.test(reply.world)) throw Error("Unsupported ride.");
+      let scene;
+      if (reply.gridX!=null) {
+        if (![reply.gridX,reply.gridZ,reply.roamBearing].every(Number.isFinite) ||
+            Math.abs(reply.gridX)>1e7 || Math.abs(reply.gridZ)>1e7 || reply.roamBearing<0 || reply.roamBearing>360)
+          throw Error("Invalid grid invitation.");
+        scene=district();
+        scene.start={x:reply.gridX,z:reply.gridZ,angle:reply.roamBearing*Math.PI/180};
+      } else {
+        const roaming=reply.roamLatitude!=null;
+        if (!roaming) {
+          if (extra?.world.id===reply.world) scene=extra;
+          else for (const route of routes.values()) {
+            const variant=route.ids.indexOf(reply.world);
+            if (variant<0) continue;
+            scene=routeVariant(route,!!(variant&1),variant>=2);
+            break;
+          }
+        }
+        if (scene) {
+          if (reply.distance>=scene.length) throw Error("This rider has reached the finish.");
+          offset=reply.distance;
+        } else {
+          const lat=roaming ? reply.roamLatitude : reply.routeLatitude;
+          const lon=roaming ? reply.roamLongitude : reply.routeLongitude;
+          const bearing=roaming ? reply.roamBearing : reply.routeBearing;
+          if (![lat,lon,bearing].every(Number.isFinite) || Math.abs(lat)>85 || Math.abs(lon)>180 ||
+              bearing<0 || bearing>360 || scheduled)
+            throw Error("Load the matching GPX before joining this ride.");
+          const message=roaming ? "Load streets near your friend?" : "This GPX isn’t loaded. Start free roam near your friend instead?";
+          if (!confirm(message+" The server receives nearby map tile addresses.")) return false;
+          scene=await streetScene(lat,lon,publicFile,bearing);
+          if (!valid() || token!==generation) return false;
+          scene.roomWorld=reply.world;
+        }
+      }
       use(scene);
-      info.textContent="Friend’s grid position loaded. Start the ride, then use Ride together to join.";
-      open();
-      return;
     }
-    const scene=await streetScene(reply.roamLatitude,reply.roamLongitude,publicFile,reply.roamBearing);
-    if (!valid() || token!==generation) return;
-    scene.roomWorld=reply.world;
-    scene.invite=reply.room;
-    use(scene);
-    atlasMessage.textContent="Friend’s streets loaded. Start the ride, then use Ride together to share your position.";
-    get("atlas").open=true;
+    invitation={rider:reply.rider,room:reply.room,band:reply.band,offset};
+    const group=scheduled ? "Invite-only" : reply.room || "Public";
+    get("invite-start").textContent="Join "+(extra?.world.name || worlds[selected].name)+" · "+group+" · Start when ready";
     open();
+    return true;
   };
   return open;
 }

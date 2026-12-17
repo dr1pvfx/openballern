@@ -3,6 +3,9 @@ import SwiftUI
 extension OnlineFriend {
     var ridingNow: Bool { status == "friend" && live }
 
+    // The portable grid uses local x/z coordinates, never a geographic fix.
+    var onPortableGrid: Bool { liveWorld == "gpx-01a71a50000000000000000000000002" }
+
     static func rosterOrder(_ a: Self, _ b: Self) -> Bool {
         func rank(_ f: Self) -> Int {
             if f.ridingNow { return 0 }
@@ -31,6 +34,7 @@ extension OnlineFriend {
     }
 
     func courseName(tracks: [RealTrack]) -> String {
+        if onPortableGrid { return "Free roam · Web grid" }
         if liveRoam == true { return "Free roam" }
         guard let id = liveWorld, !id.isEmpty else { return "Riding now" }
         return SocialRoute.name(id, tracks: tracks)
@@ -88,10 +92,21 @@ extension SocialTarget {
         }
     }
 
-    func matches(_ join: RideJoin) -> Bool {
-        guard join.originWorldID == routeID, (join.world.track?.isRoaming == true) == roaming else { return false }
+    var onPortableGrid: Bool {
+        if case .friend(let friend) = self { return friend.onPortableGrid }
+        return false
+    }
+
+    var offersRouteFallback: Bool {
+        guard case .friend(let friend) = self else { return false }
+        return friend.liveRoutePosition == true && friend.invitationID == nil && !roaming
+    }
+
+    func matches(_ join: RideJoin, routeFallback: Bool = false) -> Bool {
+        guard join.originWorldID == routeID, (join.world.track?.isRoaming == true) == (roaming || routeFallback),
+              !routeFallback || offersRouteFallback else { return false }
         if case .friend(let f) = self, f.invitationID == nil {
-            return join.demo == f.liveDemo && (f.liveBand == nil || f.liveBand == join.band)
+            return join.demo == f.liveDemo && (roaming || routeFallback || f.liveBand == nil || f.liveBand == join.band)
         }
         return true
     }
@@ -112,11 +127,12 @@ final class FriendJoin: ObservableObject {
     }
 
     func start(_ target: SocialTarget, game: Game, tracks: [RealTrack], quick: Bool = false,
-               consent: Bool = false, liveGPX: Bool = false, listForInvitedFriends: Bool = false) {
+               consent: Bool = false, liveGPX: Bool = false, routeFallback: Bool = false) {
         let online = game.online
         guard waiting == nil, game.preview, game.inputReady, game.panel == .friends, game.result == nil,
               online.identity?.guest == false, !online.socialBusy, online.socialError == nil,
-              target.current(in: online.social), !target.roaming || consent else { return }
+              target.current(in: online.social), !routeFallback || target.offersRouteFallback,
+              (!target.roaming && !routeFallback) || consent else { return }
         if quick {
             guard case .friend(let friend) = target, friend.quickDemo(in: game) else { return }
         }
@@ -135,23 +151,22 @@ final class FriendJoin: ObservableObject {
             if let invite {
                 reply = await online.joinScheduled(invite, tracks: tracks)
             } else if case .friend(let friend) = target, friend.invitationID == nil {
-                reply = await online.joinFriend(friend.username, tracks: tracks)
+                reply = await online.joinFriend(friend.username, tracks: tracks, routeFallback: routeFallback)
             } else { return }
             guard !Task.isCancelled, game.panel == .friends, game.preview, game.result == nil,
                   online.identity?.id == account, game.library.active == rider else { return }
-            guard var join = reply else {
+            guard let join = reply else {
                 message = online.socialError ?? "The ride may have ended. Check who is riding and try again."
                 await online.refreshSocial()
                 return
             }
-            guard target.matches(join), target.current(in: online.social), game.source == input,
+            guard target.matches(join, routeFallback: routeFallback), target.current(in: online.social), game.source == input,
                   game.mode == mode, game.startFreeERG == erg, game.freeERGStartWatts == watts,
                   game.inputReady, input != .bluetooth || !game.devices.releasing else {
                 message = "The session or input changed. Review the ride before joining."
                 await online.refreshSocial()
                 return
             }
-            join.listForInvitedFriends = invite != nil && listForInvitedFriends
             game.start(join: join)
             if !game.preview, let track = join.world.track, !track.isRoaming {
                 game.liveEarth = liveGPX

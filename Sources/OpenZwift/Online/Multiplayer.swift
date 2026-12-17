@@ -2,7 +2,7 @@ import Combine
 import Foundation
 
 /// All membership is scoped to the current local rider. The socket exists
-/// only for a ride started after explicitly joining the lobby.
+/// only while riding. A signed-in account always joins, including after restore.
 @MainActor
 final class Multiplayer: ObservableObject {
     let voice = VoiceChat()
@@ -12,35 +12,26 @@ final class Multiplayer: ObservableObject {
     @Published var address = OnlineServer.suggested
     @Published var room = "" {
         didSet {
-            if room.uppercased() != oldValue.uppercased() {
-                shareLocation = false
-                allowFriendsToJoin = false
-            }
+            if room.uppercased() != oldValue.uppercased() { suggestMapImprovements = false }
         }
     }
     @Published var banded = false
-    @Published var participate = false {
+    @Published var guestOnline = false {
         didSet {
-            if !participate {
-                shareLocation = false
-                allowFriendsToJoin = false
-                if riding { finish() } else { voice.stop() }
-            }
+            if !guestOnline && identity?.guest == true { finish() }
         }
     }
     @Published var suggestMapImprovements = false
-    @Published var shareLocation = false {
-        didSet {
-            if !shareLocation {
-                suggestMapImprovements = false
-                if !locations.isEmpty { locations = [] }
-                if roaming { allowFriendsToJoin = false }
-            }
-        }
-    }
+    var shareLocation: Bool { riding && mapWorld?.track != nil }
     @Published private(set) var locations: [RealLocation] = []
     @Published private(set) var courseLocations: [CourseLocation] = []
     @Published private(set) var identity: OnlineIdentity?
+    @Published var rememberLogin = true
+    @Published private(set) var restoring = false
+    private let logins: LoginStore?
+    private var profileID: UUID?
+    var loginNotice: ((String) -> Void)?
+    var didSignIn: (() -> Void)?
     @Published private(set) var verificationEmail: String?
     @Published private(set) var codeResent = false
     @Published var uploadNewRides = false
@@ -56,12 +47,12 @@ final class Multiplayer: ObservableObject {
     @Published private(set) var riders: [OnlineRider] = []
     @Published private(set) var cheerMessage: String?
     @Published private(set) var reconnecting = false
-    @Published var allowFriendsToJoin = false
     @Published private(set) var social: OnlineSocial?
     @Published private(set) var socialBusy = false
     @Published private(set) var socialError: String?
 
-    var enabled: Bool { participate && identity != nil && validRoom }
+    var signedIn: Bool { identity?.guest == false }
+    var enabled: Bool { validRoom && (signedIn || (identity?.guest == true && guestOnline)) }
     var inScheduledRide: Bool {
         let code = riding ? mapRoom : room.uppercased()
         return code.utf8.count == 16 && code.hasPrefix("OZE") &&
@@ -69,14 +60,11 @@ final class Multiplayer: ObservableObject {
     }
     private var roaming = false
     private var friendAccess: Bool? {
-        guard identity?.guest == false, !inScheduledRide else { return nil }
-        if roaming {
-            // Old servers reject unknown tick fields. Never expose a temporary
-            // free-roam anchor as a GPX session, even while reconnecting.
-            guard state?.roamJoin == true else { return nil }
-            return allowFriendsToJoin && shareLocation && !inactive && enabled && !mapRoom.isEmpty && state?.mapAvailable == true
-        }
-        return allowFriendsToJoin
+        guard signedIn, !inScheduledRide else { return nil }
+        guard roaming else { return true }
+        // Never advertise a free-roam anchor as a fixed route to older servers.
+        guard state?.roamJoin == true else { return nil }
+        return state?.publicRide == true || (!mapRoom.isEmpty && state?.mapAvailable == true && !inactive)
     }
     var green: Bool { state?.green == true }
     var pace: Double { banded && !inactive && now - lastPacket < 2 ? state?.pace ?? 0 : 0 }
@@ -87,7 +75,7 @@ final class Multiplayer: ObservableObject {
     var status: String {
         if connecting { return "Joining…" }
         if reconnecting { return "Reconnecting…" }
-        if participate && !validRoom { return "Check room code" }
+        if identity != nil && !validRoom { return "Check room code" }
         guard enabled else { return "Offline" }
         return room.isEmpty ? "Online · Public" : "Room " + roomLabel
     }
@@ -97,7 +85,6 @@ final class Multiplayer: ObservableObject {
     private var server: OnlineServer?
     private var generation = UUID()
     private var login: Task<AccessReply, Error>?
-    private var verificationParticipation = false
     private var verificationServer: OnlineServer?
     private var endpoint: URLRequest?
     private var socket: URLSessionWebSocketTask?
@@ -107,17 +94,77 @@ final class Multiplayer: ObservableObject {
     private var cheerUntil = 0.0, nextCheer = 0.0
     private var inactive = true, sending = false
     private var mapRoom = "", mapWorld: RideWorld?
-    private var previousLobby: (room: String, banded: Bool, participate: Bool)?
+    private var previousLobby: (room: String, banded: Bool)?
     private var lastMapPacket = 0.0
     private var now: Double { ProcessInfo.processInfo.systemUptime }
 
-    init(session: URLSession = .multiplayerSession()) { self.session = session }
+    init(session: URLSession = .multiplayerSession(), logins: LoginStore? = nil) {
+        self.session = session
+        self.logins = logins
+    }
     deinit { session.invalidateAndCancel() }
 
     func selectProfile(_ profile: UUID, defaults: UserDefaults?) {
+        if let profileID, profileID != profile { reset(keepLogin: true) }
+        profileID = profile
         voice.selectProfile(profile, defaults: defaults)
         blocks = RiderBlocks(profile: profile, defaults: defaults)
         blocks.connect(to: server)
+    }
+
+    func hasLogin(for rider: UUID) -> Bool { logins?.contains(rider) == true }
+    var hasLogin: Bool { profileID.map(hasLogin(for:)) ?? false }
+
+    func forgetLogin() {
+        guard let profileID, let logins else { return }
+        do { try logins.remove(profileID) }
+        catch { loginNotice?("Automatic sign-in is off. Couldn’t remove the saved session from Keychain.") }
+        objectWillChange.send()
+    }
+
+    /// Validate only the chosen profile's session with its issuing server.
+    /// A valid session enables live rides. Companion uploads remain separate.
+    func restoreLogin() async {
+        guard let profileID, let logins, hasLogin, !connecting, identity == nil,
+              verificationEmail == nil, !Task.isCancelled else { return }
+        let current = generation
+        connecting = true
+        restoring = true
+        error = nil
+        defer {
+            if generation == current {
+                login = nil
+                connecting = false
+                restoring = false
+            }
+        }
+        do {
+            let saved = try await logins.read(profileID)
+            guard current == generation, !Task.isCancelled else { return }
+            guard let saved, let host = OnlineServer(saved.origin) else { throw OnlineError.expired }
+            address = saved.origin
+            let task = Task<AccessReply, Error> { [session] in
+                .signedIn(try await saved.validate(on: host, session: session))
+            }
+            login = task
+            let result = try await task.value
+            guard current == generation, !Task.isCancelled, case .signedIn(let account) = result else { return }
+            connect(account, to: host)
+        } catch {
+            guard current == generation, !Task.isCancelled else { return }
+            if case OnlineError.expired = error { forgetLogin() }
+            self.error = Self.reason(error)
+        }
+    }
+
+    private func connect(_ account: OnlineIdentity, to host: OnlineServer) {
+        verificationEmail = nil
+        verificationServer = nil
+        server = host
+        blocks.connect(to: host)
+        identity = account
+        guestOnline = account.guest
+        if !account.guest { didSignIn?() }
     }
 
     func requestBlock(_ id: String) {
@@ -196,14 +243,13 @@ final class Multiplayer: ObservableObject {
         }
     }
 
-    func join(_ mode: OnlineAccess, email: String = "", username: String = "", password: String = "", name: String = "",
-              participateOnJoin: Bool = true) async {
+    func join(_ mode: OnlineAccess, email: String = "", username: String = "", password: String = "", name: String = "") async {
         guard identity == nil, !connecting, verificationEmail == nil else { return }
         guard let host = OnlineServer(address) else {
             error = "Use HTTPS for public servers. HTTP is limited to loopback and Tailscale addresses."
             return
         }
-        await authenticate(host, participateOnJoin: participateOnJoin) {
+        await authenticate(host) {
             try mode.request(to: host, email: email, username: username, password: password, name: name)
         }
     }
@@ -237,8 +283,7 @@ final class Multiplayer: ObservableObject {
         await authenticate(host) { try host.accountRequest("resend", ["email":email]) }
     }
 
-    private func authenticate(_ host: OnlineServer, participateOnJoin requested: Bool? = nil, makeRequest: () throws -> URLRequest) async {
-        let participateOnJoin = requested ?? verificationParticipation
+    private func authenticate(_ host: OnlineServer, makeRequest: () throws -> URLRequest) async {
         let current = generation
         error = nil
         codeResent = false
@@ -260,14 +305,16 @@ final class Multiplayer: ObservableObject {
             switch result {
             case .signedIn(let account):
                 guard account.valid else { throw OnlineError.badResponse }
-                verificationEmail = nil
-                verificationServer = nil
-                server = host
-                blocks.connect(to: host)
-                identity = account
-                participate = participateOnJoin
+                if !account.guest, let profileID, let logins {
+                    if rememberLogin {
+                        do { try logins.save(SavedLogin(server: host, account: account), for: profileID) }
+                        catch { loginNotice?("Signed in for now. Couldn’t save this login in Keychain.") }
+                    } else if hasLogin {
+                        forgetLogin()
+                    }
+                }
+                connect(account, to: host)
             case .verification(let email):
-                verificationParticipation = participateOnJoin
                 verificationEmail = email
                 verificationServer = host
             case .sent:
@@ -314,9 +361,6 @@ final class Multiplayer: ObservableObject {
         guard enabled, let server, let identity else { return }
         roaming = ride.roam != nil
         mapRoom = room.uppercased()
-        // Online Real Life rides share the virtual position with their room.
-        shareLocation = ride.world.track != nil
-        if roaming && mapRoom.isEmpty { allowFriendsToJoin = false }
         mapWorld = ride.world
         endpoint = server.rideRequest(ride, token: identity.token, room: room, banded: banded)
         riding = true
@@ -326,10 +370,9 @@ final class Multiplayer: ObservableObject {
 
     private func connect() {
         guard let endpoint else { return }
-        // Build this opt-in at every upgrade, including a reconnect after
-        // the rider changed visibility during a network interruption.
-        let listed = inScheduledRide ? allowFriendsToJoin : friendAccess == true
-        let channel = session.webSocketTask(with: endpoint.allowingFriendJoin(!roaming && listed))
+        // Roaming only becomes joinable with a current position and heading.
+        // The server checks invitation membership separately for group rides.
+        let channel = session.webSocketTask(with: endpoint.allowingFriendJoin(signedIn && !roaming))
         // A shared map snapshot can contain the server's full rider limit.
         channel.maximumMessageSize = 4 * 1024 * 1024
         socket = channel
@@ -424,7 +467,6 @@ final class Multiplayer: ObservableObject {
             // endless reconnect or silently move the rider to a public room.
             close(finished: false)
             finish()
-            participate = false
             socialError = "This room is no longer available. Your ride is continuing offline."
             error = socialError
             return
@@ -460,7 +502,11 @@ final class Multiplayer: ObservableObject {
         tick.friends = friendAccess
         if state?.designs == true { tick.design = designSender.update(ride.rider) }
         let liveMap = state?.liveMap == true
-        if liveMap { tick.liveMap = true }
+        if liveMap {
+            tick.liveMap = true
+            // Negotiate on each connection. Legacy servers reject unknown tick fields.
+            if signedIn, !inScheduledRide, state?.publicRide == true { tick.publicRide = true }
+        }
         if shareLocation, liveMap || (!paused && state?.mapAvailable == true),
            let track = ride.world.track, track.id == mapWorld?.track?.id, let point = ride.location,
            (-90...90).contains(point.latitude), (-180...180).contains(point.longitude) {
@@ -473,6 +519,11 @@ final class Multiplayer: ObservableObject {
             if tick.friends == true, let pose = ride.roam?.pose {
                 let degrees = pose.bearing * 180 / .pi
                 tick.roamBearing = (degrees + 360).truncatingRemainder(dividingBy: 360)
+            } else if tick.publicRide == true, !roaming {
+                // A friend without this GPX can start in free roam at this fix.
+                let forward = track.sample(Float(ride.routeDistance)).forward
+                let degrees = atan2(Double(forward.x), -Double(forward.z)) * 180 / .pi
+                if degrees.isFinite { tick.routeBearing = (degrees + 360).truncatingRemainder(dividingBy: 360) }
             }
         }
         if roaming && tick.roamBearing == nil && tick.friends == true { tick.friends = false }
@@ -510,7 +561,6 @@ final class Multiplayer: ObservableObject {
     }
 
     func finish() {
-        allowFriendsToJoin = false
         if riding {
             riding = false
             reconnecting = false
@@ -522,12 +572,11 @@ final class Multiplayer: ObservableObject {
         mapRoom = ""
         roaming = false
         mapWorld = nil
-        shareLocation = false
+        suggestMapImprovements = false
         if let previous = previousLobby {
             previousLobby = nil
             room = previous.room
             banded = previous.banded
-            if participate { participate = previous.participate }
         }
     }
 
@@ -570,16 +619,20 @@ final class Multiplayer: ObservableObject {
         lastMapPacket = 0
     }
 
-    func reset() {
+    func reset(keepLogin: Bool = false) {
+        let retainSession = keepLogin && hasLogin && identity?.guest == false
+        if !keepLogin, identity?.guest == false, hasLogin { forgetLogin() }
         generation = UUID()
         login?.cancel()
         login = nil
+        restoring = false
+        rememberLogin = true
         rideUpload?.cancel()
         rideUpload = nil
         uploadNewRides = false
         uploadStatus = nil
         finish()
-        if let server, let identity {
+        if !retainSession, let server, let identity {
             var request = server.request("/v1/logout", token: identity.token)
             request.httpMethod = "POST"
             request.httpBody = Data("{}".utf8)
@@ -597,7 +650,7 @@ final class Multiplayer: ObservableObject {
         blocks.connect(to: nil)
         identity = nil
         address = OnlineServer.suggested
-        participate = false
+        guestOnline = false
         room = ""
         banded = false
         stats = nil
@@ -698,20 +751,23 @@ extension Multiplayer {
         await changeSocial { try await $0.cancel(ride) }
     }
 
-    func joinFriend(_ username: String, tracks: [RealTrack]? = nil) async -> RideJoin? {
-        await resolveJoin(user: username, ride: nil, tracks: tracks)
+    func joinFriend(_ username: String, tracks: [RealTrack]? = nil, routeFallback: Bool = false) async -> RideJoin? {
+        await resolveJoin(user: username, ride: nil, tracks: tracks, routeFallback: routeFallback)
     }
 
     func joinScheduled(_ ride: ScheduledRide, tracks: [RealTrack]? = nil) async -> RideJoin? {
         await resolveJoin(user: nil, ride: ride, tracks: tracks)
     }
 
-    private func resolveJoin(user: String?, ride: ScheduledRide?, tracks: [RealTrack]?) async -> RideJoin? {
+    private func resolveJoin(user: String?, ride: ScheduledRide?, tracks: [RealTrack]?,
+                             routeFallback: Bool = false) async -> RideJoin? {
         guard !riding else {
             socialError = "Finish your current ride before joining another."
             return nil
         }
-        var result = await socialRequest { try await $0.destination(user: user, ride: ride, tracks: tracks) }
+        var result = await socialRequest {
+            try await $0.destination(user: user, ride: ride, tracks: tracks, routeFallback: routeFallback)
+        }
         guard !riding else { return nil }
         result?.generation = generation
         return result
@@ -728,13 +784,10 @@ extension Multiplayer {
     @discardableResult
     func apply(_ join: RideJoin) -> Bool {
         guard !riding, identity?.guest == false, join.generation == generation else { return false }
-        if previousLobby == nil { previousLobby = (room, banded, participate) }
-        allowFriendsToJoin = false
-        shareLocation = false
+        if previousLobby == nil { previousLobby = (room, banded) }
+        suggestMapImprovements = false
         room = join.room
-        allowFriendsToJoin = inScheduledRide && join.listForInvitedFriends
         banded = join.band
-        participate = true
         return true
     }
 }

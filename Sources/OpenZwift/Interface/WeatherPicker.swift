@@ -2,6 +2,7 @@ import SwiftUI
 
 struct WeatherPicker: View {
     @Binding var settings: RideWeatherSettings
+    var onEditingChanged: ((Bool) -> Void)?
     @State private var editing = false
 
     var body: some View {
@@ -38,6 +39,7 @@ struct WeatherPicker: View {
                     .help(MapHelp.weather)
             }
         }
+        .onChange(of: editing) { _, value in onEditingChanged?(value) }
     }
 }
 

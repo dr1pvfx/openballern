@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { gunzipSync } from "node:zlib";
-import { Ride, rideTrends, gamepadInput, roadStep, targetFor } from "../Platforms/web/session.js";
+import { Ride, rideTrends, gamepadInput, roadStep, targetFor, workoutCallout } from "../Platforms/web/session.js";
 import { Bike, indoorBike } from "../Platforms/web/bike.js";
 import { fit } from "../Platforms/web/activity.js";
 import { readScene, readBike } from "../Platforms/web/scene.js";
@@ -16,7 +16,7 @@ padFixture.buttons[15]={value:1};
 assert.deepEqual(gamepadInput(padFixture),{steer:1,brake:.65});
 
 const asset = name => readFileSync("dist/ride-lab/web/" + name);
-const { worlds, plans, bikes } = JSON.parse(asset("rides.json"));
+const { worlds, plans, bikes, training, winter, phases } = JSON.parse(asset("rides.json"));
 assert.equal(worlds.length, 8);
 assert.equal(plans.length, 9);
 assert.equal(bikes.length,14);
@@ -94,6 +94,82 @@ const scenes = worlds.map((world, i) => {
 });
 assert.equal(offset,1000);
 const scene = scenes[0];
+const calories = new Ride(scene, null, {sensor:true});
+assert.equal(calories.estimatedCalories, 0);
+calories.advance(30, {watts:190, rpm:83});
+assert.equal(calories.estimatedCalories, 6);
+calories.advance(60, {watts:0, rpm:0});
+assert.equal(calories.estimatedCalories, 6);
+calories.advance(600, {watts:200, rpm:85});
+assert.equal(calories.estimatedCalories, 137);
+
+const joiner = new Ride(scene,null,{},scene.length-2);
+assert.equal(joiner.distance,0);
+assert.equal(joiner.position,scene.length-2);
+joiner.advance(1,180);
+assert.ok(joiner.position<10 && joiner.distance>joiner.position);
+assert.deepEqual(joiner.laps,[],"Crossing the line after a partial lap earns no lap");
+const finish = new Ride({...scene,world:{...scene.world,track:true}},null,{},scene.length-2);
+finish.advance(1,180);
+assert.equal(finish.position,scene.length);
+assert.equal(finish.distance,2);
+assert.ok(finish.done);
+
+assert.equal(workoutCallout(new Ride(scene,null)),null);
+const repeated = new Ride(scene,null,{plan:plans[2],ftp:200});
+repeated.skip();
+assert.equal(workoutCallout(repeated).title,"Hard effort · 1 of 5");
+repeated.skip();
+repeated.skip();
+assert.equal(workoutCallout(repeated).title,"Hard effort · 2 of 5");
+repeated.assessment.interrupted = true; // Restored rides cannot earn a test result.
+assert.ok(workoutCallout(repeated));
+for (const plan of [...plans,...training,...winter]) {
+  const guided = new Ride(scene,null,{plan,ftp:200,thresholdHR:170});
+  assert.ok(workoutCallout(guided),plan.name);
+  for (const [index,block] of plan.blocks.entries()) {
+    guided.index = index;
+    if (block.seconds < 20) continue;
+    const cue = workoutCallout(guided);
+    if (guided.heartGoal) assert.ok(cue.title.includes(guided.heartGoal+" bpm"));
+    else if (guided.target) assert.ok(cue.message.includes(guided.target+" W"),plan.name);
+    else assert.equal(cue.title,"Self-paced");
+  }
+}
+const coached = new Ride(scene,null,{sensor:true,ftp:200,plan:{blocks:[
+  {seconds:750,percent:92},{seconds:90,percent:100,absolute:true},
+  {seconds:12,percent:150},{seconds:10,percent:45},{seconds:60,percent:50}
+]}});
+const measuredPower = {watts:184,rpm:86,bpm:145};
+coached.advance(40,measuredPower);
+assert.equal(workoutCallout(coached).kind,"praise");
+coached.advance(6,{watts:0,rpm:0});
+assert.equal(workoutCallout(coached).kind,"praise");
+coached.advance(84,{watts:145,rpm:85});
+assert.equal(workoutCallout(coached).title,"Below target");
+coached.advance(90,{watts:184,rpm:45});
+assert.equal(workoutCallout(coached).title,"Reset");
+coached.advance(90,{watts:210,rpm:90});
+assert.equal(workoutCallout(coached).title,"Above target");
+coached.advance(410,measuredPower);
+assert.equal(workoutCallout(coached),null);
+assert.equal(coached.lastDrinkBreak,0);
+coached.advance(22,measuredPower);
+assert.equal(workoutCallout(coached).countdown,8);
+coached.shift(1);
+assert.equal(workoutCallout(coached).message,"Ease to 105 W for 1 min 30 s.");
+coached.advance(24,measuredPower);
+assert.equal(workoutCallout(coached).kind,"drink");
+coached.skip();
+assert.equal(workoutCallout(coached).title,"Quick effort");
+coached.advance(5,measuredPower);
+assert.equal(workoutCallout(coached),null);
+coached.skip();
+assert.equal(workoutCallout(coached),null);
+coached.skip();
+assert.equal(workoutCallout(coached).title,"Cool down");
+coached.skip();
+assert.equal(workoutCallout(coached),null);
 assert.equal(targetFor(plans[0].blocks[2],240),216);
 assert.equal(targetFor(plans[6].blocks[0],300),80);
 assert.equal(targetFor(plans[7].blocks[1],300),50);
@@ -116,6 +192,7 @@ test.skip();
 assert.equal(test.index,0);
 test.advance(1200,0);
 assert.equal(test.target,null);
+assert.equal(workoutCallout(test).title,"Self-paced");
 test.advance(1200,275);
 assert.equal(test.points.at(-1)[1],275);
 assert.equal(test.target,99);
@@ -286,7 +363,7 @@ await lost.start();
 assert.ok(lost.closed && dropped);
 console.log("Drafting, ramp and 20 minute estimates, GPX, roaming, FTMS release and failures passed.");
 
-import { atlasJSON, streetScene } from "../Platforms/web/routes.js";
+import { atlasJSON, streetScene, mappedTrack } from "../Platforms/web/routes.js";
 import { deflateRawSync } from "node:zlib";
 import { createHash } from "node:crypto";
 const encoded=Uint8Array.of(65,84,71,50,5,0,0,0,91,1,44,2,93,100,2,4);
@@ -307,6 +384,55 @@ assert.ok(streets.terrain.length>0 && streets.terrain.length%60===0);
 assert.ok(streets.passable(streets.start.x,streets.start.z));
 assert.equal(streets.passable(-10,50),false);
 await assert.rejects(streetScene(-.01,.01,async()=>response("bad")));
+// A GPX and workout keep exactly the same physics regardless of the scenery.
+const gpsRoute=buildTrack([{lat:-.010986328,lon:.01,ele:95,d:0},
+  {lat:-.010986328,lon:.015,ele:130,d:556}],556,"gpx-hill","Hill");
+gpsRoute.ids=["forward","reverse","return","backwards"];
+gpsRoute.world.credit="Original";
+assert.equal(mappedTrack(gpsRoute),gpsRoute);
+const surveyPaths=[];
+const surveyed=mappedTrack(gpsRoute,null,async path=>{surveyPaths.push(path);return response(checksum);});
+assert.deepEqual(surveyPaths,[]);
+surveyed.scenery.update(0);
+assert.deepEqual(surveyed.block(0),gpsRoute.block(0),"Unresolved maps never block the GPX");
+const waitForMap=async(scene,d=0,credit="Fixture")=>{
+  for (let i=0;i<100;i++) {
+    scene.scenery.update(d);
+    if (scene.world.credit.includes(credit)) return;
+    await new Promise(resolve=>setTimeout(resolve,5));
+  }
+  assert.fail("Generated scenery never appeared");
+};
+await waitForMap(surveyed);
+assert.equal(surveyed.world.credit,"Original · Fixture");
+assert.equal(gpsRoute.world.credit,"Original");
+assert.deepEqual(surveyPaths,["atlas-tiles/8192/8192"]);
+const mappedMesh=surveyed.block(0);
+assert.ok(mappedMesh.byteLength>gpsRoute.block(0).byteLength && mappedMesh.byteLength%60===0);
+const floats=new Float32Array(mappedMesh.buffer,0,mappedMesh.byteLength/4);
+for(let i=0;i<floats.length;i+=5) assert.ok(floats.subarray(i,i+3).every(Number.isFinite));
+const plainRide=new Ride(gpsRoute,null,{plan:plans[2]}),mappedRide=new Ride(surveyed,null,{plan:plans[2]});
+for(let i=0;i<20;i++) {
+  for(const ride of [plainRide,mappedRide]) ride.advance(1,210);
+  for(const key of ["distance","grade","ascent","target","time"]) assert.equal(mappedRide[key],plainRide[key]);
+}
+let generated=false;
+const reviewed=mappedTrack(routeVariant(gpsRoute,true,true),null,async path=>{
+  if (!path.startsWith("atlas-tiles/")) return Response.json({...tile,credit:"Reviewed"});
+  return generated ? response(checksum) : new Response(null,{status:404});
+});
+await waitForMap(reviewed,702,"Reviewed");
+assert.ok(reviewed.block(7).length>0 && reviewed.turnAt===556 && reviewed.world.id==="backwards");
+generated=true;
+reviewed.scenery.update(702,Date.now()+31_000);
+await waitForMap(reviewed,702);
+assert.equal(reviewed.world.credit,"Original · Fixture","Generated Atlas upgrades an existing reviewed tile");
+const badMap=mappedTrack(gpsRoute,null,async()=>response("bad"));
+badMap.scenery.update(0);
+await new Promise(resolve=>setTimeout(resolve,12));
+badMap.scenery.update(0);
+assert.deepEqual(badMap.block(0),gpsRoute.block(0));
+console.log("Atlas GPX mesh, attribution, direction, training load and local road fallback passed.");
 const streetRide=new Ride(streets,null);
 streetRide.advance(3,230);
 assert.ok(streetRide.distance>15 && streetRide.grade===0);
@@ -414,10 +540,93 @@ assert.equal(gradeTarget(0,13,custom),390);
 assert.equal(gradeTarget(18,24,custom),500);
 assert.deepEqual(loadPacket({grade:200},undefined,custom),[17,0,0,137,254,40,20]);
 
-import {recordCareer,awardsFor} from "../Platforms/web/session.js";
+import {recordCareer,awardsFor,featuredWorkouts} from "../Platforms/web/session.js";
 const awards=JSON.parse(asset("rides.json")).awards;
-assert.equal(awards.length,30);
+assert.equal(awards.length,31);
+assert.ok(training.length >= 500);
+const categories = new Set(training.map(p => p.focus));
+assert.equal(categories.size, 15);
+for (const category of categories) {
+  assert.ok(training.some(p => p.focus === category && p.blocks.reduce((s,b)=>s+b.seconds,0) <= 2700), category);
+}
+assert.ok(training.every(p => p.url.startsWith("https://") && p.blocks.length <= 100));
+assert.equal(new Set(training.map(p => p.libraryID)).size, training.length);
+assert.ok(training.every(p => p.libraryID && Number.isInteger(p.featuredOrder)));
+assert.equal(new Set(training.map(p => p.featuredOrder)).size, training.length);
+assert.ok(winter.every(p => !p.libraryID));
+const allMatches = training.map((p,i) => ({p,i}));
+assert.deepEqual(featuredWorkouts(allMatches).map(({p}) => p.name),
+  ["Base miles · 45 min", "Sweet pairs · 45 min", "VO₂ max · 4 × 4 min"]);
+assert.deepEqual(featuredWorkouts([]), []);
+assert.deepEqual(featuredWorkouts(allMatches.slice(0,1)), [allMatches[0]]);
+assert.equal(winter.length, 52);
+assert.equal(phases.length, 13);
+import {winterWeek, winterDate} from "../Platforms/web/session.js";
+for (const [slot, plan] of winter.entries()) {
+  assert.equal(plan.winterSlot, slot);
+  assert.equal(plan.blocks.reduce((s,b)=>s+b.seconds,0),2700);
+  for (const year of [2027,2028]) assert.equal(winterWeek(winterDate(year,slot)),Math.floor(slot/4));
+}
+assert.equal(winterDate(2028,51).getTime(),new Date(2028,3,1).getTime());
+assert.equal(winterWeek(new Date(2027,3,2)),null);
+const hrPlan = training.find(p => p.heartPercent === 79);
+const guidedHeart = new Ride(scene,null,{sensor:true,plan:hrPlan,thresholdHR:170,ftp:200});
+guidedHeart.skip();
+guidedHeart.skip();
+assert.match(workoutCallout(guidedHeart).title,/134 bpm/);
+guidedHeart.advance(40,{watts:136,rpm:85,bpm:134});
+assert.equal(workoutCallout(guidedHeart).kind,"praise");
+guidedHeart.advance(90,{watts:136,rpm:85,bpm:null});
+assert.equal(workoutCallout(guidedHeart).title,"Check heart rate");
+guidedHeart.advance(90,{watts:123,rpm:85,bpm:155});
+assert.equal(workoutCallout(guidedHeart).kind,"pulse");
+const adaptive = new Ride(scene,null,{sensor:true,plan:hrPlan,thresholdHR:170,ftp:200});
+const sensor = {watts:135,rpm:85,bpm:120};
+adaptive.advance(539,sensor);
+assert.equal(adaptive.heartGoal, 134);
+assert.equal(adaptive.target, 136);
+adaptive.advance(2,sensor);
+assert.equal(adaptive.target, 140);
+assert.equal(adaptive.points.at(-1)[8], 140);
+adaptive.advance(.1,{...sensor,bpm:null});
+assert.equal(adaptive.target, 136);
+adaptive.advance(120,{...sensor,bpm:165});
+assert.equal(adaptive.target, 124);
+adaptive.interrupt();
+assert.equal(adaptive.target, 124);
+adaptive.skip();
+assert.equal(adaptive.target, 90);
+const season = {};
+const win = (slot,year=2027,changes={}) => recordCareer(season, {
+  sensor:true, time:2700, options:{}, distance:10000, ascent:20, peak:230,
+  started:winterDate(year,slot).getTime(), plan:winter[slot], ...changes
+}, awards);
+win(0); win(0); win(1); win(2); win(3,2028);
+win(3,2027,{skipped:true});
+win(3,2027,{started:winterDate(2027,4).getTime()});
+win(3,2027,{options:{custom:true}});
+const madness = () => awardsFor(awards,season).find(a=>a.id==="winter.madness");
+assert.equal(madness().value,0);
+assert.ok(!win(3).awards.some(a=>a.id==="winter.madness"));
+assert.equal(madness().value,1);
+for (let slot = 4; slot < 51; slot++) win(slot);
+win(51,2028);
+assert.equal(madness().value,12);
+assert.ok(!madness().earned);
+assert.ok(win(51).awards.some(a=>a.id==="winter.madness"));
+assert.ok(!win(51).awards.some(a=>a.id==="winter.madness"));
+assert.equal(madness().value,13);
+console.log(training.length, "workouts, pulse feedback, winter dates and badge passed.");
 const career={},example={sensor:true,time:90,distance:700,ascent:23,options:{},peak:220,started:new Date(2026,2,23).getTime()};
+const riderStats = {workouts: 10};
+const recordWorkout = (plan, changes = {}) => recordCareer(riderStats, {...example, plan,
+  time:plan.blocks.reduce((s,b)=>s+b.seconds,0), ...changes}, awards);
+for (const index of [0,1,1,2,2,2,3,3,3,3]) recordWorkout(training[index]);
+for (const changes of [{sensor:false},{skipped:true},{block:{}},{options:{custom:true}}]) recordWorkout(training[0],changes);
+assert.equal(riderStats.workoutCompletions[training[0].libraryID],1);
+assert.deepEqual(featuredWorkouts(allMatches,riderStats.workoutCompletions).map(m => m.i),[3,2,1]);
+assert.deepEqual(featuredWorkouts(allMatches.slice(0,3),riderStats.workoutCompletions).map(m => m.i),[2,1,0]);
+assert.deepEqual(allMatches.slice(0,4).map(m => m.i),[0,1,2,3]);
 assert.equal(recordCareer(career,{...example,sensor:false},awards),null);
 assert.equal(recordCareer(career,example,awards).xp,25);
 assert.equal(recordCareer(career,example,awards).xp,5);
@@ -494,6 +703,13 @@ for (const [i,build] of builds.entries()) {
 }
 
 import {saveArea,openArea} from "../Platforms/web/routes.js";
+const pack=await openArea(await saveArea(-.010986328,.01,async path=>
+  path==="atlas-tiles/8192/8192" ? response(checksum) : new Response(null,{status:404})));
+let streamed=0;
+const offlineTrack=mappedTrack(gpsRoute,pack.fetchMap,()=>{streamed++;throw Error();});
+await waitForMap(offlineTrack);
+assert.deepEqual(offlineTrack.block(0),mappedMesh);
+assert.equal(streamed,0,"Loaded local Atlas must win without a network request");
 const areaFile=await saveArea(0,0,async path=>path.startsWith("atlas-") ? new Response(null,{status:404}) : new Response("reviewed"));
 const area=await openArea(areaFile);
 assert.equal(area.count,9);

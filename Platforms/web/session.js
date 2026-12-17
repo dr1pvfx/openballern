@@ -16,6 +16,110 @@ export function targetFor(block, ftp, bias = 0) {
   return clamp(Math.round(watts * (100 + bias) / 100), 30, 800);
 }
 
+// Keep these visual cues aligned with WorkoutCallout.swift. They read the
+// ride clock and recorded samples and never send commands to the bike.
+function span(seconds) {
+  if (seconds < 60) return seconds+" s";
+  return Math.floor(seconds/60)+" min"+(seconds%60 ? " "+seconds%60+" s" : "");
+}
+
+function cue(kind, title, message, countdown = null) {
+  return {kind, title, message, countdown};
+}
+
+function startCue(ride) {
+  const {block, heartGoal, target, ftp, plan, index, bias} = ride;
+  const length = span(block.seconds);
+  if (heartGoal) return cue("pulse", "Heart rate · "+heartGoal+" bpm", "Keep a steady spin as the target settles.");
+  if (!target) return cue("effort", "Self-paced", "Find a sustainable rhythm for "+length+".");
+  const watts = target+" W", prev = targetFor(plan.blocks[index-1], ftp, bias);
+  if (index && block.seconds < 20 && target <= prev) return null;
+  if (!index && target <= ftp*.75) return cue("easy", "Get moving", "Start smoothly at "+watts+" for "+length+".");
+  if (index && index === plan.blocks.length-1 && target*3 <= ftp*2) {
+    return cue("easy", "Cool down", "Spin lightly at "+watts+". Relax your grip.");
+  }
+  if (ride.ramp) return cue("effort", "Ramp step", "Keep your cadence steady at "+watts+".");
+  if (block.seconds <= 20 && target > ftp) return cue("effort", "Quick effort", "Accelerate smoothly to "+watts+".");
+  if (prev && target < prev) {
+    if (target <= ftp*.75) return cue("easy", "Recover", "Ease back to "+watts+". Let your breathing settle.");
+    return cue("effort", "Settle in", "Ease to "+watts+" and keep the pressure on.");
+  }
+  if (target > ftp && prev >= Math.floor(ftp*.9) && prev <= ftp) {
+    return cue("effort", "Surge", "Lift to "+watts+" for "+length+" without bouncing.");
+  }
+  if (target > ftp) return cue("effort", "Hard effort", "Aim for "+watts+" for "+length+". Stay smooth.");
+  if (target >= Math.floor(ftp*.9)) {
+    return cue("effort", "Steady pressure", "Hold "+watts+" for "+length+". Pace it evenly.");
+  }
+  return cue("effort", "Find your rhythm", "Settle at "+watts+" for "+length+".");
+}
+
+function checkIn(ride, samples, round) {
+  if (samples.some(p => !p[1] || (p[2] ?? 90) < 55)) {
+    return cue("form", "Reset", "Ease the load if you need to find your rhythm.");
+  }
+  const goal = ride.heartGoal;
+  if (goal) {
+    if (!samples.every(p => p[3] >= 40 && p[3] <= 240)) {
+      return cue("pulse", "Check heart rate", "Check your sensor when it’s convenient.");
+    }
+    if (samples.every(p => Math.abs(p[3]-goal) <= 3)) {
+      return cue("praise", "On target", "Right around "+goal+" bpm. Nice pacing!");
+    }
+    return cue("pulse", "Heart rate · "+goal+" bpm", "Pedal evenly. Give your heart rate time to settle.");
+  }
+  if (ride.plan.test && (!ride.block.percent || (ride.ramp && ride.index))) {
+    return cue("form", "Check your form", "Relax your shoulders and keep a steady rhythm.");
+  }
+  const variation = ride.index+Math.floor(round/2);
+  if (samples.every(p => p[8])) {
+    const errors = samples.map(p => (p[1]-p[8])/p[8]);
+    const mean = errors.reduce((a,b) => a+b,0)/errors.length;
+    if (mean > .08) return cue("form", "Above target", "Ease the pressure on the pedals a little.");
+    if (mean < -.08) return cue("form", "Below target", "Find a smooth spin. Lower the target if needed.");
+    if (!(round%2) && errors.every(e => Math.abs(e) <= .08)) {
+      const praise = ["Great pacing. Keep that rhythm!", "Nice work keeping the power steady!",
+        "You’re right on it. Smooth and steady!"];
+      return cue("praise", "On target", praise[variation%praise.length]);
+    }
+  }
+  const tips = ["Soften your elbows and relax your grip.", "Drop your shoulders and look ahead.",
+    "Keep your hips still and pedal in smooth circles.", "Take a moment to settle your breathing."];
+  return cue("form", "Check your form", tips[variation%tips.length]);
+}
+
+export function workoutCallout(ride) {
+  const {block, plan, index, target, blockTime} = ride;
+  if (!block || ride.replay || ride.done || (plan.test && ride.assessment.interrupted)) return null;
+  const time = Math.floor(blockTime+1e-7), left = block.seconds-time;
+  if (block.seconds >= 25 && left <= 8) {
+    const next = plan.blocks[index+1];
+    if (!next) return cue("easy", "Almost there", "Finish smoothly at your own rhythm.", left);
+    const length = span(next.seconds), watts = targetFor(next, ride.ftp, ride.bias);
+    if (!watts) return cue("next", "Up next", "Choose a pace you can hold for "+length+".", left);
+    const verb = !target ? "Settle at" : watts > target ? "Build to" : watts < target ? "Ease to" : "Hold";
+    return cue("next", "Up next", verb+" "+watts+" W for "+length+".", left);
+  }
+  if (time < Math.min(7, Math.max(3, Math.floor(block.seconds/4)))) {
+    const start = startCue(ride);
+    if (!plan.test && start?.kind === "effort" && target > ride.ftp*.75) {
+      const repeats = plan.blocks.map((_,i) => i).filter(i => {
+        const other = plan.blocks[i];
+        return other.seconds === block.seconds && !!other.absolute === !!block.absolute && other.percent === block.percent;
+      });
+      if (repeats.length > 1) start.title += " · "+(repeats.indexOf(index)+1)+" of "+repeats.length;
+    }
+    return start;
+  }
+  if (time >= 15 && ride.lastDrinkBreak && ride.time-ride.lastDrinkBreak < 7) {
+    return cue("drink", "Drink break", "Take a sip if you’re thirsty.");
+  }
+  if (time < 40) return null;
+  const age = (time-40)%90, end = ride.points.length-age;
+  if (age >= 7 || left+age < 22 || end < 10) return null;
+  return checkIn(ride, ride.points.slice(end-10,end), Math.floor((time-40)/90));
+}
+
 // Keep the calm reference curve in sync with RoadLoad.step. Weather affects
 // virtual speed. The trainer control loop keeps its own limits.
 export function roadStep(v, watts, grade, dt, mass, draft = 0, cda = .32, crr = .004, air = null, build = {}) {
@@ -67,8 +171,38 @@ export function gamepadInput(pad) {
   return {steer:button(15)-button(14)||stick,brake:brake>.05 ? brake : 0};
 }
 
+// Match the native ride clock. After loss of signal retain reductions only.
+class HeartRateControl {
+  offset = 0;
+  interrupt() {
+    this.offset = Math.min(0, this.offset);
+    this.sum = this.count = 0;
+    this.settled = false;
+  }
+  constructor() { this.interrupt(); }
+  sample(bpm, goal, ftp, pedalling) {
+    if (!(bpm >= 40 && bpm <= 240 && pedalling)) return this.interrupt();
+    this.sum += bpm;
+    if (++this.count < (this.settled ? 30 : 60)) return;
+    const mean = Math.round(this.sum / this.count);
+    const step = clamp(Math.floor(ftp / 50), 1, 5), max = Math.floor(ftp / 10);
+    if (mean < goal - 3 && bpm < goal - 3) this.offset = Math.min(max, this.offset + step);
+    if (mean > goal + 3 && bpm > goal + 3) this.offset = Math.max(-max, this.offset - step);
+    this.sum = this.count = 0;
+    this.settled = true;
+  }
+}
+
+export function heartTarget(plan, threshold) {
+  return plan?.heartPercent && threshold >= 80 && threshold <= 220 ?
+    Math.round(threshold * plan.heartPercent / 100) : null;
+}
+
 export class Ride {
-  constructor(scene, physics, options = {}) {
+  constructor(scene, physics, options = {}, offset = 0) {
+    // A friend's position advances the road, never the rider's odometer,
+    // uploaded activity or climbing credit.
+    this.routeOffset = offset;
     const {plan=null, ftp=220, weight=75, replay=false, sensor=false} = options;
     this.options = options;
     this.draft = this.heading = this.steer = this.brake = 0;
@@ -85,6 +219,8 @@ export class Ride {
     this.physics = physics;
     this.world = scene.world;
     this.plan = plan;
+    this.pulse = new HeartRateControl();
+    this.goal = options.custom ? null : heartTarget(plan, options.thresholdHR);
     this.ftp = ftp;
     this.weight = weight;
     this.replay = replay;
@@ -98,6 +234,7 @@ export class Ride {
     this.time = this.distance = this.turns = this.lapStart = 0;
     this.ascent = this.peak = this.joules = 0;
     this.points = [];
+    this.lastDrinkBreak = 0;
     this.laps = [];
     this.sprint = null;
     this.best = null;
@@ -107,11 +244,19 @@ export class Ride {
     this.nextCar=sensor ? 120+Math.random()*120 : 8;
   }
   get block() { return this.plan?.blocks[this.index]; }
-  get target() { return this.erg ? this.setpoint : targetFor(this.block, this.ftp, this.bias); }
-  get done() { return this.ended || (!!this.world.track && this.distance >= this.scene.length) || (this.replay ? this.distance >= this.scene.length : !!this.plan && !this.block); }
-  get position() { return (this.replay || this.world.track) && this.distance >= this.scene.length ? this.scene.length : this.distance % this.scene.length; }
+  get heartGoal() { return this.block && this.index === 2 ? this.goal : null; }
+  get target() {
+    if (this.erg) return this.setpoint;
+    const watts = targetFor(this.block, this.ftp, this.bias);
+    return this.heartGoal && watts ? clamp(watts + this.pulse.offset, 30, 800) : watts;
+  }
+  get courseDistance() { return this.distance + this.routeOffset; }
+  get done() { return this.ended || (!!this.world.track && this.courseDistance >= this.scene.length) || (this.replay ? this.distance >= this.scene.length : !!this.plan && !this.block); }
+  get position() { return (this.replay || this.world.track) && this.courseDistance >= this.scene.length ? this.scene.length : this.courseDistance % this.scene.length; }
   get grade() { return this.world.roam ? this.scene.route[6] : sample(this.scene.route, 7, this.position, 6); }
   get average() { return this.time ? Math.round(this.joules / this.time) : 0; }
+  // Match the native ride's estimate at 22% cycling efficiency.
+  get estimatedCalories() { return Math.round(this.joules / (4184 * .22)); }
   shift(direction) {
     if (this.replay || this.done || (this.sensor && !this.plan && !this.control)) return;
     if (this.erg) this.setpoint = clamp(this.setpoint + direction*5, 30, 800);
@@ -138,6 +283,7 @@ export class Ride {
   }
   get ramp() { return this.plan?.test && this.plan.blocks[0].absolute; }
   interrupt() {
+    this.pulse.interrupt();
     if (this.testing) this.assessment.interrupted = true;
     this.sprint = null;
   }
@@ -166,12 +312,12 @@ export class Ride {
       if (p.gap < -18) this.parked=null;
     } else if (meters>0) {
       const gap=this.parkedCount ? 95+70*Math.random() : 70;
-      if (!this.world.track || this.distance+gap+3<this.scene.length) {
+      if (!this.world.track || this.courseDistance+gap+3<this.scene.length) {
         this.parked={gap,scooter:++this.parkedCount%2===1};
       }
     }
     if (meters>0) this.nextCar-=dt;
-    if (!this.car && this.nextCar<=0 && (!this.world.track || this.distance+30<this.scene.length)) {
+    if (!this.car && this.nextCar<=0 && (!this.world.track || this.courseDistance+30<this.scene.length)) {
       this.car={age:0,gap:-12,lane:-2.8,lead:0};
       this.nextCar=120+Math.random()*120;
     }
@@ -218,7 +364,7 @@ export class Ride {
       }
     }
     for (const {gap,lane=0,car,ghost,parked} of others) {
-      if (ghost || parked || (this.world.track && this.distance+gap>this.scene.length)) continue;
+      if (ghost || parked || (this.world.track && this.courseDistance+gap>this.scene.length)) continue;
       this.draft = Math.max(this.draft, wake(gap,lane,car));
     }
     return others;
@@ -288,6 +434,7 @@ export class Ride {
       const y = () => sample(this.scene.route, 7, this.position, 1);
       const height = y();
       const [watts, rpm] = this.power(effort);
+      if (this.heartGoal && !(effort?.bpm >= 40 && effort.bpm <= 240)) this.pulse.interrupt();
       if (this.testing) this.assessment.add(watts,dt,this.ramp);
       const neutral=!this.world.roam && !this.world.track && this.position>=200 && this.position<=450;
       const eligible=!this.brake && !this.obstructed && !this.plan?.test && !neutral && watts>0 && rpm>0;
@@ -317,8 +464,8 @@ export class Ride {
         this.speed = Math.max(0,speed-brake*dt*(air?.wet?3.8:5.5));
         this.distance += this.world.roam ? this.roam(dt,brake ? .5*(initial+this.speed)*dt : meters) : meters;
       }
-      const gate=this.scene.turnAt;
-      if (gate && old<gate+5) {
+      const gate=this.scene.turnAt-this.routeOffset;
+      if (this.scene.turnAt && old<gate+5) {
         // Brake on approach to the hairpin, including when riding with group pace.
         const limit=Math.sqrt(9+6*Math.max(0,gate-old));
         this.speed=Math.min(this.speed,limit);
@@ -326,19 +473,26 @@ export class Ride {
       }
       this.advanceCar(dt,this.distance-old);
       if (!assisted || this.obstructed) this.soloSpeed=this.speed;
-      if (this.world.track) this.distance = Math.min(this.scene.length,this.distance);
+      if (this.world.track) this.distance = Math.min(this.scene.length-this.routeOffset,this.distance);
       this.turns += dt * rpm / 60;
       this.peak = Math.max(this.peak, watts);
       this.joules += watts * dt;
       if (!this.world.roam) this.ascent += Math.max(0, y() - height);
       if (!this.world.track && !this.world.roam) this.crossings(old, dt);
       this.time += dt;
+      this.blockTime += dt;
       if (Math.abs(this.time - Math.round(this.time)) < 1e-8) {
         this.time = Math.round(this.time);
         this.points.push([this.time, Math.round(watts), Math.round(rpm), this.sensor ? effort.bpm : null, this.distance.toFixed(2),
           (this.speed * 3.6).toFixed(2), this.grade.toFixed(2), this.target || this.replay || this.sensor ? null : this.gear, this.target]);
+        if (this.heartGoal) this.pulse.sample(effort?.bpm, this.heartGoal, this.ftp, watts > 0 && rpm >= 55);
+        if (block && !this.plan.test && this.time-this.lastDrinkBreak >= 720 &&
+            this.target && this.target <= this.ftp*.75 && this.blockTime >= 15 && block.seconds-this.blockTime >= 30) {
+          // Keep the reminder clear of both interval transitions and pacing check-ins.
+          const offset = (Math.round(this.blockTime)+90-40)%90;
+          if (offset >= 14 && offset <= 76) this.lastDrinkBreak = this.time;
+        }
       }
-      this.blockTime += dt;
       if (block && this.blockTime + 1e-8 >= block.seconds) {
         this.index++;
         this.blockTime = 0;
@@ -348,7 +502,7 @@ export class Ride {
   }
   crossings(old, dt) {
     const { length, sprintStart, sprintEnd } = this.world;
-    const base = Math.floor(old / length) * length;
+    const base = Math.floor((old+this.routeOffset) / length) * length - this.routeOffset;
     const crossed = gate => old < base + gate && this.distance >= base + gate;
     const at = gate => this.time + dt * (base + gate - old) / (this.distance - old);
     if (crossed(sprintStart)) this.sprint = at(sprintStart);
@@ -358,7 +512,7 @@ export class Ride {
       this.sprint = null;
     }
     if (crossed(length)) {
-      this.laps.push(at(length) - this.lapStart);
+      if (!this.routeOffset || this.lapStart>0) this.laps.push(at(length) - this.lapStart);
       this.lapStart = at(length);
     }
   }
@@ -475,10 +629,32 @@ function periodKeys(date) {
   const day=Date.UTC(d.getFullYear(),d.getMonth(),d.getDate())/86400000;
   return {day,week:day-(d.getDay()+6)%7,month:12*d.getFullYear()+d.getMonth()};
 }
+// Use local day numbers so changes of utc offset do not shift session dates.
+export function winterWeek(date) {
+  const d = new Date(date), year = d.getFullYear();
+  if (d.getMonth() > 3 || (d.getMonth() === 3 && d.getDate() > 1)) return null;
+  const offset = periodKeys(d).day - Date.UTC(year, 0, 1) / 86400000;
+  return Math.min(12, Math.floor(offset / 7));
+}
+export function winterDate(year, slot) {
+  return slot === 51 ? new Date(year, 3, 1) :
+    new Date(year, 0, 1 + 7 * Math.floor(slot / 4) + 2 * (slot % 4));
+}
+
+export function winterWeeks(completed) {
+  const slots = new Set(completed);
+  let weeks = 0;
+  for (let first = 0; first < 52; first += 4) {
+    if ([0,1,2,3].every(n => slots.has(first + n))) weeks++;
+  }
+  return weeks;
+}
+
 export function awardsFor(catalog,c,now=Date.now()) {
   const {week,month}=periodKeys(now);
   const w=c.week?.key===week ? c.week : {},m=c.month?.key===month ? c.month : {};
   const scores={
+    "winter.madness":Math.max(0, ...Object.values(c.winter || {}).map(winterWeeks)),
     rides:c.count,km:c.distance/1000,climb:c.ascent,hours:c.seconds/3600,weeks:c.streak,
     "workout.custom":c.custom,"workout.10":c.workouts,test:c.tests,variety:[c.free,c.tests,c.workouts].filter(Boolean).length,
     "week.time":w.seconds/60,"week.coast":w.distance/1000,"week.days":w.days?.length,
@@ -490,6 +666,12 @@ export function awardsFor(catalog,c,now=Date.now()) {
     return {...item,value,target,earned:value>=target};
   });
 }
+export function featuredWorkouts(matches, counts = {}) {
+  const rides = p => counts[p.libraryID] || 0;
+  return [...matches].sort(({p:a}, {p:b}) =>
+    rides(b) - rides(a) || a.featuredOrder - b.featuredOrder).slice(0, 3);
+}
+
 export function recordCareer(c,ride,catalog) {
   if (!ride.sensor || !(ride.time>=1) || !(ride.distance>0 || ride.average>0 || ride.joules>0)) return null;
   const {day,week,month}=periodKeys(ride.started);
@@ -511,6 +693,19 @@ export function recordCareer(c,ride,catalog) {
     }
   }
   if (workout) c.workouts=(c.workouts||0)+1;
+  if (workout && !custom && ride.plan.libraryID) {
+    const counts = c.workoutCompletions ??= {};
+    const id = ride.plan.libraryID;
+    counts[id] = (counts[id] || 0) + 1;
+  }
+  const slot = ride.plan?.winterSlot;
+  if (workout && !custom && seconds === 2700 && Number.isInteger(slot) && slot >= 0 && slot < 52 &&
+      winterWeek(ride.started) === Math.floor(slot / 4)) {
+    const year = new Date(ride.started).getFullYear();
+    const winter = c.winter ??= {};
+    const completed = winter[year] ??= [];
+    if (!completed.includes(slot)) completed.push(slot);
+  }
   if (!ride.plan) c.free=true;
   if (ride.plan?.test && ride.assessment.estimate(ride.ramp)) c.tests=(c.tests||0)+1;
   c.longest=Math.max(distance,c.longest||0);

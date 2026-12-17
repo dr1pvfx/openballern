@@ -4,25 +4,33 @@
 
 [Ride in your browser](https://ballern.finn.wtf/ride/) · [Windows and Linux builds](Platforms/README.md) · [Build and install on your iPad](Platforms/iPad/README.md#install-on-your-own-ipad)
 
-Start with simulated power in your browser. The [portable clients](Platforms/README.md#ride-from-this-checkout) share eight worlds, GPX, continuous Atlas free roam, opt-in weather, offline street packs, a 3D Garage with 14 bikes, local rider profiles, workouts and optional FTMS control across Windows, Linux and WebGL. Use **Ride together** to sign in, meet friends or join a scheduled ride. Companion imports saved routes, colors and workouts and accepts measured activities. A matching server supports opt-in measured competition on built-in courses. Nearby media and Atlas require a configured server. Physical trainer control still needs device testing.
+Connect a bike or power meter to ride in your browser, or watch a recorded lap without hardware. The [portable clients](Platforms/README.md#ride-from-this-checkout) share eight worlds, GPX, continuous Atlas free roam, opt-in weather, offline street packs, a 3D Garage with 14 bikes, local rider profiles, workouts and optional FTMS control across Windows, Linux and WebGL. Use **Ride together** to sign in, meet friends or join a scheduled ride. Companion imports saved routes, colors and workouts and accepts measured activities. A matching server supports opt-in measured competition on built-in courses. Nearby media and Atlas require a configured server. Physical trainer control still needs device testing.
 
 [Download the Mac app](https://github.com/dr1pvfx/openballern/releases/download/v0.2.1-alpha.2/openballern-macOS-arm64.zip) · [Website](https://ballern.finn.wtf) · [Ride Atlas](https://ballern.finn.wtf/atlas) · [Build from source](#build-and-verification)
 
 > Early hardware tests exposed excessive trainer resistance. The revised controls still need verification on a physical trainer. See [First ride](#first-ride) before pairing.
 
-A native macOS indoor cycling game built with Swift, MetalKit, SwiftUI and CoreBluetooth. Eight worlds span 100 km of roads, with four cameras and a cadence-driven rider. Every local profile starts offline. Multiplayer is opt-in and accepts both guests and registered riders.
+A native macOS indoor cycling game built with Swift, MetalKit, SwiftUI and CoreBluetooth. Eight worlds span 100 km of roads, with four cameras and a cadence-driven rider. You can ride offline, join as a guest or sign in. Signed-in rides appear on the public live map and friends can join. Scheduled events are invite-only.
 
 ![Free ride on Azure Coast](Preview/Azure-Coast.png)
 
 ## First ride
 
-1. Unzip the download, move **openballern.app** to Applications and open it. Sign in, sign up or choose **Continue offline**. For a new local rider, the first ride guide walks through pairing, picking a loop and starting. Choose **Skip guide** for full setup. You can reopen **First ride** from a built-in free ride. The **?** button explains the current menu.
-2. Open **Riders** to set height, weight and FTP. The defaults are 178 cm, 75 kg and 220 W. Set your own before choosing an FTP-based workout.
-3. Close any other app controlling the trainer. Open **Devices → Scan Bluetooth**. Allow Bluetooth, wake the equipment and connect each device. Pair the KICKR CORE for power, cadence and resistance, the heart monitor for pulse and Click for shifting. The Cog is mechanical.
-4. Return to **Ride setup** and choose **Free ride**, **ERG workout** or either test under **FTP tests**. Open **Ride options** for gear range, traffic and desktop controls. Starting a Bluetooth ride requests control automatically. The app requires an FTMS control point, live power and fresh cadence. It pauses if power drops out.
+1. Unzip the download, move **openballern.app** to Applications and open it. Sign in, sign up or choose **Continue offline**. You can start from the ride card or open the optional pairing guide. On a built-in free ride, **Settings → First ride** walks through pairing, picking a loop and starting. Select the gear in the header to find settings and help.
+2. Open your profile in the header and choose **Riders** to set height, weight and FTP. The defaults are 178 cm, 75 kg and 220 W. Set your own before choosing an FTP-based workout.
+3. Close any other app controlling the trainer. Choose **Pair trainer** on the ride card or **Settings → Devices**, then **Scan Bluetooth**. Allow Bluetooth, wake the equipment and connect each device. Pair the KICKR CORE for power, cadence and resistance, the heart monitor for pulse and Click for shifting. The Cog is mechanical.
+4. Return to **Ride setup**. Choose **Free ride** or **ERG workout** (including **FTP tests**), then **Worlds** or **Real world**. Check the course on the ride card and choose **Start ride**. If the current choices already suit you, go straight to Start. **Advanced options** holds gear range, traffic, weather and desktop controls. Starting a Bluetooth ride requests control automatically. The app requires an FTMS control point, live power and fresh cadence. It pauses if power drops out.
 5. The trainer must acknowledge the lowest requested load. Several fresh readings at or above 45 rpm are needed before starting or resuming. Low or missing cadence returns the game to an easy start. Free shifting restarts in gear 1. If resistance feels excessive, **stop pedaling**. Use **Esc** or **End & release**. The summary reports whether the trainer acknowledged reset. A Bluetooth acknowledgment cannot verify mechanical resistance.
 
 **Current validation limit**. Physical checks established power, cadence, heart rate, Click presses, ERG responses and simulation responses. Early testing exposed excessive resistance. The subsequent gear 1, restart, low-cadence and release changes have been tested with simulated inputs only. The new resistance feel still needs verification on the bike. See [Wahoo’s CORE firmware notes](https://support.wahoofitness.com/hc/en-us/articles/360000217839-KICKR-CORE-Firmware-Release-Notes) for device-specific issues.
+
+### Remembered riders on Mac and iPad
+
+Leave **Remember me on this device** on when signing in. The app saves the server session in Keychain for this local rider. It never saves the account password. With a single rider, the app checks the session on launch and goes straight to setup. When you start a ride, your virtual position appears on the public map and confirmed friends can join. Companion uploads remain off until enabled.
+
+On a shared device, choose **Profile → Switch rider → Add rider**. Each person signs in once on their own local profile, even when sharing one online account. At launch, **Who’s riding?** lists the most recent rider first. Select a name to check just that rider’s login. Local settings, rides and progress stay separate. People using the same online account share the account’s online history.
+
+Anyone who can open the app can select a remembered rider. Turn off **Remember me** before signing in on an untrusted device. **Multiplayer → Sign out** forgets the current login. If the server is unreachable, choose **Continue offline** and retry with **Use saved login** later. Expired sessions require a fresh sign-in.
 
 ## Rider companion
 
@@ -33,7 +41,7 @@ You can set up your rider in the browser before installing the game. Use a match
 3. In **Garage**, choose a club bike, set the paint and select parts. Switch to **Jersey → Print** to draw or import a team logo. The browser previews the painted frame. The Mac renders all equipped parts and checks any Originals level requirements.
 4. Save intervals in **Workouts**. **Training plans** pairs each session with a date, time and route. The calendar also handles solo rides and friend invitations. For a GPX group ride, each rider needs the matching track. You can export your route from **Routes**.
 5. On the Mac, sign in at launch or under **Ride setup → Multiplayer**. From **Ride setup → Online**, open **Companion → Use website setup** to apply the web profile and kit to the active local rider and add new workouts. Review conflicting workouts individually. **Plans → Set up** loads a session, and **Routes → Use route** adds the track to Real Life for all local profiles.
-6. In **Companion → Rides**, send past ride summaries with or without the original FIT and CSV files. The optional switch for new online trainer rides lasts until sign-out. In the browser, **Ride history** exports summaries as CSV and downloads the original files when available.
+6. In **Companion → Rides**, send past ride summaries with or without the original FIT and CSV files. The optional switch for uploading new online trainer rides resets when you switch profiles, sign out or quit. In the browser, **Ride history** exports summaries as CSV and downloads the original files when available.
 
 **Privacy.** Your display name and username are visible to other riders. The server stores private companion records in your account, including any GPX geometry and ride files you send. Files can contain heart rate and location data. These transfers are separate from sharing a design or live position with other riders. Offline play works without registration. Read the [companion setup and storage guide](Server/companion.md) for local testing and retention details.
 
@@ -41,7 +49,9 @@ You can set up your rider in the browser before installing the game. Use a match
 
 Click **Speed** in the riding HUD to see a [live power breakdown](Preview/Speed-Breakdown.png). It shows wheel power, air drag, tyre and bearing losses, slope and the watts left for acceleration. A strong tailwind or descent can contribute power. **Stay together** displays group speed with your separate solo speed in the breakdown.
 
-Open **More → Speed model** in Ride setup. Choose **Position & road** to set your posture, surface and Bluetooth power source. The preview shows total system weight, drag area (CdA) and rolling resistance (Crr). Move the power slider to compare steady speeds at four gradients and see how wheel power splits between air drag and rolling losses on the flat. The slider only affects the preview. Choose **Save settings** to apply your changes to the next ride.
+The flame on the HUD shows **estimated calories (kcal)** for the ride. The estimate uses your power over time and assumes 22% cycling efficiency. It stops increasing at zero watts. **Work (kJ)** shows the mechanical energy you delivered to the bike.
+
+Open **Settings → Speed model** in Ride setup. Choose **Position & road** to set your posture, surface and Bluetooth power source. The preview shows total system weight, drag area (CdA) and rolling resistance (Crr). Move the power slider to compare steady speeds at four gradients and see how wheel power splits between air drag and rolling losses on the flat. The slider only affects the preview. Choose **Save settings** to apply your changes to the next ride.
 
 **Calibration** accepts optional measurements. In **Garage → Bike** and **Garage → Rider**, the same numbers update as you change parts or measurements. The info button explains each value. Gold labels identify manual overrides or a bike’s minimum drag or rolling resistance.
 
@@ -63,8 +73,8 @@ Speed follows the [road cycling power balance](https://collections.lib.utah.edu/
 
 ## Real Life · Free roam
 
-1. Open **Ride setup → Real Life → Free roam**. Choose Hamburg, Berlin or Amsterdam, enter coordinates, or select a GPX first and use **Use GPX start**. That option takes only its first point and heading. To follow the full course automatically, stay on **Route**.
-2. Set the preferred heading. Enable **Allow online maps** so the app can load nearby streets as you steer. Pick **Off**, **Live** or **Manual** weather and choose **Use free roam**.
+1. Open **Ride setup → Real world → Free roam**. Choose Hamburg, Berlin or Amsterdam, enter latitude and longitude, or paste a coordinate pair such as `53.557960, 9.997469` into either field. The starting point is only used for this session.
+2. Adjust heading, steering and weather under **Advanced options** if needed. Enable **Allow online maps** so the app can load nearby streets as you steer. Choose **Use free roam**.
 3. Pair your trainer and start with your usual gears or ERG target. Press **V** to see nearby streets, your recent trail or friends on the world map. **F** ends the ride. Free roam has no finish line.
 
 | Input | Steer | Brake |
@@ -84,22 +94,22 @@ The rider gently follows the street direction when you release steering near the
 
 [Watch a Hamburg ride](Preview/Hamburg.mp4) · [Import screen](Preview/Real-Routes.png) · [Nearby roads](Preview/Real-Map.png) · [Friends map](Preview/World-Friends.png)
 
-1. Open **Ride setup → Real Life → Route**. Choose a **Premade** course for offline riding or use **Import GPX**, **Strava rides** or **Atlas routes** to add a course to **Saved**.
-2. Check the [map and weather options](MapStudio.md). Missing areas stream by default when you choose **3D** or **Use route**. Select **Preload route → Download map** to save the entire course. When complete, streaming turns off for that route. **Off** gives calm, dry roads. **Live** checks current conditions. **Manual** lets you set wind direction, speed, rain and time of day.
-3. Choose **Reverse** to start at the other end or **Reverse loop** to ride a loop in the opposite direction. On the Mac you can also choose **Reverse** beside a route in **Companion**.
-4. Point-to-point routes default to **Turn around**. The map marks the far gate in gold. The preview includes both legs and the U-turn. Your rider slows at the checkered gate, turns and finishes back at the start in one activity. Switch off **Turn around** for a one-way ride. Loops finish after one circuit.
+1. Open **Ride setup → Real world → Routes**. Browse **Atlas classics**, the **RSVE** club routes or **Saved**, or choose **Use own GPX**. Hamburg and the five RSVE tracks are bundled for offline riding.
+2. Check the [map and weather options](MapStudio.md). Missing areas stream by default when you choose **3D** or **Use route**. Select **Preload route → Download map** to save the entire course. When complete, streaming turns off for that route. Choose **Weather** below **Location** on the ride screen or in **Advanced options**. **Off** gives calm, dry roads. **Live** checks current conditions. **Manual** lets you set wind direction, speed, rain and time of day.
+3. Switch **Reverse** on beside the map preview to start at the other end or ride a loop in the opposite direction. Switch it off for the original direction. In **Companion**, set **Reverse** beside the route before choosing **Use route**.
+4. Point-to-point routes default to **Turn around**. The map labels **Start / Finish** and marks **Turn around** in gold. The preview includes both legs and the U-turn. Your rider slows at the checkered gate, turns and finishes back at the start in one activity. Open **Out & back** and switch off **Turn around** for a one-way ride with separate **Start** and **Finish** markers. Loops finish after one circuit.
 5. Click **Use route**, then start riding with your paired trainer. The rider follows the GPX line automatically. Free shifting responds to the route and weather. ERG preserves the specified power target. A workout can end the ride early. The built-in worlds retain their repeating laps and green jersey sprints.
 6. Click the minimap or press **V** while riding. Switch between nearby streets, the full route and the world. The arrow shows travel direction on a north-up map. The weather panel shows source wind speed, compass origin, a downwind arrow and the current headwind or tailwind component.
 
-Premade courses include [mapped trees, hedges and street furniture](Resources/Vegetation/README.md). Atlas supplies additional areas automatically. If scenery is missing, the GPX road still follows the course and its elevation profile.
+Bundled courses include [mapped trees, hedges and street furniture](Resources/Vegetation/README.md). Atlas supplies additional areas automatically. If scenery is missing, the GPX road still follows the course and its elevation profile.
 
 ![Real Life in Hamburg with public data](Preview/Real-Ride.png)
 
 ### Riding with friends
 
-For invite-only GPX rides see [Friends and group rides](#friends-and-group-rides). For a room you can share by code, join **Multiplayer** as a guest or with an account. Use the same nonempty alphanumeric room code and enable **Ride online**. Choose the same GPX file and direction to see each other on the road, cheer, draft or use **Stay together**. Different routes in the same room can still share map positions. Free roam uses this map sharing, with independent steering and pacing. Drafting, traffic events and scheduled group starts require a fixed course.
+Sign in and start a ride to appear in **Friends → Riding now**. Choose the same GPX file and direction to see each other on the road, cheer, draft or use **Stay together**. Different routes and free roam share the live map. See [Friends and group rides](#friends-and-group-rides) for scheduled events.
 
-**Ride online** shares your virtual position with the room, including during pauses. A blank room code puts you on the public map. Turn off **Ride online** or finish to stop sharing. Friends can only join your free roam when you separately enable joining in a coded room. Anyone who knows an ordinary room code and can reach the server can join that room. Use a hard-to-guess code. The app uses your simulated position on the GPX or your steered position in free roam. It never requests the Mac’s physical location.
+Your virtual position is public during a signed-in ride, including while paused. A room code groups riders on the road and anyone with the code can join. The map uses your virtual position on the GPX or your steered position in free roam. The game never requests the Mac’s physical location, but your route may reveal real places. Finish or sign out to stop sharing.
 
 ### What stays local
 
@@ -107,7 +117,8 @@ For invite-only GPX rides see [Friends and group rides](#friends-and-group-rides
 * **Stream missing areas** and **Preload route** request area numbers from the game server and, for gaps, OpenFreeMap and Mapzen terrain on AWS. These requests can reveal the general area. A completed preload works without map requests. **Manage download → Remove download** clears shared downloaded tiles for that area.
 * **Real Life exports** include location by default. Review the [Strava and Garmin options](#strava-and-garmin) before sharing a route that starts or finishes near home. These exports are separate from live position sharing.
 * **Live** weather sends virtual coordinates rounded to 0.01° to Open-Meteo. This is separate from map downloads. **Off** and **Manual** make no weather requests. File import interpolates gaps in GPX elevation or uses a flat fallback.
-* **Ride online** sends a route fingerprint and progress. Anyone riding with the same GPX can infer your position from progress. Sharing on the friends map also sends your virtual latitude and longitude, kept only in the live room. See [the multiplayer protocol](Multiplayer.md). For a local GPX ride, disable streaming and multiplayer and choose Off or Manual weather.
+* A live ride sends its route fingerprint, progress and virtual position. For a local-only GPX ride, choose **Continue offline**, disable streaming and choose **Off** or **Manual** weather.
+* **Advanced options → Help improve scenery** lets the server count the map areas visited on this ride. It saves totals per area without a rider or route ID. The switch starts off and has no effect on map visibility or friend access. See [the multiplayer protocol](Multiplayer.md).
 
 ### Simulation and limits
 
@@ -147,10 +158,10 @@ Choose **Ride setup → Worlds**. Select a route, then choose Free ride, a worko
 ### Riding with someone
 
 1. Use the same game server. Multiplayer defaults to `https://ballern.finn.wtf`. For a self-hosted server, open **Advanced options** before signing in, enter its HTTPS address and choose **Done**.
-2. Sign in at launch or choose **Sign up** with your email, password and a public username, then verify your email. Open **Online** in ride setup to choose a room. To ride as a guest, choose **Continue offline → Multiplayer → Guest** for a random nickname. See [Rider companion](#rider-companion) for account setup and transfers.
-3. Pick the same world and leave the room code blank to meet in public. Enter the same code of up to 16 letters or digits for a smaller group. Anyone who knows the code can join. Use a random code or an invite-only scheduled ride for privacy. Each rider who wants group pacing should enable **Stay together**.
+2. Sign in at launch or choose **Sign up** with your email, password and a public username, then verify your email. Open **Multiplayer** to choose an optional room code. To ride as a guest, choose **Continue offline → Multiplayer → Guest** for a random nickname. See [Rider companion](#rider-companion) for account setup and transfers.
+3. Pick the same world and leave the room code blank to meet on the public road. Use a matching code of up to 16 letters or digits to group riders. Signed-in riders remain on the public map and friends can join them. For a restricted event, schedule an invite-only ride. Enable **Stay together** for group pacing.
 4. Return to **Ride setup** and start a ride. Pair your trainer in **Devices** before starting. Riders running a development build can use a separate demo classification for sprints and group pace.
-5. The nearby list shows position gaps, power and jersey colors. Click the clapping hands to cheer. Choose **Leave** or **Sign out** to disconnect. Switching local profiles clears the online session. To keep your membership but ride offline, turn off **Ride online** before starting.
+5. The nearby list shows position gaps, power and jersey colors. Click the clapping hands to cheer. Choose **Leave** or **Sign out** to disconnect. Switching riders disconnects the current session and preserves remembered logins. Choose **Continue offline** at launch or sign out to ride offline.
 
 ![Multiplayer lobby](Preview/Multiplayer.png)
 
@@ -160,21 +171,21 @@ Choose **Ride setup → Worlds**. Select a route, then choose Free ride, a worko
 
 ![Synthetic riders at the sprint gate](Server/web/pack.png)
 
-**Privacy and records.** The server receives a nickname, session identity, world, room, bike model and primary jersey color, ride mode flags, position, climbing, speed, cadence and power. Sharing the full design is optional in Garage. Multiplayer telemetry excludes heart rate, FTP and your workout library. You can separately save personal data and files to [Rider companion](#rider-companion). Guests and demos earn no persistent online credit. Guests can view the leaderboard, including display names and totals. Other registered users can look you up by username. Registered trainer rides add to global distance, ascent, time, ride count, wins and per-world sprint records. Results rely on client telemetry. The app keeps the session in memory. An interrupted connection retries while the local ride continues.
+**Privacy and records.** The server receives a nickname, session identity, world, room, bike model and primary jersey color, ride mode flags, position, climbing, speed, cadence and power. Sharing the full design is optional in Garage. Multiplayer telemetry excludes heart rate, FTP and your workout library. You can separately save personal data and files to [Rider companion](#rider-companion). Guests and demos earn no persistent online credit. Guests can view the leaderboard, including display names and totals. Other registered users can look you up by username. Registered trainer rides add to global distance, ascent, time, ride count, wins and per-world sprint records. Results rely on client telemetry. Guest sessions and sign-ins with **Remember me** off last only for this run. An interrupted connection retries while the local ride continues.
 
 ### Friends and group rides
 
-Open **Ride menu → Friends**, or press **J** during a ride. Sign in with your email and password on the same server as your friends. Guest and offline rides work independently. Your friends and calendar follow your online account. Switching local profiles signs you out.
+Open **Ride menu → Friends**, or press **J** during a ride. Sign in with your email and password on the same server as your friends. Guest and offline rides work independently. Your friends and calendar follow your online account. Switch between saved logins using **Profile → Switch rider**.
 
 1. Enter a friend's **username** with or without the @ and choose **Add**. They can accept or decline in Friends. Use the menu beside a confirmed friend to plan a ride together or remove them.
-2. Turn on **Ride online** and **Let friends join** in the lobby or **Let friends join this ride** in Friends. Start or resume your ride. Friends can now see your course, progress, Demo or Trainer input and group pacing in **Riding now**. The list refreshes every five seconds while open. Pausing hides your ride. Finishing turns sharing off. Anyone who already knows an ordinary room code can still use it.
-3. For an invite-only ride, choose **Schedule**, enter a title, set your local date and time, pick a virtual world or a Real Life route, select friends and choose **Schedule & invite**. **Stay together** starts on. Invitations and replies appear inside the game. The Friends tab shows a gold dot for requests and invitations or mint when a ride is available.
+2. Start a signed-in ride. Confirmed friends see your course, progress, input and group pacing in **Riding now**. The list refreshes every five seconds while open. Friends can join while you ride or pause, even in a coded room. Finishing, signing out or losing the connection removes your marker.
+3. For an invite-only ride, choose **Schedule**, enter a title, set your local date and time, pick a virtual world or a Real Life route, select friends and choose **Schedule & invite**. **Stay together** starts on. Invitations and replies appear inside the game. The Friends button shows a gold dot for requests and invitations or mint when a ride is available.
 4. Open an invitation and choose **Going** or **Decline**. Hosts can cancel. The room opens 15 minutes early and closes 12 hours after the planned start. Joining marks you going. The first active participant can start without the host. Late arrivals start with the active host or the earliest active participant. Cancelling a ride, declining or losing access to an invitation disconnects affected riders from that room. Their current ride continues offline.
-5. Choose **Join** beside an active friend. In a development build, a compatible demo can start in one click. Review trainer input and ERG settings before starting a recorded ride. If already riding, finish the current session first. Distance and climbing start at zero even when you join halfway through a lap. For scheduled rides, **Show me to invited friends** lists you only for friends who also have access to the event.
+5. Choose **Join** beside an active friend. In a development build, a compatible demo can start in one click. Review trainer input and ERG settings before starting a recorded ride. If already riding, finish the current session first. Distance and climbing start at zero even when you join halfway through a lap. Scheduled rides appear only to friends who also have access to the event.
 
-**Free roam.** Host in a coded room and enable both **Ride online** and **Let friends join this ride**. Your friend chooses **Join**, accepts live map data and room position sharing, then chooses **Load & join free roam**. When the streets have loaded, press **Start** to ride near your friend and steer independently. The server sends the virtual starting point and direction only when a join is authorized. The friends list contains no coordinates. Other riders sharing in the room can see your marker.
+**Free roam.** Choose **Join**, enable **Allow online maps**, then **Load & join free roam**. When the streets have loaded, start to ride near your friend and steer independently. No room code is required. The server sends a virtual starting point and direction on an authorized join. The friends list contains no coordinates.
 
-**Real Life routes.** Everyone needs the same GPX. All six premade courses are available on every Mac. The invitation includes a directional route fingerprint and, if you opt in, the route name. Share a custom GPX separately. Import it from the invitation to verify the route, or use the local reverse when offered. This import runs offline. For a route missing elevation, import it from Real Life first with live data enabled if you want to fetch heights. Online riders share their virtual position on the live map.
+**Real Life routes.** Use the same GPX for automatic steering. All six bundled routes are available on every Mac. You can import the GPX or use a local reverse when offered. For a friend’s unscheduled ride on a supported server, you can also join in free roam at their current position without getting their GPX file. Each rider steers independently and can see the other on the map.
 
 ![Riding now and upcoming rides](Preview/Friends-Live.png)
 
@@ -209,6 +220,8 @@ The native game and Go server run independently. A server hosts the [landing pag
 
 ## Ride controls
 
+On the start screen, use the arrow keys or a gamepad’s D-pad or left stick to highlight a choice. Return, Space or A selects. In **Workouts**, left and right switch between workouts and FTP tests. In **Routes**, up and down highlight a route. Confirm once to preview it and again on **Use route**. Delete or B returns to setup from the selection screens. Pairing, file selection and settings use the usual pointer or touch controls.
+
 | Control | Action |
 | --- | --- |
 | E | Switch between gears and ERG during a free ride |
@@ -235,13 +248,13 @@ The 24 software gears adjust the Bluetooth FTMS simulation load on a fixed cog. 
 
 ## Ride alerts
 
-Use **Ride setup → Sound** or the speaker on the HUD to turn ride alerts on or off and set their volume. Three quick notes mark the start of a sprint. Two rising or falling notes tell you when the workout target goes up or down, including when you skip a block or adjust the workout intensity. Changes in measured power are silent.
+Use **Settings → Sound** or the speaker on the HUD to turn ride alerts on or off and set their volume. Three quick notes mark the start of a sprint. Two rising or falling notes tell you when the workout target goes up or down, including when you skip a block or adjust the workout intensity. Changes in measured power are silent.
 
 The Mac remembers your volume and mute settings. Desktop HUD alerts are opt-in. Traffic horns, spoken coaching and proximity chat have separate controls.
 
 ## Traffic
 
-Turn on **Traffic** under **Ride options** in [Ride setup](Preview/Ride-setup.png) or press **T** while riding. The switch is off by default. Each rider keeps their own setting and can mute the horn with the speaker button. In a development build, enable Traffic and click **Start demo** to try it without a trainer. The first demo car starts its pass around eight seconds into the ride.
+Turn on **Traffic** under **Advanced options** in [Ride setup](Preview/Ride-setup.png) or press **T** while riding. The switch is off by default. Each rider keeps their own setting and can mute the horn with the speaker button. In a development build, enable Traffic and click **Start demo** to try it without a trainer. The first demo car starts its pass around eight seconds into the ride.
 
 Every 2–4 minutes of pedaling, a car honks, overtakes and cuts in. Passing and parked cars each cycle through hatchbacks, wagons, SUVs, sports coupes, taxis and panel vans in a shuffled order. Click **Anzeigen** or press **A** within 12 seconds of the cut-in. Each car can earn **5 XP** once. The finish screen includes this bonus in Ride XP on saved Bluetooth rides. Demo XP is for practice only.
 
@@ -257,7 +270,7 @@ Traffic is local, even on group rides. Reports go to the fictional OZ Polizei in
 
 ## Watching a movie or using other apps
 
-Press **O** on a ride, click the overlapping rectangles on the controls bar, or enable **Ride options → Start over my desktop** in Ride setup before pressing Start. Switching mid-ride preserves the active ride, workout, recording and trainer connection. The 3D window goes away and rendering stops. The stats occupy a transparent, click-through panel over the selected display. It uses no screen recording or keyboard monitoring. The center stays open and the default top placement leaves room for subtitles.
+Press **O** on a ride, click the overlapping rectangles on the controls bar, or enable **Advanced options → Start over my desktop** in Ride setup before pressing Start. Switching mid-ride preserves the active ride, workout, recording and trainer connection. The 3D window goes away and rendering stops. The stats occupy a transparent, click-through panel over the selected display. It uses no screen recording or keyboard monitoring. The center stays open and the default top placement leaves room for subtitles.
 
 The **bicycle in the macOS menu bar** opens the [HUD controls](Preview/Desktop-Controls.png). Move the pointer to the top edge if the menu bar is hidden. You can change layouts and individual elements while riding, pause or resume, finish a ride, or return to the game. Selecting openballern in the Dock also brings back the main window. An automatic finish leaves a short result on the overlay until you return.
 
@@ -265,7 +278,7 @@ The **bicycle in the macOS menu bar** opens the [HUD controls](Preview/Desktop-C
 | --- | --- |
 | [Minimal](Preview/Desktop-Minimal.png) | One row with power, heart rate, cadence and the current gear or ERG target |
 | [Medium](Preview/Desktop-Medium.png) | Adds elapsed time, distance, speed, grade, interval timer, power and heart rate history, and enabled coaching cues |
-| [Full](Preview/Desktop-Full.png) | Splits metrics across both edges, adding power zone, W/kg, average and peak power, climbing, work, lap time, remaining workout time, cadence history, workout graph and tracked mission |
+| [Full](Preview/Desktop-Full.png) | Splits metrics across both edges, adding power zone, W/kg, average and peak power, climbing, work, estimated calories, lap time, remaining workout time, cadence history, workout graph and tracked mission |
 
 Choose **Numbers** and **Graphs & extras** to edit each preset independently. The route profile is off by default. Numeric readings and traces are separate toggles. Traces show up to three minutes of samples with averages over available readings. Under **Layout**, choose the main corner, scale, background opacity and display. These preferences stay on this Mac. Full-screen visibility depends on the player and macOS Space. If the player hides the HUD, try a maximized window.
 
@@ -275,14 +288,14 @@ Choose **Numbers** and **Graphs & extras** to edit each preset independently. Th
 
 ## Local careers
 
-Click the level shield or press **P** to open Career. Press **G** to go straight to Garage. Career and Garage are available from **Ride setup** before pairing. Opening a menu during a real ride pauses it, including the usual interruption rule for FTP tests.
+Choose **Profile → Career** in the header or press **P** during a ride. Press **G** to go straight to Garage. Career and Garage are available from **Ride setup** before pairing. Opening a menu during a real ride pauses it, including the usual interruption rule for FTP tests.
 
 ![Local career with synthetic ride history](Preview/Career.png)
 
 - **Riders** creates separate local profiles. Each keeps its own records, FTP, XP, badges, goals, equipment and best free-ride ghost. Finish your current ride before switching. The leaderboard only compares profiles on this Mac.
-- **Badges** has 24 lifetime awards. Select one to see its requirements and progress. Pin an earned badge to your name on the HUD.
+- **Badges** has 25 lifetime awards. Select one to see its requirements and progress. Pin an earned badge to your name on the HUD.
 - **Missions** has three weekly and three monthly goals. Pick one to track on the HUD. Distance, climbing and time update while you ride. Riding days and completed workouts update on save. Weeks start on Monday in local time. A weekly streak stays active until an entire week passes without a recorded ride.
-- **Stats** charts distance, riding time, ascent, average power and work across the last 7 days, 30 days or all time. Select a metric and move the pointer over the bars to inspect a date. All-time records include 5-second, 1-minute, 5-minute and 20-minute average power and the fastest unassisted lap of the selected world.
+- **Stats** charts distance, riding time, ascent, average power, work and estimated calories across the last 7 days, 30 days or all time. Select a metric and move the pointer over the bars to inspect a date. All-time records include 5-second, 1-minute, 5-minute and 20-minute average power and the fastest unassisted lap of the selected world.
 - **Garage** opens the 3D designer. Each level from 2 through 20 adds another classic color, pattern or equipment option under **Originals**. You can preview every item at any level.
 
 ### Rider fit and body composition
@@ -293,7 +306,7 @@ Press **G → Rider → Body** to see a [live fitting preview](Preview/Body.png)
 * **Estimate** uses your height, weight, age and the sex input used in the [Deurenberg et al. adult equation](https://www.cambridge.org/core/journals/british-journal-of-nutrition/article/body-mass-index-as-a-measure-of-body-fatness-age-and-sexspecific-prediction-formulas/9C03B18E1A0E4CDB0441644EE64D9AA2). The game offers the estimate for ages 18–83 and BMI 13.9–40.9. The study reported a standard error of 4.1 percentage points. Individual errors can be larger. Height and weight alone cannot separate fat and muscle.
 * **Enter %** uses a value you supply and needs no age or sex. Changing this value affects the avatar’s waist, limbs, face and muscle definition. The **Build** control adjusts width independently.
 
-**Save rider** applies your measurements and kit together. **Reset → Revert to equipped** discards the draft. The same measurements are available in **Ride menu → Riders**. Changes to body measurements or **Build** affect the automatic [drag estimate](#road-speed) on your next ride. Body composition is optional. It changes the silhouette used for drag, with no separate bonus or penalty for a percentage. Measurements stay in your local profile, outside shared designs, saved looks and MCP fields. Only the active local rider and lap ghost use this fit.
+**Save rider** applies your measurements and kit together. **Reset → Revert to equipped** discards the draft. The same measurements are available in **Ride menu → Profile → Riders**. Changes to body measurements or **Build** affect the automatic [drag estimate](#road-speed) on your next ride. Body composition is optional. It changes the silhouette used for drag, with no separate bonus or penalty for a percentage. Measurements stay in your local profile, outside shared designs, saved looks and MCP fields. Only the active local rider and lap ghost use this fit.
 
 [Watch the rider and drivetrain in motion](Preview/Rider-Studio.mp4) · [Compare the original and updated models](Preview/Graphics-Comparison.png)
 
@@ -319,7 +332,7 @@ Pick a swatch, open the system color well, or click **Auto** or the hex code to 
 
 ### RSVE bikes and live cadence
 
-Press **B** during a ride, click the bike name in **Ride setup**, or open **Garage → Bike**. All [14 club bikes](Preview/RSVE.png) are available at level 1. Drag the bike to rotate it, choose **Show rider** to see the fit, then **Save kit** to equip it on the current profile. Switching bikes loads the selected bike’s stock components, paint and decals. **Restore stock** clears bike changes while preserving your rider and jersey. Older saved kits retain their paint and wheel choices on the Orbea Terra Race.
+Press **B** during a ride, click **Garage** in the header, or open **Garage → Bike**. All [14 club bikes](Preview/RSVE.png) are available at level 1. Drag the bike to rotate it, choose **Show rider** to see the fit, then **Save kit** to equip it on the current profile. Switching bikes loads the selected bike’s stock components, paint and decals. **Restore stock** clears bike changes while preserving your rider and jersey. Older saved kits retain their paint and wheel choices on the Orbea Terra Race.
 
 ![Garage bike selector](Preview/Bikes.png)
 
@@ -335,7 +348,7 @@ Career progress is calculated from eligible saved activities. Duplicate activity
 
 ### Personal lap ghost
 
-Save a full unassisted lap in a Bluetooth free ride on the selected world to unlock **Ride setup → Free ride → Race my best lap**. The switch starts off. Enable it to replay your fastest recorded free-ride lap alongside you. The translucent cyclist appears when nearby. The HUD shows the time gap at your current position. Each new lap restarts the comparison. The app stores a compact track of distance, time and cadence locally. This replay never sends trainer commands or changes your power targets.
+Save a full unassisted lap in a Bluetooth free ride on the selected world to unlock **Ride setup → Advanced options → Race my best lap**. The switch starts off. Enable it to replay your fastest recorded free-ride lap alongside you. The translucent cyclist appears when nearby. The HUD shows the time gap at your current position. Each new lap restarts the comparison. The app stores a compact track of distance, time and cadence locally. This replay never sends trainer commands or changes your power targets.
 
 ![Riding with a personal lap ghost using synthetic measurements](Preview/Ghost.png)
 
@@ -343,11 +356,11 @@ Save a full unassisted lap in a Bluetooth free ride on the selected world to unl
 
 ### Set your FTP
 
-Click the **W FTP** pencil at the top of Ride setup. Enter 40–600 W to preview W/kg and seven power zones, then click **Save FTP**. You can also edit FTP in **Riders**. The active rider's FTP at the start of a ride sets that ride's zones and workout targets. Changing FTP later affects future rides.
+Open your profile in the header and choose **Edit FTP**. Enter 40–600 W to preview W/kg and seven power zones, then click **Save FTP**. You can also edit FTP in **Riders**. The active rider's FTP at the start of a ride sets that ride's zones and workout targets. Changing FTP later affects future rides.
 
 ### Test your FTP
 
-Choose **Ride setup → FTP tests → Ramp test**. Both versions use fixed ERG steps, so you can test without knowing your FTP. Pick **Lite** for smaller steps. Use a looping world if a short GPX route might end before your test does.
+Choose **Ride setup → ERG workout → FTP tests → Ramp test**. Both versions use fixed ERG steps, so you can test without knowing your FTP. Pick **Lite** for smaller steps. Use a looping world if a short GPX route might end before your test does.
 
 | Protocol | Five-minute warm-up | First measured minute | Increase each minute |
 | --- | ---: | ---: | ---: |
@@ -362,11 +375,15 @@ Only recorded Bluetooth efforts can offer an update. Pausing, opening the menu o
 
 [Ramp setup](Preview/Ramp.png) · [Test summary](Preview/FTP-Result.png)
 
+### Workout library and winter plan
+
+Choose **ERG workout → Library** to search 580 workouts across 15 categories by name, training goal or time available. Preview the intervals and their published method. Choose fixed watts, FTP targets or heart-rate feedback. In **Winter plan**, complete all four 45-minute rides each week for 13 weeks in one season to earn **Winter Madness**. See [training sources, heart-rate setup and the January 1 – April 1 calendar](Workouts.md).
+
 ### Workout builder
 
-All six presets scale with your FTP. At 240 W FTP a 90% interval targets 216 W. At 260 W FTP the same interval targets 234 W. The chooser shows the wattage range for the current rider.
+Percentage-based workouts scale with your FTP. At 240 W FTP a 90% interval targets 216 W. At 260 W FTP the same interval targets 234 W. The chooser shows the wattage range for the current rider.
 
-Open **Builder** to type a duration and percentage of FTP or an explicit fixed wattage. Drag the colored bars vertically to edit targets. Use **Insert set** for repeats, up to 100 intervals. **Convert from W to % FTP** converts eligible fixed blocks to the nearest whole percentage using your current FTP. The builder previews rounding and leaves out-of-range blocks fixed. Use **Save a copy** to keep an existing workout intact. Select **ERG workout** in setup to ride.
+Open **ERG workout → Builder** to type a duration and percentage of FTP or an explicit fixed wattage. Drag the colored bars vertically to edit targets. Use **Insert set** for repeats, up to 100 intervals. **Convert from W to % FTP** converts eligible fixed blocks to the nearest whole percentage using your current FTP. The builder previews rounding and leaves out-of-range blocks fixed. Use **Save a copy** to keep an existing workout intact. Select **ERG workout** in setup to ride.
 
 ![Workout editor](Preview/Builder.png)
 
@@ -376,7 +393,7 @@ During a workout the white line shows measured power over the colored target blo
 
 ### Free-ride ERG
 
-Choose **Free ride → ERG target** and set a starting wattage, or switch during the ride with **E** or the HUD toggle. The initial suggestion is 60% of FTP rounded to 5 W, within 30–800 W. Click and the arrow keys adjust the target by 5 W. The desktop HUD has the same controls in the menu bar. ERG preserves the route and clock. Switching back on a Bluetooth trainer starts in gear 1. Your selected watts are remembered for that ride only.
+Choose **Free ride → Advanced options → Hold watts · ERG** and set a starting wattage, or switch during the ride with **E** or the HUD toggle. The initial suggestion is 60% of FTP rounded to 5 W, within 30–800 W. Click and the arrow keys adjust the target by 5 W. The desktop HUD has the same controls in the menu bar. ERG preserves the route and clock. Switching back on a Bluetooth trainer starts in gear 1. Your selected watts are remembered for that ride only.
 
 ![Free ride with an ERG target](Preview/Free-ERG.png)
 
@@ -386,9 +403,9 @@ Recorded rides are saved under `~/Library/Application Support/OpenZwift` as a lo
 
 ### Connect once and auto-upload
 
-1. On Mac, open **Ride setup → More → History → Connected apps** before your first ride. Sign in with an openballern account. Choose **Connect Strava** and sign in to the same account on the website. Select **Connect** beside Strava and approve upload access. Allow activity access too if you want to re-ride outdoor routes.
+1. On Mac, open **Profile → History → Connected apps** before your first ride. Sign in with an openballern account. Choose **Connect Strava** and sign in to the same account on the website. Select **Connect** beside Strava and approve upload access.
 2. Return to the app and check the athlete number. Choose **Refresh** if needed. Enable **Auto-upload to Strava** here or under **Training apps** on the [Connections page](https://ballern.finn.wtf/connections). The website setting follows the linked account until you turn it off or disconnect.
-3. Stay signed in while you ride. **Ride online** can be off. When a new Bluetooth ride finishes, the app saves locally first and sends a map-free trainer FIT through the server. It includes time, speed, distance, power, cadence and recorded heart rate. The server requests **Only Me**. Check the finished activity on Strava for its final visibility. The separate Companion backup switch is optional.
+3. Stay signed in while you ride. Live map visibility is separate from completed ride uploads. When a new Bluetooth ride finishes, the app saves locally first and sends a map-free trainer FIT through the server. It includes time, speed, distance, power, cadence and recorded heart rate. The server requests **Only Me**. Check the finished activity on Strava for its final visibility. The separate Companion backup switch is optional.
 4. Check the ride summary for status. For a pending upload use **History → Share → Connected apps → Check status**. If the connection dropped, check Strava before manually retrying. The app never sends old rides automatically.
 
 If the server lacks [hosted credentials](Server/README.md#connected-apps), choose **Personal Strava** in Connected apps. Use a personal API application as described below, then turn on the switch. This setting stays with the local rider’s Keychain entry. It takes priority over hosted uploads and sends a map-free FIT directly to Strava under your own privacy settings. Reconnecting requires a new opt-in.
@@ -409,7 +426,7 @@ From **History** or a ride summary, choose a destination.
 
 ## Optional AI Trainer
 
-**Ride menu → More → AI Trainer → Enable AI Trainer** enables coaching for a started ride. In a development build, select **Start demo** to try it without hardware. The first automatic cue is requested after 30 seconds, then every 2, 3 or 5 minutes of active riding. Each cue appears for 20 seconds. The trainer never sets resistance or issues Bluetooth commands.
+**Ride menu → Settings → AI Trainer → Enable AI Trainer** enables coaching for a started ride. In a development build, select **Start demo** to try it without hardware. The first automatic cue is requested after 30 seconds, then every 2, 3 or 5 minutes of active riding. Each cue appears for 20 seconds. The trainer never sets resistance or issues Bluetooth commands.
 
 **Spoken cues** defaults on once you enable AI Trainer. Choose an installed macOS voice, set volume and click **Play sample**. Workout cues announce the target and duration as each step starts, with a ten-second warning for longer blocks. Coaching messages from Codex, the local fallback and MCP are read aloud. Pausing, dismissing a hint or disabling coaching interrupts playback. Turn off spoken cues for text alone.
 
@@ -447,7 +464,7 @@ scripts/heavy -- swift test -c release
 open dist/openballern.app
 ```
 
-Release builds require a connected FTMS trainer to start a ride. Use the development app for the moving demo, simulated rides and preview rendering.
+Mac and iPad release builds require a connected FTMS trainer to start a ride. Use the development app for the moving demo, simulated rides and preview rendering.
 
 ```sh
 ./scripts/build.sh --dev

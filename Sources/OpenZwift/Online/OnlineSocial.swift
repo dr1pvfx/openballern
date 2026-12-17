@@ -17,7 +17,7 @@ struct OnlineFriend: Decodable, Equatable, Identifiable {
     var liveWorld: String?
     var liveDemo: Bool
     var liveDistance: Double?
-    var liveBand, liveRoam: Bool?
+    var liveBand, liveRoam, liveRoutePosition: Bool?
     var liveEvent: String?
     var id: String { username }
     var valid: Bool {
@@ -27,7 +27,9 @@ struct OnlineFriend: Decodable, Equatable, Identifiable {
         (liveWorld == nil || liveWorld == "" || SocialFields.world(liveWorld ?? "")) &&
         (liveDistance.map { (0...10_000_000).contains($0) } ?? true) &&
         (liveEvent.map { live && SocialFields.identifier($0) } ?? true) &&
-        (liveRoam != true || (live && liveWorld?.hasPrefix("gpx-") == true && liveEvent == nil))
+        (liveRoam != true || liveRoutePosition != true) &&
+        ((liveRoam != true && liveRoutePosition != true) ||
+            (live && liveWorld?.hasPrefix("gpx-") == true && liveEvent == nil))
     }
 }
 
@@ -61,8 +63,8 @@ struct RideGuest: Decodable, Equatable, Identifiable {
     }
 }
 
-/// Fixed routes must exist locally. The only server-provided map point is
-/// a validated starting position for a confirmed, private free-roam join.
+/// Auto-steering uses a local route. Friends can also join at a single
+/// virtual point in free roam without downloading the other rider’s GPX.
 struct RideJoin: Equatable {
     let world: RideWorld
     let room: String
@@ -73,7 +75,6 @@ struct RideJoin: Equatable {
     // Two riders in free roam have independent projections and odometers.
     // Keep the host session ID solely to validate the confirmed destination.
     var hostWorldID: String?
-    var listForInvitedFriends = false
     var originWorldID: String { hostWorldID ?? world.rawValue }
 
     static func resolve(_ raw: String, tracks: [RealTrack]?) throws -> RideWorld {
@@ -128,6 +129,7 @@ struct SocialClient {
         let band, demo: Bool
         let distance: Double
         let roamLatitude, roamLongitude, roamBearing: Double?
+        let routeLatitude, routeLongitude, routeBearing: Double?
     }
 
     private func send<T: Decodable>(_ path: String, body: Data? = nil) async throws -> T {
@@ -264,7 +266,8 @@ struct SocialClient {
         try await post("/v1/schedule", ["action": "cancel", "id": ride.id])
     }
 
-    func destination(user: String?, ride: ScheduledRide?, tracks: [RealTrack]?) async throws -> RideJoin {
+    func destination(user: String?, ride: ScheduledRide?, tracks: [RealTrack]?,
+                     routeFallback: Bool = false) async throws -> RideJoin {
         let body: [String: String]
         let scheduled: RideWorld?
         if let ride {
@@ -280,11 +283,14 @@ struct SocialClient {
               reply.room.utf8.allSatisfy({ (65...90).contains($0) || (48...57).contains($0) }),
               scheduled == nil || (!reply.room.isEmpty && scheduled?.rawValue == reply.world)
         else { throw OnlineError.badResponse }
-        if reply.roamLatitude != nil || reply.roamLongitude != nil || reply.roamBearing != nil {
-            guard scheduled == nil, !reply.room.isEmpty, !reply.band, reply.distance == 0,
+        let roam = reply.roamLatitude != nil || reply.roamLongitude != nil || reply.roamBearing != nil
+        if roam || routeFallback {
+            guard scheduled == nil, roam != routeFallback,
+                  !roam || (!reply.band && reply.distance == 0),
                   reply.world.hasPrefix("gpx-"), reply.world.count == 36, SocialFields.world(reply.world),
-                  let latitude = reply.roamLatitude, let longitude = reply.roamLongitude,
-                  let heading = reply.roamBearing else { throw OnlineError.badResponse }
+                  let latitude = roam ? reply.roamLatitude : reply.routeLatitude,
+                  let longitude = roam ? reply.roamLongitude : reply.routeLongitude,
+                  let heading = roam ? reply.roamBearing : reply.routeBearing else { throw OnlineError.badResponse }
             let start = RoamStart(name: "With @" + (user ?? "friend"), latitude: latitude,
                                   longitude: longitude, bearing: heading, atFriend: true)
             guard start.valid else { throw OnlineError.badResponse }

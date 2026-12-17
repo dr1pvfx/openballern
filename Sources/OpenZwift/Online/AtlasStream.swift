@@ -8,13 +8,15 @@ actor AtlasStream {
         let atlas: AtlasTile
 
         func base(_ style: MapStyle?) -> MapTile {
-            style == .high ? MapLibrary.textured(atlas) ?? atlas.tile : atlas.tile
+            atlas.base(style)
         }
     }
 
     struct Route: Decodable, Identifiable, Sendable {
         let id, name, country: String
         let metres: Int
+        let trackID: String?
+        let cells: [[Int]]?
     }
 
     private let session: URLSession
@@ -67,6 +69,7 @@ actor AtlasStream {
 
     private func valid(_ route: Route) -> Bool {
         route.id.range(of:"^[a-z0-9-]{1,60}$",options:.regularExpression) != nil &&
+        (route.trackID.map(RealTrack.validID) ?? true) &&
         (20...500_000).contains(route.metres) && [route.name,route.country].allSatisfy {
             (1...80).contains($0.count) && $0.rangeOfCharacter(from:.controlCharacters) == nil
         }
@@ -75,7 +78,9 @@ actor AtlasStream {
     func track(_ route: Route, server: OnlineServer) async throws -> RealTrack {
         guard valid(route) else { throw OnlineError.badResponse }
         let data = try await read(server.request("/v1/atlas-classics/\(route.id)"), limit: 8 << 20)
-        return try await RealTrack.parse(data, name:route.name, online:false)
+        let track = try await RealTrack.parse(data, name:route.name, online:false)
+        if let id = route.trackID, id != track.id { throw OnlineError.badResponse }
+        return track
     }
 
     func nearby(_ ids: [RealTileID], server: OnlineServer) async -> [RealTileID:Cell] {

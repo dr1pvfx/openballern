@@ -170,7 +170,8 @@ func (a *app) ride(w http.ResponseWriter, r *http.Request, s session) {
 		}
 		var m message
 		if typ != websocket.MessageText || !budget.take(time.Now(), 24, 12) || json.Unmarshal(raw, &m) != nil || !m.valid() || !m.validPosition(space) ||
-			(m.Latitude != nil && (!trackWorld.MatchString(world) || (code == "" && !m.LiveMap))) || (m.RoamBearing != nil && !p.allowsRoamJoin()) {
+			(m.Latitude != nil && (!trackWorld.MatchString(world) || (code == "" && !m.LiveMap))) ||
+			(m.RoamBearing != nil && !p.allowsRoamJoin()) || (m.RouteBearing != nil && !p.supportsPublicRide()) {
 			c.Close(websocket.StatusPolicyViolation, "Invalid ride message or rate")
 			return
 		}

@@ -3,6 +3,68 @@ import simd
 
 private let sea = Color(red:0.035,green:0.094,blue:0.16)
 
+/// The start and finish share the same gate on loops and return trips.
+enum RouteMarker: String {
+    case start = "Start", finish = "Finish", shared = "Start / Finish", turn = "Turn around"
+
+    static func stops(for track: RealTrack) -> [(marker: Self, distance: Double)] {
+        if track.isRoaming { return [] }
+        if let leg = track.outbound { return [(.shared, 0), (.turn, leg.length)] }
+        if track.isLoop { return [(.shared, 0)] }
+        return [(.start, 0), (.finish, track.length)]
+    }
+
+    private var symbol: String {
+        switch self {
+        case .start: "play.fill"
+        case .finish, .shared: "flag.checkered"
+        case .turn: "arrow.uturn.backward"
+        }
+    }
+
+    private var color: Color {
+        switch self {
+        case .start, .shared: Paint.mint
+        case .finish: .white
+        case .turn: Paint.gold
+        }
+    }
+
+    func draw(at point: CGPoint, in context: inout GraphicsContext, size: CGSize,
+              labels: Bool, neighbor: CGPoint? = nil, avoiding occupied: inout [CGRect]) {
+        let radius: CGFloat = labels ? 11 : 8
+        let circle = CGRect(x: point.x - radius, y: point.y - radius, width: radius * 2, height: radius * 2)
+        // Extend the label toward empty space, keeping the icon on the exact
+        // route coordinate. Small map thumbnails only need the icons.
+        if labels {
+            let text = context.resolve(Text(rawValue).font(.system(size: 12, weight: .bold, design: .rounded))
+                .foregroundColor(.white))
+            let width = ceil(text.measure(in: size).width) + 18
+            // Spread nearby captions in opposite directions before trying
+            // the other side, so neither covers the other endpoint.
+            let reference = neighbor.flatMap { abs($0.y - point.y) < 32 ? $0.x : nil } ?? size.width / 2
+            let side: CGFloat = point.x > reference ? 1 : -1
+            for sign in [side, -side] {
+                let center = CGPoint(x: point.x + sign * (radius + width / 2), y: point.y)
+                let label = CGRect(x: center.x - width / 2, y: center.y - 12, width: width, height: 24)
+                guard label.minX >= 3, label.maxX <= size.width - 3,
+                      !occupied.contains(where: { $0.intersects(label) }) else { continue }
+                let pill = Path(roundedRect: label.union(circle), cornerRadius: 12)
+                context.fill(pill, with: .color(Paint.ink))
+                context.stroke(pill, with: .color(color.opacity(0.75)), lineWidth: 1)
+                context.draw(text, at: center)
+                occupied.append(label)
+                break
+            }
+        }
+        let pin = Path(ellipseIn: circle)
+        context.fill(pin, with: .color(color))
+        context.stroke(pin, with: .color(Paint.ink), lineWidth: 1.5)
+        context.draw(Text(Image(systemName: symbol)).font(.system(size: labels ? 11 : 9, weight: .heavy))
+            .foregroundColor(Paint.ink), at: point)
+    }
+}
+
 struct TrackMapView: View {
     let track: RealTrack
     let distance: Double
@@ -10,6 +72,8 @@ struct TrackMapView: View {
     var streets = [[SIMD2<Double>]]()
     var others = [RealLocation]()
     var roam: RoamState?
+
+    private var preview: Bool { overview && distance == 0 && !track.isRoaming }
 
     var body: some View {
         Canvas { context,size in
@@ -33,7 +97,7 @@ struct TrackMapView: View {
             here = .init(Double(pos.p.x), -Double(pos.p.z))
             forward = .init(Double(pos.forward.x), -Double(pos.forward.z))
             let from = overview ? 0 : max(0,distance-850)
-            let to = overview ? track.length : min(track.length,distance+850)
+            let to = preview ? track.sourceRoute.length : overview ? track.length : min(track.length, distance + 850)
             let steps = min(1800,max(8,Int((to-from)/4)))
             for i in 0...steps {
                 points.append(track.roadXY(at: from+(to-from)*Double(i)/Double(steps)))
@@ -80,12 +144,50 @@ struct TrackMapView: View {
             context.fill(pin,with:.color(color))
             context.stroke(pin,with:.color(.white),lineWidth:1.5)
         }
-        if showFinish, let last = points.last { dot(project(last),.black,4.5) }
-        if let gate = track.outbound?.length, overview || abs(distance - gate) <= 850 {
-            let at = project(track.roadXY(at: gate))
-            dot(at, Paint.gold, 9)
-            context.draw(Text(Image(systemName: "arrow.uturn.left"))
-                .font(.system(size: 11, weight: .heavy)).foregroundColor(Paint.ink), at: at)
+        var occupied = [CGRect(x: size.width - 22, y: 0, width: 22, height: 22)]
+        if preview {
+            let stops = RouteMarker.stops(for: track)
+            var pins = stops.map { project(track.roadXY(at: $0.distance)) }
+            let labels = size.width >= 270 && size.height >= 76
+            if pins.count == 2, hypot(pins[0].x - pins[1].x, pins[0].y - pins[1].y) < (labels ? 26 : 18) {
+                // Very close endpoints can overlap at overview scale. Keep
+                // the start fixed and connect the other badge to its gate.
+                let at = pins[1]
+                let offset: CGFloat = labels ? 30 : 18
+                pins[1].y = pins[0].y + (pins[0].y < size.height / 2 ? offset : -offset)
+                var leader = Path()
+                leader.move(to: at)
+                leader.addLine(to: pins[1])
+                context.stroke(leader, with: .color(.white), lineWidth: 1)
+            }
+            occupied += pins.map { CGRect(x: $0.x - 10, y: $0.y - 10, width: 20, height: 20) }
+            if labels && track.outbound == nil {
+                // A reversed loop has the same outline. Arrows show which
+                // way to ride even when both gates are in the same place.
+                for fraction in [0.25, 0.75] {
+                    let i = Int(Double(points.count - 1) * fraction)
+                    let p = project(points[i])
+                    let next = project(points[i + 1])
+                    var arrow = Path()
+                    arrow.addLines([CGPoint(x: -3, y: -4), CGPoint(x: 2, y: 0), CGPoint(x: -3, y: 4)])
+                    let pose = CGAffineTransform(translationX: p.x, y: p.y).rotated(by: atan2(next.y - p.y, next.x - p.x))
+                    context.stroke(arrow.applying(pose), with: .color(.white),
+                                   style: StrokeStyle(lineWidth: 2.5, lineCap: .round, lineJoin: .round))
+                }
+            }
+            for (index, stop) in stops.enumerated() {
+                let neighbor = pins.count == 2 ? pins[1 - index] : nil
+                stop.marker.draw(at: pins[index], in: &context, size: size, labels: labels,
+                                 neighbor: neighbor, avoiding: &occupied)
+            }
+        } else {
+            if showFinish, let last = points.last {
+                RouteMarker.finish.draw(at: project(last), in: &context, size: size, labels: false, avoiding: &occupied)
+            }
+            if let gate = track.outbound?.length, overview || abs(distance - gate) <= 850 {
+                RouteMarker.turn.draw(at: project(track.roadXY(at: gate)), in: &context, size: size,
+                                      labels: false, avoiding: &occupied)
+            }
         }
         let visible = CGRect(origin: .zero, size: size).insetBy(dx: -8, dy: -8)
         for rider in others {
@@ -106,7 +208,7 @@ struct TrackMapView: View {
             arrow = arrow.applying(transform)
             context.fill(arrow, with: .color(Paint.orange))
             context.stroke(arrow, with: .color(.white), style: StrokeStyle(lineWidth: 1.8, lineJoin: .round))
-        } else {
+        } else if !preview {
             dot(current,Paint.orange,6)
             let arrow = CGPoint(x:current.x+forward.x*12,y:current.y-forward.y*12)
             var line = Path()

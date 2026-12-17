@@ -76,7 +76,7 @@ final class RealMultiplayerTests: XCTestCase {
             b.tick(ride: second, paused: false)
             return a.courseLocations.first?.distance == 4250
         }
-        b.participate = false
+        b.guestOnline = false
         b.start(ride: second)
         XCTAssertFalse(b.riding)
         XCTAssertTrue(b.courseLocations.isEmpty)
@@ -142,7 +142,7 @@ final class RealMultiplayerTests: XCTestCase {
         XCTAssertEqual(seen.longitude, point.longitude, accuracy: 1e-8)
         XCTAssertTrue(a.riders.isEmpty)
         XCTAssertEqual(a.pace, 0)
-        a.participate = false
+        a.guestOnline = false
         XCTAssertFalse(a.riding)
         XCTAssertTrue(a.locations.isEmpty)
         try await waitForState { !b.locations.contains { $0.id == a.identity?.id } }
@@ -199,7 +199,7 @@ final class RealMultiplayerTests: XCTestCase {
         XCTAssertEqual(marker.longitude, point.longitude)
 
         try await waitForState(pauseC: true) { clients.allSatisfy { $0.locations.count == 2 } }
-        b.participate = false
+        b.guestOnline = false
         XCTAssertTrue(b.locations.isEmpty)
         try await waitForState(pauseC: true) {
             a.locations.count == 1 && a.locations.first?.id == c.identity?.id && c.locations.count == 1

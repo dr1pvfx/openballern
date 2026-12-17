@@ -1,6 +1,6 @@
 # RSVE scenery
 
-Choose a [premade course](Resources/RSVE/Tracks/README.md) under **Real Life**. All five courses share the same landscape on overlapping roads. Reversing a ride uses the same scenery.
+Choose a [club course](Resources/RSVE/Tracks/README.md) under **Real world → Routes → RSVE**. All five courses share the same landscape on overlapping roads. Reversing a ride uses the same scenery.
 
 The rides use low-poly buildings and trees with an offline layer for roof colours, building heights, roof shapes and tree crowns. GPX positions and gradients follow the original course.
 

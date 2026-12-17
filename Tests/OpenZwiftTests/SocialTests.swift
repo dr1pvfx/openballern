@@ -79,8 +79,7 @@ final class SocialTests: XCTestCase {
         XCTAssertNotNil(game.ride.roam)
         XCTAssertFalse(game.canStart)
         XCTAssertFalse(client.riding)
-        XCTAssertTrue(client.shareLocation)
-        XCTAssertFalse(client.allowFriendsToJoin)
+        XCTAssertFalse(client.shareLocation, "Loading a map must not publish the starting point")
         XCTAssertEqual(client.room, "GROUP")
         game.start()
         XCTAssertTrue(game.preview)
@@ -92,8 +91,17 @@ final class SocialTests: XCTestCase {
     }
 
     @MainActor
-    func testRejectsIncompletePublicOrInvalidRoamingJoins() async {
-        for host in ["incomplete.invalid", "public.invalid", "range.invalid"] {
+    func testAcceptsPublicRoamAndRejectsIncompleteOrInvalidJoins() async throws {
+        let member = await fixture("public.invalid")
+        defer { member.reset() }
+        let publicJoin = await member.joinFriend("pal", tracks: [])
+        let target = try XCTUnwrap(publicJoin)
+        XCTAssertTrue(target.world.track?.isRoaming == true)
+        XCTAssertTrue(target.room.isEmpty)
+        XCTAssertTrue(member.apply(target))
+        XCTAssertTrue(member.enabled)
+        XCTAssertFalse(member.riding)
+        for host in ["incomplete.invalid", "range.invalid"] {
             let client = await fixture(host)
             defer { client.reset() }
             let reply = await client.joinFriend("pal", tracks: [])
@@ -101,6 +109,23 @@ final class SocialTests: XCTestCase {
             XCTAssertNotNil(client.socialError)
             XCTAssertFalse(client.shareLocation)
         }
+    }
+
+    func testFreeRoamJoinsPreserveTheKindOfPosition() throws {
+        var friend = OnlineFriend(username: "pal", name: "Pal", status: "friend", live: true,
+                                  liveWorld: "gpx-01a71a50000000000000000000000002",
+                                  liveDemo: false, liveBand: true, liveRoam: true)
+        XCTAssertTrue(SocialTarget.friend(friend).onPortableGrid)
+        XCTAssertTrue(friend.courseName(tracks: []).contains("Web grid"))
+        friend.liveWorld = "gpx-01a71a50000000000000000000000001"
+        let target = SocialTarget.friend(friend)
+        XCTAssertFalse(target.onPortableGrid)
+        let anchor = try RealTrack(roam: RoamDraft.presets[0])
+        let join = RideJoin(world: .real(anchor), room: "", band: false, distance: 0, demo: false,
+                            hostWorldID: friend.liveWorld)
+        XCTAssertTrue(target.matches(join), "An Atlas host may use banding while native steering remains independent")
+        friend.liveRoutePosition = true
+        XCTAssertFalse(friend.valid, "A session cannot be both a fixed route and a free roam fix")
     }
 
     @MainActor
@@ -153,11 +178,9 @@ final class SocialTests: XCTestCase {
         let target = try XCTUnwrap(response)
         XCTAssertEqual(target.distance, 123.5)
         XCTAssertTrue(client.room.isEmpty)
-        client.allowFriendsToJoin = true
         XCTAssertTrue(client.apply(target))
         XCTAssertEqual(client.room, "GROUP")
         XCTAssertTrue(client.banded)
-        XCTAssertFalse(client.allowFriendsToJoin)
         var ride = Ride(rider: Rider(), source: .demo, mode: .free, world: target.world, routeOffset: target.distance)
         ride.distance = 6.5
         XCTAssertEqual(OnlineTick(ride: ride, paused: false).distance, 130)
@@ -206,11 +229,10 @@ final class SocialTests: XCTestCase {
     }
 
     @MainActor
-    func testJoiningRestoresOfflineAndPrivateLobby() async throws {
+    func testJoiningRestoresOnlineLobbyAndCode() async throws {
         let client = await fixture()
         defer { client.reset() }
         client.room = "PRIOR"
-        client.participate = false
         let resolved = await client.joinFriend("pal", tracks: [])
         let target = try XCTUnwrap(resolved)
         XCTAssertTrue(client.apply(target))
@@ -218,8 +240,7 @@ final class SocialTests: XCTestCase {
         XCTAssertEqual(client.room, target.room)
         client.finish()
         XCTAssertEqual(client.room, "PRIOR")
-        XCTAssertFalse(client.participate)
-        XCTAssertFalse(client.enabled)
+        XCTAssertTrue(client.enabled)
     }
 
     func testRouteMatchingUsesTheInvitedDirectionOnly() throws {
@@ -306,7 +327,6 @@ final class SocialTests: XCTestCase {
         }
         let ordinaryRoom = String(UUID().uuidString.prefix(8))
         a.room = ordinaryRoom
-        a.allowFriendsToJoin = true
         a.banded = true
         var leader = Ride(rider: Rider(), source: .demo, mode: .free)
         leader.distance = 8_080
@@ -317,19 +337,13 @@ final class SocialTests: XCTestCase {
         XCTAssertTrue(b.social?.friends.first?.live == true)
         XCTAssertTrue(b.social?.friends.first?.liveDemo == true)
         XCTAssertEqual(b.social?.friends.first?.liveWorld, "azure")
-        for enabled in [false, true] {
-            a.allowFriendsToJoin = enabled
-            for _ in 0..<4 {
-                try await Task.sleep(for: .milliseconds(130))
-                a.tick(ride: leader, paused: false)
-            }
-            await b.refreshSocial()
-            XCTAssertEqual(b.social?.friends.first?.live, enabled)
-            if !enabled {
-                let denied = await b.joinFriend(host)
-                XCTAssertNil(denied)
-            }
+        try await wait([(a, leader)]) { a.state?.publicRide == true }
+        for _ in 0..<4 {
+            try await Task.sleep(for: .milliseconds(130))
+            a.tick(ride: leader, paused: true)
         }
+        await b.refreshSocial()
+        XCTAssertTrue(b.social?.friends.first?.live == true)
         let resolved = await b.joinFriend(host, tracks: [])
         let target = try XCTUnwrap(resolved, b.socialError ?? "No live destination")
         XCTAssertEqual(target.distance, 80)
@@ -354,7 +368,7 @@ final class SocialTests: XCTestCase {
         }
         a.finish()
         b.finish()
-        XCTAssertFalse(a.allowFriendsToJoin)
+        XCTAssertFalse(a.riding)
         XCTAssertTrue(b.room.isEmpty)
         try await Task.sleep(for: .milliseconds(300))
         await b.refresh(world: .azure)
@@ -386,9 +400,7 @@ final class SocialTests: XCTestCase {
         let live = try XCTUnwrap(a.social?.rides.first, a.socialError ?? "No live ride")
         XCTAssertEqual(live.routeName, "Training loop")
         let hostJoin = await a.joinScheduled(live, tracks: [route])
-        var entry = try XCTUnwrap(hostJoin, a.socialError ?? "No scheduled destination")
-        XCTAssertFalse(entry.listForInvitedFriends)
-        entry.listForInvitedFriends = true
+        let entry = try XCTUnwrap(hostJoin, a.socialError ?? "No scheduled destination")
         XCTAssertFalse(entry.room.isEmpty)
         XCTAssertTrue(a.apply(entry))
         XCTAssertTrue(a.inScheduledRide)
@@ -428,8 +440,8 @@ final class SocialTests: XCTestCase {
         XCTAssertTrue(b.room.isEmpty)
         XCTAssertFalse(a.inScheduledRide)
         XCTAssertFalse(b.inScheduledRide)
-        XCTAssertFalse(a.participate)
-        XCTAssertFalse(b.participate)
+        XCTAssertTrue(a.enabled)
+        XCTAssertTrue(b.enabled)
         await b.refreshSocial()
         XCTAssertTrue(b.social?.rides.isEmpty == true)
         await b.removeFriend(host)

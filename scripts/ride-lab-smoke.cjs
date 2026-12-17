@@ -1,5 +1,6 @@
 // Run through scripts/heavy after scripts/ride-lab.sh, with Playwright available.
 const assert = require("node:assert/strict");
+const simulation = require("./ride-smoke-fixture.cjs");
 const { spawn } = require("node:child_process");
 const { once } = require("node:events");
 const { createInterface } = require("node:readline");
@@ -55,13 +56,33 @@ async function smoke(browser, url) {
   assert.equal(await page.isVisible("main"), false);
   await page.click("#offline");
   await page.locator("#setup").waitFor();
-  assert.equal(await page.isChecked("#simulate"), false);
+  assert.equal(await page.locator("#simulate, #demo-choice").count(), 0);
+  assert.doesNotMatch(await page.innerText("#setup"), /demo|simulated power/i);
   assert.ok(await page.isDisabled("#start"));
   assert.equal(await page.locator("#worlds button").count(), 8);
   assert.equal(await page.evaluate(()=>performance.getEntriesByType("resource").some(r=>
     /\/(?:world-|road-|bike-|rider\.gz|v1\/)/.test(new URL(r.name).pathname))),false);
-  await page.check("#simulate");
-  assert.equal(await page.textContent("#start"), "Start demo ride");
+  // Check the shipped client before substituting the test power source.
+  for (const mode of ["free", "0"]) {
+    await page.selectOption("#plan", mode);
+    assert.ok(await page.isDisabled("#start"));
+    await page.locator("#settings").evaluate(form => form.requestSubmit());
+    assert.ok(await page.isVisible("#setup"));
+    assert.equal(await page.isVisible("main"), false);
+  }
+  await page.selectOption("#plan", "replay");
+  await page.click("#start");
+  await page.locator("#mode").filter({hasText:"One-lap replay"}).waitFor();
+  assert.equal(await page.isVisible("#power"), false);
+  await page.click("#menu");
+  await page.selectOption("#plan", "free");
+  assert.ok(await page.isDisabled("#start"));
+  console.log("Unpaired rides blocked, recorded lap available without hardware.");
+
+  await simulation.install(page);
+  await page.reload();
+  await page.click("#offline");
+  await page.locator("#setup").waitFor();
   await page.click("#start");
   await page.waitForFunction(() => !document.querySelector("main").hidden ||
     document.querySelector("[role=status]").textContent.startsWith("Could not"));
@@ -71,6 +92,7 @@ async function smoke(browser, url) {
   assert.equal(await page.textContent("#play"), "Play");
   assert.equal(await page.textContent("#distance"), "0");
   assert.equal(await page.textContent("#speed"), "28.8");
+  assert.equal(await page.textContent("#calories"), "0");
   assert.equal(await page.textContent("#length"), "8000");
   assert.equal(await page.textContent("#lap"), "1");
   const live = await page.isVisible("#power");
@@ -82,6 +104,8 @@ async function smoke(browser, url) {
   }
   await page.click("#play");
   await page.waitForFunction(() => Number(document.querySelector("#distance").textContent) >= 2);
+  await page.waitForFunction(() => Number(document.querySelector("#calories").textContent) > 0);
+  assert.equal(await page.isVisible("#workout-callout"),false);
   if (process.env.RIDE_METRICS) {
     const metrics = await page.evaluate(async () => {
       const ms = [];
@@ -131,6 +155,7 @@ async function smoke(browser, url) {
   }
   await page.click("#restart");
   assert.equal(await page.textContent("#distance"), "0");
+  assert.equal(await page.textContent("#calories"), "0");
   await page.setViewportSize({ width: 390, height: 844 });
   if (process.env.RIDE_MOBILE_CAPTURE) await page.screenshot({path: process.env.RIDE_MOBILE_CAPTURE});
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390);
@@ -232,22 +257,93 @@ async function smoke(browser, url) {
   await page.getByText("Road, traffic and drafting").click();
   assert.ok(await page.evaluate(() => AudioContext.prototype instanceof OfflineAudioContext));
   assert.equal(await page.isChecked("#sound"), false);
+  assert.ok(await page.isChecked("#show-callouts"));
   await page.check("#sound");
   assert.ok(await page.isChecked("#sound"));
   await page.getByText("Road, traffic and drafting").click();
+  await page.selectOption("#plan", "library");
+  assert.ok(await page.locator("#training-choice option").count() >= 500);
+  const featured = page.locator("#featured-rides button");
+  assert.equal(await featured.count(),3);
+  assert.match(await featured.first().textContent(),/Classic pick.*Base miles/);
+  for (const width of [390,1280]) {
+    await page.setViewportSize({width,height:720});
+    assert.ok(await page.evaluate(() => {
+      const bounds = selector => document.querySelector(selector).getBoundingClientRect();
+      const list = bounds("#featured-rides");
+      return bounds("#training-search").bottom <= list.top && list.bottom <= bounds("#training-choice").top &&
+        [...document.querySelectorAll("#featured-rides button")].every(button => {
+          const box = button.getBoundingClientRect();
+          return box.left >= 0 && box.right <= innerWidth && button.scrollWidth <= button.clientWidth;
+        });
+    }));
+  }
+  await page.selectOption("#training-focus", "Heart rate");
+  await page.selectOption("#training-time", "45");
+  await page.fill("#training-search","Aerobic pulse");
+  assert.equal(await page.locator("#training-choice option").count(),3);
+  assert.equal(await featured.count(),3);
+  for (const name of await featured.allTextContents()) assert.match(name,/Aerobic pulse · (30|40|45) min/);
+  await featured.last().click();
+  assert.equal(await featured.last().getAttribute("aria-pressed"),"true");
+  assert.equal(await page.inputValue("#training-choice"),await featured.last().getAttribute("value"));
+  assert.ok(!(await page.locator("#threshold-hr").evaluate(el=>el.validity.valid)));
+  await page.fill("#threshold-hr","170");
+  assert.match(await page.textContent("#pulse-goal"),/134 bpm/);
+  assert.match(await page.getAttribute("#training-source","href"),/trainingpeaks/);
+  if (process.env.RIDE_FEATURED_CAPTURE) await page.locator("#training-library").screenshot({path:process.env.RIDE_FEATURED_CAPTURE});
+  await page.selectOption("#training-time", "30");
+  assert.equal(await featured.count(),1);
+  assert.match(await page.textContent("#preview"),/30:00/);
+  await page.fill("#training-search","no such ride");
+  assert.equal(await page.locator("#training-choice option").count(),0);
+  assert.ok(await page.isHidden("#training-featured"));
+  assert.equal(await featured.count(),0);
+  await page.selectOption("#plan", "winter");
+  await page.selectOption("#winter-week", "12");
+  assert.equal(await page.locator("#winter-rides button").count(),4);
+  await page.locator("#winter-rides button").last().click();
+  assert.match(await page.textContent("#preview"),/45:00/);
+  assert.match(await page.textContent("#winter-progress"),/0\/52/);
+  if (process.env.RIDE_WINTER_CAPTURE) await page.screenshot({path:process.env.RIDE_WINTER_CAPTURE});
   await page.selectOption("#plan", "0");
   if (process.env.RIDE_MENU_CAPTURE) await page.screenshot({path:process.env.RIDE_MENU_CAPTURE});
   await page.click("#start");
   await page.waitForFunction(() => document.getElementById("length").textContent === "24000" &&
     document.getElementById("elapsed").textContent === "00:01");
+  assert.ok(await page.isVisible("#workout-callout"));
+  assert.match(await page.textContent("#callout-text"), /132 W/);
+  if (process.env.RIDE_CALLOUT_CAPTURE) await page.screenshot({path:process.env.RIDE_CALLOUT_CAPTURE});
+  for (const [width,height] of [[1280,720],[940,632],[667,375],[390,844]]) {
+    await page.setViewportSize({width,height});
+    const layout = await page.evaluate(() => {
+      const box = selector => document.querySelector(selector).getBoundingClientRect();
+      const {left,right,top,bottom} = box(".workout");
+      const stats = box("section"), route = box("aside"), controls = box(".controls");
+      const skip = box("#skip");
+      return {
+        fits: left >= 0 && right <= innerWidth && document.documentElement.scrollWidth <= innerWidth,
+        clear: innerWidth >= 640
+          ? left > stats.right && right < route.left && bottom < innerHeight / 2
+          : top > Math.max(stats.bottom,route.bottom) && top > innerHeight / 2,
+        controls: bottom < controls.top && controls.bottom <= innerHeight,
+        skip: document.elementFromPoint(skip.x+skip.width/2,skip.y+skip.height/2)?.id === "skip"
+      };
+    });
+    assert.deepEqual(layout,{fits:true,clear:true,controls:true,skip:true}, "Workout layout at "+width+" × "+height);
+  }
+  await page.setViewportSize({width:1280,height:720});
   await page.click("#play");
+  assert.equal(await page.isVisible("#workout-callout"),false);
   await page.locator("#trends").waitFor();
   assert.match(await page.textContent("#mean-power"),/ W$/);
   assert.equal(await page.textContent("#watts"), "132");
   await page.click("#up");
   assert.equal(await page.textContent("#watts"), "139");
   await page.click("#play");
+  assert.match(await page.textContent("#callout-text"), /139 W/);
   await page.click("#skip");
+  assert.match(await page.textContent("#callout-text"), /189 W/);
   assert.ok(await page.evaluate(async () => {
     const mix = await window.rideAudio.startRendering();
     const samples = mix.getChannelData(0);
@@ -259,6 +355,8 @@ async function smoke(browser, url) {
   await page.click("#finish");
   await page.locator("#summary").waitFor();
   assert.match(await page.textContent("#description"), /Skipped/);
+  assert.equal(await page.textContent("#results dt:text-is('Est. calories') + dd"),
+    (await page.textContent("#calories")) + " kcal");
   assert.equal(await page.isVisible("#strava-fit"), false);
   const download = page.waitForEvent("download");
   await page.click("#csv");
@@ -276,15 +374,19 @@ async function smoke(browser, url) {
   await page.click("#save-plan");
   await page.getByText("Saved on device.").waitFor();
   assert.equal(await page.locator("#plan [value=local-0]").count(),1);
+  await page.getByText("Road, traffic and drafting").click();
+  await page.uncheck("#show-callouts");
+  await page.getByText("Road, traffic and drafting").click();
   await page.click("#start");
   await page.waitForFunction(() => document.getElementById("watts").textContent === "168");
+  assert.equal(await page.isVisible("#workout-callout"),false);
   await page.click("#play");
   for (let i=0; i<4; i++) await page.click("#skip");
   await page.locator("#summary").waitFor();
   await page.click("#again");
   await page.selectOption("#plan", "replay");
   await page.click("#start");
-  await page.waitForFunction(() => document.getElementById("mode").textContent === "Demo replay");
+  await page.waitForFunction(() => document.getElementById("mode").textContent === "One-lap replay");
   assert.equal(await page.isVisible("#power"), false);
   await page.click("#play");
   console.log("Gears, ERG, worlds, workouts, summary, CSV and replay passed.");

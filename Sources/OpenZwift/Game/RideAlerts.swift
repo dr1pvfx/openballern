@@ -73,6 +73,9 @@ struct RideAlertSettings: Codable, Equatable {
 final class RideAlerts: ObservableObject {
     private let defaults: UserDefaults?
     private var playing: RideSound?
+    @Published var workoutCallouts: Bool {
+        didSet { defaults?.set(workoutCallouts, forKey: "hud.workoutCallouts") }
+    }
     @Published var settings: RideAlertSettings {
         didSet {
             if let data = try? JSONEncoder().encode(settings) {
@@ -84,6 +87,7 @@ final class RideAlerts: ObservableObject {
 
     init(defaults: UserDefaults?) {
         self.defaults = defaults
+        workoutCallouts = defaults?.object(forKey: "hud.workoutCallouts") as? Bool ?? true
         settings = .load(defaults)
     }
 

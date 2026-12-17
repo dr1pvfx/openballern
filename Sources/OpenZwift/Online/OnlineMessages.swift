@@ -100,6 +100,7 @@ struct OnlineState: Decodable {
     var designs: Bool?
     var mapAvailable: Bool?
     var liveMap: Bool?
+    var publicRide: Bool?
     var mapDemand: Bool?
     var voiceAvailable: Bool?
     var roamJoin: Bool?
@@ -125,10 +126,11 @@ struct OnlineTick: Encodable {
     var design: String?
     var latitude, longitude: Double?
     var liveMap: Bool?
+    var publicRide: Bool?
     var mapDemand: Bool?
     var friends: Bool?
     var voice, voiceToken: Bool?
-    var roamBearing: Double?
+    var roamBearing, routeBearing: Double?
 
     init(ride: Ride, paused: Bool) {
         let kit = ride.rider.kit ?? .standard

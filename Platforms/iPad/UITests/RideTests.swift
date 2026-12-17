@@ -9,7 +9,11 @@ final class RideTests: XCTestCase {
         app.launch()
         if app.buttons["Continue offline"].waitForExistence(timeout: 10) {
             tap("Continue offline")
-            if app.buttons["Skip guide"].waitForExistence(timeout: 3) { tap("Skip guide") }
+            #if DEBUG
+            XCTAssertTrue(app.buttons["Start demo"].waitForExistence(timeout: 10))
+            #else
+            XCTAssertTrue(app.buttons["Pair trainer"].waitForExistence(timeout: 10))
+            #endif
         }
     }
 
@@ -20,26 +24,94 @@ final class RideTests: XCTestCase {
     }
 
     private func capture(_ name: String) {
-        let attachment = XCTAttachment(screenshot: app.screenshot())
+        // The application snapshot can crop landscape windows to a square.
+        let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         attachment.name = name
         attachment.lifetime = .keepAlways
         add(attachment)
     }
 
+    func testRouteDirectionAndWeather() {
+        tap("Real world")
+        let reverse = app.switches["Reverse"].firstMatch
+        XCTAssertTrue(reverse.waitForExistence(timeout: 10))
+        func toggleReverse() {
+            // The accessibility frame includes the label. Tap the switch itself.
+            reverse.coordinate(withNormalizedOffset: CGVector(dx: 0.78, dy: 0.5)).tap()
+        }
+        func waitForDirection(_ value: String) {
+            let matches = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", value), object: reverse)
+            wait(for: [matches], timeout: 10)
+        }
+        let original = reverse.value as? String ?? ""
+        XCTAssertTrue(original == "0" || original == "1")
+        let changed = original == "0" ? "1" : "0"
+        toggleReverse()
+        waitForDirection(changed)
+        capture("Direction")
+        tap("Use route")
+        XCTAssertTrue(app.buttons["Manual"].waitForExistence(timeout: 5))
+        tap("Real world")
+        waitForDirection(changed)
+        toggleReverse()
+        waitForDirection(original)
+        tap("Use route")
+        tap("Manual")
+        tap("Done")
+        XCTAssertTrue(app.buttons["Edit manual weather"].waitForExistence(timeout: 5))
+        capture("RideWeather")
+        tap("Advanced options")
+        XCTAssertTrue(app.buttons["Edit manual weather"].waitForExistence(timeout: 5))
+        app.buttons["Off"].tap()
+        tap("Ride setup")
+        XCTAssertTrue(app.buttons["Off"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Off"].isSelected)
+        XCTAssertFalse(app.buttons["Edit manual weather"].exists)
+    }
+
+    #if !DEBUG
+    func testProductionSetupRequiresTrainer() {
+        tap("Worlds")
+        tap("Azure Coast")
+        XCTAssertTrue(app.buttons["Pair trainer"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["Start demo"].exists)
+        XCTAssertFalse(app.buttons["Back to demo"].exists)
+        capture("TrainerOnly")
+        tap("Pair trainer")
+        XCTAssertTrue(app.buttons["Scan Bluetooth"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["Demo"].exists)
+        tap("Ride setup")
+        tap("Settings")
+        let guide = app.buttons["First ride"]
+        XCTAssertTrue(guide.waitForExistence(timeout: 5))
+        guide.tap()
+        XCTAssertTrue(app.buttons["Browse routes"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["Try with simulated power"].exists)
+        tap("Browse routes")
+        tap("Review ride")
+        XCTAssertTrue(app.buttons["Pair trainer"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["Start demo"].exists)
+    }
+    #else
     func testEditors() {
         tap("Garage")
         XCTAssertTrue(app.buttons["Close Garage"].waitForExistence(timeout: 10))
         capture("Garage")
         tap("Close Garage")
-        if !app.buttons["Start demo"].exists { tap("Ride menu") }
+        XCTAssertTrue(app.buttons["Start demo"].waitForExistence(timeout: 5))
+        capture("RideHome")
+        tap("Settings")
         tap("Devices")
         XCTAssertTrue(app.buttons["Scan Bluetooth"].waitForExistence(timeout: 5))
         capture("Devices")
+        tap("Ride setup")
+        tap("ERG workout")
         tap("Builder")
         capture("Builder")
+        tap("Profile")
         tap("Riders")
         capture("Profile")
-        tap("More")
+        tap("Settings")
         tap("Coach")
         capture("Coach")
         tap("Multiplayer")
@@ -49,6 +121,7 @@ final class RideTests: XCTestCase {
     func testFirstRideGuide() {
         tap("Worlds")
         tap("Azure Coast")
+        tap("Settings")
         tap("First ride")
         XCTAssertTrue(app.buttons["Scan Bluetooth"].waitForExistence(timeout: 5))
         tap("Try with simulated power")
@@ -59,6 +132,21 @@ final class RideTests: XCTestCase {
         tap("Start demo")
         tap("Finish ride")
         XCTAssertTrue(app.buttons["New ride"].waitForExistence(timeout: 10))
+    }
+
+    func testFTPTestKeepsLocationAndCanReturnToFreeRide() {
+        tap("Worlds")
+        tap("Glacier Fjord")
+        tap("ERG workout")
+        tap("FTP tests")
+        tap("Ramp test · Lite")
+        XCTAssertTrue(app.staticTexts["Glacier Fjord"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Ramp test · Lite"].exists)
+        tap("Advanced options")
+        tap("Ride setup")
+        tap("Free ride")
+        XCTAssertFalse(app.staticTexts["Ramp test · Lite"].exists)
+        XCTAssertTrue(app.staticTexts["Glacier Fjord"].exists)
     }
 
     func testDemoRide() {
@@ -83,15 +171,17 @@ final class RideTests: XCTestCase {
     }
 
     func testOfflineRouteAndWorkout() {
-        tap("Real Life")
+        tap("Real world")
         XCTAssertTrue(app.buttons["Use route"].waitForExistence(timeout: 15))
         capture("RealLife")
         tap("Use route")
         tap("ERG workout")
+        tap("Steady endurance")
         tap("Start demo")
         XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Finish ride'")).firstMatch.waitForExistence(timeout: 15))
         capture("Workout")
         tap("Finish ride")
         XCTAssertTrue(app.buttons["New ride"].waitForExistence(timeout: 10))
     }
+    #endif
 }

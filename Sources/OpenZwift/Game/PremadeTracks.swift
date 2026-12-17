@@ -4,8 +4,11 @@ extension RealTrack {
     /// Premade courses live in the app bundle, separate from the rider's
     /// deletable library. The source GPX files already contain every height.
     static func premade() -> [RealTrack] {
-        PremadeCourse.courses.compactMap { $0.track() }
+        rsveRoutes() + cityRoutes()
     }
+
+    static func rsveRoutes() -> [RealTrack] { PremadeCourse.rsve.compactMap { $0.track() } }
+    static func cityRoutes() -> [RealTrack] { PremadeCourse.cities.compactMap { $0.track() } }
 
     static func premade(id: String) -> RealTrack? {
         for track in premade() {
@@ -25,12 +28,15 @@ extension RealTrack {
 private struct PremadeCourse {
     let file, name, note: String
 
-    static let courses: [PremadeCourse] = [
+    static let rsve: [PremadeCourse] = [
         .init(file: "Nikolausfahrt", name: "Nikolausfahrt", note: "Recorded section · Mapzen elevation"),
         .init(file: "Hausrunde", name: "Norden Hausrunde", note: "Club plan · GPX elevation"),
         .init(file: "Deichrundfahrt", name: "Deichrundfahrt", note: "Club plan · GPX elevation"),
         .init(file: "Sonntagsrunde50", name: "Sonntagsrunde · 50 km", note: "Recorded · Mapzen elevation"),
-        .init(file: "Sonntagsrunde100", name: "Sonntagsrunde · 100 km", note: "Recorded · Mapzen elevation"),
+        .init(file: "Sonntagsrunde100", name: "Sonntagsrunde · 100 km", note: "Recorded · Mapzen elevation")
+    ]
+
+    static let cities: [PremadeCourse] = [
         .init(file: "Hamburg", name: "Hamburg · Außenalster", note: "City loop · GPX elevation")
     ]
 

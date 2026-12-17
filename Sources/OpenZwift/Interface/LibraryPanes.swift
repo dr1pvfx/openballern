@@ -83,7 +83,10 @@ struct Profiles: View {
                     Button("Save and use") {
                         guard let watts, measurements.apply(to: &draft) else { return }
                         draft.ftp = watts
-                        if game.saveRider(draft) { game.panel = .setup }
+                        let switching = draft.id != game.library.active
+                        if game.saveRider(draft) {
+                            game.panel = switching && game.online.hasLogin ? .welcome : .setup
+                        }
                     }.buttonStyle(Press(accent: true, small: true)).disabled(!ready)
                 }.font(.system(size: 12))
             }.padding(15).tile()
@@ -246,8 +249,12 @@ private struct StravaShortcut: View {
             HStack(spacing: 12) {
                 ManualStravaButton(ride: ride) { game.problem = $0 }
                     .disabled(uploads.running.contains(ride.id))
-                Text("Choose the map-free FIT on Strava.")
+                    .fixedSize()
+                Text(ride.exportKind == .realLife
+                     ? "Choose the file with “-map” and set visibility to “Only You”."
+                     : "Choose the map-free FIT on Strava.")
                     .font(.system(size: 13)).foregroundStyle(Paint.dim)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
     }
@@ -281,16 +288,17 @@ struct FinishView: View {
                 Label(String(format: "Best 200 m sprint  ·  %.2f s", time), systemImage: "flag.checkered")
                     .font(.system(size: 14, weight: .bold)).foregroundStyle(Paint.mint)
             }
-            Grid(horizontalSpacing: 12, verticalSpacing: 12) {
-                GridRow {
+            VStack(spacing: 12) {
+                HStack(spacing: 12) {
                     item("DISTANCE", String(format: "%.2f km", result.distance / 1000))
                     item("TIME", durationText(result.duration))
                     item("CLIMB", "\(Int(result.ascent)) m")
                 }
-                GridRow {
+                HStack(spacing: 12) {
                     item("AVG POWER", "\(result.average) W")
                     item("PEAK POWER", "\(result.peak) W")
                     item("WORK", "\(result.kilojoules) kJ")
+                    item("EST. CALORIES", "\(result.estimatedCalories) kcal")
                 }
             }
             if game.ride.source == .bluetooth {
@@ -370,7 +378,7 @@ struct FinishView: View {
     private func item(_ label: String, _ value: String) -> some View {
         VStack(spacing: 6) {
             Text(label).captionStyle()
-            Text(value).digits(21)
+            Text(value).digits(21).lineLimit(1).minimumScaleFactor(0.75)
         }.frame(maxWidth: .infinity).padding(.vertical, 14).tile()
     }
 }

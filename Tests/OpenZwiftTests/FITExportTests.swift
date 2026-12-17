@@ -118,6 +118,44 @@ final class FITExportTests: XCTestCase {
         }
     }
 
+    @MainActor
+    func testStravaShortcutUsesArchivedRoadFITWithWeatherAndHonorsMapOptOut() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let track = try syntheticRoute()
+        var library = Library()
+        var ride = Ride(rider: library.rider, source: .bluetooth, mode: .free, world: .real(track))
+        let sample = SensorSample(watts: 185, rpm: 78, bpm: 123)
+        // The live weather request may finish after the ride starts.
+        ride.advance(seconds: 1, sample: sample)
+        ride.weather = RideWeather(time: Date(), temperature: 8, pressure: 1013, precipitation: 0.5,
+                                   clouds: 90, wind: 6, from: 270, code: 61, daylight: false)
+        ride.advance(seconds: 4.4, sample: sample)
+        let saved = ride.summary
+        try library.record(saved, points: ride.points, track: track, in: directory)
+        let files = ActivityFiles(directory: directory) { _ in XCTFail("Expected the archived FIT"); return nil }
+        let shortcut = ManualStravaButton(ride: saved) { XCTFail($0) }
+        let file = try shortcut.download(to: directory, files: files)
+        XCTAssertTrue(file.lastPathComponent.hasSuffix("-map.fit"))
+        let messages = try decode(Data(contentsOf: file))
+        XCTAssertEqual(messages.first { $0.global == 18 }?.fields[6], 7)
+        let records = messages.filter { $0.global == 20 }
+        XCTAssertEqual(records.count, ride.points.count + 1)
+        try check(XCTUnwrap(records.first), against: track.coordinate(at: 0))
+        try check(XCTUnwrap(records.last), against: track.coordinate(at: saved.distance))
+        XCTAssertEqual(records.last?.fields[7], 185)
+
+        // A broken map must not silently substitute the other archived FIT.
+        try Data([0]).write(to: files.url(for: saved, kind: .realLife))
+        XCTAssertThrowsError(try shortcut.download(to: directory, files: files))
+        let optOut = ManualStravaButton(ride: saved, kind: .virtual) { XCTFail($0) }
+        let privateFile = try optOut.download(to: directory, files: files)
+        let unmapped = try decode(Data(contentsOf: privateFile))
+        XCTAssertEqual(unmapped.first { $0.global == 18 }?.fields[6], 58)
+        XCTAssertTrue(unmapped.filter { $0.global == 20 }.allSatisfy { $0.fields[0] == nil && $0.fields[1] == nil })
+        XCTAssertEqual(ManualStravaButton(ride: summary) { XCTFail($0) }.kind, .virtual)
+    }
+
     func testStravaDownloadKeepsMapPrivateAndPreservesEarlierCopies() throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         let downloads = directory.appendingPathComponent("Downloads")
@@ -129,7 +167,7 @@ final class FITExportTests: XCTestCase {
         let source = try files.write(ride, points: points, track: nil, kind: .virtual)
         let mappedFile = try files.write(ride, points: points, track: track, kind: .realLife)
 
-        let first = try files.downloadFIT(ride, to: downloads)
+        let first = try files.downloadFIT(ride, to: downloads, kind: .virtual)
         XCTAssertEqual(first.deletingLastPathComponent().path, downloads.path)
         XCTAssertEqual(first.pathExtension, "fit")
         XCTAssertFalse(first.lastPathComponent.contains(track.name))
@@ -137,13 +175,13 @@ final class FITExportTests: XCTestCase {
         let withMap = try files.downloadFIT(ride, to: downloads, kind: .realLife)
         XCTAssertEqual(try Data(contentsOf: withMap), try Data(contentsOf: mappedFile))
         try Data([42]).write(to: first)
-        let second = try files.downloadFIT(ride, to: downloads)
+        let second = try files.downloadFIT(ride, to: downloads, kind: .virtual)
         XCTAssertNotEqual(first, second)
         XCTAssertEqual(try Data(contentsOf: first), Data([42]))
         XCTAssertEqual(try Data(contentsOf: second), ActivityFIT.encode(summary: ride, points: points))
 
         try Data([0]).write(to: source)
-        XCTAssertThrowsError(try files.downloadFIT(ride, to: downloads))
+        XCTAssertThrowsError(try files.downloadFIT(ride, to: downloads, kind: .virtual))
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: downloads.path).count, 3)
     }
 

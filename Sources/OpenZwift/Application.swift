@@ -172,6 +172,15 @@ enum OpenballernApp {
             try capture("Free-Setup")
             game.mode = .workout
             try capture("Workouts")
+            game.panel = .training
+            game.selected = WorkoutLibrary.sessions.first { $0.source == .short }!.workout
+            try capture("Workout-Library")
+            game.selected = WorkoutLibrary.sessions.first { $0.heartPercent == 79 }!.workout
+            try capture("Heart-Rate")
+            game.selected = WinterPlan.sessions[8 * 4].workout
+            try capture("Winter-Plan")
+            game.panel = .setup
+            game.selected = .sweetSpot
             game.mode = .ramp
             try capture("Ramp")
             game.rampProtocol = .lite
@@ -196,6 +205,50 @@ enum OpenballernApp {
             try capture("Free-ERG")
             game.toggleFreeERG()
             try capture("Free-Gears")
+            game.feedback = nil
+            var coached = Ride(rider: game.library.rider, source: .bluetooth, mode: .workout, workout: .endurance)
+            for (name, seconds) in [("Workout-Next", 294), ("Workout-Pacing", 48), ("Workout-Drink", 380)] {
+                for _ in 0..<seconds {
+                    coached.advance(seconds: 1, sample: .init(watts: coached.target, rpm: 87, bpm: 132))
+                }
+                game.showPreviewRide(coached)
+                try capture(name)
+            }
+            for (name, width, height) in [("Workout-Small", 940, 632), ("Workout-Wide", 1920, 900)] {
+                size = CGSize(width: width, height: height)
+                scene.setFrameSize(size)
+                try capture(name)
+            }
+            // Exercise the busiest corner without a network or connected trainer.
+            size = CGSize(width:1170, height:715)
+            scene.setFrameSize(size)
+            let track = try RealTrack(name:"Valley road", coordinates:[
+                .init(latitude:53,longitude:10,elevation:0), .init(latitude:53.03,longitude:10,elevation:10)
+            ])
+            var drafting = Ride(rider:game.library.rider,source:.bluetooth,mode:.free,world:.real(track),freeERG:155)
+            drafting.weather = RideWeather(time:Date(),temperature:12,pressure:1010,precipitation:1,
+                                           clouds:95,wind:16,from:180,code:63,daylight:true)
+            drafting.advance(seconds:65,sample:.init(watts:155,rpm:85,bpm:121),draftReduction:0.22)
+            game.showPreviewRide(drafting)
+            try capture("Route-Drafting")
+
+            var library = Library()
+            let base = WorkoutLibrary.sessions.filter { $0.focus == .aerobic && $0.workout.duration == 2700 }
+            for (item, count) in zip(base, [2, 0, 5]) {
+                for _ in 0..<count {
+                    var completed = Ride(rider: library.rider, source: .bluetooth, mode: .workout, workout: item.workout)
+                    completed.advance(seconds: 2700, sample: .init(watts: 150, rpm: 85, bpm: 130))
+                    library.history.append(completed.summary)
+                }
+            }
+            size = CGSize(width: 1152, height: 720)
+            scene.setFrameSize(size)
+            game = Game(previewOnly: true, previewLibrary: library)
+            game.scene = scene
+            game.mode = .workout
+            game.selected = base[2].workout
+            game.panel = .training
+            try capture("Workout-Featured")
             return
         }
         if CommandLine.arguments[1] == "--traffic-previews" {
@@ -327,6 +380,11 @@ enum OpenballernApp {
         var kit = RiderKit(jersey: .raspberry, pattern: .sash, helmet: .pearl, shell: .stripe)
         kit.select(.brff)
         game.saveKit(kit)
+        game.showRiderPicker()
+        try capture("rider-picker")
+        game.chooseRider(library.rider)
+        try capture("rider-sign-in")
+        game.close()
         game.openCareer()
         for tab in CareerTab.allCases {
             game.careerTab = tab

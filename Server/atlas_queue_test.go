@@ -62,7 +62,8 @@ func TestAtlasQueue(t *testing.T) {
 	}
 	defer res.Body.Close()
 	raw, _ := io.ReadAll(res.Body)
-	if _, _, err := importGPX("sample", string(raw)); err != nil || strings.Contains(string(raw), "DO_NOT_KEEP") || !strings.Contains(string(raw), "OpenStreetMap") {
+	if classicRoute, _, err := importGPX("sample", string(raw)); err != nil || classicRoute.ID != routes[0].TrackID ||
+		strings.Contains(string(raw), "DO_NOT_KEEP") || !strings.Contains(string(raw), "OpenStreetMap") {
 		t.Fatal(string(raw))
 	}
 	f.api(t, "/v1/atlas-jobs", nil, a.Token, 401, nil)

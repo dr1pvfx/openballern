@@ -12,19 +12,26 @@ struct SprintHUD: View {
         let since = ride.elapsed - (ride.sprint.finishedAt ?? -.infinity)
         let until = distance < start ? start-distance : ride.world.length-distance+start
         if let began = ride.sprint.startedAt {
-            VStack(spacing: 7) {
+            VStack(spacing: 5) {
                 HStack {
                     Label("200 M SPRINT", systemImage: "flag.checkered").captionStyle(green)
                     Spacer()
                     Text("\(Int(ceil(end-distance))) m").digits(15)
                 }
-                ProgressView(value: (distance-start)/(end-start)).tint(green)
+                let progress = min(1, max(0, (distance-start)/(end-start)))
+                GeometryReader { proxy in
+                    Capsule().fill(Paint.line)
+                    Capsule().fill(green).frame(width: proxy.size.width * progress)
+                }.frame(height: 5)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("Sprint progress")
+                .accessibilityValue(progress.formatted(.percent.precision(.fractionLength(0))))
                 HStack {
                     Text(String(format: "%.1f s", ride.elapsed-began)).digits(22)
                     Spacer()
                     Text(ride.target != nil ? "Keep ERG target" : "To the line").foregroundStyle(Paint.dim)
                 }
-            }.padding(14).frame(width:262).glass(15)
+            }.padding(.horizontal,14).padding(.vertical,10).frame(width:262).glass(15)
         } else if let last = ride.sprint.last, since < 9 {
             row(game.green ? "Green jersey" : "Sprint time", "tshirt.fill", String(format:"%.2f s",last))
         } else if until <= 150 {
@@ -39,6 +46,6 @@ struct SprintHUD: View {
             Label(title, systemImage: symbol).font(.system(size: 14,weight:.bold)).foregroundStyle(green)
             Spacer()
             Text(value).digits(15)
-        }.padding(14).frame(width:262).glass(15)
+        }.padding(.horizontal,14).padding(.vertical,10).frame(width:262).glass(15)
     }
 }

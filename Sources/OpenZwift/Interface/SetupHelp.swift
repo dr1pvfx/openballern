@@ -8,27 +8,37 @@ struct MenuHelp: View {
     var body: some View {
         IconButton(icon: "questionmark.circle", label: "Help with \(title)", size: 38) { open = true }
             .popover(isPresented: $open) {
-                VStack(alignment: .leading, spacing: 15) {
-                    HStack {
-                        Text(title).font(.system(size: 20, weight: .bold, design: .rounded))
-                        Spacer()
-                        IconButton(icon: "xmark", label: "Close help", size: 28) { open = false }
-                    }
-                    ForEach(tips.indices, id: \.self) { i in
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(tips[i].0).fontWeight(.bold).foregroundStyle(Paint.mint)
-                            Text(tips[i].1).fixedSize(horizontal: false, vertical: true)
-                        }
-                    }
-                }.font(.system(size: 14)).padding(20).frame(width: 360)
-                    .foregroundStyle(.white).preferredColorScheme(.dark)
+                SetupTips(title: title, tips: tips)
             }
     }
 }
 
+struct SetupTips: View {
+    let title: String
+    let tips: [(String, String)]
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 15) {
+            HStack {
+                Text(title).font(.system(size: 20, weight: .bold, design: .rounded))
+                Spacer()
+                IconButton(icon: "xmark", label: "Close help", size: 28) { dismiss() }
+            }
+            ForEach(tips.indices, id: \.self) { i in
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(tips[i].0).fontWeight(.bold).foregroundStyle(Paint.mint)
+                    Text(tips[i].1).fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }.font(.system(size: 14)).padding(20).frame(width: 360)
+            .foregroundStyle(.white).preferredColorScheme(.dark)
+    }
+}
+
 extension Panel {
-    static let setupTabs: [Panel] = [.setup, .devices, .riders, .workouts, .friends]
-    static let moreTabs: [Panel] = [.history, .coach, .speed]
+    static let profilePages: [Panel] = [.riders, .career, .history]
+    static let settingsPages: [Panel] = [.devices, .speed, .coach]
 
     var setupHelp: String { tips.first?.1 ?? rawValue }
 
@@ -39,7 +49,20 @@ extension Panel {
                 ("Free ride", "Choose a world or a real route. Pair a trainer in Devices, then start and pedal above 45 rpm."),
                 ("Gears or ERG?", "Shift with − and + to ride at your own pace. ERG adjusts trainer resistance to hold a target in watts."),
                 ("Workouts and tests", "Choose a workout for timed intervals. A ramp or 20 min test estimates your functional threshold power (FTP), which sets your training zones."),
-                ("Ride options", "Change gear feel and traffic before you start. On a loop, race the green sprint from 250 to 450 m.")
+                ("Advanced options", "Adjust shifting, target watts or traffic. Real-world rides also have a weather selector below Location."),
+                ("Navigation", "Use the arrow keys or a gamepad to highlight choices. Return or A selects. Delete or B goes back from Worlds and Workouts.")
+            ]
+        case .training:
+            return [
+                ("Library", "Choose a focus and time limit, review the intervals, then select your workout. Heart rate sessions use your cycling threshold and a paired heart sensor."),
+                ("Winter plan", "Ride all four 45-minute sessions each week from January 1 through April 1 to earn Winter Madness."),
+                ("FTP tests", "Choose a ramp or a 20 minute test to estimate your functional threshold power. Use Bluetooth for a result."),
+                ("Builder", "Create a workout or edit a saved session.")
+            ]
+        case .advanced:
+            return [
+                ("Power", "Free rides allow shifting or holding a target power. Change the gear range to adjust resistance when shifting."),
+                ("Location", "Map, weather and steering options depend on your location.")
             ]
         case .devices:
             return [
@@ -49,7 +72,7 @@ extension Panel {
             ]
         case .riders:
             return [
-                ("Local profiles", "Select a rider or create one. Save and use makes that profile active. Switching profiles signs you out."),
+                ("Local profiles", "Save and use switches to that rider and checks their saved login. Use Profile → Switch rider to choose again."),
                 ("Measurements", "Height and weight affect your speed. Enter your own measurements before comparing results."),
                 ("FTP", "Functional threshold power sets your zones and workout targets. Estimate it here or take a test in Ride setup.")
             ]
@@ -61,7 +84,7 @@ extension Panel {
             ]
         case .friends:
             return [
-                ("Ride together", "Sign in to find friends, plan rides and join a friend who allows others to join."),
+                ("Ride together", "Signed-in rides appear on the public map. Choose Join beside a friend, even when they’re paused."),
                 ("Routes", "For a shared GPX ride, import the same track and check its direction. In free roam you steer independently.")
             ]
         case .history:
@@ -83,18 +106,20 @@ extension Panel {
         case .worlds:
             return [
                 ("Pick a loop", "Select a world to return to setup. Distance and ascent are for one lap. Suncrest Dunes is the shortest."),
-                ("Real Life", "Follow a real route or steer freely through mapped streets.")
+                ("Real world", "Go back and choose Real world for GPX routes and free roam.")
             ]
         case .realLife:
             return [
-                ("Route", "Pick a premade course for offline riding or import a GPX file. Use route takes you back to setup. Steering is automatic."),
-                ("Free roam", "Pick a start, allow online maps and steer at junctions. You can finish anywhere."),
+                ("Route", "Browse Atlas classics, RSVE and saved routes or choose Use own GPX. Use route takes you back to setup. Steering is automatic."),
+                ("Direction", "Reverse swaps the ends of the route. An out-and-back ride finishes at the start after the gold turn marker."),
+                ("Free roam", "Choose a city or enter a GPS point, allow online maps and steer at junctions. You can finish anywhere."),
                 ("Stream or preload?", MapHelp.maps + " Choose Preload route to save the whole map before riding."),
-                ("Weather", MapHelp.weather)
+                ("Weather", "Set weather below Location in ride setup or in Advanced options. " + MapHelp.weather)
             ]
         case .online, .welcome:
             return [
-                ("Multiplayer", "Sign in to ride with others. Leave the room blank for public riding or agree on a code to ride together."),
+                ("Shared devices", "Remember me saves this rider’s session in Keychain. Anyone using this device profile can choose a remembered rider. Sign out to forget that login."),
+                ("Multiplayer", "Signed-in rides are public. Room codes group riders on the road. Only scheduled events require an invitation."),
                 ("Companion", "Use your website setup to bring in your profile and kit. Review routes, plans and workouts before your next ride.")
             ]
         case .career:
