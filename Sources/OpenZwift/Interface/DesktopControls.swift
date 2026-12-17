@@ -157,7 +157,7 @@ struct DesktopControls: View {
                         Text(item.rawValue).font(.system(size: 13, weight: .semibold))
                             .foregroundStyle(visible ? .white : Paint.dim)
                         Spacer(minLength: 0)
-                    }.padding(.horizontal, 7).frame(height: 28)
+                    }.padding(.horizontal, 7).frame(height: fields.count > 16 ? 24 : 28)
                         .background(.white.opacity(visible ? 0.055 : 0), in: RoundedRectangle(cornerRadius: 7))
                         .contentShape(Rectangle())
                 }.buttonStyle(.plain).accessibilityValue(visible ? "Shown" : "Hidden")

@@ -82,6 +82,7 @@ struct RiderStats {
         var climb = 0.0
         var seconds = 0
         var work = 0
+        var estimatedCalories = 0
         var laps = 0
         private var wattSeconds = 0.0
         var average: Double { seconds > 0 ? wattSeconds / Double(seconds) : 0 }
@@ -92,6 +93,7 @@ struct RiderStats {
             climb += ride.ascent
             seconds += ride.duration
             work += ride.kilojoules
+            estimatedCalories += ride.estimatedCalories
             let length = ride.routeLength ?? ride.world.length
             let offset = ride.routeOffset ?? 0
             let leadIn = offset > 0 ? length - offset : 0

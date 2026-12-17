@@ -140,6 +140,7 @@ function results(ride) {
     ["Ride time", clock(ride.time)], ["Distance", (ride.distance/1000).toFixed(2)+" km"],
     ["Climbing", Math.round(ride.ascent)+" m"], ["Avg power", ride.average+" W"],
     ["Peak power", Math.round(ride.peak)+" W"], ["Work", Math.round(ride.joules/1000)+" kJ"],
+    ["Est. calories", ride.estimatedCalories+" kcal"],
     ["Avg speed", (ride.time ? 3.6 * ride.distance / ride.time : 0).toFixed(1)+" km/h"],
     ["Full laps", ride.laps.length], ["Best sprint", ride.best ? ride.best.toFixed(2)+" s" : "—"]
   ];
@@ -522,6 +523,7 @@ async function start() {
     update("grade", ride.grade.toFixed(1));
     update("elapsed", clock(ride.time));
     update("ascent", Math.floor(ride.ascent));
+    update("calories", ride.estimatedCalories);
     update("distance", Math.floor(ride.world.roam ? ride.distance : ride.position));
     if (scene.scenery) {
       get("credit").hidden=!ride.world.credit;

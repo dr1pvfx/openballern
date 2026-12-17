@@ -49,6 +49,8 @@ You can set up your rider in the browser before installing the game. Use a match
 
 Click **Speed** in the riding HUD to see a [live power breakdown](Preview/Speed-Breakdown.png). It shows wheel power, air drag, tyre and bearing losses, slope and the watts left for acceleration. A strong tailwind or descent can contribute power. **Stay together** displays group speed with your separate solo speed in the breakdown.
 
+The flame on the HUD shows **estimated calories (kcal)** for the ride. The estimate uses your power over time and assumes 22% cycling efficiency. It stops increasing at zero watts. **Work (kJ)** shows the mechanical energy you delivered to the bike.
+
 Open **Settings → Speed model** in Ride setup. Choose **Position & road** to set your posture, surface and Bluetooth power source. The preview shows total system weight, drag area (CdA) and rolling resistance (Crr). Move the power slider to compare steady speeds at four gradients and see how wheel power splits between air drag and rolling losses on the flat. The slider only affects the preview. Choose **Save settings** to apply your changes to the next ride.
 
 **Calibration** accepts optional measurements. In **Garage → Bike** and **Garage → Rider**, the same numbers update as you change parts or measurements. The info button explains each value. Gold labels identify manual overrides or a bike’s minimum drag or rolling resistance.
@@ -276,7 +278,7 @@ The **bicycle in the macOS menu bar** opens the [HUD controls](Preview/Desktop-C
 | --- | --- |
 | [Minimal](Preview/Desktop-Minimal.png) | One row with power, heart rate, cadence and the current gear or ERG target |
 | [Medium](Preview/Desktop-Medium.png) | Adds elapsed time, distance, speed, grade, interval timer, power and heart rate history, and enabled coaching cues |
-| [Full](Preview/Desktop-Full.png) | Splits metrics across both edges, adding power zone, W/kg, average and peak power, climbing, work, lap time, remaining workout time, cadence history, workout graph and tracked mission |
+| [Full](Preview/Desktop-Full.png) | Splits metrics across both edges, adding power zone, W/kg, average and peak power, climbing, work, estimated calories, lap time, remaining workout time, cadence history, workout graph and tracked mission |
 
 Choose **Numbers** and **Graphs & extras** to edit each preset independently. The route profile is off by default. Numeric readings and traces are separate toggles. Traces show up to three minutes of samples with averages over available readings. Under **Layout**, choose the main corner, scale, background opacity and display. These preferences stay on this Mac. Full-screen visibility depends on the player and macOS Space. If the player hides the HUD, try a maximized window.
 
@@ -293,7 +295,7 @@ Choose **Profile → Career** in the header or press **P** during a ride. Press 
 - **Riders** creates separate local profiles. Each keeps its own records, FTP, XP, badges, goals, equipment and best free-ride ghost. Finish your current ride before switching. The leaderboard only compares profiles on this Mac.
 - **Badges** has 25 lifetime awards. Select one to see its requirements and progress. Pin an earned badge to your name on the HUD.
 - **Missions** has three weekly and three monthly goals. Pick one to track on the HUD. Distance, climbing and time update while you ride. Riding days and completed workouts update on save. Weeks start on Monday in local time. A weekly streak stays active until an entire week passes without a recorded ride.
-- **Stats** charts distance, riding time, ascent, average power and work across the last 7 days, 30 days or all time. Select a metric and move the pointer over the bars to inspect a date. All-time records include 5-second, 1-minute, 5-minute and 20-minute average power and the fastest unassisted lap of the selected world.
+- **Stats** charts distance, riding time, ascent, average power, work and estimated calories across the last 7 days, 30 days or all time. Select a metric and move the pointer over the bars to inspect a date. All-time records include 5-second, 1-minute, 5-minute and 20-minute average power and the fastest unassisted lap of the selected world.
 - **Garage** opens the 3D designer. Each level from 2 through 20 adds another classic color, pattern or equipment option under **Originals**. You can preview every item at any level.
 
 ### Rider fit and body composition

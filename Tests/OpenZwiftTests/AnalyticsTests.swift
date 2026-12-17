@@ -48,11 +48,28 @@ final class AnalyticsTests: XCTestCase {
                     input: source.rawValue)
     }
 
+    func testCaloriesUseRiderWorkAndKeepLivePrecisionThroughSave() throws {
+        var ride = Ride(rider: Rider(), source: .bluetooth, mode: .free)
+        XCTAssertEqual(ride.estimatedCalories, 0)
+        ride.advance(seconds: 30, sample: SensorSample(watts: 190))
+        ride.advance(seconds: 60, sample: SensorSample(watts: 0))
+        XCTAssertEqual(ride.estimatedCalories, 6)
+        let saved = try JSONEncoder().encode(ride.summary)
+        let restored = try JSONDecoder().decode(RideSummary.self, from: saved)
+        XCTAssertEqual(restored.kilojoules, 6) // 5,700 J rounds to 6 kJ, which alone would give 7 kcal.
+        XCTAssertEqual(restored.estimatedCalories, ride.estimatedCalories)
+        let stats = RiderStats(history: [restored], riderID: ride.rider.id, period: .all)
+        XCTAssertEqual(stats.totals.estimatedCalories, ride.estimatedCalories)
+        XCTAssertEqual(stats.buckets.last?.totals.estimatedCalories, ride.estimatedCalories)
+    }
+
     func testRiderFilterDeduplicationWeightedPowerAndSeparateLaps() throws {
         let now = Date(timeIntervalSince1970: 1_800_000_000)
         let saved = try JSONEncoder().encode(summary(now))
         let first = try JSONDecoder().decode(RideSummary.self, from: saved)
         XCTAssertNil(first.analytics)
+        XCTAssertNil(first.joules)
+        XCTAssertEqual(first.estimatedCalories, 65)
         let data = RiderStats(history: [
             first, first, summary(now, seconds: 1800, watts: 200, meters: 12500),
             summary(now, source: .demo), summary(now, riderID: UUID()), summary(now.addingTimeInterval(1)),
@@ -63,6 +80,7 @@ final class AnalyticsTests: XCTestCase {
         XCTAssertEqual(data.totals.seconds, 2400)
         XCTAssertEqual(data.totals.average, 175)
         XCTAssertEqual(data.totals.work, 420)
+        XCTAssertEqual(data.totals.estimatedCalories, 456)
         XCTAssertEqual(data.totals.meters, 17000)
         XCTAssertEqual(data.totals.laps, 1) // never join partial laps from two rides
     }
@@ -76,9 +94,13 @@ final class AnalyticsTests: XCTestCase {
         let week = RiderStats(history: history, riderID: rider, period: .week, now: now, calendar: calendar)
         XCTAssertEqual(week.totals.count, 2)
         XCTAssertEqual(week.previous.count, 1)
+        XCTAssertEqual(week.totals.estimatedCalories, 130)
+        XCTAssertEqual(week.previous.estimatedCalories, 65)
         XCTAssertEqual(week.buckets.count, 7)
         XCTAssertEqual(week.buckets.first?.start, start)
         XCTAssertEqual(week.buckets.first?.totals.count, 1)
+        XCTAssertEqual(week.buckets.first?.totals.estimatedCalories, 65)
+        XCTAssertEqual(week.buckets[1].totals.estimatedCalories, 0)
         XCTAssertEqual(week.buckets.last?.totals.count, 1)
         let month = RiderStats(history: history, riderID: rider, period: .month, now: now, calendar: calendar)
         XCTAssertEqual(month.activeDays, 3)
