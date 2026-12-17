@@ -338,7 +338,8 @@ struct RealLifePane: View {
     @ViewBuilder private var mapOptions: some View {
         if let status {
             if status.complete {
-                Label(status.downloaded == 0 ? "Included offline" : "Preloaded · No streaming",
+                let offline = status.downloaded == 0 && status.installed == 0 ? "Included offline" : "Ready offline"
+                Label(status.installedPro > 0 ? "Ready offline · \(status.installedPro) PRO tiles" : offline,
                       systemImage: "checkmark.circle.fill").foregroundStyle(Paint.mint)
             } else {
                 VStack(alignment: .leading, spacing: 3) {

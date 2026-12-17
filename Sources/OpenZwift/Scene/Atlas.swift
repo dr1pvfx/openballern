@@ -15,6 +15,16 @@ final class AtlasTile: Decodable, Sendable {
     let ground: Data?
     let pro: Pro?
 
+    // Explicit Game styles remain available for comparisons. In automatic
+    // mode use the PRO orthophoto wherever the pack supplies one.
+    func wantsPhoto(_ style: MapStyle?) -> Bool {
+        style == .high || (style == nil && pro != nil && ground != nil)
+    }
+
+    func base(_ style: MapStyle?) -> MapTile {
+        wantsPhoto(style) ? MapLibrary.textured(self) ?? tile : tile
+    }
+
     /// Optional survey overlay. Version 1 files keep the same base objects,
     /// ways and credits so older readers can still load those layers.
     struct Pro: Decodable, Sendable {
@@ -42,8 +52,10 @@ final class AtlasTile: Decodable, Sendable {
         let areas: [Area]
         let roofs: [SurveyDetails.Roof]
         let facades: [Facade]
+        // Optional per-survey overrides. Indices address solids, not base objects.
+        let solidFacades: [Facade]?
 
-        func validate(tile: MapTile, ways: [Way]) throws {
+        func validate(tile: MapTile, ways: [Way], solids: [Solid]) throws {
             func label(_ name: String?) -> Bool {
                 guard let name else { return true }
                 return name.utf8.count <= 192 && name.rangeOfCharacter(from:.controlCharacters) == nil
@@ -51,7 +63,11 @@ final class AtlasTile: Decodable, Sendable {
             func building(_ i: Int) -> Bool {
                 tile.objects.indices.contains(i) && tile.objects[i].kind == .building
             }
-            guard version == 1, streets.count <= ways.count, points.count <= 4000,
+            let styles = solidFacades ?? []
+            guard styles.count <= solids.count, Set(styles.map(\.index)).count == styles.count,
+                  styles.allSatisfy({ solids.indices.contains($0.index) && ($0.material?.utf8.count ?? 0) <= 16
+                      && ($0.paint?.utf8.count ?? 0) <= 7 }),
+                  version == 1, streets.count <= ways.count, points.count <= 4000,
                   areas.count <= 2000, areas.reduce(0, { $0 + $1.path.count }) <= 32000,
                   roofs.count <= tile.objects.count, facades.count <= tile.objects.count,
                   Set(streets.map(\.index)).count == streets.count,
@@ -110,15 +126,20 @@ final class AtlasTile: Decodable, Sendable {
             roofs = try c.decode([Polygon].self)
             walls = try c.decode([Polygon].self)
             tint = try c.decodeIfPresent(String.self)
-            guard c.isAtEnd, (3...256).contains(ring.count), (1...256).contains(roofs.count),
-                  (1...256).contains(walls.count), (tint?.utf8.count ?? 0) <= 7 else {
+            // Large courtyard blocks can have hundreds of short walls. The
+            // outline is not triangulated as a face. Keep each drawn face
+            // bounded separately and charge the outline to the same budget.
+            guard c.isAtEnd, (3...512).contains(ring.count), (1...256).contains(roofs.count),
+                  (1...512).contains(walls.count), (tint?.utf8.count ?? 0) <= 7 else {
                 throw RealTileError.malformed
             }
             var budget = 8192
-            for polygon in roofs + walls + [[ring]] {
+            for (index, polygon) in ([[ring]] + roofs + walls).enumerated() {
                 let count = polygon.reduce(0) { $0 + $1.count }
                 budget -= count
-                guard !polygon.isEmpty, count <= 256, budget >= 0 else { throw RealTileError.malformed }
+                guard !polygon.isEmpty, index == 0 || count <= 256, budget >= 0 else {
+                    throw RealTileError.malformed
+                }
                 for line in polygon {
                     guard line.count >= 3, line.allSatisfy({
                         (-25000...125000).contains($0.x) && (-25000...125000).contains($0.y)
@@ -152,7 +173,7 @@ final class AtlasTile: Decodable, Sendable {
               a.lamps.count <= 4000, a.lamps.allSatisfy(valid), a.trees.count <= 20_000,
               a.trees.allSatisfy({ valid(SceneryPoint($0.x,$0.y)) && (0...85).contains($0.z)
                   && (0...32).contains($0.w) }) else { throw RealTileError.malformed }
-        try a.pro?.validate(tile:a.tile,ways:a.ways)
+        try a.pro?.validate(tile:a.tile,ways:a.ways,solids:a.solids)
         return a
     }
 
@@ -191,11 +212,13 @@ final class AtlasTile: Decodable, Sendable {
                 if let paint = facade.paint { result[i].tags["atlasPaint"] = paint }
             }
         }
-        for solid in solids {
+        let styles = Dictionary(uniqueKeysWithValues: (pro?.solidFacades ?? []).map { ($0.index, $0) })
+        for (index, solid) in solids.enumerated() {
             let p = solid.outline.reduce(.zero,+) / Double(solid.outline.count)
             var tags = ["render_height":String(solid.height)]
             tags["colour"] = solid.tint
-            tags["atlasMaterial"] = material(p) ?? "mixed"
+            tags["atlasMaterial"] = styles[index]?.material ?? material(p) ?? "mixed"
+            tags["atlasPaint"] = styles[index]?.paint
             var feature = RealMapFeature(layer:"building",kind:3,tags:tags,paths:[solid.outline.map(project)])
             feature.atlas = (id,solid)
             result.append(feature)

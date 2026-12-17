@@ -8,7 +8,7 @@ actor AtlasStream {
         let atlas: AtlasTile
 
         func base(_ style: MapStyle?) -> MapTile {
-            style == .high ? MapLibrary.textured(atlas) ?? atlas.tile : atlas.tile
+            atlas.base(style)
         }
     }
 

@@ -49,11 +49,15 @@ struct OfflineMapSheet: View {
                 Text("Atlas receives area IDs. Where Atlas has gaps, OpenFreeMap and Mapzen terrain on AWS receive area IDs too. Your GPX stays here.")
                     .foregroundStyle(Paint.dim)
             }
+            if let status, status.installed > 0 {
+                Text("Using \(status.installed) installed Atlas tiles (\(status.installedPro) PRO). Removing downloads keeps installed tiles.")
+                    .foregroundStyle(Paint.mint)
+            }
             if let notice {
                 Text(notice).foregroundStyle(Paint.gold)
             } else if status?.total == 0 {
                 Text("This course is outside the available map area.").foregroundStyle(Paint.gold)
-            } else if let status, ready && status.downloaded == 0 {
+            } else if let status, ready && status.downloaded == 0 && status.installed == 0 {
                 Text("This map is included with the app.").foregroundStyle(Paint.mint)
             } else if ready {
                 Text("Ready offline. Other routes use these tiles too.").foregroundStyle(Paint.mint)
