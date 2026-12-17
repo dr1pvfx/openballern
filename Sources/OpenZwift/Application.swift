@@ -231,6 +231,24 @@ enum OpenballernApp {
             drafting.advance(seconds:65,sample:.init(watts:155,rpm:85,bpm:121),draftReduction:0.22)
             game.showPreviewRide(drafting)
             try capture("Route-Drafting")
+
+            var library = Library()
+            let base = WorkoutLibrary.sessions.filter { $0.focus == .aerobic && $0.workout.duration == 2700 }
+            for (item, count) in zip(base, [2, 0, 5]) {
+                for _ in 0..<count {
+                    var completed = Ride(rider: library.rider, source: .bluetooth, mode: .workout, workout: item.workout)
+                    completed.advance(seconds: 2700, sample: .init(watts: 150, rpm: 85, bpm: 130))
+                    library.history.append(completed.summary)
+                }
+            }
+            size = CGSize(width: 1152, height: 720)
+            scene.setFrameSize(size)
+            game = Game(previewOnly: true, previewLibrary: library)
+            game.scene = scene
+            game.mode = .workout
+            game.selected = base[2].workout
+            game.panel = .training
+            try capture("Workout-Featured")
             return
         }
         if CommandLine.arguments[1] == "--traffic-previews" {

@@ -345,6 +345,19 @@ body:not([data-world]) > canvas {
   border-radius: 12px; background: #101d34; padding: 1px 14px 14px; margin-top: 10px;
 }
 #training-source { color: #86e4e0; font-size: 13px }
+#featured-title { font-size: 14px; margin: 12px 0 6px; color: #86e4e0 }
+#featured-rides { display: grid; grid-auto-columns: minmax(0, 1fr); grid-auto-flow: column; gap: 6px }
+#featured-rides button {
+  display: block; height: auto; text-align: left; padding: 9px; font-size: 13px; font-weight: 650;
+  overflow-wrap: anywhere;
+}
+#featured-rides span { display: block; color: #bfd1e7; font-size: 12px; font-weight: 500; margin-bottom: 4px }
+#featured-rides button[aria-pressed=true] { box-shadow: inset 0 0 0 2px #70d7ff; background: #173c53 }
+@media (max-width: 560px) {
+  #featured-rides { grid-auto-flow: row }
+  #featured-rides button { display: flex; justify-content: space-between; min-height: 44px }
+  #featured-rides span { order: 1; margin: 0; max-width: 43%; text-align: right }
+}
 #winter-rides { display: grid; gap: 6px }
 #winter-rides button { height: auto; text-align: left; padding: 10px 12px; font-size: 14px; justify-content: start }
 #winter-rides button[aria-pressed=true] { box-shadow: inset 0 0 0 2px #70d7ff; background: #173c53 }

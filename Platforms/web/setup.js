@@ -3,7 +3,7 @@ import { shiftFields, shiftProfile, gradeTarget } from "./trainer.js";
 import { connected, account, signedIn, request, post } from "./account.js";
 import { readTrack, routeVariant, district, streetScene, saveArea, openArea, mappedTrack } from "./routes.js";
 import { recovery, storePlan, preference, remember } from "./library.js";
-import { clock, targetFor, heartTarget, winterDate, winterWeek, winterWeeks } from "./session.js";
+import { clock, targetFor, heartTarget, winterDate, winterWeek, winterWeeks, featuredWorkouts } from "./session.js";
 
 const get = id => document.getElementById(id);
 const svg = (name, attrs) => {
@@ -381,6 +381,7 @@ export function setup(catalog, start, local, updatePower) {
     });
   }
   const focus = get("training-focus"), choice = get("training-choice"), weeks = get("winter-week");
+  const featured = get("featured-rides");
   const threshold = get("threshold-hr");
   focus.add(new Option("All categories", ""));
   for (const name of new Set(catalog.training.map(p => p.focus))) focus.add(new Option(name, name));
@@ -392,9 +393,27 @@ export function setup(catalog, start, local, updatePower) {
       (!focus.value || p.focus === focus.value) && seconds <= limit &&
       normalize(p.focus + " " + p.name + " " + p.source).includes(query));
     matches.sort((a,b) => a.seconds - b.seconds);
+    const counts = preference("career")?.workoutCompletions || {};
+    const picks = featuredWorkouts(matches, counts);
+    get("training-featured").hidden = !picks.length;
+    featured.replaceChildren(...picks.map(({p,i,seconds}) => {
+      const card = document.createElement("button"), detail = document.createElement("span");
+      const count = counts[p.libraryID];
+      card.type = "button";
+      card.value = String(i);
+      const info = p.name.endsWith(" · " + seconds / 60 + " min") ? p.focus : clock(seconds);
+      detail.textContent = (count ? "Ridden " + count + "×" : "Classic pick") + " · " + info;
+      card.append(detail, p.name);
+      card.onclick = () => {
+        choice.value = card.value;
+        preview();
+      };
+      return card;
+    }));
     const previous = choice.value;
     choice.replaceChildren(...matches.map(({p,i,seconds}) => new Option(clock(seconds) + " · " + p.name, String(i))));
     if (matches.some(({i}) => String(i) === previous)) choice.value = previous;
+    else if (picks.length) choice.value = String(picks[0].i);
     get("training-count").textContent = matches.length ? "Workouts · " + matches.length : "No matches · change filters";
   }
   for (const id of ["training-focus","training-time","training-search"]) get(id).oninput = filterLibrary;
@@ -441,6 +460,9 @@ export function setup(catalog, start, local, updatePower) {
     const plan = chosen();
     const library = mode.value === "library", winter = mode.value === "winter";
     get("training-library").hidden = choice.disabled = !library;
+    if (library) {
+      for (const card of featured.children) card.setAttribute("aria-pressed", String(card.value === choice.value));
+    }
     get("winter-plan").hidden = !winter;
     if (winter) winterPreview();
     get("training-detail").hidden = !(library || winter) || !plan;
@@ -675,7 +697,7 @@ export function setup(catalog, start, local, updatePower) {
   get("cancel").onclick = () => dialog.close();
   dialog.addEventListener("close", () => { generation++; get("sync").textContent = ""; });
   preview();
-  const open=()=>{preview();dialog.showModal();dialog.scrollTop=0;};
+  const open=()=>{filterLibrary();preview();dialog.showModal();dialog.scrollTop=0;};
   open.loadCompanion=loadCompanion;
   // Bluetooth identifiers are scoped to the origin. A launcher may get a
   // new identifier on restart, so always retain manual profile selection.
