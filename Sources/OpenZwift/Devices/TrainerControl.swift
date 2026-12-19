@@ -76,9 +76,24 @@ struct TrainerControl {
         }
     }
 
-    struct ERGSample {
+    struct RideSample {
         let watts, rpm: Int?
         let powerAt, cadenceAt: TimeInterval
+
+        func hasFreshPower(at now: TimeInterval) -> Bool {
+            watts != nil && (0...2.2).contains(now - powerAt)
+        }
+
+        func hasDrivingCadence(at now: TimeInterval) -> Bool {
+            (rpm ?? 0) >= 35 && (0...2.2).contains(now - cadenceAt)
+        }
+
+        // A missing cadence packet needn't interrupt simulation when the
+        // rider is producing power. ERG must never chase watts at low rpm.
+        func permitsLoad(erg: Bool, at now: TimeInterval) -> Bool {
+            guard hasFreshPower(at: now) else { return false }
+            return hasDrivingCadence(at: now) || (!erg && (watts ?? 0) > 0)
+        }
     }
 
     /// The FTMS acknowledgement confirms the command was accepted. Check
@@ -93,7 +108,7 @@ struct TrainerControl {
         private var resentAt: TimeInterval?
         private var settledSince: TimeInterval?
 
-        mutating func shouldResend(_ sample: ERGSample, target: Int, now: TimeInterval) -> Bool {
+        mutating func shouldResend(_ sample: RideSample, target: Int, now: TimeInterval) -> Bool {
             guard let watts = sample.watts, let rpm = sample.rpm, rpm >= 45,
                   (0...2.2).contains(now - sample.powerAt),
                   (0...2.2).contains(now - sample.cadenceAt) else {
@@ -252,7 +267,7 @@ struct TrainerControl {
         }
     }
 
-    mutating func next(now: TimeInterval, powerFresh: Bool, ergSample: ERGSample? = nil) -> Command? {
+    mutating func next(now: TimeInterval, powerFresh: Bool, ergSample: RideSample? = nil) -> Command? {
         if state == .ready, target != nil, !powerFresh || now - requestedAt > 1.5 {
             release("Ride signal lost. Control released.")
         }

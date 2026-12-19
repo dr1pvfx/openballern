@@ -174,7 +174,7 @@ struct FirstRideGuide: View {
                 hint("play.circle.fill", "The demo pedals for you. It won’t save a ride or change your FTP.")
                 hint("flag.fill", "Use Finish ride when you’re done. Pair a trainer in Devices for a recorded ride.")
             } else {
-                hint("gauge.with.dots.needle.50percent", "Pedal steadily above 45 rpm to start. Use − and + to shift gears.")
+                hint("gauge.with.dots.needle.50percent", "Start in gear 1. Use − and + to shift gears.")
                 hint("stop.circle.fill", "If resistance feels too high, stop pedaling. Choose End & release to finish.")
             }
             hint("person.crop.circle", "You can change your weight, height and FTP under Profile → Riders.")

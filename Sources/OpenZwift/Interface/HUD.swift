@@ -31,11 +31,6 @@ struct RideOverlay: View {
                 if !game.desktopActive && game.usesControl && game.panel == nil {
                     VStack {
                         Spacer()
-                        if game.spinningUp && !game.paused {
-                            Text("Easy start  ·  Waiting for steady cadence above 45 rpm")
-                                .font(.system(size: 14, weight: .semibold)).padding(12).glass(14)
-                                .padding(.bottom, game.minimal ? 0 : 68 * s)
-                        }
                         HStack {
                             Spacer()
                             Button { game.finish() } label: {
@@ -204,7 +199,7 @@ private struct HUD: View {
                     }.buttonStyle(.plain)
                 }.padding(22)
             }
-            if game.active, !game.preview, !game.spinningUp, game.trafficEnabled {
+            if game.active, !game.preview, game.trafficEnabled {
                 VStack(alignment:.trailing,spacing:8) {
                     if let pass = ride.traffic.pass, pass.canReport || pass.showReceipt {
                         TrafficPrompt(game:game,pass:pass)
@@ -505,7 +500,6 @@ struct FreeERGSwitch: View {
     private var hint: String {
         if game.preview { return "Start a free ride to use ERG" }
         if game.paused { return "Resume to change ERG" }
-        if game.spinningUp && !on { return "Wait for a steady cadence" }
         return on ? "Return to free shifting" : "Hold a fixed power target"
     }
 
@@ -546,7 +540,7 @@ struct FreeERGSwitch: View {
 private struct GearPanel: View {
     @ObservedObject var game: Game
     var ride: Ride { game.ride }
-    var adjustable: Bool { !game.spinningUp && (ride.target == nil || ride.mode == .workout || ride.mode == .free) }
+    var adjustable: Bool { ride.target == nil || ride.mode == .workout || ride.mode == .free }
 
     private func adjust(_ direction: Int) -> some View {
         let up = direction > 0
@@ -592,7 +586,9 @@ private struct GearPanel: View {
             } else if adjustable {
                 Text("INTENSITY  ·  \(100 + ride.bias)%").captionStyle()
             }
-            if game.usesControl, game.active, !game.spinningUp, ride.target != nil {
+            if game.active && game.ergLimited {
+                Label("ERG load reduced", systemImage: "gauge.with.dots.needle.0percent").captionStyle(Paint.gold)
+            } else if game.usesControl, game.active, ride.target != nil {
                 switch game.devices.ergStatus {
                 case .normal: EmptyView()
                 case .resent:
@@ -614,7 +610,7 @@ struct WorkoutCueCard: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var cue: WorkoutCallout? {
-        guard alerts.workoutCallouts, game.active, !game.preview, !game.spinningUp,
+        guard alerts.workoutCallouts, game.active, !game.preview,
               !game.expandedMap, game.problem == nil, game.feedback == nil else { return nil }
         return game.ride.workoutCallout
     }
