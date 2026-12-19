@@ -244,7 +244,7 @@ struct RideHome: View {
             } else if game.source == .demo {
                 Text("Simulated power · No recording or FTP changes")
             } else if game.inputReady {
-                Label("\(devices.trainerName ?? "Trainer") · Pedal above 45 rpm", systemImage: "checkmark.circle.fill")
+                Label("\(devices.trainerName ?? "Trainer") · Connected", systemImage: "checkmark.circle.fill")
                     .foregroundStyle(Paint.mint).lineLimit(1)
             } else if FirstRidePlan.shouldOffer(in: game) {
                 Button(action: showGuide) {

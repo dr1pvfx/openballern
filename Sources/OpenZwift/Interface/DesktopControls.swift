@@ -139,7 +139,7 @@ struct DesktopControls: View {
                     Text("\(watts) W").digits(17)
                     Text(percentage).digits(12).foregroundStyle(Paint.mint)
                     IconButton(icon: "plus", label: "Raise target by 5 W", size: 32) { game.shift(1) }
-                }.disabled(!game.canToggleFreeERG || game.spinningUp)
+                }.disabled(!game.canToggleFreeERG)
             } else {
                 Text("Gear \(game.ride.gear)").digits(14).foregroundStyle(Paint.gold)
             }

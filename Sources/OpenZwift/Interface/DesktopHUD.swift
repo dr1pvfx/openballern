@@ -136,8 +136,8 @@ struct DesktopHUD: View {
         HStack(spacing: 12) {
             if game.paused {
                 Label("Paused", systemImage: "pause.fill").foregroundStyle(Paint.gold)
-            } else if game.spinningUp {
-                Label("Easy start · Steady 45+ rpm", systemImage: "metronome").foregroundStyle(Paint.mint)
+            } else if game.ergLimited {
+                Label("ERG load reduced", systemImage: "gauge.with.dots.needle.0percent").foregroundStyle(Paint.gold)
             } else if ride.source == .demo {
                 Label("Demo", systemImage: "play.fill").foregroundStyle(Paint.dim)
             }
@@ -148,7 +148,7 @@ struct DesktopHUD: View {
         }.font(.system(size: 12, weight: .bold))
             .padding(.horizontal, 11).padding(.vertical, 6)
             .desktopCard(max(prefs.opacity, 0.75))
-            .opacity(ride.source == .demo || game.paused || game.spinningUp || game.usesControl ? 1 : 0)
+            .opacity(ride.source == .demo || game.paused || game.usesControl ? 1 : 0)
     }
 }
 

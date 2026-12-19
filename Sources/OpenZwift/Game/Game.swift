@@ -209,13 +209,13 @@ final class Game: ObservableObject {
     }
 
     func interactWithTraffic(_ id: Int) {
-        guard active, trafficVisible, !spinningUp, trafficEnabled,
+        guard active, trafficVisible, trafficEnabled,
               ride.traffic.interact(id) else { return }
         objectWillChange.send()
     }
 
     func reportCar(_ id: Int) {
-        guard active, trafficVisible, !spinningUp, trafficEnabled,
+        guard active, trafficVisible, trafficEnabled,
               ride.traffic.report(id) else { return }
         objectWillChange.send()
     }
@@ -261,8 +261,8 @@ final class Game: ObservableObject {
         set { chosenERG = min(Ride.freeERGRange.upperBound, max(Ride.freeERGRange.lowerBound, newValue)) }
     }
     @Published var selected: Workout = .sweetSpot
-    @Published private(set) var spinningUp = false
-    private var startGate = SpinUp()
+    private var loadLimited = false
+    var ergLimited: Bool { usesControl && loadLimited && ride.target != nil }
     private(set) var pedalClock = PedalClock()
     @Published var strength = 1.0
     @Published var paused = false {
@@ -350,7 +350,7 @@ final class Game: ObservableObject {
 
     var active: Bool { panel == nil && result == nil && !paused && (!preview || allowsDemoRides) }
     var canTalk: Bool {
-        active && !preview && !spinningUp && !desktopActive && exportRide == nil && roamControls.focused &&
+        active && !preview && !desktopActive && exportRide == nil && roamControls.focused &&
         online.riding && online.blockCandidate == nil && online.voice.phase == .ready
     }
     var canSteer: Bool { active && !preview && ride.roam?.ready == true && !ride.finished }
@@ -378,7 +378,7 @@ final class Game: ObservableObject {
     var inputLabel: String {
         switch ride.source {
         case .demo: return "Demo"
-        case .bluetooth: return spinningUp ? "Spin up gently" : (ride.target == nil ? "Free shifting" : "ERG control")
+        case .bluetooth: return ride.target == nil ? "Free shifting" : "ERG control"
         }
     }
     func advancePreview(seconds: Double) {
@@ -429,7 +429,7 @@ final class Game: ObservableObject {
         if panel == nil {
             horn.stop()
             coach.suspend()
-            if usesControl { devices.pause(); resetGate(returningFromMenu: !paused) }
+            if usesControl { devices.pause(); lastControl = 0 }
             wasPaused = paused
             if !preview { ride.invalidateInterruptedTest() }
         }
@@ -569,7 +569,8 @@ final class Game: ObservableObject {
         wasPaused = paused
         minimal = false
         if usesControl {
-            resetGate()
+            ride.gear = 1
+            loadLimited = false
             devices.shiftStrength = strength
             if !paused {
                 requestedAt = ProcessInfo.processInfo.systemUptime
@@ -577,12 +578,6 @@ final class Game: ObservableObject {
             }
         }
         if recovered == nil && startOnDesktop { requestDesktop?() }
-    }
-
-    private func resetGate(returningFromMenu: Bool = false) {
-        startGate.reset(ride: &ride, returningFromMenu: returningFromMenu)
-        spinningUp = true
-        lastControl = 0
     }
 
     func pause() {
@@ -604,7 +599,7 @@ final class Game: ObservableObject {
             alerts.stop()
             coach.suspend()
             ride.invalidateInterruptedTest()
-            if usesControl { devices.pause(); resetGate() }
+            if usesControl { devices.pause(); lastControl = 0 }
             checkpointRide(flush: true)
         }
         lastTick = 0
@@ -612,7 +607,7 @@ final class Game: ObservableObject {
 
     var canToggleFreeERG: Bool {
         !preview && active && ride.mode == .free && !ride.finished &&
-            (!usesControl || (devices.controlling && (!spinningUp || ride.freeERGEnabled)))
+            (!usesControl || devices.controlling)
     }
 
     func toggleFreeERG() {
@@ -627,16 +622,12 @@ final class Game: ObservableObject {
 
     func shift(_ direction: Int) {
         guard active else { return }
-        if usesControl && spinningUp {
-            flash("Hold a steady cadence before shifting")
-            return
-        }
         let previous = ride.gear
         let before = RideCue.Before(ride)
         ride.shift(direction)
         notifyRideChange(before)
-        if usesControl, !spinningUp, devices.controlling, ride.gear != previous {
-            devices.setSimulation(gradePercent: ride.simulationGrade, gear: ride.gear, shift: true)
+        if usesControl, devices.controlling, ride.gear != previous {
+            updateTrainer(now: ProcessInfo.processInfo.systemUptime, shift: true)
         }
         if ride.mode.isTest && ride.target != nil { flash("Fixed test target") }
         lastControl = 0
@@ -685,7 +676,6 @@ final class Game: ObservableObject {
         coach.enabled = false
         usesControl = false
         requestedAt = nil
-        spinningUp = false
         feedback = nil
         let rodeOnline = online.riding && !previewOnly
         online.finish()
@@ -739,7 +729,6 @@ final class Game: ObservableObject {
 
     func changeRide() {
         previewRide()
-        spinningUp = false
         open(.setup)
         wasPaused = false
     }
@@ -1075,7 +1064,8 @@ final class Game: ObservableObject {
         lastTick = now
         if feedback != nil && now > clearFeedback { feedback = nil }
         if !preview && result == nil && online.enabled {
-            online.tick(ride: ride, paused: !active || spinningUp, desktop: desktopActive)
+            let waitingForControl = usesControl && !devices.controlling
+            online.tick(ride: ride, paused: !active || waitingForControl, desktop: desktopActive)
         }
         updateEarth()
         if !active || (preview && ride.roam != nil) {
@@ -1109,35 +1099,17 @@ final class Game: ObservableObject {
             }
             if usesControl {
                 requestedAt = nil
-                let easing = startGate.update(now: now, cadenceAt: devices.cadenceAt,
-                                              acknowledged: devices.easyAcknowledged, power: sample.watts, rpm: sample.rpm)
-                if easing != spinningUp {
-                    if easing {
-                        ride.gear = 1
-                        if ride.shouldFinishRamp(sample: sample, now: now, cadenceAt: devices.cadenceAt,
-                                                 powerAt: devices.powerAt) { finish(); return }
+                if ride.inTest {
+                    let reading = devices.rideSample
+                    guard reading.hasFreshPower(at: now) else {
+                        stall("Power interrupted · FTP test invalidated")
+                        return
+                    }
+                    if !reading.hasDrivingCadence(at: now) {
+                        if ride.shouldFinishRamp(sample: sample, now: now, cadenceAt: reading.cadenceAt,
+                                                 powerAt: reading.powerAt) { finish(); return }
                         ride.invalidateInterruptedTest()
                     }
-                    spinningUp = easing
-                    lastControl = 0
-                }
-                if ride.inTest && !(0...2.2).contains(now - devices.powerAt) {
-                    stall("Power interrupted · FTP test invalidated")
-                    return
-                }
-                if easing, sample.watts != nil {
-                    coach.suspend()
-                    if now - lastControl >= 0.4 { devices.ease(); lastControl = now }
-                    ride.watts = sample.watts ?? 0
-                    ride.rpm = sample.rpm
-                    ride.heart = sample.bpm
-                    if ride.mode == .free && ride.elapsed > 0 {
-                        ride.advance(seconds: dt, sample: sample, trafficVisible: false)
-                        if ride.finished { finish(); return }
-                    } else { ride.speed = 0 }
-                    updateScene(moving: true)
-                    if now - lastHUD >= 0.125 { lastHUD = now; objectWillChange.send() }
-                    return
                 }
             }
         }
@@ -1161,11 +1133,7 @@ final class Game: ObservableObject {
                 if preview { previewRide() } else { finish() }
                 return
             }
-            if usesControl && now - lastControl >= 0.4 {
-                lastControl = now
-                if let w = ride.target { devices.setERG(watts: w) }
-                else { devices.setSimulation(gradePercent: ride.simulationGrade, gear: ride.gear) }
-            }
+            if usesControl { updateTrainer(now: now) }
             if !preview && coach.enabled { coach.tick(ride: ride, now: now) }
             updateScene(moving: true, peers:peers)
         }
@@ -1175,6 +1143,19 @@ final class Game: ObservableObject {
             if usesControl { milestones.update(ride: ride, progress: progress) }
             objectWillChange.send()
         }
+    }
+
+    // Limit only the command sent to the trainer. The clock, selected gear,
+    // workout target and controls stay live through cadence dropouts.
+    private func updateTrainer(now: TimeInterval, shift: Bool = false) {
+        let target = ride.target
+        let limited = !devices.rideSample.permitsLoad(erg: target != nil, at: now)
+        guard shift || limited != loadLimited || now - lastControl >= 0.4 else { return }
+        lastControl = now
+        loadLimited = limited
+        if limited { devices.ease() }
+        else if let target { devices.setERG(watts: target) }
+        else { devices.setSimulation(gradePercent: ride.simulationGrade, gear: ride.gear, shift: shift) }
     }
 
     private func flashIfNeeded(_ text: String) { if feedback != text { flash(text) } }
