@@ -5,16 +5,16 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
         <title>openballern</title>
         <sparkle:bundleIdentifier>local.openzwift.ride</sparkle:bundleIdentifier>
         <item>
-            <title>0.2.2</title>
-            <pubDate>Thu, 17 Dec 2026 02:19:22 +0100</pubDate>
-            <sparkle:version>13</sparkle:version>
-            <sparkle:shortVersionString>0.2.2</sparkle:shortVersionString>
+            <title>0.2.3</title>
+            <pubDate>Thu, 24 Dec 2026 22:26:00 +0100</pubDate>
+            <sparkle:version>14</sparkle:version>
+            <sparkle:shortVersionString>0.2.3</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
             <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
-            <enclosure url="https://github.com/dr1pvfx/openballern/releases/download/v0.2.2-alpha.3/openballern-macOS-arm64.zip" length="39494756" type="application/octet-stream" sparkle:edSignature="jf8MXXBZWANEV8A/g1t8NM42lev/byDb3PvIorkvKxy6HtBogX7lWCJvITvCA7ciXYRa8K0+ye0TkZWLtMRbDg=="></enclosure>
+            <enclosure url="https://github.com/dr1pvfx/openballern/releases/download/v0.2.3-alpha.4/openballern-macOS-arm64.zip" length="39229152" type="application/octet-stream" sparkle:edSignature="4YVcs8gVs4GuP6AzZ683XbbnBsDzfOWgc/Clzl8zIxfzBESO/r8lS36ScI3rdJwUaTQuBPcVnXux3sOgxKIKAg=="></enclosure>
         </item>
     </channel>
 </rss><!-- sparkle-signatures:
-edSignature: V3ufjfSdm+b21nVkiZvmCBp+03XQSWmkhVe/8/8+UicFLJEfAPzcraaLQ4Z294h1SHywuSnirpXgGF8k/7RIBw==
+edSignature: nMMxgOnADkQWEQqEiKOrYhFw0HF95cxxNdG53WYk055/PdeJ7jkbr02Lof7Zn9l6zWJYPYJqsUMPBSxb9mCCCA==
 length: 1226
 -->
