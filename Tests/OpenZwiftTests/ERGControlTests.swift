@@ -2,26 +2,55 @@ import XCTest
 @testable import OpenZwift
 
 final class ERGControlTests: XCTestCase {
-    func testMenuRetainsFreeGearButRequiresANewEasyStart() {
+    func testMeasuredPowerKeepsSimulationThroughCadenceDropouts() {
+        for rpm in [80, 32, 0, nil, 40] {
+            let reading = TrainerControl.RideSample(watts: 130, rpm: rpm, powerAt: 10, cadenceAt: 10)
+            XCTAssertTrue(reading.permitsLoad(erg: false, at: 10))
+        }
+        let staleCadence = TrainerControl.RideSample(watts: 130, rpm: 80, powerAt: 10, cadenceAt: 7)
+        XCTAssertTrue(staleCadence.permitsLoad(erg: false, at: 10))
+        XCTAssertFalse(staleCadence.permitsLoad(erg: true, at: 10))
+    }
+
+    func testNoLoadAtRestOrOnStalePower() {
+        for reading in [
+            TrainerControl.RideSample(watts: 0, rpm: 0, powerAt: 10, cadenceAt: 10),
+            .init(watts: nil, rpm: 80, powerAt: 10, cadenceAt: 10),
+            .init(watts: 150, rpm: 80, powerAt: 7, cadenceAt: 10),
+            .init(watts: 0, rpm: 80, powerAt: 10, cadenceAt: 7)
+        ] {
+            XCTAssertFalse(reading.permitsLoad(erg: false, at: 10))
+            XCTAssertFalse(reading.permitsLoad(erg: true, at: 10))
+        }
+    }
+
+    func testERGRecoversOnFirstUsableSampleWithoutRestartingWorkout() {
+        var ride = Ride(rider: Rider(), source: .bluetooth, mode: .workout)
+        let target = ride.target
+        XCTAssertNotNil(target)
+        let readings: [(Int?, Bool)] = [(40, true), (34, false), (nil, false), (35, true)]
+        for (index, (rpm, allowed)) in readings.enumerated() {
+            let now = Double(index)
+            let reading = TrainerControl.RideSample(watts: 130, rpm: rpm, powerAt: now, cadenceAt: now)
+            XCTAssertEqual(reading.permitsLoad(erg: true, at: now), allowed)
+            ride.advance(seconds: 1, sample: .init(watts: reading.watts, rpm: reading.rpm))
+        }
+        XCTAssertEqual(ride.elapsed, 4)
+        XCTAssertEqual(ride.points.count, 4)
+        XCTAssertEqual(ride.target, target)
+    }
+
+    @MainActor
+    func testMenuPreservesGearAndAllowsImmediateShifts() async {
+        let game = Game(previewOnly: true)
         var ride = Ride(rider: Rider(), source: .bluetooth, mode: .free)
         ride.gear = 9
-        var gate = SpinUp()
-        func easing(_ time: Double, acknowledged: Bool = true) -> Bool {
-            gate.update(now: time, cadenceAt: time, acknowledged: acknowledged, power: 130, rpm: 75)
-        }
-        XCTAssertTrue(easing(0))
-        XCTAssertTrue(easing(1))
-        XCTAssertFalse(easing(2))
-        gate.reset(ride: &ride, returningFromMenu: true)
-        XCTAssertTrue(easing(3, acknowledged: false))
-        XCTAssertTrue(easing(4))
-        XCTAssertTrue(easing(5))
-        XCTAssertFalse(easing(6))
-        XCTAssertEqual(ride.gear, 9)
-
-        gate.reset(ride: &ride, returningFromMenu: false)
-        XCTAssertTrue(gate.easing)
-        XCTAssertEqual(ride.gear, 1)
+        game.showPreviewRide(ride)
+        game.open(.devices)
+        game.close()
+        XCTAssertEqual(game.ride.gear, 9)
+        game.devices.onShift?(1)
+        XCTAssertEqual(game.ride.gear, 10)
     }
 
     func testDriveKeyMappingAndRepeat() {

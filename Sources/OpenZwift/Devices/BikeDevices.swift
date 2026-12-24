@@ -57,7 +57,9 @@ final class BikeDevices: NSObject, ObservableObject {
     var resetAcknowledged: Bool { controller.resetAcknowledged }
     var releasing: Bool { controller.state == .releasing }
     var ergStatus: TrainerControl.ERGStatus { controller.ergStatus }
-    var easyAcknowledged: Bool { controller.easyAcknowledged }
+    var rideSample: TrainerControl.RideSample {
+        .init(watts: watts, rpm: cadence, powerAt: powerAt, cadenceAt: cadenceAt)
+    }
     var shiftStrength = 1.0
     var onGearResponse: ((Int) -> Void)?
     private static let shiftLog = Logger(subsystem: "local.openzwift.ride", category: "Shifting")
@@ -322,7 +324,7 @@ final class BikeDevices: NSObject, ObservableObject {
 
     func setERG(watts: Int) {
         controller.set(.power(watts: watts), now: now)
-        updateControl(ergSample: .init(watts:self.watts, rpm:cadence, powerAt:powerAt, cadenceAt:cadenceAt))
+        updateControl(ergSample: rideSample)
     }
 
     func setSimulation(gradePercent: Double, gear: Int, shift: Bool = false) {
@@ -352,7 +354,7 @@ final class BikeDevices: NSObject, ObservableObject {
         updateControl()
     }
 
-    private func updateControl(ergSample: TrainerControl.ERGSample? = nil) {
+    private func updateControl(ergSample: TrainerControl.RideSample? = nil) {
         let time = now
         let powerFresh = time - powerAt <= 4
         if let command = controller.next(now: time, powerFresh: powerFresh, ergSample: ergSample) {

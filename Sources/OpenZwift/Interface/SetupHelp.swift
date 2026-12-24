@@ -46,7 +46,7 @@ extension Panel {
         switch self {
         case .setup:
             return [
-                ("Free ride", "Choose a world or a real route. Pair a trainer in Devices, then start and pedal above 45 rpm."),
+                ("Free ride", "Choose a world or a real route. Pair a trainer in Devices, then choose Start ride."),
                 ("Gears or ERG?", "Shift with − and + to ride at your own pace. ERG adjusts trainer resistance to hold a target in watts."),
                 ("Workouts and tests", "Choose a workout for timed intervals. A ramp or 20 min test estimates your functional threshold power (FTP), which sets your training zones."),
                 ("Advanced options", "Adjust shifting, target watts or traffic. Real-world rides also have a weather selector below Location."),
@@ -68,7 +68,7 @@ extension Panel {
             return [
                 ("Trainer", "Close other cycling apps, pedal to wake the trainer, then scan and connect. Pairing alone won’t change resistance."),
                 ("Optional sensors", "Connect a heart monitor for pulse or a Click for shifting. The Cog is mechanical and doesn’t pair."),
-                ("Missing readings?", "Hardware Support checks what your device reports. A trainer needs FTMS control, power and cadence to start a ride.")
+                ("Missing readings?", "Hardware Support checks what your device reports. Rides need FTMS control and power. ERG also needs live cadence.")
             ]
         case .riders:
             return [
