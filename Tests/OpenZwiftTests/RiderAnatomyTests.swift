@@ -84,14 +84,16 @@ final class RiderAnatomyTests: XCTestCase {
                 rider.arm(&mesh,0)
                 rider.leg(&mesh,0)
                 for (seam,upper) in [(22,9),(24,16)] {
-                    var edges = [Set<V3>(),Set<V3>()]
+                    var edges = [[V3:Float](),[V3:Float]()]
                     for i in stride(from:0,to:mesh.vertices.count,by:3) {
                         let tri = mesh.vertices[i...i+2]
-                        guard tri.contains(where: { $0.normal.w == seam }) else { continue }
+                        let rim = tri.filter { $0.normal.w == seam }.map { abs($0.y) }
+                        guard let extent = rim.max() else { continue }
                         for v in tri where v.normal.w != seam {
                             let side = Int(v.normal.w)-upper
                             guard edges.indices.contains(side) else { return XCTFail("Unexpected joint") }
-                            edges[side].insert(V3(v.x,v.y,v.z))
+                            let p = V3(v.x,v.y,v.z)
+                            edges[side][p] = max(edges[side][p] ?? 0,extent)
                         }
                     }
                     XCTAssertGreaterThanOrEqual(edges[0].count,16)
@@ -104,7 +106,9 @@ final class RiderAnatomyTests: XCTestCase {
                         for side in edges.indices {
                             let bone = joints[upper-4+side]
                             let direction = side == 0 ? -axis : axis
-                            let margin = edges[side].map { dot(point(bone,$0)-point(joint),direction) }
+                            let margin = edges[side].map { p, extent in
+                                dot(point(bone,p)-point(joint),direction) - extent
+                            }
                             XCTAssertGreaterThan(try XCTUnwrap(margin.min()),0.001,
                                                  "\(model), joint \(seam), phase \(step)")
                         }
@@ -164,6 +168,67 @@ final class RiderAnatomyTests: XCTestCase {
                 }
             }
             XCTAssertEqual(points.count - edges.count + skin.count/3,5)
+        }
+    }
+
+    func testMuscleReliefMirrorsAndFollowsBodyComposition() {
+        let row = RiderMesh.Ring(0,50,50)
+        let firm = RiderAnatomy(RiderBody(height:180,weight:86,fat:10),kit:.standard)
+        let soft = RiderAnatomy(RiderBody(height:180,weight:86,fat:36),kit:.standard)
+        for (segment,height,x,z) in [(RiderMesh.Limb.Segment.thigh,0.72,-0.74,0.67),
+                                     (.shin,0.38,-0.56,-0.83),(.upperArm,0.55,-0.18,0.98),
+                                     (.forearm,0.34,0.86,0.51)] {
+            func sample(_ side: Float,_ shape: RiderAnatomy) -> (point: V3, flex: Float) {
+                let profile = RiderMesh.Limb(segment,side:side,length:400,definition:shape.definition)
+                var section = row
+                section.y = Float(height)*400
+                return profile.sample(section,side*Float(x),Float(z))
+            }
+            let right = sample(1,firm), left = sample(-1,firm)
+            let softPoint = sample(1,soft)
+            XCTAssertEqual(right.point*V3(-1,1,1),left.point)
+            XCTAssertEqual(right.flex,left.flex)
+            XCTAssertGreaterThan(right.flex,0.7)
+            XCTAssertGreaterThan(distance(right.point,softPoint.point),0.0015)
+        }
+    }
+
+    func testFlexWeightsTaperAwayFromHingesAndContactPoints() throws {
+        for body in extremes + [.standard] {
+            var mesh = WorldMesh()
+            let rider = RiderMesh(kit:.standard,body:body)
+            rider.leg(&mesh,0)
+            rider.arm(&mesh,0)
+            let lengths: [Int8:Float] = [
+                9:Cyclist.legLengths(rider.kit.model.fit,body:body).thigh,
+                10:Cyclist.legLengths(rider.kit.model.fit,body:body).shin,
+                16:Cyclist.upperArm*rider.size.arm,17:Cyclist.forearm*rider.size.arm
+            ]
+            // A packed unit normal has length 124...126. Only shorter
+            // vectors are displaced by the vertex shader.
+            var moving = Set<Int8>()
+            for v in mesh.vertices {
+                let n = v.normal
+                let magnitude = length(V3(Float(n.x),Float(n.y),Float(n.z)))
+                guard magnitude < 124 else { continue }
+                XCTAssertGreaterThan(magnitude,72)
+                let span = try XCTUnwrap(lengths[n.w])
+                XCTAssertTrue((0.07...0.90).contains(v.y/span))
+                moving.insert(n.w)
+            }
+            XCTAssertEqual(moving,Set(lengths.keys))
+        }
+    }
+
+    func testParkedMirrorSharingTheThighIndexHasNoFlexWeights() {
+        for body in TrafficCar.Body.allCases {
+            let car = TrafficCar(body:body,paint:0xff7813).mesh(parked:true)
+            let mirror = car.vertices.filter { $0.normal.w == 9 }
+            XCTAssertFalse(mirror.isEmpty)
+            for vertex in mirror {
+                let n = vertex.normal
+                XCTAssertGreaterThanOrEqual(length(V3(Float(n.x),Float(n.y),Float(n.z))),124)
+            }
         }
     }
 
