@@ -52,32 +52,41 @@ function dimensions(fit,body) {
 }
 export function solvePose(fit,body,phase) {
   const {center,leg}=dimensions(fit,body);
-  const sway=sin(phase-.18)*.027,bob=cos(phase*2-.38);
+  // Export.swift samples Cyclist.skeleton at full activity and default effort.
+  const load=.5,drive=.55+.45*load,forward=sin(phase),height=cos(phase);
+  const push=forward-.16*height,sway=push*drive*.039,bob=cos(phase*2-.38);
   const bike=roll(sway*.46);
-  const hips=plus(center,[-.003*sin(phase),.002*bob,0]);
-  const [dx,y,z]=sub(plus(fit.grip,[.009,.043,.063]),hips);
-  const reach=hypot(y,z),spineLength=.538*body.torso,armLength=.579*body.arm*.93;
-  const cosine=(spineLength**2+reach**2+(dx-body.shoulder)**2-armLength**2)/(2*spineLength*reach);
+  const hips=plus(center,[-.004*push*drive,.0024*bob,.002*drive*forward*height]);
+  const pelvis=multiply(multiply(pose(hips),roll(-.48*sway)),yaw(-.66*sway));
+  const [,y,z]=sub(plus(fit.grip,[.009,.043,.063]),hips);
+  const dx=fit.grip[0]+.009-body.shoulder;
+  const upper=.282*body.arm,lower=.272*body.arm;
+  const reach=hypot(y,z),spineLength=.498*body.torso,armLength=(upper+lower)*(.959-.058*load);
+  const cosine=(spineLength**2+reach**2+dx**2+hips[0]**2-armLength**2)/(2*spineLength*reach);
   const lean=Math.atan2(y,-z)+Math.acos(min(1,max(-1,cosine)))+.006*bob;
-  const shoulders=multiply(multiply(pose(hips),roll(-sway)),yaw(.39*sway));
+  const shoulders=multiply(multiply(pose(hips),roll(-sway)),yaw(.56*sway));
   const spine=multiply(shoulders,pitch(lean-Math.PI/2));
-  const head=point(spine,[0,.61*body.torso+.118,.031]);
+  const head=point(spine,[0,.61*.94*body.torso+.118,.031]);
   const joints=[];
   const set=(i,local)=>{joints[i]=multiply(bike,local);};
   set(1,spine);
-  set(11,multiply(multiply(pose(head),yaw(-sway*.44)),pitch(-.134-.012*bob)));
-  set(22,multiply(pose(hips),roll(-.28*sway)));
+  set(11,multiply(multiply(pose(head),yaw(-sway*.44)),pitch(-.116-load*.036-.012*bob)));
+  set(22,pelvis);
   const spider=multiply(pose(fit.crank),pitch(-phase));
   for (let i=0;i<2;i++) {
     const s=i===0?1:-1;
     const pedal=point(spider,[fit.pedalOffset*s,fit.crankLength*s,0]);
-    const shoe=multiply(pose(pedal),pitch(-.107-s*(.115*cos(phase)-.073*sin(phase))));
-    const [thigh,shin,knee]=hinge(plus(hips,[s*body.hip,0,0]),point(shoe,[0,.101,.094]),
-      leg*.507,leg*.493,[s*(.021+.022*body.mass),0,-1]);
+    const sweep=s*(.154*forward-.061*height),followThrough=.033*(height**2-forward**2);
+    const shoe=multiply(pose(pedal),pitch(-.149+sweep+followThrough+.012*drive*s*forward));
+    const lift=max(0,s*(.93*height-.37*forward));
+    const clearance=.016+.024*body.mass+(.026+.016*drive)*lift**2;
+    const [thigh,shin,knee]=hinge(point(pelvis,[s*body.hip,0,0]),point(shoe,[0,.101,.094]),
+      leg*.507,leg*.493,[s*clearance,0,-1]);
     set(5+i*3,thigh);set(6+i*3,shin);set(7+i*3,shoe);set(18+i,knee);
     const hand=[s*fit.grip[0],fit.grip[1],fit.grip[2]];
+    const flare=.135+.056*load+s*.043*push*drive;
     const [arm,forearm,elbow]=hinge(point(spine,[s*body.shoulder,spineLength,0]),plus(hand,[s*.009,.043,.063]),
-      .307*body.arm,.272*body.arm,[s*.163,-.5,1]);
+      upper,lower,[s*flare,-.5,1]);
     set(12+i*3,arm);set(13+i*3,forearm);set(14+i*3,pose(hand));set(20+i,elbow);
   }
   return joints;

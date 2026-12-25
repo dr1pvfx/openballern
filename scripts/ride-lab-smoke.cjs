@@ -90,6 +90,7 @@ async function smoke(browser, url) {
   assert.ok(await page.locator("#setup").evaluate(el=>el.scrollWidth<=el.clientWidth));
   await page.selectOption("#plan","replay");
   await page.click("#start");
+  await page.locator("#course").filter({hasText:"Suzuka"}).waitFor();
   await page.locator("#mode").filter({hasText:"One-lap replay"}).waitFor();
   assert.equal(await page.getAttribute("body","data-world"),"grandPrix");
   assert.match(await page.textContent("#course"),/Suzuka/);
