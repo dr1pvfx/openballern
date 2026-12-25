@@ -103,6 +103,12 @@ type rideState struct {
 	pending      credit
 }
 
+// On the 400 m velodrome the flying 200 finishes at the lap line.
+// Longer road courses keep their original 250–450 m segment.
+func sprintStart(lap float64) float64 {
+	return min(250, lap-200)
+}
+
 func (r *rideState) advance(m message, now time.Time, lap float64) (result bool) {
 	p := r.previous
 	before := r.at
@@ -138,7 +144,7 @@ func (r *rideState) advance(m message, now time.Time, lap float64) (result bool)
 	}
 	// A single valid sample cannot span the entire 200 m segment. Interpolate
 	// at the two gates in the server's monotonic clock, even on later laps.
-	gate := math.Floor(m.Distance/lap)*lap + 250
+	gate := math.Floor(m.Distance/lap)*lap + sprintStart(lap)
 	crossing := func(at float64) time.Time {
 		return before.Add(time.Duration(float64(now.Sub(before)) * (at - p.Distance) / d))
 	}
@@ -210,11 +216,15 @@ func (b *peloton) add(p *peer, lap float64) {
 }
 
 func (b peloton) pace(p *peer, lap float64) float64 {
-	if !p.moving() || b.count < 2 || (lap > 0 && p.position >= 200 && p.position <= 450) {
+	if !p.moving() || b.count < 2 {
 		return 0
 	}
 	gap := b.x/float64(b.count) - p.position
 	if lap > 0 {
+		start := sprintStart(lap)
+		if p.position >= start-50 && p.position <= start+200 {
+			return 0
+		}
 		if math.Hypot(b.x, b.y) < 0.2*float64(b.count) {
 			return 0
 		}

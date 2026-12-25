@@ -92,11 +92,12 @@ func TestCompanionRideSettings(t *testing.T) {
 		t.Fatal("legacy edit lost settings")
 	}
 	speed.CdA, ghost = nil, false
+	p.PreferredWorld = "glenmore"
 	p.SpeedSettings, p.ShowGhost = &speed, &ghost
 	f.api(t, path+"?version="+f.library(t, who).Versions["profile"], p, who.Token, 200, nil)
 	var cleared riderProfile
 	if err := json.Unmarshal(f.library(t, who).Profile, &cleared); err != nil || cleared.ShowGhost == nil || *cleared.ShowGhost ||
-		cleared.SpeedSettings == nil || cleared.SpeedSettings.CdA != nil {
+		cleared.SpeedSettings == nil || cleared.SpeedSettings.CdA != nil || cleared.PreferredWorld != p.PreferredWorld {
 		t.Fatal("explicit reset lost")
 	}
 }

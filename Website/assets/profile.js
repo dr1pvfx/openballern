@@ -110,6 +110,7 @@ function speedControls(speed = {}) {
 
 function worldPreview(course) {
   const scenery = virtualCourses.find(([id]) => id === course)?.[4] ?? "azure";
+  if (scenery === "glenmore") return "/assets/glenmore.svg";
   return `/assets/${scenery}.png`;
 }
 
