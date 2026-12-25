@@ -381,16 +381,24 @@ export function setup(catalog, start, local, updatePower) {
     });
   }
   const focus = get("training-focus"), choice = get("training-choice"), weeks = get("winter-week");
+  const minimum = get("training-min"), maximum = get("training-max"), search = get("training-search");
   const featured = get("featured-rides");
   const threshold = get("threshold-hr");
   focus.add(new Option("All categories", ""));
   for (const name of new Set(catalog.training.map(p => p.focus))) focus.add(new Option(name, name));
-  function filterLibrary() {
+  for (let minutes = 15; minutes <= 180; minutes += minutes < 90 ? 5 : 15) {
+    for (const bound of [minimum, maximum]) bound.add(new Option(minutes + " min", String(minutes)));
+  }
+  function filterLibrary(event) {
+    if (maximum.value && +minimum.value > +maximum.value) {
+      const other = event?.target === minimum ? maximum : minimum;
+      other.value = "";
+    }
     const normalize = text => text.toLowerCase().replaceAll("₂","2").replace(/[\s-]/g,"");
-    const query = normalize(get("training-search").value);
-    const limit = +get("training-time").value * 60;
+    const query = normalize(search.value);
+    const from = +minimum.value * 60, to = maximum.value ? +maximum.value * 60 : Infinity;
     const matches = catalog.training.map((p, i) => ({p, i, seconds:duration(p)})).filter(({p, seconds}) =>
-      (!focus.value || p.focus === focus.value) && seconds <= limit &&
+      (!focus.value || p.focus === focus.value) && seconds >= from && seconds <= to &&
       normalize(p.focus + " " + p.name + " " + p.source).includes(query));
     matches.sort((a,b) => a.seconds - b.seconds);
     const counts = preference("career")?.workoutCompletions || {};
@@ -416,7 +424,7 @@ export function setup(catalog, start, local, updatePower) {
     else if (picks.length) choice.value = String(picks[0].i);
     get("training-count").textContent = matches.length ? "Workouts · " + matches.length : "No matches · change filters";
   }
-  for (const id of ["training-focus","training-time","training-search"]) get(id).oninput = filterLibrary;
+  for (const field of [focus, minimum, maximum, search]) field.oninput = filterLibrary;
   filterLibrary();
 
   const today = new Date();
