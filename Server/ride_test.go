@@ -9,9 +9,8 @@ import (
 )
 
 func TestSprintClock(t *testing.T) {
-	for _, world := range []string{"dunes", "azure", "fjord", "alpine", "blossom", "canyon", "ember", "midnight"} {
+	for world, lap := range laps {
 		t.Run(world, func(t *testing.T) {
-			lap := laps[world]
 			var s rideState
 			start := time.Now()
 			results := 0
