@@ -127,7 +127,8 @@ async function checkAtlas(browser) {
   await page.route("**/assets/atlas.json", r => r.fulfill({ json: { land: [], bundled: [cells[0]] } }));
   await page.route("**/assets/previews.json", r => r.fulfill({ json: { routes, tiles: cells.map(c => [...c, 1, 2, "M0 0 64 64"]) } }));
   await page.route("**/v1/atlas-coverage", r => r.fulfill({ json: [cells[1]], headers: { "X-Atlas-Streaming": "1" } }));
-  await page.route("**/v1/atlas-classics", r => r.fulfill({ json: [] }));
+  let classics = [{ id: "circuit", name: "Test circuit", country: "France", metres: 7997, cells }];
+  await page.route("**/v1/atlas-classics", r => r.fulfill({ json: classics }));
   let work = { active: [cells[1], cells[2]], queued: [cells[2], cells[3]], recent: [] };
   await page.route("**/v1/atlas-status", r => r.fulfill({ json: work }));
   let approved = [];
@@ -136,9 +137,13 @@ async function checkAtlas(browser) {
   await page.waitForSelector("#status.ok");
   await checkWidth(page, 390);
   assert.equal(await page.locator("#total").textContent(), "2");
+  assert.equal(await page.locator("#routes").textContent(), "1");
+  assert.equal(await page.locator("#distance").textContent(), "8");
   await page.getByRole("searchbox").fill("france");
   await page.locator(".place").click();
   assert.equal(await page.locator("#focus").textContent(), "Test circuit");
+  assert.equal(await page.locator("#classic").getAttribute("href"), "/v1/atlas-classics/circuit");
+  assert.match(await page.locator("#detail").textContent(), /Loop/);
   await page.waitForFunction(() => document.querySelector("#counts").textContent === "1 generating · 1 queued");
   assert.match(await page.locator("#detail").textContent(), /2\/5 playable/);
   const pixels = await page.locator("canvas").evaluate(canvas => {
@@ -157,9 +162,13 @@ async function checkAtlas(browser) {
   work = { active: [], queued: [], recent: [cells[2]] };
   await page.waitForFunction(() => document.querySelector("#focus").textContent === "Playable · Live Atlas");
   assert.match(await page.locator("#detail").textContent(), /Test circuit/);
+  classics = [];
   approved = [[9000, 9000]];
   await page.evaluate(() => window.dispatchEvent(new Event("online")));
   await page.waitForFunction(() => document.querySelector("#total").textContent === "4");
+  assert.equal(await page.locator("#routes").textContent(), "1");
+  await page.locator(".place").click();
+  assert(await page.locator("#classic").isHidden());
   approved = null;
   await page.evaluate(() => window.dispatchEvent(new Event("online")));
   await page.waitForSelector("#status.ok", { state: "detached" });
