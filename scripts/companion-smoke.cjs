@@ -195,6 +195,51 @@ async function garage(page) {
   console.log("Passed garage · catalogue parity · rotation · paint · components · logo · reload · stock reset");
 }
 
+async function bookmarks({ page, credentials }) {
+  // The disposable Website/ has no exported ride bundle. Supply just the
+  // catalog metadata, keeping both app and browser sessions on the real API.
+  const first = randomUUID(), second = randomUUID(), unknown = randomUUID();
+  const training = [
+    { libraryID:first.toUpperCase(), name:"Soft pedal · 30 min", focus:"Recovery", blocks:[{ seconds:1800, percent:60 }] },
+    { libraryID:second.toUpperCase(), name:"VO₂ max repeats", focus:"Intervals", blocks:[{ seconds:4500, percent:110 }] }
+  ];
+  await page.route(origin+"/ride/rides.json", route => route.fulfill({ json:{ training } }));
+  await page.route(origin+"/ride/rides.json", route => route.fulfill({ json:{ training:[] } }), { times:1 });
+  const login = await page.request.post(origin+"/v1/login", { data:credentials });
+  assert.equal(login.status(), 200);
+  const { token, id:accountID } = await login.json();
+  const headers = { Authorization:"Bearer "+token };
+  const path = origin+"/v1/companion/bookmarks";
+  const saved = await page.request.post(path, { headers, data:{ accountID, add:[first, unknown] } });
+  assert.equal(saved.status(), 200);
+
+  await tab(page, "workouts");
+  await page.locator("#work-name").fill("Unfinished draft");
+  const panel = page.locator("#bookmarks");
+  await panel.getByRole("button", { name:"Try again" }).click();
+  await panel.getByText("Soft pedal · 30 min").waitFor();
+  await panel.getByText(/Some saved workouts/).waitFor();
+  assert.equal(await panel.locator("article").count(), 1);
+  const search = panel.getByRole("searchbox");
+  await search.fill("easy");
+  await panel.getByText("Recovery · Easy").waitFor();
+  await search.fill("vo2");
+  await panel.getByText("Intervals · Hard · 01:15:00").waitFor();
+  await fit(page);
+  const result = await commit(page, "[data-bookmark]", "companion/bookmarks");
+  assert.deepEqual(result.ids.sort(), [first, second, unknown].sort());
+  await panel.getByRole("button", { name:"Show saved workouts · 3" }).click();
+  assert.equal(await panel.locator("article").count(), 2);
+  assert.equal(await page.locator("#work-name").inputValue(), "Unfinished draft");
+  await page.reload();
+  await panel.locator("article").nth(1).waitFor();
+  await commit(page, `[data-bookmark="${first}"]`, "companion/bookmarks");
+  const updated = await page.request.get(path, { headers });
+  assert.deepEqual((await updated.json()).ids.sort(), [second, unknown].sort());
+  await panel.getByText("VO₂ max repeats").waitFor();
+  console.log("Passed My Workouts · app sync · search · catalog retry · draft preservation · removal");
+}
+
 async function training(page) {
   await tab(page, "workouts");
   await page.locator("#template").selectOption("1");
@@ -344,6 +389,7 @@ async function history({ page, credentials }) {
   try {
     const primary = await rider(browser, 320, 720);
     await garage(primary.page);
+    await bookmarks(primary);
     await training(primary.page);
     const guest = await rider(browser, 1440, 900);
     await rides(primary, guest);
