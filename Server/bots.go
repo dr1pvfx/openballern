@@ -14,14 +14,16 @@ import (
 // Bots live only in the room's road simulation. They have no peer, socket,
 // session or rideState, so cannot speak, score, join a band or earn credit.
 type botPack struct {
-	at    time.Time
-	lap   float64
-	hills []hillWave
-	order []*rideBot
+	at     time.Time
+	lap    float64
+	hills  []hillWave
+	order  []*rideBot
+	groups []paceGroup
 }
 
 type rideBot struct {
 	publicRider
+	following                bool
 	position                 float64
 	mass, baseWatts, cadence float64
 	seconds, work, recovery  float64
@@ -34,50 +36,67 @@ func newBotPack(world string, lap, start float64, now time.Time) *botPack {
 	rng := rand.New(rand.NewPCG(seed, uint64(now.UnixNano())))
 	// Stagger the field around the whole lap, with company already in
 	// view of the first rider. Later arrivals join this same moving field.
-	count := min(len(botNames), max(8, int(math.Round(lap/48))))
-	p := &botPack{at: now, lap: lap, hills: botHills[world], order: make([]*rideBot, count)}
+	// Leave room in the name pool for up to five wheels behind each pacer.
+	groups := min(len(botNames)/12, max(1, int(math.Round(lap/1000))))
+	count := min(len(botNames)-groups*5, max(8, int(math.Round(lap/48))))
+	p := &botPack{at: now, lap: lap, hills: botHills[world], order: make([]*rideBot, count, count+groups*5)}
 	spacing := lap / float64(count)
-	for i, index := range rng.Perm(len(botNames))[:count] {
-		// Keep the same ID and appearance when this name returns to this
-		// course, including across restarts, so a local block still works.
-		profile := rand.New(rand.NewPCG(seed, uint64(index)))
-		b := &rideBot{
-			publicRider: publicRider{
-				ID:   fmt.Sprintf("bot-%08x-%04d", seed, index),
-				Name: "Bot · " + botNames[index], Bot: true, Demo: true,
-				Bike:  botBikes[profile.IntN(len(botBikes))],
-				Color: botJerseys[profile.IntN(len(botJerseys))],
-			},
-			mass:      62 + profile.Float64()*36, // includes bike
-			baseWatts: 100 + profile.Float64()*155,
-			cadence:   77 + profile.Float64()*17,
-			seconds:   rng.Float64() * 900,
-		}
-		switch profile.IntN(5) {
-		case 0:
-			b.work, b.recovery = 30, 60
-		case 1:
-			b.work, b.recovery = 120, 120
-		}
+	roster := rng.Perm(len(botNames))
+	for i, index := range roster[:count] {
+		b := newRideBot(seed, index, rng.Float64()*900)
 		b.position = math.Mod(start+(float64(i)+0.22+0.46*rng.Float64())*spacing, lap)
 		b.Distance = b.position
-		rise := p.rise(b.position)
-		b.pedal(rise, 0)
-		// Start at cruising speed on the local slope, not from rest.
-		lo, hi := 1.2, 23.0
-		for range 12 {
-			b.Speed = (lo + hi) / 2
-			if b.acceleration(rise) > 0 {
-				lo = b.Speed
-			} else {
-				hi = b.Speed
-			}
-		}
-		b.pedal(rise, 0)
 		p.order[i] = b
+	}
+	p.addGroups(seed, rng, start, groups, roster[count:])
+	for _, b := range p.order[:count] {
+		b.cruise(p.rise(b.position))
+	}
+	for _, group := range p.groups {
+		group.follow(p, 0)
 	}
 	p.sort()
 	return p
+}
+
+func newRideBot(seed uint64, index int, seconds float64) *rideBot {
+	// Keep the same ID and bike when this name returns to this
+	// course, including across restarts, so a local block still works.
+	profile := rand.New(rand.NewPCG(seed, uint64(index)))
+	b := &rideBot{
+		publicRider: publicRider{
+			ID:   fmt.Sprintf("bot-%08x-%04d", seed, index),
+			Name: "Bot · " + botNames[index], Bot: true, Demo: true,
+			Bike:  botBikes[profile.IntN(len(botBikes))],
+			Color: botJerseys[profile.IntN(len(botJerseys))],
+		},
+		mass:      62 + profile.Float64()*36, // includes bike
+		baseWatts: 100 + profile.Float64()*155,
+		cadence:   77 + profile.Float64()*17,
+		seconds:   seconds,
+	}
+	switch profile.IntN(5) {
+	case 0:
+		b.work, b.recovery = 30, 60
+	case 1:
+		b.work, b.recovery = 120, 120
+	}
+	return b
+}
+
+func (b *rideBot) cruise(rise float64) {
+	b.pedal(rise, 0)
+	// Start at cruising speed on the local slope, not from rest.
+	lo, hi := 1.2, 23.0
+	for range 12 {
+		b.Speed = (lo + hi) / 2
+		if b.acceleration(rise) > 0 {
+			lo = b.Speed
+		} else {
+			hi = b.Speed
+		}
+	}
+	b.pedal(rise, 0)
 }
 
 func (b *rideBot) pedal(rise, dt float64) {
@@ -122,6 +141,9 @@ func (p *botPack) advance(now time.Time) {
 	}
 	p.at = now
 	for _, b := range p.order {
+		if b.following {
+			continue
+		}
 		rise := p.rise(b.position)
 		b.pedal(rise, dt)
 		before := b.Speed
@@ -129,9 +151,12 @@ func (p *botPack) advance(now time.Time) {
 		b.Distance += dt * (before + b.Speed) / 2
 		b.position = math.Mod(b.Distance, p.lap)
 		if b.Distance > 1e7 {
-			b.Distance = b.position
+			b.Distance = p.lap + b.position
 		}
 		b.frame = nil
+	}
+	for _, group := range p.groups {
+		group.follow(p, dt)
 	}
 	p.sort()
 }
@@ -142,12 +167,33 @@ func (p *botPack) sort() {
 
 // Walk out from a binary search on the loop, including across the lap line.
 // Encode each visible rider at most once per broadcast, even in a busy room.
-func (p *botPack) appendNearby(buf []byte, position float64, written int) []byte {
+func (p *botPack) appendNearby(buf []byte, position float64, written int, group paceGroup) []byte {
+	appendBot := func(b *rideBot) {
+		if written > 0 {
+			buf = append(buf, ',')
+		}
+		if b.frame == nil {
+			b.frame, _ = json.Marshal(b.publicRider)
+		}
+		buf = append(buf, b.frame...)
+		written++
+	}
+	// Always show the offered leader, even if its own group would otherwise
+	// fill the last few slots. Nearby humans have already been included.
+	for _, b := range group {
+		if written == maxNearby {
+			return buf
+		}
+		appendBot(b)
+	}
 	n := len(p.order)
 	right, _ := slices.BinarySearchFunc(p.order, position, func(b *rideBot, d float64) int { return cmp.Compare(b.position, d) })
 	right %= n
 	left := (right + n - 1) % n
-	for range min(n, maxNearby-written) {
+	for range n {
+		if written == maxNearby {
+			break
+		}
 		back := position - p.order[left].position
 		ahead := p.order[right].position - position
 		if back < 0 {
@@ -167,14 +213,10 @@ func (p *botPack) appendNearby(buf []byte, position float64, written int) []byte
 			b = p.order[right]
 			right = (right + 1) % n
 		}
-		if written > 0 {
-			buf = append(buf, ',')
+		if slices.Contains(group, b) {
+			continue
 		}
-		if b.frame == nil {
-			b.frame, _ = json.Marshal(b.publicRider)
-		}
-		buf = append(buf, b.frame...)
-		written++
+		appendBot(b)
 	}
 	return buf
 }
