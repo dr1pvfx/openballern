@@ -10,7 +10,7 @@ extension RideWorld {
 
     var materials: Materials {
         switch scenery {
-        case .azure, .real:
+        case .azure, .real, .glenmore:
             return Materials(road:0x686f7b,track:0x656c77,paint:0xfff9df,center:0xffe6a3,gravel:0xdac6a0,
                 shoulder:[0x5b9768,0x80b255,0x92be4d,0xa2cc4c,0x9eca50,0xa1c953,0x84b547,0x729646,0x93867c,0x73787b])
         case .dunes:
@@ -47,7 +47,7 @@ extension RideWorld {
         let t = r.phase*Float(Int(length)/1000)
         let wave = sin(t*5+sign*1.6)+0.4*cos(t*13-sign*1.3)
         switch scenery {
-        case .azure, .real: break
+        case .azure, .real, .glenmore: break
         case .dunes:
             let crest = sin(d*0.095 + t*8)*0.13
             p.y += min(d,60)*(0.16+wave*0.13+crest)
@@ -78,7 +78,7 @@ extension RideWorld {
             if index%10 == 0 { m.gate(sample(start+76)) }
         }
         switch scenery {
-        case .azure, .real: break
+        case .azure, .real, .glenmore: break
         case .dunes: dunesScene(&m,start,index,&rng)
         case .fjord: fjordScene(&m,start,index,&rng)
         case .alpine: alpineScene(&m,start,index,&rng)

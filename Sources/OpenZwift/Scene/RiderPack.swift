@@ -19,8 +19,8 @@ struct PackPose: Equatable {
     func joints(world: RideWorld, meters: Float, time: Float = 0) -> [simd_float4x4] {
         let (r, bend) = world.riderTurn(at: meters + gap)
         let normal = normalize(cross(r.right,r.forward))
-        let lean = min(0.23,max(-0.23,bend * speed * speed / 9.81))
-        let bike = pose(r.point(lane), x:r.right, y:normal, z:-r.forward) * spin(-lean,south)
+        let lean = world.riderLean(bend: bend, speed: speed)
+        let bike = pose(world.riderPosition(r, lane: lane), x:r.right, y:normal, z:-r.forward) * spin(-lean,south)
         return Array(repeating: matrix_identity_float4x4, count: 4)
             + Cyclist.skeleton(bike, phase:phase, roll:roll, activity:activity, model:model, effort:effort,
                                time:time, ashTap:kit.flatMap(AshTap.init))
@@ -42,7 +42,7 @@ struct RiderPack {
         guard !riders.isEmpty else { tracks.removeAll(keepingCapacity:true); return [] }
         var active = [String:Track]()
         var poses = [PackPose]()
-        let lanes: [Float] = [0.42,-0.65,2.52,-1.7,-2.68]
+        let lanes: [Float] = world == .glenmore ? [2.53,3.58,4.63,5.68,6.73] : [0.42,-0.65,2.52,-1.7,-2.68]
         for rider in riders where rider.valid {
             let gap = rider.gap(from:distance,world:world)
             guard (-8...120).contains(gap), active[rider.id] == nil else { continue }

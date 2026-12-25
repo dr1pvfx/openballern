@@ -303,7 +303,7 @@ export class Ride {
     if (this.canAct) this.parked.armed=true;
   }
   advanceCar(dt,meters) {
-    if (!this.options.traffic || this.world.roam || this.replay) return;
+    if (!this.options.traffic || this.world.roam || this.world.id === "glenmore" || this.replay) return;
     const p=this.parked;
     if (p) {
       p.gap-=meters;
@@ -349,7 +349,7 @@ export class Ride {
       return others;
     }
     if (this.replay) return [];
-    if (this.options.traffic) {
+    if (this.options.traffic && this.world.id !== "glenmore") {
       if (this.parked) {
         const {gap,scooter,impact}=this.parked;
         others.push({gap,car:true,parked:true,lane:scooter ? .85 : 1.74,scooter,impact});
@@ -436,7 +436,8 @@ export class Ride {
       const [watts, rpm] = this.power(effort);
       if (this.heartGoal && !(effort?.bpm >= 40 && effort.bpm <= 240)) this.pulse.interrupt();
       if (this.testing) this.assessment.add(watts,dt,this.ramp);
-      const neutral=!this.world.roam && !this.world.track && this.position>=200 && this.position<=450;
+      const neutral=!this.world.roam && !this.world.track &&
+        this.position >= this.world.sprintStart - 50 && this.position <= this.world.sprintEnd;
       const eligible=!this.brake && !this.obstructed && !this.plan?.test && !neutral && watts>0 && rpm>0;
       const band=this.banded=eligible && this.pace>0;
       if (!eligible || band) this.draft=0;
@@ -506,7 +507,10 @@ export class Ride {
     const base = Math.floor((old+this.routeOffset) / length) * length - this.routeOffset;
     const crossed = gate => old < base + gate && this.distance >= base + gate;
     const at = gate => this.time + dt * (base + gate - old) / (this.distance - old);
-    if (crossed(sprintStart)) this.sprint = at(sprintStart);
+    if (crossed(sprintStart)) {
+      this.sprint = at(sprintStart);
+      if (this.world.id === "glenmore") this.lastSprint = null;
+    }
     if (crossed(sprintEnd) && this.sprint !== null) {
       this.lastSprint = at(sprintEnd) - this.sprint;
       this.best = Math.min(this.best ?? Infinity, this.lastSprint);

@@ -138,6 +138,7 @@ h1 { margin: 0; font-size: 26px; letter-spacing: -.05em }
 #worlds button { display: block; height: auto; text-align: left; padding: 9px 12px; border-left: 4px solid #70d7ff }
 #worlds button[aria-pressed=true] { box-shadow: 0 0 0 2px var(--orange); background: #392b27; color: #fff }
 #worlds span { display: block; margin-top: 3px; font-size: 12px; color: #c4cfdf }
+#worlds [data-theme="glenmore"] { grid-column: 1 / -1; border-color: #55d6ff }
 #worlds [data-theme="dunes"] { border-color: #ffc257 }
 #worlds [data-theme="alpine"] { border-color: #b9ccff }
 #worlds [data-theme="fjord"] { border-color: #73f2e7 }

@@ -10,7 +10,7 @@ enum OpenballernApp {
             TrainerBridge().serve()
             return
         case "--desktop-previews", "--world-previews", "--design-previews", "--snapshots",
-             "--traffic-previews", "--real-previews", "--roam-previews", "--training-previews":
+             "--track-previews", "--traffic-previews", "--real-previews", "--roam-previews", "--training-previews":
             #if DEBUG
             guard CommandLine.arguments.count == 3 else {
                 FileHandle.standardError.write(Data("Usage: openballern \(command) OUTPUT_DIR\n".utf8))
@@ -87,6 +87,23 @@ enum OpenballernApp {
             guard let raw = image.tiffRepresentation, let rep = NSBitmapImageRep(data: raw),
                   let data = rep.representation(using: .png, properties: [:]) else { throw CocoaError(.fileWriteUnknown) }
             try data.write(to: directory.appendingPathComponent(name + ".png"))
+        }
+        if CommandLine.arguments[1] == "--track-previews" {
+            game.chooseWorld(.glenmore)
+            game.panel = .worlds
+            try capture("Track")
+            var oval = Ride(rider: game.library.rider, source: .bluetooth, mode: .free, world: .glenmore)
+            let power = SensorSample(watts: 185, rpm: 85, bpm: 132)
+            oval.advance(seconds: 81, sample: power)
+            game.showPreviewRide(oval)
+            try capture("Flying200")
+            oval.advance(seconds: 14, sample: power)
+            game.showPreviewRide(oval)
+            try capture("HomeStraight")
+            oval.advance(seconds: 4, sample: power)
+            game.showPreviewRide(oval)
+            try capture("Lap")
+            return
         }
         if CommandLine.arguments[1] == "--roam-previews" {
             // Exercise the same start gate, controls and Metal scene as a ride.

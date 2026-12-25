@@ -29,7 +29,8 @@ export const virtualCourses = [
   ["mesasteps", "Mesa Steps", 10, 170, "canyon"],
   ["glacierrise", "Glacier Rise", 11, 88, "fjord"],
   ["beaconroad", "Beacon Road", 13, 82, "azure"],
-  ["summitpass", "Summit Pass", 17, 501, "alpine"]
+  ["summitpass", "Summit Pass", 17, 501, "alpine"],
+  ["glenmore", "Glenmore Velodrome", 0.4, 0, "glenmore"]
 ];
 
 export function courseLabel([, name, km, up]) {

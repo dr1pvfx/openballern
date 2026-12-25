@@ -611,7 +611,7 @@ struct Ride {
             let boundary = Double(routeLap + 1) * world.length
             let timingLap = !partialLap
             let toFinish = world.length - routeOffset - distance
-            let trafficActive = roam == nil && trafficVisible && rider.trafficEnabled == true
+            let trafficActive = roam == nil && trafficVisible && rider.trafficEnabled == true && world != .glenmore
             let carInView = world.track == nil || (traffic.pass?.gap ?? 0) < toFinish
             let car = trafficActive && carInView ? traffic.pass?.reduction ?? 0 : 0
             let movement = move(seconds:&slice, groupPace:groupPace, draftReduction:draftReduction, carReduction:car)

@@ -494,7 +494,7 @@ private struct OnlineRankings: View {
                   systemImage: sprint ? "tshirt.fill" : "globe")
                 .font(.system(size: 14, weight: .bold)).foregroundStyle(sprint ? Paint.mint : .white)
             if rows.isEmpty {
-                empty("flag.checkered", sprint ? "No recorded sprints yet. The gate opens at 250 m each lap." : "No ranked rides yet.")
+                empty("flag.checkered", sprint ? "No recorded sprints yet. The gate opens at \(Int(world.sprintStart)) m each lap." : "No ranked rides yet.")
             } else {
                 ScrollView {
                     LazyVStack(spacing: 0) {

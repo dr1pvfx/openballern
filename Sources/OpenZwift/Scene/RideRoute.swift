@@ -1,7 +1,7 @@
 import Foundation
 import simd
 
-/// Built-in courses repeat by translation. Imported GPX tracks have a
+/// Roads repeat by translation. The velodrome is a closed lap. Imported GPX tracks have a
 /// geographic start and finish and retain their original direction.
 enum RideWorld: RawRepresentable, Hashable, Codable, CaseIterable, Identifiable {
     case azure, dunes, fjord, alpine
@@ -10,21 +10,24 @@ enum RideWorld: RawRepresentable, Hashable, Codable, CaseIterable, Identifiable 
     case petalPath, snowline, lavaFlow, copperFlats
     case neonSprint, cinderKick, oasisRollers, orchardHills
     case mesaSteps, glacierRise, beaconRoad, summitPass
+    case glenmore
     case real(RealTrack)
 
     // Preserve the original eight indices in the portable asset catalog.
     private static let originals: [RideWorld] = [
         .azure, .dunes, .fjord, .alpine, .blossom, .canyon, .ember, .midnight
     ]
-    static let allCases = originals + RouteGroup.flat.routes + RouteGroup.hills.routes
+    static let allCases = originals + RouteGroup.flat.routes + RouteGroup.hills.routes + RouteGroup.track.routes
 
     enum RouteGroup: String, CaseIterable {
         case flat = "Flat · 0%"
         case originals = "Original routes"
         case hills = "Rollers & climbs"
+        case track = "Track"
 
         var routes: [RideWorld] {
             switch self {
+            case .track: return [.glenmore]
             case .flat:
                 return [.neonStraight, .polarStraight, .coastStraight, .desertStraight,
                         .petalPath, .snowline, .lavaFlow, .copperFlats]
@@ -38,6 +41,7 @@ enum RideWorld: RawRepresentable, Hashable, Codable, CaseIterable, Identifiable 
     }
 
     var routeGroup: RouteGroup {
+        if self == .glenmore { return .track }
         if isFlat { return .flat }
         if track != nil || Self.originals.contains(self) { return .originals }
         return .hills
@@ -68,7 +72,7 @@ enum RideWorld: RawRepresentable, Hashable, Codable, CaseIterable, Identifiable 
 
     var distanceLabel: String {
         if track?.isRoaming == true { return "Free roam" }
-        if track == nil { return "\(Int(length/1000)) km" }
+        if track == nil && length >= 1000 { return "\(Int(length/1000)) km" }
         return length < 1000 ? "\(Int(length.rounded())) m" : String(format:"%.2f km",length/1000)
     }
 
@@ -77,16 +81,16 @@ enum RideWorld: RawRepresentable, Hashable, Codable, CaseIterable, Identifiable 
     var length: Double { track?.length ?? course.length }
     var scenery: Scenery { track == nil ? course.scenery : .real }
     var isFlat: Bool { track == nil && course.hills.isEmpty }
-    var isStraight: Bool { track == nil && course.bends.isEmpty }
+    var isStraight: Bool { self != .glenmore && track == nil && course.bends.isEmpty }
 
-    var sprintStart: Double { 250 }
-    var sprintEnd: Double { 450 }
+    var sprintStart: Double { self == .glenmore ? 200 : 250 }
+    var sprintEnd: Double { sprintStart + 200 }
     var ascent: Int { track?.ascent ?? path.ascent }
     var minElevation: Double { track?.minElevation ?? path.minimum }
     var maxElevation: Double { track?.maxElevation ?? path.maximum }
 
     enum Scenery: String {
-        case azure, dunes, fjord, alpine, blossom, canyon, ember, midnight, real
+        case azure, dunes, fjord, alpine, blossom, canyon, ember, midnight, glenmore, real
     }
 
     private typealias Wave = (height: Double, cycles: Double, offset: Double)
@@ -98,6 +102,8 @@ enum RideWorld: RawRepresentable, Hashable, Codable, CaseIterable, Identifiable 
         let base: Double
         let hills, bends: [Wave]
 
+        static let glenmore = Course(id:"glenmore", name:"Glenmore Velodrome", scenery:.glenmore,
+            length:400, accent:0x55d6ff, base:4, hills:[], bends:[])
         static let azure = Course(id:"azure", name:"Azure Coast", scenery:.azure,
             length:8_000, accent:0x4bd4ff, base:53,
             hills:[(24,2,-0.30),(-7,4,0.6 + .pi/2),(-3.5,7,0.2),(1.15,14,2.45)],
@@ -201,6 +207,7 @@ enum RideWorld: RawRepresentable, Hashable, Codable, CaseIterable, Identifiable 
     private var course: Course {
         switch self {
         case .real: preconditionFailure("GPX routes use a measured path")
+        case .glenmore: return .glenmore
         case .azure: return .azure
         case .dunes: return .dunes
         case .fjord: return .fjord
@@ -236,6 +243,10 @@ enum RideWorld: RawRepresentable, Hashable, Codable, CaseIterable, Identifiable 
         let ascent: Int
 
         static func tangent(_ shape: Course, _ omega: Double, _ t: Double) -> SIMD3<Double> {
+            if shape.scenery == .glenmore {
+                let yaw = Velodrome.heading(t / omega)
+                return SIMD3(sin(yaw), 0, -cos(yaw))
+            }
             let heading = shape.bends.reduce(0.0) { $0 + $1.height*sin($1.cycles*t+$1.offset) }
             let rise = shape.hills.reduce(0.0) {
                 $0 + $1.height * $1.cycles * cos($1.cycles*t+$1.offset)
@@ -259,6 +270,9 @@ enum RideWorld: RawRepresentable, Hashable, Codable, CaseIterable, Identifiable 
                 gain += max(step.y,0)
                 samples.append(p)
             }
+            // The second half of the oval mirrors the first. Remove any
+            // floating-point residue so even distant laps share one origin.
+            if world == .glenmore { samples[samples.count - 1] = samples[0] }
             shape = spec
             frequency = omega
             minimum = low
@@ -271,6 +285,7 @@ enum RideWorld: RawRepresentable, Hashable, Codable, CaseIterable, Identifiable 
     // Lazy per-course caches avoid constructing 300 km of path on startup.
     private var path: Path {
         struct Cache {
+            static let glenmore = Path(.glenmore)
             static let azure = Path(.azure), dunes = Path(.dunes), fjord = Path(.fjord)
             static let alpine = Path(.alpine), blossom = Path(.blossom), canyon = Path(.canyon)
             static let ember = Path(.ember), midnight = Path(.midnight), neonStraight = Path(.neonStraight)
@@ -282,6 +297,7 @@ enum RideWorld: RawRepresentable, Hashable, Codable, CaseIterable, Identifiable 
         }
         switch self {
         case .real: preconditionFailure("GPX routes use a measured path")
+        case .glenmore: return Cache.glenmore
         case .azure: return Cache.azure
         case .dunes: return Cache.dunes
         case .fjord: return Cache.fjord
@@ -359,6 +375,21 @@ enum RideWorld: RawRepresentable, Hashable, Codable, CaseIterable, Identifiable 
         // The differences span 3, 6 and 9 m. A centred estimate rolls
         // into and out of a bend instead of dropping lean at the apex.
         return (road, dot(behind - ahead, heading) / 18)
+    }
+
+    func riderLean(bend: Float, speed: Float) -> Float {
+        let load = bend * speed * speed / 9.81
+        if self == .glenmore || track?.isRoaming == true { return min(0.43,max(-0.43,atan(load))) }
+        return min(0.23,max(-0.23,load))
+    }
+
+    // Road samples are on the centre stripe. The oval is measured on its
+    // black line, with passing riders on the banking to the right.
+    func riderPosition(_ road: RoadPoint, lane: Float = Float(Drafting.lane)) -> V3 {
+        if self == .glenmore {
+            return Velodrome.surface(road, lane - Float(Drafting.lane))
+        }
+        return road.point(lane)
     }
 
     func sample(_ distance: Float) -> RoadPoint {

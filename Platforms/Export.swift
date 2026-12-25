@@ -364,7 +364,7 @@ enum RideAssets {
             first += course.length / Coast.block
         }
         // The website and offline packagers allow exactly these asset ranges.
-        precondition(first == 3000 && catalog.worlds.count == 24)
+        precondition(first == 3004 && catalog.worlds.count == 25)
         let encoder = JSONEncoder()
         encoder.outputFormatting = .sortedKeys
         try encoder.encode(catalog).write(to: output.appendingPathComponent("rides.json"))
@@ -385,7 +385,7 @@ enum RideAssets {
         var route = [Float]()
         for meter in 0...length {
             let r = world.sample(Float(meter))
-            let p = r.point(1.48)
+            let p = world.riderPosition(r)
             route += [p.x, p.y, p.z, r.forward.x, r.forward.y, r.forward.z,
                       Float(world.grade(at: Double(meter)))]
         }
