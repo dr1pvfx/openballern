@@ -109,7 +109,11 @@ function speedControls(speed = {}) {
 }
 
 function worldPreview(course) {
-  const scenery = virtualCourses.find(([id]) => id === course)?.[4] ?? "azure";
+  const [, , , , scenery = "azure", outline] = virtualCourses.find(([id]) => id === course) ?? [];
+  if (scenery === "grandPrix") {
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 162"><rect width="360" height="162" fill="#0f1823"/><path d="${outline}" stroke="#68dca0" stroke-linejoin="round" stroke-width="5" fill="none"/></svg>`;
+    return "data:image/svg+xml," + encodeURIComponent(svg);
+  }
   if (scenery === "glenmore") return "/assets/glenmore.svg";
   return `/assets/${scenery}.png`;
 }
@@ -140,6 +144,10 @@ export function profile() {
       <section class="stack">
         <div class="panel stack">
           <img class="world-image" src="${worldPreview(rider.preferredWorld)}" alt="">
+          <small id="gp-attribution"${rider.preferredWorld?.startsWith("gp") ? "" : " hidden"}>
+            Maps adapted from <a href="https://github.com/julesr0y/f1-circuits-svg">julesr0y</a> and <a href="https://github.com/f1db/f1db">F1DB</a> (<a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>),
+            <a href="https://github.com/bacinger/f1-circuits">bacinger</a> and <a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors (ODbL)</a>
+          </small>
           <label>Starting course<select name="preferredWorld">${virtualCourses.map((course) => option(course[0], courseLabel(course), rider.preferredWorld)).join("")}</select></label>
           <label class="check"><input type="checkbox" name="trafficEnabled" ${rider.trafficEnabled ? "checked" : ""}>Traffic mode</label>
           <label class="check"><input type="checkbox" name="hornMuted" ${rider.hornMuted ? "checked" : ""}>Mute traffic horns</label>
@@ -174,7 +182,10 @@ export function profile() {
   }
   ratio();
   form.oninput = ratio;
-  input("preferredWorld").onchange = (e) => ($(".world-image").src = worldPreview(e.target.value));
+  input("preferredWorld").onchange = (e) => {
+    $(".world-image").src = worldPreview(e.target.value);
+    $("#gp-attribution").hidden = !e.target.value.startsWith("gp");
+  };
   bind(".hint, .estimate", (button) => {
     const panel = document.getElementById(button.getAttribute("aria-controls"));
     panel.hidden = !panel.hidden;

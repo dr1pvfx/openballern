@@ -25,6 +25,7 @@ enum Coast {
     }
 
     static func segment(_ index: Int, world: RideWorld = .azure) -> (WorldMesh, Int) {
+        if let circuit = world.circuit { return GrandPrixScene.segment(index,circuit) }
         if let track = world.track { return RealScenerySnapshot.fallback(index,track:track) }
         let lap = Int(world.length) / block
         let local = (index % lap + lap) % lap

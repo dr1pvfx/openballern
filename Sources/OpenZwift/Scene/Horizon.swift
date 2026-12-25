@@ -14,7 +14,7 @@ extension Coast {
         let scenery = world.scenery
         var rnd = LandscapeRandom(152)
         m.joint = scenery == .azure || scenery == .fjord ? 3 : 1
-        let floor: UInt32 = scenery == .midnight ? 0x0d152c : world.materials.shoulder[9]
+        let floor: UInt32 = world.circuit?.ground ?? (scenery == .midnight ? 0x0d152c : world.materials.shoulder[9])
         m.quad(V3(-2800,0,1800),V3(2800,0,1800),V3(2800,0,-2500),V3(-2800,0,-2500),floor)
         if scenery == .midnight {
             m.skyline(&rnd)
@@ -22,7 +22,9 @@ extension Coast {
         }
         m.joint = 2
         let base: Float = scenery == .azure ? 0 : Float(world.minElevation+world.maxElevation)*0.46
-        for i in -10...10 {
+        let clouds = world.circuit == nil ? 10 : 16
+        for i in -clouds...clouds {
+            if world.circuit?.night == true { break }
             if scenery == .dunes && i%4 != 0 { continue }
             let a = Float(i) * 0.19
             let d = V3(sin(a),0,-cos(a))
@@ -34,7 +36,7 @@ extension Coast {
                 let t = Float(k)/Float(count)
                 let offset = e*(t-0.5)*size*4.8 + d*rnd.between(-75,75)
                 let h = size * (0.25 + rnd.between(0.55,1.58)*sin(t * .pi))
-                m.ball(anchor+offset+up*h*0.68, V3(size,h,size),0xfffeef,n:11,rings:7)
+                m.ball(anchor+offset+up*h*0.68, V3(size,h,size),0xfffeef,n:scenery == .grandPrix ? 6 : 11,rings:scenery == .grandPrix ? 4 : 7)
             }
         }
 
@@ -45,6 +47,18 @@ extension Coast {
         let palette: [[UInt32]]
         switch scenery {
         case .real: return m
+        case .grandPrix:
+            guard let c = world.circuit else { return m }
+            let mountain = ["fuji","spielberg","monaco","clermont-ferrand","pescara","suzuka","mont-tremblant"].contains(c.venue)
+            let h = Float(c.line.high - c.line.low)
+            let peak: Float = mountain ? 360 : min(310,55+h*1.6)
+            heights = c.desert ? [60,28,12] : [peak,peak*0.5,peak*0.21]
+            caps = c.venue == "fuji" ? 0xf0f6ff : nil
+            if c.desert {
+                palette = [[0xbf9a84,0xc99570],[0xcda478,0xc69262],[0xe3bb87,0xe3bb7a]]
+            } else {
+                palette = [[0x859ead,0x728da6],[0x548585,0x5a878c],[0x406c54,0x52805f]]
+            }
         case .azure, .midnight, .glenmore:
             heights = [340,135,58]
             caps = 0xf3fbff
@@ -80,8 +94,9 @@ extension Coast {
             let dist: Float = [1400,850,550][layer]
             let height = heights[layer]
             var last: [V3] = []
-            for i in -64...64 {
-                let yaw = Float(i)*0.032
+            let steps = world.circuit == nil ? 64 : 100
+            for i in -steps...steps {
+                let yaw = Float(i)*(steps == 64 ? 0.032 : .pi/100)
                 let d = V3(sin(yaw),0,-cos(yaw))
                 let e = V3(cos(yaw),0,sin(yaw))
                 let wave = cos(yaw*16+Float(layer)*8 - 1.6) * 0.17

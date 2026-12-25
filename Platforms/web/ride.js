@@ -119,6 +119,10 @@ function elevation(scene) {
     };
   }
   const profile = get("profile"), showMap=courseMap(scene);
+  if (scene.world.circuit) {
+    get("course-map").removeAttribute("hidden");
+    get("course-map-toggle").setAttribute("aria-pressed","true");
+  }
   const heights = Array.from({length: 301}, (_, i) => sample(scene.route, 7, scene.length * i / 300, 1));
   const min = Math.min(...heights);
   const range = Math.max(...heights) - min;
