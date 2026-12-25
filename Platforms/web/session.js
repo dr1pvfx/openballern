@@ -1,6 +1,33 @@
 // The same simulation clock drives the workout, sprint timer and recorded samples.
 export const clamp = (x, min, max) => Math.max(min, Math.min(max, x));
 
+// One screen lock per visible ride. A pause can arrive while the browser
+// is still deciding whether to grant the request.
+export function rideDisplay(wakeLock) {
+  let current;
+  return async function keepAwake(active) {
+    if (!wakeLock) return;
+    if (!active) {
+      const previous = current;
+      current = undefined;
+      if (previous) await previous.then(lock => lock.release()).catch(() => {});
+      return;
+    }
+    if (current) return;
+    let request;
+    const clear = () => { if (current === request) current = undefined; };
+    try {
+      request = current = wakeLock.request("screen");
+      const lock = await request;
+      if (lock.released) clear();
+      else lock.addEventListener("release", clear, {once:true});
+    } catch {
+      // Low power mode or browser policy can deny a lock. Keep riding.
+      clear();
+    }
+  };
+}
+
 export function clock(seconds) {
   const total = Math.floor(seconds);
   const two = n => String(n).padStart(2, "0");
