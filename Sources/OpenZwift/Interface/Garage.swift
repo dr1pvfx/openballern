@@ -108,6 +108,7 @@ struct Garage: View {
                 }
             }.padding(4).background(Paint.ink.opacity(0.7),in:RoundedRectangle(cornerRadius:14))
             Spacer(minLength:0)
+            RideMenuControls(game: game)
             Button { showLooks.toggle() } label: { Label("Looks",systemImage:"square.stack.3d.up") }
                 .buttonStyle(Press(small:true))
                 .help("Save a combination of colours and parts or load a saved look.")

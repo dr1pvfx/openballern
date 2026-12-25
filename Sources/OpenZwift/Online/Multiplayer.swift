@@ -497,7 +497,7 @@ final class Multiplayer: ObservableObject {
         reconnecting = true
     }
 
-    func tick(ride: Ride, paused: Bool, desktop: Bool = false) {
+    func tick(ride: Ride, paused: Bool, voiceAllowed: Bool = true) {
         guard riding, enabled else { return }
         let time = now
         if cheerMessage != nil && time >= cheerUntil { cheerMessage = nil }
@@ -510,7 +510,7 @@ final class Multiplayer: ObservableObject {
         inactive = paused
         allowsPacer = !paused && !ride.mode.isTest && !roaming && ride.world.track == nil && mapRoom.isEmpty
         if let pacerID, pacerOffer?.id != pacerID { self.pacerID = nil }
-        let canChat = !paused && !desktop && !roaming && voice.preferences.enabled &&
+        let canChat = !paused && voiceAllowed && !roaming && voice.preferences.enabled &&
             state?.voiceAvailable == true && time - lastPacket < 3
         if !canChat { voice.stop() }
         if time - lastMapPacket >= 3 || (paused && state?.liveMap != true) {
