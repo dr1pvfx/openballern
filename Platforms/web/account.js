@@ -26,9 +26,11 @@ export function request(path, options = {}) {
 // Only an explicit sign-in in this tab enables live rides. A Companion
 // cookie alone must never turn an offline start into a network request.
 export let signedIn = null;
+export const accountEvents = new EventTarget();
 function selectAccount(user) {
   signedIn = user;
   document.getElementById("public-ride").hidden = !user;
+  accountEvents.dispatchEvent(new Event("change"));
   return user;
 }
 
