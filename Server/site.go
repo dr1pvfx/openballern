@@ -65,10 +65,12 @@ var rideFiles = func() map[string]string {
 			files[fmt.Sprintf("fit-%d-%02d.gz", fit, i)] = "application/gzip"
 		}
 	}
-	// Platforms/Export.swift numbers one scene per course and one road block per 100 m.
+	// Grand Prix circuits carry their own sections in the scene file.
 	blocks := 0
-	for _, meters := range laps {
-		blocks += int(meters) / 100
+	for id, meters := range laps {
+		if !strings.HasPrefix(id, "gp") {
+			blocks += int(meters) / 100
+		}
 	}
 	for i := range len(laps) {
 		files[fmt.Sprintf("world-%d.gz", i)] = "application/gzip"

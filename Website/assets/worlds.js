@@ -1,3 +1,5 @@
+import { grandPrix } from "./grandprix.js";
+
 // Lap length in km, ascent in m and the same elevation harmonics as RideRoute.swift.
 export const worlds = [
   ["azure", "Azure Coast", 8, 116, "A sunny coastal road passes a lighthouse", [[24, 2, -.3], [-7, 4, .6 + Math.PI/2], [-3.5, 7, .2], [1.15, 14, 2.45]]],
@@ -30,11 +32,13 @@ export const virtualCourses = [
   ["glacierrise", "Glacier Rise", 11, 88, "fjord"],
   ["beaconroad", "Beacon Road", 13, 82, "azure"],
   ["summitpass", "Summit Pass", 17, 501, "alpine"],
-  ["glenmore", "Glenmore Velodrome", 0.4, 0, "glenmore"]
+  ["glenmore", "Glenmore Velodrome", 0.4, 0, "glenmore"],
+  ...grandPrix
 ];
 
 export function courseLabel([, name, km, up]) {
   if (km === undefined) return name; // Imported GPX
+  if (up === null) return `${name} · ${km.toFixed(3)} km`;
   const distance = km < 1 ? `${Math.round(km * 1000)} m` : `${km} km`;
   return `${name} · ${distance} / ${up === 0 ? "Flat 0%" : up + " m"}`;
 }
