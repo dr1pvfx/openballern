@@ -65,6 +65,7 @@ enum RideSession: Identifiable {
 
 struct RideWorkouts: View {
     @ObservedObject var game: Game
+    @Environment(\.scenePhase) private var phase
     let inputEnabled: Bool
     enum Page: String, CaseIterable {
         case quick = "Quick picks", library = "Library", saved = "My Workouts", winter = "Winter plan", tests = "FTP tests"
@@ -72,6 +73,7 @@ struct RideWorkouts: View {
         var usesBrowser: Bool { self == .library || self == .saved || self == .winter }
     }
     @State private var page = Page.quick
+    @State private var showSync = false
     @State private var filter = WorkoutFilter()
     private var tests: Bool { page == .tests }
     @State private var cursor: String?
@@ -90,8 +92,21 @@ struct RideWorkouts: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack {
-                Text("Choose a workout").font(.system(size: 24, weight: .heavy, design: .rounded))
-                    .lineLimit(1).minimumScaleFactor(0.7)
+                if page == .saved {
+                    Button { showSync.toggle() } label: {
+                        Label(syncLabel, systemImage: "arrow.triangle.2.circlepath")
+                            .lineLimit(1).minimumScaleFactor(0.85)
+                    }
+                    .buttonStyle(Press(small: true))
+                    .popover(isPresented: $showSync) {
+                        WorkoutSyncControls(game: game, online: game.online)
+                            .padding(18).frame(width: 336)
+                            .foregroundStyle(.white).background(Paint.ink).environment(\.colorScheme, .dark)
+                    }
+                } else {
+                    Text("Choose a workout").font(.system(size: 24, weight: .heavy, design: .rounded))
+                        .lineLimit(1).minimumScaleFactor(0.7)
+                }
                 Spacer()
                 Text("\(game.library.rider.ftp) W FTP").digits(14).foregroundStyle(Paint.mint)
                 Picker("Category", selection: $page) {
@@ -128,8 +143,26 @@ struct RideWorkouts: View {
                 }
             }
         }
-        .onChange(of: page) { _, _ in cursor = nil }
-        .modifier(RideMenuInput(game: game, panel: .training, enabled: inputEnabled, handle: navigate))
+        .onChange(of: page) { _, page in
+            cursor = nil
+            showSync = false
+            if page == .saved || page == .library { game.syncWorkouts() }
+        }
+        .onChange(of: phase) { _, phase in
+            if phase == .active, page == .saved || page == .library { game.syncWorkouts() }
+        }
+        .modifier(RideMenuInput(game: game, panel: .training, enabled: inputEnabled && !showSync, handle: navigate))
+    }
+
+    private var syncLabel: String {
+        guard game.library.workoutLink != nil else { return "Sync with Companion" }
+        guard game.workoutAccountMatches else { return "Sync paused" }
+        switch game.workoutSyncStatus {
+        case .idle: return "Sync settings"
+        case .syncing: return "Syncing…"
+        case .synced: return "Synced"
+        case .failed: return "Sync failed"
+        }
     }
 
     @ViewBuilder private var quickPicks: some View {

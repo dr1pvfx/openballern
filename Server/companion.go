@@ -60,6 +60,8 @@ func (a *app) companion() {
 		})
 	}
 	a.HandleFunc("GET "+companionPath, a.member(a.library))
+	a.HandleFunc("GET "+companionPath+"/bookmarks", a.member(a.bookmarks))
+	a.HandleFunc("POST "+companionPath+"/bookmarks", a.member(a.bookmarks))
 	for _, kind := range []string{"profile", "garage", "workouts", "plans", "routes", "rides"} {
 		post := func(w http.ResponseWriter, r *http.Request, s session) {
 			a.saveItem(w, r, s, kind)
