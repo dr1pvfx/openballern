@@ -28,7 +28,7 @@ struct BikePhysics: Equatable, Sendable {
             inertia += wheel.equivalent
             aero += wheel.dragArea - original.dragArea
         }
-        mass = (catalogue?.mass ?? Self.dryMass(model)) + Self.accessories(kit) + delta
+        mass = kit.measuredBuild?.kg ?? ((catalogue?.mass ?? Self.dryMass(model)) + Self.accessories(kit) + delta)
         rotatingMass = inertia
         tyres = fitted
         novelty = catalogue?.profile.isNovelty == true

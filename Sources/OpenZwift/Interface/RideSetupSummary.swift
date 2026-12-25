@@ -6,6 +6,7 @@ struct RideSetupPreview {
     let equipped: SpeedModel
     let settings: SpeedSettings
     let riderKg: Double
+    private let measuredBike: Bool
 
     init?(_ rider: Rider, source: RideInput, body: BodyDraft? = nil, kit: RiderKit? = nil,
           settings: SpeedSettings? = nil) {
@@ -20,6 +21,7 @@ struct RideSetupPreview {
         self.settings = next.speedSettings ?? SpeedSettings()
         guard self.settings.valid else { return nil }
         riderKg = next.weight
+        measuredBike = self.settings.bikeKg == nil && next.kit?.measuredBuild != nil
         model = SpeedModel(rider: next, source: source)
 
         // Compare the saved bike, rider, posture and calibration under the same
@@ -50,7 +52,11 @@ struct RideSetupPreview {
     var rollingSource: ValueSource { ValueSource(settings.crr, applied: model.crr) }
 
     var weightHelp: String {
-        String(format: "%.2f kg rider + %.2f kg loaded bike. %@", riderKg, model.bikeKg,
+        if measuredBike {
+            return String(format: "%.2f kg rider + %.2f kg measured bike. This build’s weight already includes equipment.",
+                          riderKg, model.bikeKg)
+        }
+        return String(format: "%.2f kg rider + %.2f kg loaded bike. %@", riderKg, model.bikeKg,
                settings.bikeKg == nil ? "Includes fitted wheels and luggage. Wheel rotation affects acceleration separately." :
                 "Manual bike weight replaces the whole build, including luggage. Clear it under Speed → Calibration to follow parts.")
     }

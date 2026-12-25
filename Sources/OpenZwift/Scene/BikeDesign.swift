@@ -321,8 +321,12 @@ extension RiderKit {
         return BikeRim.catalog.first { $0.name == name }
     }
     var designerTyre: BikeTyre? {
-        guard let name = designValue("tyres") else { return nil }
-        return BikeTyre.catalog.first { $0.name == name }
+        let selected = designValue("tyres").flatMap { name in BikeTyre.catalog.first { $0.name == name } }
+        guard let build = measuredBuild else { return selected }
+        let width = build.tyreMM
+        return BikeTyre("Measured \(width) mm", selected?.word ?? "", Float(width),
+                        selected?.wall ?? (model.tanWall ? 0xce9559 : 0x232b36), selected?.logo ?? 0xfff9e9,
+                        selected?.knobby ?? (width >= 38))
     }
     var designerGroupset: BikeGroupset? { drivePart("groupset") }
     func drivePart(_ key: String) -> BikeGroupset? {

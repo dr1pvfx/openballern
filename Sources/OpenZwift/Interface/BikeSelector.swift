@@ -161,6 +161,11 @@ struct BikeSelector: View {
             Picker("Frame shape", selection: Binding(get: { draft.model }, set: { draft.select($0) })) {
                 ForEach(ClubBike.allCases) { model in Text(model.builderName).tag(model) }
             }.help("The frame sets stock weight, wheels and drivetrain. Switching frames restores stock parts.")
+            if let build = draft.measuredBuild {
+                Label(build.summary, systemImage: "ruler")
+                    .font(.system(size: 13, weight: .semibold)).foregroundStyle(Paint.mint)
+                    .help("Measurements apply to this custom build. Reset Bike fit under Decals to use estimated values.")
+            }
             restoreStock
         }.padding(13).frame(maxWidth: .infinity, alignment: .leading).tile()
     }
