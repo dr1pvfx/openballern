@@ -189,7 +189,7 @@ enum NordschleifeLandmarks {
         if bay == 0 || bay == 4 {
             s.label(&m,"T13",front-1.48,4.37,0,4,0.83,-s.x)
         } else if bay == 2 {
-            s.label(&m,"TEST & PERFORMANCE CENTER",front-1.48,4.37,0,20,0.83,-s.x)
+            s.label(&m,"T13 PERFORMANCE CENTER",front-1.48,4.37,0,20,0.83,-s.x)
         }
         if bay == 0 {
             // Fixed start signal and the timing cabin at the pit entrance.

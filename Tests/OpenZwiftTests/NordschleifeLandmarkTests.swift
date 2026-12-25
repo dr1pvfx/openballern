@@ -48,7 +48,10 @@ final class NordschleifeLandmarkTests: XCTestCase {
     }
 
     func testT13TouristAccessAndCastleSightLines() {
-        XCTAssertTrue(model(0,120).contains { $0.x > 20 && $0.y > 10 })
+        let stand = model(0,120)
+        XCTAssertTrue(stand.contains { $0.x > 20 && $0.y > 10 })
+        let panels = stand.filter { $0.rgb == 0x213553 || $0.rgb == 0x263e60 }
+        XCTAssertEqual(panels.count,510*6)
         XCTAssertTrue(model(20780,20781).contains { $0.x < -32 && $0.y > 3 })
         for station in [19311,19368] {
             let access = model(station,station+1)
