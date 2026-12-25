@@ -2,7 +2,7 @@ import { garage } from "./garage.js";
 import { shiftFields, shiftProfile, gradeTarget } from "./trainer.js";
 import { connected, account, signedIn, request, post } from "./account.js";
 import { readTrack, routeVariant, district, streetScene, saveArea, openArea, mappedTrack } from "./routes.js";
-import { recovery, storePlan, storeWorkoutIDs, preference, remember } from "./library.js";
+import { recovery, storePlan, workoutBookmarks, preference, remember } from "./library.js";
 import { clock, targetFor, heartTarget, winterDate, winterWeek, winterWeeks, featuredWorkouts } from "./session.js";
 
 const get = id => document.getElementById(id);
@@ -470,8 +470,7 @@ export function setup(catalog, start, local, updatePower) {
   const intensity = get("training-intensity"), mine = get("training-mine"), saveWorkout = get("training-save");
   const filters = [focus, intensity, minimum, maximum, search];
   const ftpField = get("ftp");
-  const stored = preference("savedWorkoutIDs");
-  let saved = new Set(Array.isArray(stored) ? stored : []);
+  let saved = new Set(), linked = false, syncBusy = false;
   let mineOnly = false;
   const featured = get("featured-rides");
   const threshold = get("threshold-hr");
@@ -540,20 +539,43 @@ export function setup(catalog, start, local, updatePower) {
     filterLibrary();
     preview();
   };
+  const syncList = get("training-sync"), disconnect = get("training-disconnect"), syncState = get("training-sync-status");
+  get("training-cloud").hidden = !connected;
+  const bookmarks = workoutBookmarks(catalog.training, state => {
+    linked = state.linked;
+    syncList.textContent = linked ? "Sync now" : "Sync My Workouts";
+    syncList.disabled = syncBusy = state.busy;
+    disconnect.hidden = !linked;
+    syncState.textContent = state.message;
+    if (saved.size === state.saved.size && [...saved].every(id => state.saved.has(id))) return;
+    saved = state.saved;
+    filterLibrary();
+    if (mode.value === "library") preview();
+  });
+  syncList.onclick = async () => {
+    syncList.disabled = true;
+    try {
+      // Rechecking the session also refreshes an existing link via the account listener.
+      const user = await account();
+      if (!user || linked) return;
+      const profile = get("riders").selectedOptions[0]?.textContent || "this rider";
+      const owner = user.username ? "@" + user.username : user.name;
+      if (confirm("Merge My Workouts for " + profile + " with " + owner + " on Companion and sync future changes?")) {
+        await bookmarks.connect(user);
+      }
+    } catch { syncState.textContent = "Could not reach Companion. Try again later."; }
+    finally { syncList.disabled = syncBusy; }
+  };
+  disconnect.onclick = () => {
+    if (confirm("Stop syncing My Workouts? Your saved workouts stay on this device. Pending changes will no longer be sent.")) bookmarks.disconnect();
+  };
   saveWorkout.onclick = async () => {
     const plan = chosen();
     if (mode.value !== "library" || !plan?.libraryID) return;
-    const next = new Set(saved);
-    if (next.has(plan.libraryID)) next.delete(plan.libraryID);
-    else next.add(plan.libraryID);
     saveWorkout.disabled = true;
-    const ok = await storeWorkoutIDs(next);
+    const ok = await bookmarks.save(plan.libraryID, !saved.has(plan.libraryID));
     saveWorkout.disabled = false;
     get("training-status").textContent = ok ? "" : "Could not update My Workouts on this device. Try again.";
-    if (!ok) return;
-    saved = next;
-    filterLibrary();
-    preview();
   };
   filterLibrary();
 
@@ -688,6 +710,7 @@ export function setup(catalog, start, local, updatePower) {
   form.oninput = preview;
   mode.onchange = () => {
     preview();
+    if (mode.value === "library") bookmarks.refresh();
     if (mode.value === "library" || mode.value === "winter") {
       mode.parentElement.scrollIntoView({block:"start"});
     }
@@ -838,7 +861,13 @@ export function setup(catalog, start, local, updatePower) {
   get("cancel").onclick = () => dialog.close();
   dialog.addEventListener("close", () => { generation++; get("sync").textContent = ""; });
   preview();
-  const open=()=>{filterLibrary();preview();dialog.showModal();dialog.scrollTop=0;};
+  const open=()=>{
+    filterLibrary();
+    preview();
+    dialog.showModal();
+    dialog.scrollTop = 0;
+    if (mode.value === "library") bookmarks.refresh();
+  };
   open.loadCompanion=loadCompanion;
   // Bluetooth identifiers are scoped to the origin. A launcher may get a
   // new identifier on restart, so always retain manual profile selection.

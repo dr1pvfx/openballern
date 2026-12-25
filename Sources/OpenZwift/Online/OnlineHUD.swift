@@ -46,6 +46,9 @@ struct OnlineHUD: View {
                     } else {
                         sprint(state)
                     }
+                    if let pacer = online.pacerOffer {
+                        pacerButton(pacer)
+                    }
                     if !online.riders.isEmpty {
                         Divider()
                         ForEach(Self.nearby(online.riders, ride: ride)) { peer in row(peer) }
@@ -134,6 +137,35 @@ struct OnlineHUD: View {
                 if state.last > 0 { Text(String(format: "Last %.2f s", state.last)) }
             }.font(.system(size: 12, weight: .medium)).foregroundStyle(Paint.dim)
         }
+    }
+
+    private func pacerButton(_ pacer: OnlinePacer) -> some View {
+        let selected = online.pacerID == pacer.id
+        let tint = selected ? Paint.mint : Paint.gold
+        let action = selected ? "Leave" : "Join"
+        let speed = String(format: "%.1f km/h", pacer.speed * 3.6)
+        let gap = String(format: "%+.0f m", pacer.gap)
+        return Button { online.togglePacer(pacer.id) } label: {
+            HStack(spacing: 5) {
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(spacing: 4) {
+                        Text(selected ? (pacer.joined ? "IN GROUP" : "JOINING") : "BOT PACER")
+                            .font(.system(size: 10, weight: .heavy)).foregroundStyle(tint).fixedSize()
+                        Text(pacer.hudName).font(.system(size: 12, weight: .semibold)).foregroundStyle(.white)
+                    }
+                    Text("\(speed) · \(pacer.size) bots · \(gap)")
+                        .font(.system(size: 11, weight: .medium)).monospacedDigit()
+                        .foregroundStyle(Paint.dim).minimumScaleFactor(0.9)
+                }
+                Spacer(minLength: 0)
+                Text(action).font(.system(size: 12, weight: .bold)).foregroundStyle(Paint.ink)
+                    .frame(width: 46, height: 28).background(tint, in: Capsule())
+            }.lineLimit(1).padding(8)
+                .background(tint.opacity(0.12), in: RoundedRectangle(cornerRadius: 10))
+                .contentShape(Rectangle())
+        }.buttonStyle(.plain)
+            .accessibilityLabel("\(action) bot pacer \(pacer.hudName), \(speed), \(pacer.size) bots, \(gap)")
+            .help(selected ? "Leave the pacer group" : "Keep pedalling to follow this group. Pacing pauses for sprints.")
     }
 
     private func gap(_ rider: OnlineRider) -> Double {

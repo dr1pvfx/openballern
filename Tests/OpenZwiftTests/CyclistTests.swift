@@ -49,6 +49,53 @@ final class CyclistTests: XCTestCase {
         }
     }
 
+    func testPelvisCarriesBothHipsAndHeelsRiseDuringRecovery() {
+        for body in [RiderBody.standard,RiderBody(height:152,weight:55),RiderBody(height:195,weight:105)] {
+            let width = Cyclist.Proportions(body).hip
+            var pitches = [Float]()
+            for step in 0..<72 {
+                let phase = Float(step)*2 * .pi / 72
+                let joints = Cyclist.skeleton(matrix_identity_float4x4, phase:phase, roll:0,
+                                               activity:1, effort:1.2, body:body)
+                let pelvis = joints[22]
+                for i in 0...1 {
+                    let side: Float = i == 0 ? 1 : -1
+                    let root = point(joints[5+3*i])
+                    XCTAssertLessThan(distance(root,point(pelvis,east*side*width)),0.00001)
+                }
+                // Compare heel heights relative to each pedal and the bike's
+                // up axis so roll and the circular pedal path cancel out.
+                let shoe = joints[7]
+                let heel = point(shoe,south*0.15)-point(shoe)
+                pitches.append(dot(heel,point(joints[0],up)-point(joints[0])))
+            }
+            XCTAssertLessThan(abs(pitches[18]),0.008)
+            XCTAssertGreaterThan(pitches[54],pitches[18]+0.035)
+            XCTAssertGreaterThan(pitches[54],pitches[0])
+            for i in pitches.indices {
+                XCTAssertLessThan(abs(pitches[i]-pitches[(i+1)%72]),0.004)
+            }
+        }
+    }
+
+    func testStrokeRepeatsEachRevolutionAndMirrorsAtHalfTurns() {
+        func pose(_ phase: Float) -> [simd_float4x4] {
+            Cyclist.skeleton(matrix_identity_float4x4,phase:phase,roll:0,activity:1,effort:0.9)
+        }
+        let mirror = V3(-1,1,1)
+        for step in 0..<16 {
+            let phase = Float(step)*Float.pi/8
+            let a = pose(phase), b = pose(phase + .pi), c = pose(phase + 2 * .pi)
+            for i in [5,6,7,12,13,14] {
+                for sample in [V3.zero,up*0.20,south*0.12] {
+                    let p = point(a[i],sample)
+                    XCTAssertLessThan(distance(p,point(c[i],sample)),0.00001)
+                    XCTAssertLessThan(distance(p*mirror,point(b[i+3],sample)),0.00001)
+                }
+            }
+        }
+    }
+
     func testRiderSurfacesUseValidTransformsAndSharedHingeVertices() {
         for build in RiderKit.Build.allCases {
             var kit = RiderKit()

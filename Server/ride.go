@@ -6,6 +6,7 @@ import (
 	"time"
 )
 
+var pacerPattern = regexp.MustCompile(`^bot-[a-f0-9]{8}-[0-9]{4}$`)
 var designPattern = regexp.MustCompile(`^[a-zA-Z0-9+/=]*$`)
 var bikePattern = regexp.MustCompile(`^[a-zA-Z0-9]{1,24}$`)
 var trackWorld = regexp.MustCompile(`^gpx-[0-9a-f]{1,32}$`)
@@ -13,6 +14,7 @@ var trackWorld = regexp.MustCompile(`^gpx-[0-9a-f]{1,32}$`)
 type message struct {
 	Type       string   `json:"type"`
 	ID         string   `json:"id"`
+	PacerID    string   `json:"pacerID,omitempty"`
 	Distance   float64  `json:"distance"`
 	Speed      float64  `json:"speed"`
 	SoloSpeed  float64  `json:"soloSpeed,omitempty"`
@@ -40,6 +42,9 @@ type message struct {
 }
 
 func (m message) valid() bool {
+	if m.PacerID != "" && (m.Type != "tick" || !pacerPattern.MatchString(m.PacerID)) {
+		return false
+	}
 	if (m.Friends != nil || m.LiveMap || m.PublicRide) && m.Type != "tick" {
 		return false
 	}
@@ -87,6 +92,7 @@ type publicRider struct {
 	Green    bool    `json:"green"`
 	Demo     bool    `json:"demo"`
 	Bot      bool    `json:"bot,omitempty"`
+	Pacer    bool    `json:"pacer,omitempty"`
 }
 
 // Only the room loop changes a rider's live state. The first cumulative
@@ -108,6 +114,11 @@ type rideState struct {
 // Longer road courses keep their original 250–450 m segment.
 func sprintStart(lap float64) float64 {
 	return min(250, lap-200)
+}
+
+func inSprintZone(position, lap float64) bool {
+	start := sprintStart(lap)
+	return position >= start-50 && position <= start+200
 }
 
 func (r *rideState) advance(m message, now time.Time, lap float64) (result bool) {
@@ -222,8 +233,7 @@ func (b peloton) pace(p *peer, lap float64) float64 {
 	}
 	gap := b.x/float64(b.count) - p.position
 	if lap > 0 {
-		start := sprintStart(lap)
-		if p.position >= start-50 && p.position <= start+200 {
+		if inSprintZone(p.position, lap) {
 			return 0
 		}
 		if math.Hypot(b.x, b.y) < 0.2*float64(b.count) {

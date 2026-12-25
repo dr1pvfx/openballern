@@ -55,13 +55,13 @@ struct OnlineRider: Decodable, Identifiable {
     let bike: String
     let color: UInt32
     let green, demo: Bool
-    var bot: Bool?
+    var bot, pacer: Bool?
     var design: String?
     var voiceID: String?
     var sharedKit: RiderKit?
 
     enum CodingKeys: String, CodingKey {
-        case id, name, distance, speed, watts, rpm, bike, color, green, demo, bot, design, voiceID
+        case id, name, distance, speed, watts, rpm, bike, color, green, demo, bot, pacer, design, voiceID
     }
 
     // Demo mode is also available to people. Only the server flag identifies a bot.
@@ -95,11 +95,28 @@ struct OnlineRider: Decodable, Identifiable {
     }
 }
 
+struct OnlinePacer: Decodable, Identifiable {
+    let id, name: String
+    let speed, gap: Double
+    let size: Int
+    let joined: Bool
+
+    var hudName: String { String(name.trimmingPrefix("Bot · ")) }
+
+    func matches(_ riders: [OnlineRider]) -> Bool {
+        id.hasPrefix("bot-") && (5...32).contains(id.utf8.count) &&
+        (1...30).contains(name.count) && (0...24).contains(speed) &&
+        abs(gap) <= 160 && (2...12).contains(size) &&
+        riders.prefix(12).contains { $0.id == id && $0.isBot && $0.pacer == true && $0.valid }
+    }
+}
+
 struct OnlineState: Decodable {
     let count: Int
     var riders: [OnlineRider]?
     let green: Bool
     let pace: Double
+    var pacer: OnlinePacer?
     var leader: String
     var leaderID: String?
     var best: Double
@@ -114,6 +131,13 @@ struct OnlineState: Decodable {
     var locations: [RealLocation]?
 
     var hasMap: Bool { liveMap == true || mapAvailable == true }
+
+    /// A late acknowledgement must never pull someone back into a group they left.
+    func groupPace(banded: Bool, pacerID: String?, active: Bool, age: Double) -> Double {
+        guard active, age < 2 else { return 0 }
+        guard let pacer else { return banded ? pace : 0 }
+        return !banded && pacer.joined && pacer.id == pacerID ? pace : 0
+    }
 
     var valid: Bool {
         count >= 1 && (0...24).contains(pace) && leader.count <= 30 &&
@@ -136,6 +160,7 @@ struct OnlineTick: Encodable {
     var publicRide: Bool?
     var mapDemand: Bool?
     var friends: Bool?
+    var pacerID: String?
     var voice, voiceToken: Bool?
     var roamBearing, routeBearing: Double?
 
@@ -191,8 +216,9 @@ enum OnlineEvent {
             let ticket = try? decoder.decode(VoiceTicket.self, from: data)
             return .voice(ticket?.valid == true ? ticket : nil)
         case "state":
-            let state = try decoder.decode(OnlineState.self, from: data)
+            var state = try decoder.decode(OnlineState.self, from: data)
             guard state.valid else { throw OnlineError.badResponse }
+            if let pacer = state.pacer, !pacer.matches(state.riders ?? []) { state.pacer = nil }
             return .state(state)
         case "map":
             return .map(try decoder.decode(LiveMapSnapshot.self, from: data))
