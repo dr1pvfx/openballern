@@ -46,9 +46,9 @@ struct OnlineHUD: View {
                     } else {
                         sprint(state)
                     }
-                    if !nearby.isEmpty {
+                    if !online.riders.isEmpty {
                         Divider()
-                        ForEach(nearby) { peer in row(peer) }
+                        ForEach(Self.nearby(online.riders, ride: ride)) { peer in row(peer) }
                     }
                 } else {
                     Text(online.reconnecting ? "Reconnecting · Ride continues" : "Joining room…")
@@ -140,8 +140,14 @@ struct OnlineHUD: View {
         rider.gap(from: ride.routeDistance, world: ride.world)
     }
 
-    private var nearby: [OnlineRider] {
-        Array(online.riders.sorted { abs(gap($0)) < abs(gap($1)) }.prefix(3))
+    static func nearby(_ riders: [OnlineRider], ride: Ride) -> [OnlineRider] {
+        func gap(_ rider: OnlineRider) -> Double {
+            abs(rider.gap(from: ride.routeDistance, world: ride.world))
+        }
+        return Array(riders.sorted {
+            if $0.isBot != $1.isBot { return !$0.isBot }
+            return gap($0) < gap($1)
+        }.prefix(3))
     }
 
     private func row(_ rider: OnlineRider) -> some View {
@@ -150,8 +156,8 @@ struct OnlineHUD: View {
                 HStack(spacing: 5) {
                     Image(systemName: "tshirt.fill").font(.system(size: 11))
                         .foregroundStyle(rider.green ? Paint.mint : RiderKit.color(rider.color))
-                    Text(rider.name).font(.system(size: 12, weight: .semibold)).lineLimit(1)
-                    if rider.demo {
+                    Text(rider.hudName).font(.system(size: 12, weight: .semibold)).lineLimit(1)
+                    if rider.demo && !rider.isBot {
                         Image(systemName: "play.circle").font(.system(size: 11)).foregroundStyle(Paint.dim).help("Demo rider")
                     }
                     Spacer(minLength: 0)
@@ -159,11 +165,18 @@ struct OnlineHUD: View {
                     Text(String(format: "%+.0f m", gap(rider))).digits(11)
                 }.frame(height: 24).contentShape(Rectangle())
             }.buttonStyle(.plain).help("Block \(rider.name)").accessibilityLabel("Block \(rider.name)")
-            Button { online.cheer(rider) } label: {
-                Image(systemName: "hands.clap.fill").font(.system(size: 13))
-                    .foregroundStyle(Paint.orange).frame(width: 26, height: 24)
-                    .background(Paint.orange.opacity(0.13), in: RoundedRectangle(cornerRadius: 7))
-            }.buttonStyle(.plain).help("Cheer \(rider.name)").accessibilityLabel("Cheer \(rider.name)")
+            if rider.isBot {
+                Text("BOT").font(.system(size: 10, weight: .bold))
+                    .foregroundStyle(Paint.dim).frame(width: 26, height: 20)
+                    .background(Paint.dim.opacity(0.13), in: RoundedRectangle(cornerRadius: 5))
+                    .help("Simulated rider")
+            } else {
+                Button { online.cheer(rider) } label: {
+                    Image(systemName: "hands.clap.fill").font(.system(size: 13))
+                        .foregroundStyle(Paint.orange).frame(width: 26, height: 24)
+                        .background(Paint.orange.opacity(0.13), in: RoundedRectangle(cornerRadius: 7))
+                }.buttonStyle(.plain).help("Cheer \(rider.name)").accessibilityLabel("Cheer \(rider.name)")
+            }
         }
     }
 }
