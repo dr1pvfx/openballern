@@ -258,24 +258,39 @@ enum RideShaders {
         float3 c = diffuse;
         float ink = 0.58;
         if ((v.material & 64u) != 0) {
-            // Soft fill from the sky under the helmet, warm bounced light
-            // under the jaw. Keep two broad cel steps over a curved base so
-            // smaller features (eye socket, lips, nose) still read in shade.
+            // Broad warm shadow, cool grazing light and a soft specular
+            // lobe. Keep the small planes of the nose and lips continuous
+            // under the brim while retaining the stronger cel steps on limbs.
             float wrap = saturate((daylight+0.52)*0.66);
-            float tone = 0.72 + 0.19*wrap + 0.085*smoothstep(-0.19,0.02,daylight)
-                              + 0.075*smoothstep(0.47,0.63,daylight);
-            float3 ambient = mix(float3(0.76,0.58,0.55),float3(0.91,0.84,0.88),0.5+0.5*n.y);
-            float3 skin = pigment * tone * mix(ambient,white,lit);
             float edge = (1.0-facing)*(1.0-facing);
-            c = skin + pigment*float3(0.105,0.055,0.032)*edge;
-            c += white*(0.05*smoothstep(0.78,0.96,sheen)*lit) + ice*rim*0.095;
-            ink = 0.29;
+            if (v.joint == 15) {
+                float tone = 0.735 + 0.31*wrap + 0.06*smoothstep(0.05,0.68,daylight);
+                lit *= 0.5 + 0.5*smoothstep(-0.2,0.25,daylight);
+                float3 ambient = mix(float3(0.96,0.73,0.70),float3(0.89,0.87,0.96),0.5+0.5*n.y);
+                c = pigment * tone * mix(ambient,white,lit);
+                c += pigment*float3(0.13,0.057,0.025)*edge;
+                c += white*(0.075*pow(sheen,12.0)*lit) + ice*rim*0.12;
+                ink = 0.20;
+            } else {
+                float tone = 0.72 + 0.19*wrap + 0.085*smoothstep(-0.19,0.02,daylight)
+                                  + 0.075*smoothstep(0.47,0.63,daylight);
+                float3 ambient = mix(float3(0.76,0.58,0.55),float3(0.91,0.84,0.88),0.5+0.5*n.y);
+                c = pigment * tone * mix(ambient,white,lit);
+                c += pigment*float3(0.105,0.055,0.032)*edge;
+                c += white*(0.05*smoothstep(0.78,0.96,sheen)*lit) + ice*rim*0.095;
+                ink = 0.29;
+            }
         } else if ((v.material & 32u) != 0) {
-            // A curved sports lens reflects a bright sky above a dark road.
-            float horizon = smoothstep(-0.055,0.04,refl.y);
-            float strip = 1.0-smoothstep(0.016,0.045,abs(refl.y-0.09+0.12*refl.x));
-            c = pigment*(0.32+0.50*horizon) + ice*(0.045+0.14*horizon+0.42*strip);
-            c += ice*key*0.29 + white*smoothstep(0.96,0.99,sheen)*0.46;
+            // A curved sports lens reflects a sky gradient, the shaded
+            // road and a pair of tall softboxes sweeping past the temple.
+            float horizon = smoothstep(-0.10,0.02,refl.y);
+            float strip = 1.0-smoothstep(0.008,0.032,abs(refl.y+0.04+0.085*refl.x));
+            float panel = abs(refl.x+0.21*refl.y+0.37);
+            float bars = 1.0-smoothstep(0.055,0.075,panel)
+                       + 0.65*(1.0-smoothstep(0.008,0.019,abs(panel-0.11)));
+            float sky = smoothstep(-0.11,0.26,refl.y);
+            c = pigment*(0.45+0.49*horizon) + ice*(0.035+0.13*sky+0.35*strip);
+            c += ice*(0.45*bars*sky+0.17*key) + white*0.52*smoothstep(0.95,0.995,sheen);
             c = mix(c,ice,0.40*pow(1.0-facing,3.0));
             ink = 0.22;
         } else if ((v.material & 16u) != 0 || (v.joint >= 27 && v.joint <= 35)) {
@@ -337,7 +352,10 @@ enum RideShaders {
                      : lambert > 0.12 ? float3(0.98,0.96,0.93)
                      : lambert > -0.42 ? float3(0.82,0.86,0.91)
                      : float3(0.59,0.70,0.82);
-        float3 nLight = n*sign(lambert);
+        // Flipping the bias at the terminator draws a hard line across
+        // the cheek. The head has outward normals, so keep its bias outside.
+        bool face = v.joint == 15 && (v.material & 64u) != 0;
+        float3 nLight = face ? n : n*sign(lambert);
         float lit = f.eye.w != 0 && distance < 82.0 ? sunlight(f.light*float4(v.world+nLight*0.05,1),shadow,0.00024) : 1;
         float overcast = f.atmosphere.x*0.68;
         lit = mix(lit,0.87,overcast);
@@ -360,7 +378,17 @@ enum RideShaders {
         }
         float3 local = (f.bike * float4(v.world,1)).xyz;
         if (dot(local,local) < 10.0) {
-            float riderLight = sunlight(f.bikeLight*float4(v.world+nLight*0.0045,1),bike,0.00054);
+            float4 samplePoint = f.bikeLight*float4(v.world+nLight*0.0045,1);
+            float riderLight = sunlight(samplePoint,bike,0.00054);
+            if (f.eye.w == 0 && face) {
+                // In the studio each shadow texel spans several pixels on
+                // the face. Soften the edges cast by the brim and lashes.
+                float4 dx = float4(0.0016,0.0008,0,0);
+                float4 dy = float4(-dx.y,dx.x,0,0);
+                riderLight += sunlight(samplePoint+dx,bike,0.00054) + sunlight(samplePoint-dx,bike,0.00054);
+                riderLight += sunlight(samplePoint+dy,bike,0.00054) + sunlight(samplePoint-dy,bike,0.00054);
+                riderLight *= 0.2;
+            }
             float ambient = f.eye.w == 0 ? 0.45 : overcast*0.78;
             lit = min(lit, mix(ambient,1.0,riderLight));
             if (v.joint == 0) {
