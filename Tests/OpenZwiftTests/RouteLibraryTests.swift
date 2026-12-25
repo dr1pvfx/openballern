@@ -82,9 +82,34 @@ final class RouteLibraryTests: XCTestCase {
             remote(classic, slug: "same-pass")
         ])
         let groups = catalog.sections
-        XCTAssertEqual(groups.map { $0.entries.count }, [2, 1, 1])
-        XCTAssertEqual(groups.first?.entries.map(\.id), [RouteCatalog.key(renamed), "atlas/pass"])
+        XCTAssertEqual(groups.map(\.id), ["Atlas classics", "Saved"])
+        XCTAssertEqual(groups.map { $0.entries.count }, [3, 1])
+        XCTAssertEqual(groups.first?.entries.map(\.id), [RouteCatalog.key(club), RouteCatalog.key(renamed), "atlas/pass"])
         XCTAssertEqual(groups.last?.entries.map(\.id), [RouteCatalog.key(sameTitle)])
+    }
+
+    func testStagedAtlasClassics() async throws {
+        guard let address = ProcessInfo.processInfo.environment["OPENBALLERN_TEST_CLASSICS_SERVER"],
+              let server = OnlineServer(address), server.url.host == "127.0.0.1" else {
+            throw XCTSkip("Requires a loopback server with the 28-course Atlas collection")
+        }
+        let stream = AtlasStream()
+        let routes = try await stream.routes(server: server)
+        XCTAssertEqual(routes.count, 28)
+        var catalog = RouteCatalog(cities: RealTrack.cityRoutes(), rsve: RealTrack.rsveRoutes(), classics: routes)
+        let expected = routes.count + catalog.cities.count
+        XCTAssertEqual(catalog.sections.first?.entries.count, expected)
+        for route in routes {
+            let track = try await stream.track(route, server: server)
+            XCTAssertEqual(track.id, route.trackID, route.id)
+            XCTAssertEqual(catalog.bundled(track), route.id == "deichrundfahrt", route.id)
+            if ["laguna-seca", "al-qudra"].contains(route.id) { XCTAssertTrue(track.isLoop, route.id) }
+            catalog.saved.append(track)
+        }
+        let featured = try XCTUnwrap(catalog.sections.first)
+        XCTAssertEqual(featured.entries.count, expected)
+        XCTAssertEqual(Set(featured.entries.map(\.id)).count, expected)
+        XCTAssertFalse(catalog.sections.contains { $0.id == "Saved" })
     }
 
     func testLegacyCatalogChecksTitleDistanceAndFootprintBeforeGrouping() throws {
