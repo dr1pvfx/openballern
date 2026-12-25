@@ -1,5 +1,5 @@
 import { $, bind, esc, notice, option, page, save, state, submit, title, values } from "./common.js";
-import { worlds } from "./worlds.js";
+import { courseLabel, virtualCourses } from "./worlds.js";
 
 const fields = [
   [
@@ -108,6 +108,11 @@ function speedControls(speed = {}) {
     </div></details>`;
 }
 
+function worldPreview(course) {
+  const scenery = virtualCourses.find(([id]) => id === course)?.[4] ?? "azure";
+  return `/assets/${scenery}.png`;
+}
+
 export function profile() {
   const rider = state.data.profile || { name: state.user.name, preferredWorld: "azure", weeklyMinutes: 90 };
   page.innerHTML =
@@ -133,8 +138,8 @@ export function profile() {
       </section>
       <section class="stack">
         <div class="panel stack">
-          <img class="world-image" src="/assets/${rider.preferredWorld}.png" alt="">
-          <label>Starting world<select name="preferredWorld">${worlds.map(([id, name, km, up]) => option(id, `${name} · ${km} km / ${up} m`, rider.preferredWorld)).join("")}</select></label>
+          <img class="world-image" src="${worldPreview(rider.preferredWorld)}" alt="">
+          <label>Starting course<select name="preferredWorld">${virtualCourses.map((course) => option(course[0], courseLabel(course), rider.preferredWorld)).join("")}</select></label>
           <label class="check"><input type="checkbox" name="trafficEnabled" ${rider.trafficEnabled ? "checked" : ""}>Traffic mode</label>
           <label class="check"><input type="checkbox" name="hornMuted" ${rider.hornMuted ? "checked" : ""}>Mute traffic horns</label>
           <label class="check"><input type="checkbox" name="showGhost" ${rider.showGhost ? "checked" : ""}>Show lap ghost</label>
@@ -168,7 +173,7 @@ export function profile() {
   }
   ratio();
   form.oninput = ratio;
-  input("preferredWorld").onchange = (e) => ($(".world-image").src = "/assets/" + e.target.value + ".png");
+  input("preferredWorld").onchange = (e) => ($(".world-image").src = worldPreview(e.target.value));
   bind(".hint, .estimate", (button) => {
     const panel = document.getElementById(button.getAttribute("aria-controls"));
     panel.hidden = !panel.hidden;
