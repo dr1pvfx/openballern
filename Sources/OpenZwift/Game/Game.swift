@@ -39,7 +39,7 @@ enum Panel: String, CaseIterable {
 
 @MainActor
 final class Game: ObservableObject {
-    let devices = BikeDevices()
+    let devices: BikeDevices
     let online: Multiplayer
     @Published var workoutSyncStatus = WorkoutSyncStatus.idle
     var workoutSyncTask: Task<Void, Never>?
@@ -290,6 +290,7 @@ final class Game: ObservableObject {
 
     init(previewOnly: Bool = false, previewLibrary: Library? = nil, previewDemo: Bool = true, previewOnline: Multiplayer? = nil) {
         self.previewOnly = previewOnly
+        devices = BikeDevices(defaults: previewOnly ? nil : .standard)
         #if DEBUG
         let allowsDemoRides = !previewOnly || previewDemo
         #else
@@ -399,6 +400,8 @@ final class Game: ObservableObject {
     func startClock() {
         guard timer == nil else { return }
         if !previewOnly {
+            devices.reconnectSaved()
+            if devices.remembered.pending.contains(.trainer) { source = .bluetooth }
             findRecoveredRides(onLaunch: true)
             #if os(macOS)
             sleepObserver = NSWorkspace.shared.notificationCenter.addObserver(

@@ -36,13 +36,16 @@ struct RideApp: App {
                 }
                 #endif
                 game.roamControls.enableGamepad()
-                game.startClock()
             }
             .onChange(of: phase, initial: true) { _, state in
                 let active = state == .active
                 UIApplication.shared.isIdleTimerDisabled = active
                 game.roamControls.focused = active
-                if !active { game.interruptRide() }
+                // Wait for the first active scene so the initial inactive
+                // phase cannot cancel Bluetooth restoration at launch.
+                if active {
+                    if !game.previewOnly { game.startClock() }
+                } else { game.interruptRide() }
             }
         }
     }
