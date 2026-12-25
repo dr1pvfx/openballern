@@ -414,7 +414,7 @@ export function setup(catalog, start, local, updatePower) {
   }
   const focus = get("training-focus"), choice = get("training-choice"), weeks = get("winter-week");
   const minimum = get("training-min"), maximum = get("training-max"), search = get("training-search");
-  const intensity = get("training-intensity"), mine = get("training-mine"), save = get("training-save");
+  const intensity = get("training-intensity"), mine = get("training-mine"), saveWorkout = get("training-save");
   const filters = [focus, intensity, minimum, maximum, search];
   const ftpField = get("ftp");
   const stored = preference("savedWorkoutIDs");
@@ -436,8 +436,9 @@ export function setup(catalog, start, local, updatePower) {
     const query = normalize(search.value);
     const from = +minimum.value * 60, to = maximum.value ? +maximum.value * 60 : Infinity;
     const ftp = ftpField.validity.valid ? +ftpField.value : 0;
+    const savedCount = catalog.training.filter(p => saved.has(p.libraryID)).length;
     mine.setAttribute("aria-pressed", String(mineOnly));
-    mine.textContent = "My Workouts · " + saved.size;
+    mine.textContent = "My Workouts · " + savedCount;
     const matches = catalog.training.map((p, i) => ({
       p, i, seconds: duration(p), level: workoutIntensity(p, ftp)
     })).filter(({p, seconds, level}) =>
@@ -454,7 +455,10 @@ export function setup(catalog, start, local, updatePower) {
       card.type = "button";
       card.value = String(i);
       const time = p.name.endsWith(" · " + seconds / 60 + " min") ? "" : " · " + clock(seconds);
-      detail.textContent = (count ? "Ridden " + count + "×" : "Classic pick") + " · " + level + time;
+      const rating = document.createElement("strong");
+      rating.dataset.level = rating.textContent = level;
+      const label = count ? "Ridden " + count + "×" : saved.has(p.libraryID) ? "Saved" : "Classic pick";
+      detail.append(label + " · ", rating, time);
       card.append(detail, p.name);
       card.onclick = () => {
         choice.value = card.value;
@@ -464,11 +468,11 @@ export function setup(catalog, start, local, updatePower) {
     }));
     const previous = choice.value;
     choice.replaceChildren(...matches.map(({p,i,seconds,level}) =>
-      new Option(clock(seconds) + " · " + level + " · " + p.name, String(i))));
+      new Option(clock(seconds) + " · " + level + " · " + p.name + (saved.has(p.libraryID) ? " · Saved" : ""), String(i))));
     if (matches.some(({i}) => String(i) === previous)) choice.value = previous;
     else if (picks.length) choice.value = String(picks[0].i);
     get("training-count").textContent = matches.length ? "Workouts · " + matches.length :
-      mineOnly && !saved.size ? "My Workouts is empty · reset filters to browse" : "No matches · change filters";
+      mineOnly && !savedCount ? "My Workouts is empty · reset filters to browse" : "No matches · change filters";
   }
   for (const field of filters) field.oninput = filterLibrary;
   ftpField.addEventListener("input", filterLibrary);
@@ -483,15 +487,15 @@ export function setup(catalog, start, local, updatePower) {
     filterLibrary();
     preview();
   };
-  save.onclick = async () => {
+  saveWorkout.onclick = async () => {
     const plan = chosen();
     if (mode.value !== "library" || !plan?.libraryID) return;
     const next = new Set(saved);
     if (next.has(plan.libraryID)) next.delete(plan.libraryID);
     else next.add(plan.libraryID);
-    save.disabled = true;
+    saveWorkout.disabled = true;
     const ok = await storeWorkoutIDs(next);
-    save.disabled = false;
+    saveWorkout.disabled = false;
     get("training-status").textContent = ok ? "" : "Could not update My Workouts on this device. Try again.";
     if (!ok) return;
     saved = next;
@@ -542,8 +546,8 @@ export function setup(catalog, start, local, updatePower) {
     const library = mode.value === "library", winter = mode.value === "winter";
     get("training-library").hidden = choice.disabled = !library;
     if (library) {
-      save.hidden = !plan?.libraryID;
-      save.textContent = saved.has(plan?.libraryID) ? "Remove from My Workouts" : "Add to My Workouts";
+      saveWorkout.hidden = !plan?.libraryID;
+      saveWorkout.textContent = saved.has(plan?.libraryID) ? "Remove from My Workouts" : "Add to My Workouts";
       for (const card of featured.children) card.setAttribute("aria-pressed", String(card.value === choice.value));
     }
     get("winter-plan").hidden = !winter;

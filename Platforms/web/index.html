@@ -430,7 +430,7 @@
       <div id="training-library" hidden>
         <div id="training-tools">
           <input type="search" id="training-search" aria-label="Search workouts" placeholder="Search VO₂, 30/15…" maxlength="60">
-          <button type="button" id="training-mine" aria-pressed="false">My Workouts</button>
+          <button type="button" id="training-mine" aria-pressed="false" title="Show only workouts saved for this rider on this device">My Workouts</button>
           <button type="button" id="training-reset">Reset filters</button>
         </div>
         <div class="pair">
@@ -449,7 +449,7 @@
           <h2 id="featured-title" title="Your most completed matches come first. Classic picks fill any remaining spots."><span aria-hidden="true">★</span> Featured</h2>
           <div id="featured-rides"></div>
         </div>
-        <label><span id="training-count" role="status"></span><select id="training-choice" required disabled></select></label>
+        <label><span id="training-count" aria-live="polite"></span><select id="training-choice" required disabled></select></label>
         <button type="button" id="training-save" hidden>Add to My Workouts</button>
         <output id="training-status"></output>
       </div>

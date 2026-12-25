@@ -359,6 +359,7 @@ async function smoke(browser, url) {
     await page.getByRole("button", {name:"Remove from My Workouts"}).waitFor();
     await page.click("#training-mine");
     assert.equal(await rides.count(), 1);
+    assert.match(await rides.first().textContent(), / · Saved$/);
     assert.equal(await featured.count(), 1);
     await page.selectOption("#training-intensity", "Hard");
     assert.equal(await rides.count(), 0);

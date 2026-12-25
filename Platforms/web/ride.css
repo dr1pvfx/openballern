@@ -363,6 +363,9 @@ body:not([data-world]) > canvas {
   overflow-wrap: anywhere;
 }
 #featured-rides span { display: block; color: #bfd1e7; font-size: 12px; font-weight: 500; margin-bottom: 4px }
+#featured-rides [data-level="Easy"] { color: #86e4e0 }
+#featured-rides [data-level="Medium"] { color: #ffc257 }
+#featured-rides [data-level="Hard"] { color: #ff9959 }
 #featured-rides button[aria-pressed=true] { box-shadow: inset 0 0 0 2px #70d7ff; background: #173c53 }
 @media (max-width: 560px) {
   #training-tools { grid-template-columns: 1fr 1fr }
