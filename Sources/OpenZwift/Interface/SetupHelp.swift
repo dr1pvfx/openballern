@@ -105,7 +105,8 @@ extension Panel {
             ]
         case .worlds:
             return [
-                ("Pick a loop", "Select a world to return to setup. Distance and ascent are for one lap. Suncrest Dunes is the shortest."),
+                ("Pick a route", "Distance and ascent are per lap. Select a route to return to setup."),
+                ("Base miles", "Choose Flat · 0% for zero climbing. The top row has straight roads of 5, 10, 20 and 40 km. The second row has bends."),
                 ("Real world", "Go back and choose Real world for GPX routes and free roam.")
             ]
         case .realLife:
