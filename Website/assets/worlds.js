@@ -34,5 +34,6 @@ export const virtualCourses = [
 
 export function courseLabel([, name, km, up]) {
   if (km === undefined) return name; // Imported GPX
-  return `${name} · ${km} km / ${up === 0 ? "Flat 0%" : up + " m"}`;
+  const distance = km < 1 ? `${Math.round(km * 1000)} m` : `${km} km`;
+  return `${name} · ${distance} / ${up === 0 ? "Flat 0%" : up + " m"}`;
 }

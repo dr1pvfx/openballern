@@ -1,0 +1,58 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="840" height="400" viewBox="0 0 840 400">
+  <title>Glenmore Velodrome, 400 m outdoor track</title>
+  <defs>
+    <pattern id="grass" width="80" height="400" patternUnits="userSpaceOnUse">
+      <rect width="80" height="400" fill="#629553"/>
+      <rect width="40" height="400" fill="#6ba157"/>
+    </pattern>
+    <linearGradient id="concrete">
+      <stop stop-color="#98a5ac"/>
+      <stop offset=".23" stop-color="#d6dbd8"/>
+      <stop offset=".77" stop-color="#d6dbd8"/>
+      <stop offset="1" stop-color="#f2f2e7"/>
+    </linearGradient>
+    <g id="tree">
+      <circle cx="7" cy="10" r="23" fill="#223f3b" opacity=".45"/>
+      <circle r="22" fill="#1a634b"/>
+      <circle cx="-4" cy="-6" r="17" fill="#388354"/>
+      <circle cx="-8" cy="-11" r="10" fill="#509955"/>
+    </g>
+    <g id="grove">
+      <use href="#tree" x="8" y="62"/>
+      <use href="#tree" x="32" y="76"/>
+      <use href="#tree" x="66" y="51"/>
+      <use href="#tree" x="34" y="34"/>
+      <use href="#tree" x="12" y="10"/>
+      <use href="#tree" x="75" y="12"/>
+      <use href="#tree" x="116" y="17"/>
+    </g>
+    <g id="stand">
+      <rect width="124" height="28" fill="#536168"/>
+      <path d="M0 4h124M0 11h124M0 18h124M0 25h124" stroke="#dee6dc" stroke-width="4"/>
+      <path d="M12 0v28M112 0v28" stroke="#abc2c4" stroke-width="7"/>
+    </g>
+  </defs>
+  <rect width="840" height="400" fill="#477c4c"/>
+  <path d="M-20 312L182 422M650 -15L861 87M22 0v400M820 0v400" stroke="#aab08c" stroke-width="18"/>
+  <use href="#grove"/>
+  <use href="#grove" transform="translate(840 400) rotate(180)"/>
+  <use href="#grove" transform="translate(840 0) scale(-1 1)"/>
+  <use href="#grove" transform="translate(0 400) scale(1 -1)"/>
+  <use href="#stand" x="260" y="372"/>
+  <use href="#stand" x="456" y="372"/>
+  <rect x="52" y="34" width="748" height="346" rx="173" fill="#233e3b" opacity=".5"/>
+  <rect x="50" y="30" width="740" height="340" rx="170" fill="url(#concrete)" stroke="#508497" stroke-width="10"/>
+  <rect x="50" y="30" width="740" height="340" rx="170" fill="none" stroke="#8fdcfd" stroke-width="4"/>
+  <rect x="69" y="49" width="702" height="302" rx="151" fill="none" stroke="#1973af" stroke-width="3"/>
+  <rect x="79" y="59" width="682" height="282" rx="141" fill="none" stroke="#c84337" stroke-width="3"/>
+  <rect x="85" y="65" width="670" height="270" rx="135" fill="none" stroke="#232e39" stroke-width="3"/>
+  <rect x="93" y="73" width="654" height="254" rx="127" fill="#bac3bf" stroke="#55d6ff" stroke-width="10"/>
+  <rect x="110" y="90" width="620" height="220" rx="110" fill="url(#grass)"/>
+  <path d="M420 30v36M420 334v36" stroke="white" stroke-width="9"/>
+  <path d="M420 334v36" stroke="#1b2b35" stroke-width="3"/>
+  <path d="M385 36l-9 7 9 7M460 350l9 7-9 7" fill="none" stroke="#374956" stroke-width="4"/>
+  <g fill="#f3f9e8" font-family="Helvetica, sans-serif" text-anchor="middle" font-weight="bold">
+    <text x="420" y="205" font-size="54" letter-spacing="4">GLENMORE</text>
+    <text x="420" y="242" font-size="24" letter-spacing="6">400 M</text>
+  </g>
+</svg>
