@@ -57,6 +57,14 @@ Equipping a bike, tyres, wheels, bars or accessories can affect the [road speed 
 
 The `hubs` field changes the hub design. Patch `{"hubs":"Echoforge 108"}` or reset to stock with `{"hubs":""}`. Hub choice has no effect on [ride alerts](README.md#ride-alerts).
 
+## Measured custom bikes
+
+For a custom outdoor frame, a measurement record can take the place of the optional top tube decal. For example, patch `{"topTubeName":"@40mm/170mm/9200g"}` for 40 mm tyres, 170 mm cranks and a complete 9.2 kg bike. Use whole millimetres (23–55 and 145–175 respectively) and whole grams (4000–60000). The exact format, including the leading `@`, units and separators, is required. Other text stays a decal. Catalogue bikes, bonus bikes, the small children's bike and the indoor bike keep their original fit.
+
+The tyre choice still sets tread and sidewall. Actual width sets the wheel geometry and enters the road model. Crank length sets the pedal circle for the bike and rider. The measured weight includes accessories. A manual bike weight under Speed → Calibration still takes priority.
+
+The record stays with the saved Look and private Companion kit. Current native clients hide it on the frame and omit it from shared designs. Older clients and the website may show it as lettering and use stock dimensions. Clear `topTubeName`, reset **Bike fit** under Decals, or select a different frame to return to estimated values.
+
 ## Privacy and lifecycle
 
 A design call reaches the live Garage through a local [Core Foundation message port](https://developer.apple.com/documentation/corefoundation/cfmessageport). Only a random endpoint identifier goes into the private `~/Library/Caches/OpenZwift/Designer` directory. Closing the Garage invalidates its listener and removes the identifier. A process exit also destroys its listener. Drafts and PNGs travel in memory. The bridge opens no network listener, takes no screenshots and never accepts a path to load or save a design.

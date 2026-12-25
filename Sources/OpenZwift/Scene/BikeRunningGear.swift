@@ -188,7 +188,7 @@ enum BikeRunningGear {
         } else {
             decals(&m, kit:kit, depth:depth, bead:bead, width:w, alloy:alloy)
         }
-        if let name = kit.designValue("tyreName") ?? tyre?.word {
+        if let name = kit.designValue("tyreName") ?? tyre?.word, !name.isEmpty {
             let color = tyre.flatMap { $0.wall == wall ? $0.logo : nil } ?? BikeMesh.contrast(wall)
             wheelText(&m,text:name,marks:2,slant:0.14,radius:r-h*1.04,
                       offset:h+0.0007,size:0.60*h,width:0.156,color:color,rotation:0.73)
@@ -510,7 +510,7 @@ enum BikeRunningGear {
         for side in sides {
             let axis = east * side
             let p = axis * 0.060
-            let spindle = up * (fit.crankLength * side)
+            let spindle = up * (kit.crankLength * side)
             let q = spindle + axis*0.070
             let breadth: Float = wide ? 0.024 : 0.018
             m.solid(p, q, arm, [

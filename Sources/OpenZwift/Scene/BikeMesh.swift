@@ -242,7 +242,7 @@ enum BikeMesh {
             let stockSize = min(labelSize,usableSpan*7/Float(word.count*6))
             letteringOnTube(&m,word,center,delta,width+0.001,stockSize,lettering)
         }
-        if kit.designValue("topTubeName") != nil || kit.designRGB("topTubeColor") != nil {
+        if kit.measuredBuild == nil, kit.designValue("topTubeName") != nil || kit.designRGB("topTubeColor") != nil {
             let label = kit.designValue("topTubeName") ?? model.name
             let direction = tiny ? seat-bb : top-seat
             let origin = tiny ? bb+direction*0.66 : seat+direction*0.38
