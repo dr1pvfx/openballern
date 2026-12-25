@@ -134,9 +134,9 @@ private struct GarminExport: View {
                 Button { game.garmin(ride) } label: {
                     Label("Garmin",systemImage:"map.fill")
                 }.buttonStyle(Press(small:small))
-                    .help("Reveal the ridden GPX section as a road cycling FIT and open Garmin Connect Import Data")
+                    .help("Reveal the virtual cycling FIT with your simulated route and open Garmin Connect Import Data")
                 Menu {
-                    Button("Road cycling with GPX map") { game.garmin(ride) }
+                    Button("Virtual cycling with a map") { game.garmin(ride) }
                     Button("Virtual cycling without a map") { game.garmin(ride,kind:.virtual) }
                 } label: {
                     Image(systemName:"chevron.down").font(.caption.bold()).frame(width:24,height:small ? 33 : 44).tile()
