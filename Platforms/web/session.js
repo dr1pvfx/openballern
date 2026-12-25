@@ -303,7 +303,7 @@ export class Ride {
     if (this.canAct) this.parked.armed=true;
   }
   advanceCar(dt,meters) {
-    if (!this.options.traffic || this.world.roam || this.world.id === "glenmore" || this.replay) return;
+    if (!this.options.traffic || this.world.roam || this.world.id === "glenmore" || this.world.circuit || this.replay) return;
     const p=this.parked;
     if (p) {
       p.gap-=meters;
@@ -349,7 +349,7 @@ export class Ride {
       return others;
     }
     if (this.replay) return [];
-    if (this.options.traffic && this.world.id !== "glenmore") {
+    if (this.options.traffic && !this.world.circuit && this.world.id !== "glenmore") {
       if (this.parked) {
         const {gap,scooter,impact}=this.parked;
         others.push({gap,car:true,parked:true,lane:scooter ? .85 : 1.74,scooter,impact});

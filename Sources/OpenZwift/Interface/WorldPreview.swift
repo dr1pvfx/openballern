@@ -19,7 +19,7 @@ import AppKit
         let locations: [RideWorld:Double] = [.azure:24,.dunes:540,.blossom:130,.fjord:300,.alpine:840,
                                               .canyon:640,.ember:120,.midnight:530,.glenmore:332]
         view.kit = .standard
-        for world in RideWorld.allCases {
+        for world in RideWorld.allCases where world.circuit == nil {
             try autoreleasepool {
                 let d = locations[world] ?? 10
                 view.world = world

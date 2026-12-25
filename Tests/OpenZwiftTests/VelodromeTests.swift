@@ -6,7 +6,7 @@ final class VelodromeTests: XCTestCase {
     let world = RideWorld.glenmore
 
     func testClosedCounterclockwiseOvalOnTheMeasuringLine() {
-        XCTAssertEqual(RideWorld.allCases.last, world)
+        XCTAssertEqual(RideWorld.allCases[24], world)
         XCTAssertEqual(RideWorld.RouteGroup.track.routes, [world])
         XCTAssertEqual(world.distanceLabel, "400 m")
         XCTAssertEqual(world.length, 400)

@@ -27,6 +27,15 @@ function workoutIntensity(plan, ftp) {
 
 export function setup(catalog, start, local, updatePower) {
   const {worlds, plans, bikes, fits}=catalog;
+  if (catalog.circuitLicenses) {
+    const details = document.createElement("details");
+    const summary = document.createElement("summary");
+    summary.textContent = "Course data and licenses";
+    const text = document.createElement("pre");
+    text.textContent = catalog.circuitLicenses.join("\n");
+    details.append(summary,text);
+    get("gp-credit").append(details);
+  }
   const dialog = get("setup");
   const mode = get("plan");
   const form = get("settings");
@@ -47,6 +56,36 @@ export function setup(catalog, start, local, updatePower) {
     invitation=null;
     get("invite-start").textContent="";
   }
+  function filterCircuits() {
+    const gp = !!worlds[selected].circuit;
+    get("gp-filter").hidden = get("gp-credit").hidden = !gp;
+    get("worlds").classList.toggle("circuits",gp);
+    const era = get("gp-era").value;
+    const fold = text => text.toLowerCase().normalize("NFD").replace(/\p{M}/gu,"");
+    const term = fold(get("gp-search").value.trim());
+    let matches = 0;
+    [...get("worlds").children].forEach((el,i)=>{
+      const {circuit,group,name} = worlds[i];
+      let visible = group === worlds[selected].group;
+      if (gp && circuit) {
+        const {year,country,seasons} = circuit;
+        const season = /^\d{4}$/.test(term) && seasons.split(",").some(range=>{
+          const [first, last=first] = range.split("-").map(Number);
+          return +term >= first && +term <= last;
+        });
+        visible = (era==="all" || (year===2026)===(era==="current")) &&
+          (season || fold(name+" "+country+" "+seasons+" "+circuit.aliases).includes(term));
+        if (visible) matches++;
+      }
+      el.hidden = !visible;
+      el.setAttribute("aria-pressed",!extra && selected===i);
+    });
+    if (gp) get("gp-match").textContent = matches+" layouts · Selected "+worlds[selected].name;
+  }
+  get("gp-era").onchange = get("gp-search").oninput = () => {
+    filterCircuits();
+    get("worlds").scrollTop = 0;
+  };
   function use(scene) {
     clearInvite();
     if (scene?.world.id!==extra?.world.id || scene?.cells!==extra?.cells) get("weather").checked=false;
@@ -72,10 +111,7 @@ export function setup(catalog, start, local, updatePower) {
     for (const button of get("route-groups").children) {
       button.setAttribute("aria-pressed",button.textContent === group);
     }
-    [...get("worlds").children].forEach((el,i)=>{
-      el.hidden = worlds[i].group !== group;
-      el.setAttribute("aria-pressed",!extra && selected===i);
-    });
+    filterCircuits();
     mode.querySelector('[value=replay]').disabled=!!extra;
     if (extra && mode.value==="replay") {mode.value="free";preview();}
   }
@@ -306,6 +342,11 @@ export function setup(catalog, start, local, updatePower) {
 
   function select(index) {
     generation++;
+    if (worlds[index].group !== worlds[selected].group) {
+      get("gp-search").value = "";
+      get("gp-era").value = "all";
+      get("worlds").scrollTop = 0;
+    }
     selected = index;
     use(null);
   }
@@ -329,6 +370,17 @@ export function setup(catalog, start, local, updatePower) {
     const terrain = world.flat ? (world.straight ? "Straight · 0%" : "Bends · 0%") : world.ascent + " m up";
     info.textContent = world.id === "glenmore"
       ? "400 m · 29° banks · 0% · Flying 200 m" : world.length / 1000 + " km · " + terrain;
+    if (world.circuit) {
+      const {country,seasons,outline} = world.circuit;
+      const svg = document.createElementNS("http://www.w3.org/2000/svg","svg");
+      const path = document.createElementNS(svg.namespaceURI,"path");
+      svg.setAttribute("viewBox","0 0 360 162");
+      svg.setAttribute("aria-hidden","true");
+      path.setAttribute("d",outline);
+      svg.append(path);
+      button.prepend(svg);
+      info.textContent = country+" · "+seasons.replaceAll(",",", ")+" · "+(world.length/1000).toFixed(3)+" km · "+world.ascent+" m up";
+    }
     button.append(info);
     button.onclick = () => select(index);
     get("worlds").append(button);
