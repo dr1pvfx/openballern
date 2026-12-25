@@ -1,8 +1,8 @@
 import Foundation
 
 /// A single cycling session. The ride clock excludes pauses, so the FIT timer
-/// is continuous. The default virtual export never looks up a saved route.
-/// Passing the matching track explicitly includes its geometry in the file.
+/// is continuous. Mapped exports use the built-in velodrome or
+/// explicitly supplied route geometry. Never look up the current rider's track.
 /// https://developer.garmin.com/fit/file-types/activity/
 enum ActivityFIT {
     private static let virtualActivity: UInt8 = 58
@@ -16,7 +16,7 @@ enum ActivityFIT {
     }
 
     static func encode(summary: RideSummary, points: [RidePoint], track: RealTrack? = nil,
-                       roam: RoamTrace? = nil) -> Data {
+                       roam: RoamTrace? = nil, includeCourseMap: Bool = true) -> Data {
         func scaled(_ value: Double, _ scale: Double) -> Int? {
             Int(exactly: (value * scale).rounded())
         }
@@ -34,8 +34,14 @@ enum ActivityFIT {
               (0..<(Int(UInt32.max) - seconds)).contains(start) else { return Data() }
         let end = start + seconds
         let offset = summary.routeOffset ?? 0
+        let velodrome = includeCourseMap && summary.hasVelodromeMap
         let endpoints: (start: Position, end: Position)?
-        if let roam {
+        if velodrome {
+            guard track == nil, roam == nil, (0..<RideWorld.glenmore.length).contains(offset),
+                  let a = Position.velodrome(at: offset),
+                  let b = Position.velodrome(at: offset + summary.distance) else { return Data() }
+            endpoints = (a, b)
+        } else if let roam {
             guard track == nil, summary.freeRoam == true, summary.routeID == roam.trackID,
                   summary.distance > 0, offset == 0,
                   roam.points.count == points.count, points.count == seconds,
@@ -117,6 +123,8 @@ enum ActivityFIT {
             if let roam {
                 guard last == index + 1 else { return Data() }
                 fix = last == seconds ? endpoints?.end : Position(roam.points[index])
+            } else if velodrome {
+                fix = Position.velodrome(at: offset + d)
             } else {
                 fix = track.flatMap { Position($0.coordinate(at: offset + d)) }
             }
@@ -164,7 +172,7 @@ enum ActivityFIT {
             let first = endpoints.start.coordinates(from: 3)
             lap += first + endpoints.end.coordinates(from: 5)
             session += first + endpoints.end.coordinates(from: 38)
-            let label = roam == nil ? "GPX trainer" : "Free roam trainer"
+            let label = velodrome ? RideWorld.glenmore.name : (roam == nil ? "GPX trainer" : "Free roam trainer")
             session.append((110, .text("\(AppIdentity.name) \(label)")))
         }
         file.message(.lap, lap)
@@ -241,6 +249,22 @@ enum ActivityFIT {
     private struct Position {
         let latitude, longitude: Int32
         let elevation: Double
+
+        // Place the simulated black line on the east-west Calgary oval.
+        // Centre and orientation © OpenStreetMap contributors, https://www.openstreetmap.org/relation/2195250
+        private static let ovalCentre = (RideWorld.glenmore.sample(0).p +
+            RideWorld.glenmore.sample(Float(RideWorld.glenmore.length / 2)).p) / 2
+
+        // Reduce in Double before sampling so later laps close at the same point.
+        static func velodrome(at distance: Double) -> Position? {
+            let world = RideWorld.glenmore
+            let local = distance.truncatingRemainder(dividingBy: world.length)
+            let point = world.sample(Float(local)).p
+            // Local -Z points east, -X north. Metres per degree at 51° N.
+            return Position(GeoPoint(latitude: 51.00569 - Double(point.x - ovalCentre.x) / 111_248,
+                                     longitude: -114.10315 - Double(point.z - ovalCentre.z) / 70_190,
+                                     elevation: Double(point.y)))
+        }
 
         init?(_ fix: GeoPoint) {
             guard (-90...90).contains(fix.latitude), (-180...180).contains(fix.longitude),

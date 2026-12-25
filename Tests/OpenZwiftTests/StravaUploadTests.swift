@@ -157,7 +157,7 @@ private class UploadFixture: URLProtocol {
         var fields = [("data_type", "fit"), ("sport_type", "VirtualRide"), ("external_id", "oz-abc"), ("name", "Küste 🚲")]
         if realLife {
             fields.append(("visibility", "only_me"))
-            fields.append(("description", "openballern Real Life · Indoor trainer effort. Map and elevation follow a simulated GPX route."))
+            fields.append(("description", "openballern · Indoor trainer effort. Map and elevation follow a simulated route."))
             XCTAssertNil(body.range(of: Data("name=\"trainer\"".utf8)))
         } else {
             fields.append(("trainer", "1"))

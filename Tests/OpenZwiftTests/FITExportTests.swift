@@ -158,6 +158,48 @@ final class FITExportTests: XCTestCase {
         XCTAssertEqual(messages.last?.fields[0], 5400)
     }
 
+    func testVelodromeMapFollowsTheBlackLineAcrossLapsAndOffsets() throws {
+        var summary = RideSummary(riderID: UUID(), title: "Track", duration: 55, distance: 440,
+                                  ascent: 0, average: 180, peak: 180, kilojoules: 1,
+                                  ftp: nil, input: "Synthetic", routeOffset: 300, course: .glenmore)
+        let samples = [100.0, 200, 300, 400, 440].map { distance in
+            RidePoint(second: Int((distance / 8).rounded()), watts: 180, cadence: 80, heart: 120, distance: distance,
+                      speed: 8, grade: 0, gear: nil, erg: nil)
+        }
+        let bytes = ActivityFIT.encode(summary: summary, points: samples)
+        XCTAssertTrue(ActivityFIT.complete(bytes))
+        let messages = try decode(bytes)
+        let records = messages.filter { $0.global == 20 }
+        XCTAssertEqual(records.count, 6)
+        guard records.count == 6 else { return }
+        let plain = try decode(ActivityFIT.encode(summary: summary, points: samples, includeCourseMap: false))
+        XCTAssertTrue(plain.filter { $0.global == 20 }.allSatisfy { $0.fields[0] == nil && $0.fields[1] == nil })
+        let lap = try XCTUnwrap(messages.first { $0.global == 19 })
+        let session = try XCTUnwrap(messages.first { $0.global == 18 })
+        XCTAssertEqual(lap.fields[25], 2)
+        XCTAssertEqual(lap.fields[39], 58)
+        XCTAssertEqual(session.fields[5], 2)
+        XCTAssertEqual(session.fields[6], 58)
+        for id in 0...1 {
+            XCTAssertTrue(records.allSatisfy { $0.fields[id] != nil })
+            XCTAssertEqual(records[0].fields[id], records[4].fields[id])
+            XCTAssertEqual(records[0].fields[id], lap.fields[3 + id])
+            XCTAssertEqual(records[0].fields[id], session.fields[3 + id])
+            XCTAssertEqual(records[5].fields[id], lap.fields[5 + id])
+            XCTAssertEqual(records[5].fields[id], session.fields[38 + id])
+        }
+        // West bend, home straight, east bend, back straight.
+        let lon = Int32(truncatingIfNeeded: try XCTUnwrap(records[0].fields[1]))
+        XCTAssertEqual(Double(lon) * 180 / 2147483648, -114.104305, accuracy: 0.00001)
+        XCTAssertEqual(Double(try XCTUnwrap(records[0].fields[0])) * 180 / 2147483648, 51.00569, accuracy: 0.00001)
+        XCTAssertLessThan(try XCTUnwrap(records[0].fields[1]), try XCTUnwrap(records[2].fields[1]))
+        XCTAssertLessThan(try XCTUnwrap(records[1].fields[0]), try XCTUnwrap(records[3].fields[0]))
+        XCTAssertEqual(records[5].fields[5], 44000)
+        XCTAssertEqual(records[5].fields[7], 180)
+        summary.routeOffset = .nan
+        XCTAssertTrue(ActivityFIT.encode(summary: summary, points: samples).isEmpty)
+    }
+
     func testSparseVirtualRecordingHasNoInventedFinishSensors() throws {
         let bytes = ActivityFIT.encode(summary: summary, points: Array(points.prefix(2)))
         let records = try decode(bytes).filter { $0.global == 20 }
