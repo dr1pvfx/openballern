@@ -8,13 +8,14 @@ struct WorldPicker: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
-            Text("Choose a world").font(.system(size: 24, weight: .heavy, design: .rounded))
-            WorldGrid(current: current, cursor: cursor, select: game.chooseWorld)
+            Text("Choose a route").font(.system(size: 24, weight: .heavy, design: .rounded))
+            WorldGrid(current: current, cursor: cursor, browse: { cursor = $0 }, select: game.chooseWorld)
                 .disabled(!game.preview)
         }
         .modifier(RideMenuInput(game: game, panel: .worlds, enabled: inputEnabled) { action in
             let worlds = WorldGrid.courses
-            let i = worlds.firstIndex(of: cursor ?? current) ?? 0
+            let active = cursor ?? (current.track == nil ? current : .dunes)
+            guard let i = worlds.firstIndex(of: active) else { return }
             switch action {
             case .up: cursor = worlds[i >= 4 ? i - 4 : i]
             case .down: cursor = worlds[i + 4 < worlds.count ? i + 4 : i]
@@ -28,27 +29,49 @@ struct WorldPicker: View {
 }
 
 struct WorldGrid: View {
-    static let courses = RideWorld.allCases.sorted { $0.length < $1.length }
+    // Arrow keys and the controller continue across collections in grid order.
+    static let courses = RideWorld.RouteGroup.allCases.flatMap(\.routes)
     let current: RideWorld
-    var cursor: RideWorld? = nil
+    var cursor: RideWorld?
+    var browse: ((RideWorld) -> Void)?
     let select: (RideWorld) -> Void
     @State private var hovered: RideWorld?
 
+    private var collection: RideWorld.RouteGroup { (cursor ?? current).routeGroup }
+
+    private var selectedCollection: Binding<RideWorld.RouteGroup> {
+        Binding(get: { collection }, set: { group in
+            if let first = group.routes.first { (browse ?? select)(first) }
+        })
+    }
+
     var body: some View {
-        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 4), spacing: 10) {
-            ForEach(Self.courses) { world in
-                Button { select(world) } label: {
-                    card(world)
+        VStack(spacing: 10) {
+            Picker("Routes", selection: selectedCollection) {
+                ForEach(RideWorld.RouteGroup.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+            }
+            .labelsHidden().pickerStyle(.segmented).frame(maxWidth: 480)
+
+            GeometryReader { bounds in
+                // Two rows share the space left by the route labels and profiles.
+                let imageHeight = min(112, max(58, (bounds.size.height - 172) / 2))
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 4), spacing: 10) {
+                    ForEach(collection.routes) { world in
+                        Button { select(world) } label: {
+                            card(world, imageHeight: imageHeight)
+                        }
+                        .buttonStyle(.plain).rideCursor(cursor == world)
+                        .onHover { inside in hovered = inside ? world : nil }
+                        .accessibilityAddTraits(world == current ? .isSelected : [])
+                        .accessibilityLabel("\(world.name), \(Int(world.length / 1000)) kilometers")
+                        .accessibilityValue(world.isFlat ? (world.isStraight ? "Straight, zero percent grade" : "Bends, zero percent grade") : "\(world.ascent) meters ascent")
+                    }
                 }
-                .buttonStyle(.plain).rideCursor(cursor == world)
-                .onHover { inside in hovered = inside ? world : nil }
-                .accessibilityAddTraits(world == current ? .isSelected : [])
-                .accessibilityLabel("\(world.name), \(Int(world.length / 1000)) kilometers, \(world.ascent) meters ascent")
             }
         }
     }
 
-    private func card(_ world: RideWorld) -> some View {
+    private func card(_ world: RideWorld, imageHeight: CGFloat) -> some View {
         let color = RiderKit.color(world.accent)
         let chosen = world == current
         return VStack(alignment: .leading, spacing: 6) {
@@ -66,15 +89,19 @@ struct WorldGrid: View {
                         .symbolRenderingMode(.palette).foregroundStyle(.white,Paint.orange)
                         .padding(8)
                 }
-            }.frame(height: 76)
+            }.frame(height: imageHeight)
             VStack(alignment: .leading, spacing: 3) {
                 Text(world.name).font(.system(size: 15, weight: .bold, design: .rounded))
                 HStack {
                     Text("\(Int(world.length / 1000)) km")
                     Spacer()
-                    Label("\(world.ascent) m", systemImage: "mountain.2.fill")
+                    if world.isFlat {
+                        Text(world.isStraight ? "Straight · 0%" : "Bends · 0%").foregroundStyle(Paint.mint)
+                    } else {
+                        Label("\(world.ascent) m", systemImage: "mountain.2.fill")
+                    }
                 }.font(.system(size: 12,weight:.semibold)).foregroundStyle(Paint.dim)
-                ProfileGraph(distance: 0, world: world, marker: false).frame(height: 27)
+                ProfileGraph(distance: 0, world: world, marker: false).frame(height: 22)
             }.padding(.horizontal,10).padding(.bottom,5)
         }.background(Paint.ink.opacity(0.55)).clipShape(RoundedRectangle(cornerRadius: 13))
             .overlay(RoundedRectangle(cornerRadius: 13).strokeBorder(chosen ? Paint.orange : hovered == world ? color : Paint.line, lineWidth: chosen ? 2 : 1))
@@ -84,9 +111,14 @@ struct WorldGrid: View {
 
 extension WorldPicker {
     static let pictures: [RideWorld:NSImage] = {
+        var artwork = [RideWorld.Scenery:NSImage]()
         var images = [RideWorld:NSImage]()
         for world in RideWorld.allCases {
-            images[world] = NSImage(contentsOf: RealResources.url(world.rawValue + ".jpg", in:"Worlds"))
+            let theme = world.scenery
+            if artwork[theme] == nil {
+                artwork[theme] = NSImage(contentsOf: RealResources.url(theme.rawValue + ".jpg", in:"Worlds"))
+            }
+            images[world] = artwork[theme]
         }
         return images
     }()

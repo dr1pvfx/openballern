@@ -503,7 +503,7 @@ private struct SceneFrame {
 
     mutating func lighting(_ world: RideWorld, weather: RideWeather?) {
         // Horizon alpha controls night ambience, zenith alpha controls sunset.
-        switch world {
+        switch world.scenery {
         case .real:
             guard let weather else { return }
             let clouds = Float(weather.clouds/100)

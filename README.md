@@ -4,13 +4,13 @@
 
 [Ride in your browser](https://ballern.finn.wtf/ride/) · [Windows and Linux builds](Platforms/README.md) · [Build and install on your iPad](Platforms/iPad/README.md#install-on-your-own-ipad)
 
-Connect a bike or power meter to ride in your browser, or watch a recorded lap without hardware. The [portable clients](Platforms/README.md#ride-from-this-checkout) share eight worlds, GPX, continuous Atlas free roam, opt-in weather, offline street packs, a 3D Garage with 14 bikes, local rider profiles, workouts and optional FTMS control across Windows, Linux and WebGL. Use **Ride together** to sign in, meet friends or join a scheduled ride. Companion imports saved routes, colors and workouts and accepts measured activities. A matching server supports opt-in measured competition on built-in courses. Nearby media and Atlas require a configured server. Physical trainer control still needs device testing.
+Connect a bike or power meter to ride in your browser, or watch a recorded lap without hardware. The [portable clients](Platforms/README.md#ride-from-this-checkout) share 24 routes across eight worlds, GPX, continuous Atlas free roam, opt-in weather, offline street packs, a 3D Garage with 14 bikes, local rider profiles, workouts and optional FTMS control across Windows, Linux and WebGL. Use **Ride together** to sign in, meet friends or join a scheduled ride. Companion imports saved routes, colors and workouts and accepts measured activities. A matching server supports opt-in measured competition on built-in courses. Nearby media and Atlas require a configured server. Physical trainer control still needs device testing.
 
 [Download the Mac app](https://github.com/dr1pvfx/openballern/releases/download/v0.2.3-alpha.4/openballern-macOS-arm64.zip) · [Website](https://ballern.finn.wtf) · [Ride Atlas](https://ballern.finn.wtf/atlas) · [Build from source](#build-and-verification)
 
 > Early hardware tests exposed excessive trainer resistance. The revised controls still need verification on a physical trainer. See [First ride](#first-ride) before pairing.
 
-A native macOS indoor cycling game built with Swift, MetalKit, SwiftUI and CoreBluetooth. Eight worlds span 100 km of roads, with four cameras and a cadence-driven rider. You can ride offline, join as a guest or sign in. Signed-in rides appear on the public live map and friends can join. Scheduled events are invite-only.
+A native macOS indoor cycling game built with Swift, MetalKit, SwiftUI and CoreBluetooth. Eight worlds offer 24 routes covering 300 km, with four cameras and a cadence-driven rider. You can ride offline, join as a guest or sign in. Signed-in rides appear on the public live map and friends can join. Scheduled events are invite-only.
 
 ![Free ride on Azure Coast](Preview/Azure-Coast.png)
 
@@ -142,24 +142,28 @@ For a replayable rendering check, run `scripts/heavy -- dist/openballern-dev.app
 
 Choose **Ride setup → Worlds**. Select a route, then choose Free ride, a workout or an FTP test. Your choice is saved on your local profile. Lap ghosts and fastest lap times are specific to the route.
 
-![Worlds with elevation profiles](Preview/Worlds.png)
+For base miles, open **Flat · 0%**. The first row has four straight roads that continue through the lap line without a turn. The second row has four winding roads at the same constant grade. All eight stay at 0% for the entire ride. Your power and speed settings still determine your pace.
 
-| World | Lap | Ascent |
-| --- | ---: | ---: |
-| Suncrest Dunes | 4 km | 21 m |
-| Blossom Valley | 6 km | 52 m |
-| Azure Coast | 8 km | 116 m |
-| Midnight Circuit | 10 km | 45 m |
-| Glacier Fjord | 12 km | 184 m |
-| Copper Canyon | 16 km | 293 m |
-| Ember Ridge | 20 km | 435 m |
-| Alpine Divide | 24 km | 402 m |
+Find the eight familiar laps under **Original routes**. Choose **Rollers & climbs** for anything from a short sprint circuit to a long mountain pass. Distances and ascent below are per lap.
+
+![Original worlds with elevation profiles](Preview/Worlds.png)
+
+| World | Original route | Flat route · 0 m ascent | Rollers & climbs |
+| --- | --- | --- | --- |
+| Midnight Circuit | 10 km · 45 m | Neon Straight · 5 km | Neon Sprint · 2 km · 6 m |
+| Glacier Fjord | 12 km · 184 m | Polar Straight · 10 km | Glacier Rise · 11 km · 88 m |
+| Azure Coast | 8 km · 116 m | Coast Straight · 20 km | Beacon Road · 13 km · 82 m |
+| Suncrest Dunes | 4 km · 21 m | Desert Straight · 40 km | Oasis Rollers · 7 km · 45 m |
+| Blossom Valley | 6 km · 52 m | Petal Path · 3 km | Orchard Hills · 9 km · 109 m |
+| Alpine Divide | 24 km · 402 m | Snowline · 8 km | Summit Pass · 17 km · 501 m |
+| Ember Ridge | 20 km · 435 m | Lava Flow · 15 km | Cinder Kick · 5 km · 91 m |
+| Copper Canyon | 16 km · 293 m | Copper Flats · 25 km | Mesa Steps · 10 km · 170 m |
 
 ### Riding with someone
 
 1. Use the same game server. Multiplayer defaults to `https://ballern.finn.wtf`. For a self-hosted server, open **Advanced options** before signing in, enter its HTTPS address and choose **Done**.
 2. Sign in at launch or choose **Sign up** with your email, password and a public username, then verify your email. Open **Multiplayer** to choose an optional room code. To ride as a guest, choose **Continue offline → Multiplayer → Guest** for a random nickname. See [Rider companion](#rider-companion) for account setup and transfers.
-3. Pick the same world and leave the room code blank to meet on the public road. Use a matching code of up to 16 letters or digits to group riders. Signed-in riders remain on the public map and friends can join them. For a restricted event, schedule an invite-only ride. Enable **Stay together** for group pacing.
+3. Pick the same route and leave the room code blank to meet on the public road. Use a matching code of up to 16 letters or digits to group riders. Signed-in riders remain on the public map and friends can join them. For a restricted event, schedule an invite-only ride. Enable **Stay together** for group pacing.
 4. Return to **Ride setup** and start a ride. Pair your trainer in **Devices** before starting. Riders running a development build can use a separate demo classification for sprints and group pace.
 5. The nearby list shows position gaps, power and jersey colors. Click the clapping hands to cheer. Choose **Leave** or **Sign out** to disconnect. Switching riders disconnects the current session and preserves remembered logins. Choose **Continue offline** at launch or sign out to ride offline.
 

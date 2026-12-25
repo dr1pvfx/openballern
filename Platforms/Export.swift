@@ -6,7 +6,8 @@ import simd
 @main
 enum RideAssets {
     struct Course: Encodable {
-        let id, name: String
+        let id, name, theme, group: String
+        let flat, straight: Bool
         let length, ascent, first: Int
         let sprintStart, sprintEnd: Double
     }
@@ -354,15 +355,16 @@ enum RideAssets {
         }
         var first = 0
         for (index, world) in RideWorld.allCases.enumerated() {
-            let course = Course(id: world.id, name: world.name, length: Int(world.length),
-                                ascent: world.ascent, first: first,
+            let course = Course(id: world.id, name: world.name, theme: world.scenery.rawValue,
+                                group: world.routeGroup.rawValue, flat: world.isFlat, straight: world.isStraight,
+                                length: Int(world.length), ascent: world.ascent, first: first,
                                 sprintStart: world.sprintStart, sprintEnd: world.sprintEnd)
             catalog.worlds.append(course)
             try export(world, index: index, first: first, to: output)
             first += course.length / Coast.block
         }
         // The website and offline packagers allow exactly these asset ranges.
-        precondition(first == 1000 && catalog.worlds.count == 8)
+        precondition(first == 3000 && catalog.worlds.count == 24)
         let encoder = JSONEncoder()
         encoder.outputFormatting = .sortedKeys
         try encoder.encode(catalog).write(to: output.appendingPathComponent("rides.json"))
