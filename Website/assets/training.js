@@ -18,14 +18,14 @@ import {
   title,
   uuid
 } from "./common.js";
-import { worlds } from "./worlds.js";
+import { courseLabel, virtualCourses } from "./worlds.js";
 
 function courses() {
-  return [...worlds, ...state.data.routes.map((route) => ["gpx-" + route.id, route.name])];
+  return [...virtualCourses, ...state.data.routes.map((route) => ["gpx-" + route.id, route.name])];
 }
 export const courseOptions = (selected) =>
   courses()
-    .map(([id, name]) => option(id, name, selected || state.data.profile?.preferredWorld || "azure"))
+    .map((course) => option(course[0], courseLabel(course), selected || state.data.profile?.preferredWorld || "azure"))
     .join("");
 export const courseName = (key) => courses().find(([id]) => same(id, key))?.[1];
 export const workoutName = (key) => state.data.workouts.find((w) => same(w.id, key))?.name;
