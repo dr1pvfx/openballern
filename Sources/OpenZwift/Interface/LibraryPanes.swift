@@ -118,7 +118,10 @@ private struct ShareRide: View {
         .disabled(uploads.running.contains(ride.id))
         .help("Share with connected apps or use personal Strava and FIT export options")
         .sheet(isPresented: $showConnections) {
-            ConnectionsPane(ride: ride, online: game.online)
+            VStack(spacing: 0) {
+                RideMenuControls(game: game)
+                ConnectionsPane(ride: ride, online: game.online)
+            }.background(Paint.panel)
         }
     }
 }

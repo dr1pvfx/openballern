@@ -10,8 +10,11 @@ struct TrainingAppsButton: View {
         }.buttonStyle(Press(small: true))
             .help("Connect Strava and manage automatic uploads")
             .sheet(isPresented: $show) {
-                TrainingApps(rider: game.library.rider, login: game.strava, online: game.online)
-                    .id(game.library.active)
+                VStack(spacing: 0) {
+                    RideMenuControls(game: game)
+                    TrainingApps(rider: game.library.rider, login: game.strava, online: game.online)
+                        .id(game.library.active)
+                }.background(Paint.panel)
             }
     }
 }

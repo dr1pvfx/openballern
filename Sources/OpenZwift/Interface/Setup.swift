@@ -1,5 +1,21 @@
 import SwiftUI
 
+/// Keep the ride state and an explicit pause within reach while the HUD is covered.
+struct RideMenuControls: View {
+    @ObservedObject var game: Game
+
+    var body: some View {
+        if !game.preview && game.result == nil {
+            HStack(spacing: 8) {
+                Text(game.paused ? "Ride paused" : "Riding · \(durationText(Int(game.ride.elapsed)))")
+                    .digits(13).foregroundStyle(game.paused ? Paint.gold : Paint.mint)
+                IconButton(icon: game.paused ? "play.fill" : "pause.fill",
+                           label: game.paused ? "Resume ride" : "Pause ride", size: 34) { game.pause() }
+            }.fixedSize()
+        }
+    }
+}
+
 struct SetupPanel: View {
     @ObservedObject var game: Game
     @ObservedObject var devices: BikeDevices
@@ -139,13 +155,14 @@ struct SetupPanel: View {
             HStack {
                 if page != .setup {
                     Button(action: returnToSetup) {
-                        Label("Ride setup", systemImage: "chevron.left")
+                        Label(game.preview ? "Ride setup" : "Ride menu", systemImage: "chevron.left")
                     }.buttonStyle(Press(small: true))
                         .modifier(RideMenuInput(game: game, panel: page,
                                                 enabled: popup == nil && [.advanced, .devices].contains(page),
                                                 backOnly: true) { _ in returnToSetup() })
                 }
                 Spacer()
+                RideMenuControls(game: game)
                 if page == .devices && game.preview && game.allowsDemoRides {
                     Picker("Power source", selection: $game.source) {
                         ForEach(RideInput.allCases, id: \.self) { input in Text(input.rawValue).tag(input) }
@@ -188,13 +205,13 @@ struct SetupPanel: View {
         case .riders: Profiles(game: game)
         case .history: History(game: game)
         case .coach: TrainerPane(coach: game.coach)
-        default: pausedRide
+        default: currentRide
         }
     }
 
-    private var pausedRide: some View {
+    private var currentRide: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text("Ride paused").font(.system(size: 26, weight: .heavy, design: .rounded))
+            Text("Ride menu").font(.system(size: 26, weight: .heavy, design: .rounded))
             Text(game.ride.mode.rawValue + "  ·  " + game.ride.world.name).font(.title3.bold())
             if let track = game.ride.world.track {
                 EarthSettings(game: game, online: game.online, track: track).frame(maxWidth: 500)
