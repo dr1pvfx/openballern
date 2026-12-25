@@ -54,7 +54,9 @@ extension Panel {
             ]
         case .training:
             return [
-                ("Library", "Choose a focus and set a minimum or maximum duration, or both. Review the intervals before selecting a workout. Heart rate sessions use your cycling threshold and a paired heart sensor."),
+                ("Library", "Filter by focus, intensity and duration. Heart rate sessions use your cycling threshold and a paired heart sensor."),
+                ("Intensity", "The highest planned target sets the rating. Easy goes up to 75% of FTP, Medium up to 95% and Hard above 95%."),
+                ("My Workouts", "Choose Add to My Workouts in the Library to save a ride for this rider on this device."),
                 ("Winter plan", "Ride all four 45-minute sessions each week from January 1 through April 1 to earn Winter Madness."),
                 ("FTP tests", "Choose a ramp or a 20 minute test to estimate your functional threshold power. Use Bluetooth for a result."),
                 ("Builder", "Create a workout or edit a saved session.")

@@ -2,6 +2,7 @@ import SwiftUI
 
 struct WorkoutFilter {
     var focus: WorkoutFocus?
+    var intensity: WorkoutIntensity?
     // Keep the most recent choice when the rider moves one limit past the other.
     var minimumMinutes: Int? {
         didSet {
@@ -38,17 +39,20 @@ struct WorkoutFilter {
 
     static let featuredLimit = 3
 
-    func choices(winter: Bool, completions: [UUID: Int] = [:]) -> [TrainingSession] {
+    func choices(winter: Bool, ftp: Int, completions: [UUID: Int] = [:], savedIDs: Set<UUID>? = nil) -> [TrainingSession] {
         if winter { return Array(WinterPlan.sessions[(week * 4)..<(week * 4 + 4)]) }
         let term = Self.normalized(query)
         let minimumSeconds = (minimumMinutes ?? 0) * 60
         let maximumSeconds = maximumMinutes.map { $0 * 60 } ?? .max
         let matches: [TrainingSession] = Self.index.compactMap { row in
+            if let savedIDs, !savedIDs.contains(row.item.id) { return nil }
             guard focus == nil || row.item.focus == focus,
                   row.seconds >= minimumSeconds, row.seconds <= maximumSeconds,
+                  intensity == nil || row.item.intensity(ftp: ftp) == intensity,
                   term.isEmpty || row.search.contains(term) else { return nil }
             return row.item
         }
+        if savedIDs != nil { return matches }
         // Keep controller navigation in the same order as the cards and
         // preserve the usual duration/name ordering in the rest of the list.
         var top: [(item: TrainingSession, rank: (Int, Int))] = []
@@ -91,7 +95,9 @@ struct WorkoutFilter {
 struct WorkoutBrowser: View {
     @ObservedObject var game: Game
     @Binding var filter: WorkoutFilter
-    let winter: Bool
+    let page: RideWorkouts.Page
+    let items: [TrainingSession]
+    private var winter: Bool { page == .winter }
     private var ftp: Int { game.library.rider.ftp }
     private let calendar = WinterPlan.calendar(.current)
     private var season: Int {
@@ -101,9 +107,8 @@ struct WorkoutBrowser: View {
     private var completed: Set<Int> { game.progress.winter.completed[season] ?? [] }
 
     var body: some View {
-        let items = filter.choices(winter: winter, completions: game.progress.workoutCompletions)
         let selected = filter.selected(in: items)
-        let picks = items.prefix(winter ? 0 : WorkoutFilter.featuredLimit)
+        let picks = items.prefix(page == .library ? WorkoutFilter.featuredLimit : 0)
         let remaining = items.dropFirst(picks.count)
         VStack(spacing: 12) {
             if winter { schedule } else { controls(count: items.count) }
@@ -135,16 +140,34 @@ struct WorkoutBrowser: View {
                                     reader.scrollTo(value)
                                 }
                             }
-                        }
+                        }.id(page)
                     }
                     details(selected).frame(width: 330)
                 }
             } else {
-                ContentUnavailableView("No matching workouts", systemImage: "magnifyingglass",
-                                       description: Text("Try a wider duration range or change your search."))
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                ContentUnavailableView {
+                    Label(page == .saved ? "No matching saved workouts" : "No matching workouts", systemImage: "magnifyingglass")
+                } description: {
+                    Text("Try another intensity, duration or search.")
+                } actions: {
+                    Button("Clear filters") { filter.resetFilters() }.buttonStyle(Press(small: true))
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
+    }
+
+    private static let intensityHint = "Peak target as a share of FTP · Easy up to 75% · Medium up to 95% · Hard above 95%"
+
+    private func intensityLabel(_ item: TrainingSession) -> some View {
+        let level = item.intensity(ftp: ftp)
+        let color = level == .easy ? Paint.mint : level == .medium ? Paint.gold : Paint.orange
+        return Text(level.rawValue).font(.system(size: 12, weight: .bold)).foregroundStyle(color)
+            .help(Self.intensityHint)
+    }
+
+    private var bookmark: some View {
+        Image(systemName: "bookmark.fill").foregroundStyle(Paint.mint).accessibilityLabel("In My Workouts")
     }
 
     private func card(_ item: TrainingSession, active: Bool) -> some View {
@@ -154,6 +177,7 @@ struct WorkoutBrowser: View {
         return Button { filter.selection = item.id } label: {
             VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 4) {
+                    if game.library.savedWorkoutIDs.contains(item.id) { bookmark }
                     ViewThatFits(in: .horizontal) {
                         Text(count == 0 ? "Classic pick" : "Ridden \(count)×")
                         if count == 0 {
@@ -167,7 +191,10 @@ struct WorkoutBrowser: View {
                 }.font(.system(size: 12, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.8)
                 Text(plan.name).font(.system(size: 14, weight: .bold)).lineLimit(2, reservesSpace: true)
                     .minimumScaleFactor(0.8).multilineTextAlignment(.leading)
-                BlockGraph(blocks: plan.blocks, ftp: ftp).frame(height: 26).accessibilityHidden(true)
+                HStack(spacing: 6) {
+                    BlockGraph(blocks: plan.blocks, ftp: ftp).frame(height: 26).accessibilityHidden(true)
+                    intensityLabel(item).fixedSize()
+                }
             }.padding(10).frame(maxWidth: .infinity, alignment: .leading).tile(active).contentShape(Rectangle())
         }.buttonStyle(.plain).accessibilityAddTraits(active ? .isSelected : [])
     }
@@ -175,25 +202,32 @@ struct WorkoutBrowser: View {
     private static let durations = Array(stride(from: 15, through: 90, by: 5)) + [105, 120, 135, 150, 165, 180]
 
     private func controls(count: Int) -> some View {
-        HStack(spacing: 10) {
+        HStack(spacing: 8) {
             Picker("Category", selection: $filter.focus) {
                 Text("All categories").tag(nil as WorkoutFocus?)
                 ForEach(WorkoutFocus.allCases, id: \.self) { focus in
                     Text(focus.rawValue).tag(Optional(focus))
                 }
-            }.labelsHidden().frame(width: 165)
+            }.labelsHidden().frame(width: 145)
+            Picker("Intensity", selection: $filter.intensity) {
+                Text("Any intensity").tag(nil as WorkoutIntensity?)
+                ForEach(WorkoutIntensity.allCases, id: \.self) { level in
+                    Text(level.rawValue).tag(Optional(level))
+                }
+            }.labelsHidden().frame(width: 125).help(Self.intensityHint).accessibilityHint(Self.intensityHint)
             HStack(spacing: 6) {
                 Image(systemName: "clock").foregroundStyle(Paint.dim).accessibilityHidden(true)
                 Picker("Minimum duration", selection: $filter.minimumMinutes) {
                     Text("No minimum").tag(nil as Int?)
                     ForEach(Self.durations, id: \.self) { Text("From \($0) min").tag(Optional($0)) }
-                }.labelsHidden().frame(width: 135)
+                }.labelsHidden().frame(width: 130)
                 Picker("Maximum duration", selection: $filter.maximumMinutes) {
                     Text("No maximum").tag(nil as Int?)
                     ForEach(Self.durations, id: \.self) { Text("Up to \($0) min").tag(Optional($0)) }
-                }.labelsHidden().frame(width: 135)
+                }.labelsHidden().frame(width: 130)
             }
-            TextField("Search VO₂, 30/15…", text: $filter.query).fieldStyle().accessibilityLabel("Search workouts")
+            TextField("Search…", text: $filter.query).fieldStyle().accessibilityLabel("Search workouts")
+                .help("Search by name, category, interval pattern or source")
             Text(count == 1 ? "1 ride" : "\(count) rides").digits(13).foregroundStyle(Paint.dim)
             IconButton(icon: "arrow.counterclockwise", label: "Reset filters", size: 34) {
                 filter.resetFilters()
@@ -234,6 +268,10 @@ struct WorkoutBrowser: View {
                                  format: .dateTime.weekday(.abbreviated).month(.abbreviated).day())
                         }
                         Text(item.focus.rawValue)
+                        if !winter {
+                            intensityLabel(item)
+                            if game.library.savedWorkoutIDs.contains(item.id) { bookmark }
+                        }
                     }.font(.system(size: 12, weight: .medium)).foregroundStyle(Paint.dim)
                 }
                 Spacer(minLength: 0)
@@ -251,7 +289,11 @@ struct WorkoutBrowser: View {
         return VStack(alignment: .leading, spacing: 12) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 10) {
-                    Text(item.focus.rawValue.uppercased()).captionStyle(Paint.mint)
+                    HStack {
+                        Text(item.focus.rawValue.uppercased()).captionStyle(Paint.mint)
+                        Spacer()
+                        if !winter { intensityLabel(item) }
+                    }
                     Text(plan.name).font(.system(size: 19, weight: .heavy, design: .rounded)).fixedSize(horizontal: false, vertical: true)
                     BlockGraph(blocks: plan.blocks, ftp: ftp).frame(height: 54)
                     Text(plan.targetSummary(ftp: ftp)).digits(14)
@@ -282,6 +324,14 @@ struct WorkoutBrowser: View {
                         }
                     }.id(item.id)
                 }.frame(maxWidth: .infinity, alignment: .leading)
+            }
+            if !winter {
+                let saved = game.library.savedWorkoutIDs.contains(item.id)
+                Button { game.setWorkoutSaved(item.id, saved: !saved) } label: {
+                    Label(saved ? "Remove from My Workouts" : "Add to My Workouts",
+                          systemImage: saved ? "bookmark.fill" : "bookmark")
+                        .foregroundStyle(saved ? Paint.mint : .white).frame(maxWidth: .infinity)
+                }.buttonStyle(Press(small: true))
             }
             Button { filter.apply(item, to: game) } label: {
                 Label("Select workout · " + durationText(plan.duration), systemImage: "bicycle")

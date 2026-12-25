@@ -108,7 +108,8 @@ private final class ConnectionsFixture: URLProtocol {
             XCTAssertTrue(body.contains("name=\"account\"\r\n\r\n987\r\n"))
             XCTAssertEqual(request.value(forHTTPHeaderField: "X-Openballern-Auto-Upload"), automatic ? "1" : nil)
         }
-        let name = automatic || personal ? "openballern · Indoor ride" : "Küste 🚲"
+        XCTAssertEqual(body.contains("name=\"sport_type\"\r\n\r\nVirtualRide\r\n"), personal)
+        let name = automatic || personal ? "openballern · Virtual ride" : "Küste 🚲"
         XCTAssertTrue(body.contains("name=\"name\"\r\n\r\n\(name)\r\n"))
         XCTAssertTrue(body.contains("name=\"file\"; filename=\"ride.fit\""))
         XCTAssertTrue(body.hasSuffix("\r\n\r\nmap-free\r\n--\(boundary)--\r\n"))
