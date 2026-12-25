@@ -2,6 +2,8 @@ import { account as signIn, signedIn, connected, post, protocols, request as api
 import { preference, remember } from "./library.js";
 import { media } from "./media.js";
 const get = id => document.getElementById(id);
+// Start moving out at seven metres and clear the other bike by two.
+const pass = gap => Math.min(1,Math.max(0,(7-Math.abs(gap))/5));
 // Start once per signed-in ride. Never auto-rejoin after an account switch,
 // session revocation or a newer ride taking over on another device.
 // SharedDesign on Mac uses a base64-encoded string map. Only consume
@@ -75,20 +77,26 @@ export function room(read,loadFriend,colors,refreshMap) {
       row.dataset.id = rider.id;
       const label = document.createElement("span");
       label.textContent = labelFor(rider);
-      const cheer = document.createElement("button");
-      cheer.textContent = "Cheer";
-      cheer.onclick = () => {
-        if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type: "cheer", id: rider.id }));
-      };
+      row.append(label);
+      if (!rider.bot) {
+        const cheer = document.createElement("button");
+        cheer.textContent = "Cheer";
+        cheer.onclick = () => {
+          if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type: "cheer", id: rider.id }));
+        };
+        row.append(cheer);
+      }
       const hide = document.createElement("button");
       hide.textContent = "Hide";
       hide.onclick = () => {
         blocked.set(rider.id,rider.name);
-        get("standings").textContent=get("cheer").textContent="";
-        voice.leave();
+        if (!rider.bot) {
+          get("standings").textContent=get("cheer").textContent="";
+          voice.leave();
+        }
         saveHidden();
       };
-      row.append(label, cheer, hide);
+      row.append(hide);
       return row;
     }));
   }
@@ -302,7 +310,7 @@ export function room(read,loadFriend,colors,refreshMap) {
           const pan=Number.isFinite(lateral) ? Math.min(1,Math.max(-1,lateral/Math.max(2,range))) : 0;
           return { ...rider, range, pan, at:now, turns, palette,point,prior:old?.point,interval:old ? Math.min(500,now-old.at) : 0 };
         });
-        voice.state(data,latest.filter(r=>!blocked.has(r.id)));
+        voice.state(data,latest.filter(r=>!r.bot && !blocked.has(r.id)));
         count = data.count;
         received=now; pace=data.pace || 0;
         report();
@@ -451,6 +459,7 @@ export function room(read,loadFriend,colors,refreshMap) {
         return result;
       }
       const length = ride.scene.length;
+      const bots = [];
       const mapVisible=!get("course-map").hasAttribute("hidden");
       const markers=new Map();
       if (mapVisible && now-lastFix<3000) for (const fix of fixes) if (!blocked.has(fix.id)) markers.set(fix.id,fix);
@@ -458,13 +467,30 @@ export function room(read,loadFriend,colors,refreshMap) {
         if (blocked.has(rider.id) || now-rider.at > 3000) continue;
         const seconds = Math.max(0, Math.min(.5, (now-rider.at)/1000));
         const distance = rider.distance + seconds*rider.speed;
-        if (mapVisible) {
+        if (mapVisible && !rider.bot) {
           const i=7*Math.round(ride.world.track ? Math.min(length,distance) : distance%length);
           markers.set(rider.id,{x:ride.scene.route[i],z:ride.scene.route[i+2]});
         }
         const d = distance - ride.courseDistance;
         const gap = ride.world.track ? d : d - Math.round(d/length)*length;
-        if (gap > -10 && gap < 120) result.push({gap, distance,speed:rider.speed,bike:rider.bike,palette:rider.palette, lane: -1.2 * Math.max(0, 1-Math.abs(gap)/3), color:rider.green ? 0x31c571 : rider.color, turns: rider.turns + seconds*rider.rpm/60});
+        if (!(gap > -10 && gap < 120)) continue;
+        const peer = {gap, distance, speed:rider.speed, bike:rider.bike, palette:rider.palette,
+          lane:-1.2*Math.max(0,1-Math.abs(gap)/3), color:rider.green ? 0x31c571 : rider.color,
+          turns:rider.turns + seconds*rider.rpm/60};
+        // Simulated riders use the same no-draft rule as lap ghosts.
+        if (rider.bot) bots.push({...peer, id:rider.id, ghost:true});
+        else result.push(peer);
+      }
+      // Real riders keep their line. Give each bot a stable passing order
+      // so they don't swap lanes when the server reorders nearby riders.
+      bots.sort((a,b)=>a.id.localeCompare(b.id));
+      for (const bot of bots) {
+        bot.lane = -1.1*pass(bot.gap);
+        for (const other of result) {
+          bot.lane = Math.min(bot.lane,(other.lane-1.1)*pass(bot.gap-other.gap));
+        }
+        bot.lane = Math.max(-3.3,bot.lane);
+        result.push(bot);
       }
       ride.scene.markers=mapVisible ? Array.from(markers.values()) : [];
       return result;
