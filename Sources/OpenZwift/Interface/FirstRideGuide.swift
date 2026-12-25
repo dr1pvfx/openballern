@@ -97,9 +97,9 @@ struct FirstRideGuide: View {
                 case .route:
                     VStack(alignment: .leading, spacing: 10) {
                         Text("Choose your route").font(.system(size: 26, weight: .heavy, design: .rounded))
-                        Text("Start with Suncrest Dunes for a short, gentle loop. You can finish at any time.")
+                        Text("Choose Flat for steady miles at 0% grade. You can finish at any time.")
                             .foregroundStyle(Paint.dim)
-                        WorldGrid(current: plan.world) { plan.world = $0 }.padding(.top, 8)
+                        WorldGrid(current: plan.world, select: { plan.world = $0 }).padding(.top, 8)
                     }
                 case .ride:
                     review

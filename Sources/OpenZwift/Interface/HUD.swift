@@ -395,8 +395,10 @@ struct ProfileGraph: View {
             guard world.track?.isRoaming != true else { return }
             let w = size.width - 14, h = size.height
             let loc = (world.track == nil ? distance.truncatingRemainder(dividingBy: world.length) : min(world.length,distance)) / world.length
+            let low = world.minElevation, range = world.maxElevation - low
             func point(_ f: Double) -> CGPoint {
-                .init(x: 7 + w * f, y: h - 4 - (world.elevation(at: f * world.length) - world.minElevation) / max(1,world.maxElevation - world.minElevation) * (h - 8))
+                let fraction = range == 0 ? 0.5 : (world.elevation(at: f * world.length) - low) / max(1,range)
+                return .init(x: 7 + w * f, y: h - 4 - fraction * (h - 8))
             }
             var line = Path()
             line.move(to: point(0))

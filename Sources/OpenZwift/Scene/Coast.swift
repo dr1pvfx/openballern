@@ -60,11 +60,12 @@ enum Coast {
             (5, edge[5]), (8, edge[6]), (16, edge[7]), (29, edge[8]),
             (66, edge[9]), (190, edge[9]),
         ]
-        let count = world == .azure ? strips.count - 1 : strips.count
+        let isCoast = world.scenery == .azure
+        let count = isCoast ? strips.count - 1 : strips.count
         func sampleRow(_ row: inout [V3], at r: RoadPoint) {
             for i in row.indices {
                 let x: Float = i == 0 ? -190 : strips[i-1].x
-                row[i] = world == .azure ? ground(r, x) : world.site(r, x)
+                row[i] = isCoast ? ground(r, x) : world.site(r, x)
             }
         }
         var previous = [V3](repeating: .zero, count: count + 1)
@@ -85,7 +86,7 @@ enum Coast {
                 let d = after.forward * rng.between(0.02, 0.21)
                 m.face(p, p + d, p + after.right * rng.between(0.01, 0.045), rng.pick([road+0x101010,road-0x0b0b0b]))
             }
-            guard world == .azure else { continue }
+            guard isCoast else { continue }
             // Paired tufts of tall meadow grass and tiny wildflowers.
             for x in [rng.between(-10, -5.3), rng.between(-6, -4.3), rng.between(4.21, 4.88)] {
                 let p = ground(after, x) - up*0.08
@@ -103,11 +104,11 @@ enum Coast {
         for location in [world.sprintStart,world.sprintEnd] where Int(location)/block == local {
             m.sprintGate(world.sample(Float(location)),finish:location == world.sprintEnd)
         }
-        if world != .azure {
+        if !isCoast {
             world.populate(&m,local,&rng)
             return (m,shadowStart)
         }
-        let sector = local/10
+        let sector = (local/10) % 8
         let coastal = local % 5 != 3
         let village = [0,2,5,7].contains(sector) && (local % 4 < 2 || sector == 5)
         let pineDensity: Float = [0.63,0.95,0.32,0.72,0.9,0.16,0.84,0.6][sector]

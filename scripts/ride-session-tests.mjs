@@ -6,6 +6,7 @@ import { Ride, rideTrends, gamepadInput, roadStep, targetFor, workoutCallout } f
 import { Bike, indoorBike } from "../Platforms/web/bike.js";
 import { fit } from "../Platforms/web/activity.js";
 import { readScene, readBike } from "../Platforms/web/scene.js";
+import { virtualCourses } from "../Website/assets/worlds.js";
 
 const padFixture={buttons:[],axes:[.1]};
 assert.deepEqual(gamepadInput(padFixture),{steer:0,brake:0});
@@ -17,7 +18,15 @@ assert.deepEqual(gamepadInput(padFixture),{steer:1,brake:.65});
 
 const asset = name => readFileSync("dist/ride-lab/web/" + name);
 const { worlds, plans, bikes, training, winter, phases } = JSON.parse(asset("rides.json"));
-assert.equal(worlds.length, 8);
+assert.equal(worlds.length, 24);
+// Companion keeps its gallery order. Match by ID so an index change cannot
+// silently select a different course for a saved profile or a scheduled ride.
+assert.equal(virtualCourses.length,worlds.length);
+for (const {id,name,length,ascent,theme} of worlds) {
+  assert.deepEqual(virtualCourses.find(course=>course[0]===id),[id,name,length/1000,ascent,theme]);
+}
+assert.equal(worlds.filter(w=>w.flat).length,8);
+assert.deepEqual(worlds.filter(w=>w.straight).map(w=>w.length),[5000,10000,20000,40000]);
 assert.equal(plans.length, 9);
 assert.equal(bikes.length,14);
 import { solvePose, proportions, fitRider } from "../Platforms/web/fitting.js";
@@ -86,13 +95,29 @@ const scenes = worlds.map((world, i) => {
   offset += world.length / 100;
   const bytes = gunzipSync(asset("world-" + i + ".gz"));
   const scene = readScene(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset+bytes.byteLength),world);
+  if (world.flat) {
+    assert.equal(world.ascent,0);
+    const steady = new Ride(scene,null,{sensor:true},world.length - 5);
+    steady.advance(120,{watts:185,rpm:85});
+    assert.ok(steady.position < steady.distance && steady.speed > 0);
+    assert.equal(steady.ascent,0);
+    for (let d=0; d<=world.length; d++) {
+      const row = 7*d;
+      assert.equal(scene.route[row+1],scene.route[1],world.name);
+      assert.equal(scene.route[row+6],0,world.name);
+      if (world.straight) {
+        assert.equal(scene.route[row],scene.route[0],world.name);
+        assert.equal(scene.route[row+2],scene.route[2]-d,world.name);
+      }
+    }
+  }
   const replay = new Ride(scene,null,{replay:true});
   replay.time = (scene.samples - 2) / 10;
   replay.advance(.2,0);
   assert.ok(replay.done, world.name);
   return scene;
 });
-assert.equal(offset,1000);
+assert.equal(offset,3000);
 const scene = scenes[0];
 const calories = new Ride(scene, null, {sensor:true});
 assert.equal(calories.estimatedCalories, 0);
@@ -255,7 +280,7 @@ for (let i=0; i<file.length; i++) {
   if (i === 13) assert.equal(crc,0);
 }
 assert.equal(crc,0);
-console.log("Eight world replays, interval boundaries, controls, timing, physics, telemetry, CSV and FIT passed.");
+console.log("All 24 course replays, interval boundaries, controls, timing, physics, telemetry, CSV and FIT passed.");
 
 import { buildTrack, routeVariant, district, districtTile } from "../Platforms/web/routes.js";
 import { Assessment, wake } from "../Platforms/web/session.js";
