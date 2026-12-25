@@ -43,9 +43,10 @@ final class WorkoutLibraryTests: XCTestCase {
         let counts = Dictionary(uniqueKeysWithValues: catalog.enumerated().map { ($1.id, $0 + 1) })
         for focus in WorkoutFocus.allCases {
             filter.focus = focus
-            for limit in [0, 30, 45, 60, 90] {
-                filter.minutes = limit
-                let expected = catalog.filter { $0.focus == focus && (limit == 0 || $0.workout.duration <= limit * 60) }
+            for limit in [nil, 30, 45, 60, 90] {
+                filter.maximumMinutes = limit
+                let seconds = limit.map { $0 * 60 } ?? Int.max
+                let expected = catalog.filter { $0.focus == focus && $0.workout.duration <= seconds }
                 let result = filter.choices(winter: false, completions: counts)
                 XCTAssertEqual(result.prefix(3).map(\.id), expected.reversed().prefix(3).map(\.id))
                 XCTAssertEqual(result.count, expected.count)
@@ -54,17 +55,51 @@ final class WorkoutLibraryTests: XCTestCase {
                 XCTAssertEqual(rest, rest.sorted())
             }
         }
-        filter = WorkoutFilter(focus: .pulse, minutes: 45, query: "aerobic pulse")
+        filter = WorkoutFilter(focus: .pulse, maximumMinutes: 45, query: "aerobic pulse")
         let three = filter.choices(winter: false, completions: counts)
         XCTAssertEqual(three.map { $0.workout.duration }, [2700, 2400, 1800])
         filter.selection = three.last?.id
         XCTAssertEqual(filter.selected(in: three)?.id, three.last?.id)
-        filter.minutes = 30
+        filter.maximumMinutes = 30
         XCTAssertEqual(filter.choices(winter: false, completions: counts).count, 1)
         filter.query = "sprint"
         XCTAssertTrue(filter.choices(winter: false, completions: counts).isEmpty)
         filter.week = 0
         XCTAssertEqual(filter.choices(winter: true, completions: counts).map(\.id), WinterPlan.sessions.prefix(4).map(\.id))
+    }
+
+    func testDurationRangeIncludesBothEndsAndFiltersFeaturedRides() throws {
+        var filter = WorkoutFilter(focus: .pulse, query: "aerobic pulse")
+        let short = try XCTUnwrap(filter.choices(winter: false).first { $0.workout.duration == 45 * 60 })
+        filter.selection = short.id
+        filter.minimumMinutes = 60
+        filter.maximumMinutes = 90
+        let matches = filter.choices(winter: false, completions: [short.id: 20])
+        XCTAssertEqual(matches.map { $0.workout.duration }.sorted(), [3600, 4500, 5400])
+        XCTAssertEqual(filter.selected(in: matches)?.id, matches.first?.id)
+
+        filter.minimumMinutes = 90
+        XCTAssertEqual(filter.choices(winter: false).map { $0.workout.duration }, [5400])
+        filter.minimumMinutes = 105
+        XCTAssertNil(filter.maximumMinutes)
+        XCTAssertEqual(filter.choices(winter: false).map { $0.workout.duration }.sorted(), [6300, 7200])
+        filter.maximumMinutes = 30
+        XCTAssertNil(filter.minimumMinutes)
+        XCTAssertEqual(filter.choices(winter: false).map { $0.workout.duration }, [1800])
+    }
+
+    func testDurationRangeUsesFullSecondsAndResetKeepsRiderSettings() {
+        var filter = WorkoutFilter(minimumMinutes: 45, maximumMinutes: 60, threshold: "170", week: 2)
+        let expected = WorkoutLibrary.sessions.filter { (2700...3600).contains($0.workout.duration) }
+        XCTAssertEqual(Set(filter.choices(winter: false).map(\.id)), Set(expected.map(\.id)))
+        filter.focus = .recovery
+        filter.query = "soft pedal"
+        filter.selection = filter.choices(winter: false).first?.id
+        filter.resetFilters()
+        XCTAssertEqual(filter.choices(winter: false).count, WorkoutLibrary.sessions.count)
+        XCTAssertNil(filter.selection)
+        XCTAssertEqual(filter.threshold, "170")
+        XCTAssertEqual(filter.week, 2)
     }
 
     func testFeaturedRidesUseOnlyDistinctCompletedActivitiesForCurrentRider() {
@@ -96,7 +131,7 @@ final class WorkoutLibraryTests: XCTestCase {
         filter.query = "fatburn"
         XCTAssertFalse(filter.choices(winter: false).isEmpty)
         filter.query = "vo2max"
-        filter.minutes = 45
+        filter.maximumMinutes = 45
         let aerobic = filter.choices(winter: false)
         XCTAssertFalse(aerobic.isEmpty)
         XCTAssertTrue(aerobic.allSatisfy { $0.focus == .vo2 && $0.workout.duration <= 2700 })
