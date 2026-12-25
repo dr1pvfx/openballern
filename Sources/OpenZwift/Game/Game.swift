@@ -227,7 +227,23 @@ final class Game: ObservableObject {
     private let recoveryStore = RideRecovery.Store.local
     private var rideBackup: RideBackup?
     private var autosaveProblem: String?
+    #if os(macOS)
     private var sleepObserver: NSObjectProtocol?
+    private(set) var displayActivity: NSObjectProtocol?
+
+    // Trainer input doesn't reset the Mac's idle timer. Keep the display on
+    // across window and desktop HUD changes, only for a running ride.
+    private func updateDisplayActivity() {
+        if timer?.isValid == true && keepsDisplayAwake {
+            guard displayActivity == nil else { return }
+            displayActivity = ProcessInfo.processInfo.beginActivity(
+                options: .idleDisplaySleepDisabled, reason: "Display live ride data")
+        } else if let displayActivity {
+            ProcessInfo.processInfo.endActivity(displayActivity)
+            self.displayActivity = nil
+        }
+    }
+    #endif
     private(set) var library: Library
     private(set) var ride: Ride
     var trainingPlans: [Workout] { library.workouts + Workout.presets }
@@ -268,7 +284,12 @@ final class Game: ObservableObject {
     private(set) var pedalClock = PedalClock()
     @Published var strength = 1.0
     @Published var paused = false {
-        didSet { if paused { online.voice.stop() } }
+        didSet {
+            if paused { online.voice.stop() }
+            #if os(macOS)
+            updateDisplayActivity()
+            #endif
+        }
     }
     @Published var camera = 0
     @Published var minimal = false
@@ -355,6 +376,7 @@ final class Game: ObservableObject {
     // Menus cover the controls, but a started ride still needs its clock,
     // trainer updates and interruption checks. Pre-ride setup stays idle.
     var active: Bool { result == nil && !paused && (!preview || (panel == nil && allowsDemoRides)) }
+    var keepsDisplayAwake: Bool { !preview && active }
     private var controlsActive: Bool { active && panel == nil }
     var canTalk: Bool {
         controlsActive && !preview && !desktopActive && exportRide == nil && roamControls.focused &&
@@ -421,6 +443,9 @@ final class Game: ObservableObject {
         }
         self.timer = timer
         RunLoop.main.add(timer, forMode: .common)
+        #if os(macOS)
+        updateDisplayActivity()
+        #endif
     }
 
     func openCareer(_ tab: CareerTab = .overview, showBikes: Bool = false) {
@@ -1086,6 +1111,9 @@ final class Game: ObservableObject {
         online.finish()
         coach.stop()
         timer?.invalidate()
+        #if os(macOS)
+        updateDisplayActivity()
+        #endif
         devices.disconnectAll()
     }
 

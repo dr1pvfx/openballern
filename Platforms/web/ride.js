@@ -1,7 +1,7 @@
 import { ShiftTrial } from "./trainer.js";
 import { buildModel, applyLoads, printSheet } from "./garage.js";
 import { cameras, load, readScene, renderer, sample } from "./scene.js";
-import { Ride, rideTrends, gamepadInput, refreshWeather, clamp, clock, targetFor, workoutCallout } from "./session.js";
+import { Ride, rideDisplay, rideTrends, gamepadInput, refreshWeather, clamp, clock, targetFor, workoutCallout } from "./session.js";
 import { clickController } from "./click.js";
 import { Bike } from "./bike.js";
 import { fit, saveRide } from "./activity.js";
@@ -238,6 +238,12 @@ async function start() {
   let scene, model, draw, profile, ride, options, frame, last;
   let nextHUD = 0, buffering = false, loading = false, view = 0;
   let paused = true;
+  const keepAwake = rideDisplay(navigator.wakeLock);
+  const syncDisplay = () => keepAwake(!paused && !document.hidden);
+  function setPaused(value) {
+    paused = value;
+    syncDisplay();
+  }
 
   const trial=new ShiftTrial();
   let measuredShift;
@@ -287,7 +293,7 @@ async function start() {
       bike.device ? "Waiting for power and cadence…" : "FTMS · read only");
     updatePower();
     if (ride?.sensor && !ride.done && !sample && !paused) {
-      paused = true;
+      setPaused(true);
       release();
       ride.interrupt();
       if (!settings.open) resume();
@@ -369,14 +375,18 @@ async function start() {
       update("reading", error.name === "NotFoundError" ? "No bike selected." : "Connection failed. Check the selected Bluetooth service.");
     } finally { pairing(false); }
   };
-  window.addEventListener("pagehide", () => bike.disconnect());
+  window.addEventListener("pagehide", () => {
+    keepAwake(false);
+    bike.disconnect();
+  });
+  window.addEventListener("pageshow", syncDisplay);
   const input = () => ride?.sensor ? bike.sample() : +effort.value;
 
   const group = room(() => ({ride, paused: paused || buffering || loading, input: input()}),
     async (reply,valid)=>{
       if (!await openSetup.friend(reply,valid)) return false;
       resetInput();
-      paused=true;
+      setPaused(true);
       group.mute();
       ride.interrupt();
       resume();
@@ -445,7 +455,7 @@ async function start() {
       // Recovery contains the frozen loads from the interrupted ride.
       if (!record) applyLoads(catalog,config,model.loads);
       options = config;
-      paused = !!record || (!ride && !config.sensor && matchMedia("(prefers-reduced-motion: reduce)").matches);
+      const startPaused = !!record || (!ride && !config.sensor && matchMedia("(prefers-reduced-motion: reduce)").matches);
       reset(invite?.offset);
       if (record) restore(ride,record);
       document.body.dataset.world = world.theme ?? world.id;
@@ -458,6 +468,7 @@ async function start() {
       update("mode", ride.sensor ? "Bike · read only" : ride.replay ? "One-lap replay" : "Simulated ride");
       update("length", scene.length);
       progress.max = scene.length;
+      setPaused(startPaused);
     } catch (error) {
       console.error(error);
       loading = menu.disabled = false;
@@ -606,7 +617,7 @@ async function start() {
     sound.silence();
     get("group").close();
     group.leave();
-    paused = true;
+    setPaused(true);
     if (ride.sensor) { ride.ended = true; checkpoint(ride,true); stopBike(); }
     ride.sprint=null;
     document.body.classList.remove("quiet");
@@ -623,7 +634,7 @@ async function start() {
     const wasDone = ride.done;
     const value = input();
     if (ride.sensor && !ride.done && !value) {
-      paused = true;
+      setPaused(true);
       ride.interrupt();
     }
     if (ride.sensor) {
@@ -646,7 +657,7 @@ async function start() {
       buffering = !draw(ride.courseDistance, ride.turns, view, others, ride.weather, ride.time, ride.speed);
     } catch (error) {
       console.error(error);
-      paused = true;
+      setPaused(true);
       document.body.classList.remove("quiet");
       group.leave();
       release();
@@ -707,7 +718,7 @@ async function start() {
   window.addEventListener("gamepaddisconnected",resetInput);
   menu.onclick = () => {
     resetInput();
-    paused = true;
+    setPaused(true);
     if (ride) ride.interrupt();
     document.body.classList.remove("quiet");
     resume();
@@ -736,7 +747,7 @@ async function start() {
   play.onclick = () => {
     if (ride.done && ride.sensor) { menu.click(); return; }
     if (ride.done) { group.leave(); reset(); group.start(); }
-    paused = !paused;
+    setPaused(!paused);
     if (paused) {resetInput();group.mute();ride.interrupt();checkpoint(ride);}
     resume();
   };
@@ -803,15 +814,16 @@ async function start() {
       resetInput();
       release();
       ride.interrupt();
-      if (ride.sensor) {paused = true;checkpoint(ride);}
+      if (ride.sensor) {setPaused(true);checkpoint(ride);}
     }
+    syncDisplay();
     resume();
   });
   window.addEventListener("resize", resume);
   canvas.addEventListener("webglcontextlost", event => {
     event.preventDefault();
     cancelAnimationFrame(frame);
-    paused = true;
+    setPaused(true);
     if (ride) ride.interrupt();
     document.body.classList.remove("quiet");
     release();

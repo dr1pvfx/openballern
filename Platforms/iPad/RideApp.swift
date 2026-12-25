@@ -37,9 +37,11 @@ struct RideApp: App {
                 #endif
                 game.roamControls.enableGamepad()
             }
+            .onChange(of: phase == .active && game.keepsDisplayAwake, initial: true) { _, awake in
+                UIApplication.shared.isIdleTimerDisabled = awake
+            }
             .onChange(of: phase, initial: true) { _, state in
                 let active = state == .active
-                UIApplication.shared.isIdleTimerDisabled = active
                 game.roamControls.focused = active
                 // Wait for the first active scene so the initial inactive
                 // phase cannot cancel Bluetooth restoration at launch.
