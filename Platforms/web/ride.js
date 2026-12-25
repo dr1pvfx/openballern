@@ -121,8 +121,9 @@ function elevation(scene) {
   const profile = get("profile"), showMap=courseMap(scene);
   const heights = Array.from({length: 301}, (_, i) => sample(scene.route, 7, scene.length * i / 300, 1));
   const min = Math.min(...heights);
-  const scale = 38 / Math.max(1, Math.max(...heights) - min);
-  const y = value => 43 - (value-min)*scale;
+  const range = Math.max(...heights) - min;
+  const scale = 38 / Math.max(1, range);
+  const y = value => range === 0 ? 24 : 43 - (value-min)*scale;
   profile.querySelector("path").setAttribute("d", "M0 48 " + heights.map((h,i) => "L"+i+" "+y(h)).join(" ") + " V48Z");
   const line = profile.querySelector("line"), dot = profile.querySelector("circle");
   return position => {
@@ -438,7 +439,7 @@ async function start() {
       paused = !!record || (!ride && !config.sensor && matchMedia("(prefers-reduced-motion: reduce)").matches);
       reset(invite?.offset);
       if (record) restore(ride,record);
-      document.body.dataset.world = world.id;
+      document.body.dataset.world = world.theme ?? world.id;
       canvas.setAttribute("aria-label", "Animated 3D ride through " + world.name);
       update("course", world.name);
       get("credit").hidden=!world.credit;

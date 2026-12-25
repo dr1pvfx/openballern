@@ -46,12 +46,14 @@ final class GroupRideTests: XCTestCase {
 
     func testWorldGhostAndStatsAreNotMixed() throws {
         var library = Library()
-        for world in [RideWorld.azure, .dunes, .midnight] {
+        // The two 10 km courses must keep independent best times and ghosts.
+        for world in [RideWorld.azure, .dunes, .midnight, .polarStraight] {
+            let speed = world == .polarStraight ? 8.0 : 10.0
             var ride = Ride(rider:library.rider,source:.bluetooth,mode:.free,world:world)
             ride.advance(seconds:5,sample:source)
-            let points = (1...Int(world.length/10)).map { i in
-                RidePoint(second:i,watts:185,cadence:85,heart:nil,distance:Double(i)*10,
-                          speed:10,grade:0,gear:12,erg:nil)
+            let points = (1...Int(world.length/speed)).map { i in
+                RidePoint(second:i,watts:185,cadence:85,heart:nil,distance:Double(i)*speed,
+                          speed:speed,grade:0,gear:12,erg:nil)
             }
             ride.distance = world.length
             var item = ride.summary
@@ -63,8 +65,10 @@ final class GroupRideTests: XCTestCase {
         XCTAssertEqual(reloaded.ghost?.time,800)
         XCTAssertEqual(reloaded.ghost(for:.dunes)?.time,400)
         XCTAssertEqual(reloaded.ghost(for:.midnight)?.time,1000)
+        XCTAssertEqual(reloaded.ghost(for:.polarStraight)?.time,1250)
+        XCTAssertNil(reloaded.ghost(for:.mesaSteps))
         XCTAssertNil(reloaded.ghost(for:.canyon))
-        XCTAssertEqual(RiderStats(history:reloaded.history,riderID:reloaded.active,period:.all).totals.laps,3)
+        XCTAssertEqual(RiderStats(history:reloaded.history,riderID:reloaded.active,period:.all).totals.laps,4)
     }
 
     @MainActor

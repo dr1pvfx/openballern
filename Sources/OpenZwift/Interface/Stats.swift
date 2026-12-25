@@ -249,7 +249,9 @@ private struct PersonalBests: View {
             Divider().padding(.vertical, 4)
             let lap = rides.filter { $0.courseID == world.rawValue && $0.assisted != true && $0.analytics?.bestLap != nil }
                 .min { ($0.analytics?.bestLap ?? .infinity) < ($1.analytics?.bestLap ?? .infinity) }
-            record("\(Int(world.length / 1000)) km lap", lap, lap?.analytics?.bestLap.map { durationText(Int($0.rounded())) })
+            let lapTitle = world.track == nil ? "\(world.name) lap" : "\(world.distanceLabel) lap"
+            record(lapTitle, lap, lap?.analytics?.bestLap.map { durationText(Int($0.rounded())) })
+                .help("\(world.name) · \(world.distanceLabel) per lap")
             let distance = rides.max { $0.distance < $1.distance }
             record("Distance", distance, distance.map { ($0.distance / 1000).formatted(.number.precision(.fractionLength(2))) + " km" })
             let time = rides.max { $0.duration < $1.duration }
@@ -268,7 +270,7 @@ private struct PersonalBests: View {
 
     private func record(_ title: String, _ ride: RideSummary?, _ value: String?) -> some View {
         HStack(spacing: 5) {
-            Text(title).font(.system(size: 13, weight: .semibold))
+            Text(title).font(.system(size: 13, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.75)
             Spacer()
             Text(ride?.date.formatted(.dateTime.month(.abbreviated).day()) ?? "")
                 .foregroundStyle(Paint.dim).font(.system(size: 12))

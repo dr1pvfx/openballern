@@ -298,7 +298,7 @@ export function renderer(gl, scene, model, jersey = 0xff5322, stock, enamel, pri
   }
   colorAt("stock",stock);
   colorAt("enamel",enamel??stock);
-  gl.uniform1i(locations.night, scene.world.id === "midnight");
+  gl.uniform1i(locations.night, (scene.world.theme ?? scene.world.id) === "midnight");
   const rider = mesh();
   gl.bufferData(gl.ARRAY_BUFFER, count*20+car.length+damaged.length+scooter.length, gl.STATIC_DRAW);
   gl.bufferSubData(gl.ARRAY_BUFFER, 0, vertices);
