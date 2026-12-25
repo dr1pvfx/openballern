@@ -19,14 +19,18 @@ assert.deepEqual(gamepadInput(padFixture),{steer:1,brake:.65});
 
 const asset = name => readFileSync("dist/ride-lab/web/" + name);
 const { worlds, plans, bikes, training, winter, phases } = JSON.parse(asset("rides.json"));
-assert.equal(worlds.length, 25);
+assert.equal(worlds.length, 185);
 // Companion keeps its gallery order. Match by ID so an index change cannot
 // silently select a different course for a saved profile or a scheduled ride.
 assert.equal(virtualCourses.length,worlds.length);
 for (const {id,name,length,ascent,theme} of worlds) {
-  assert.deepEqual(virtualCourses.find(course=>course[0]===id),[id,name,length/1000,ascent,theme]);
+  const course = virtualCourses.find(course=>course[0]===id);
+  if (theme === "grandPrix") {
+    assert.deepEqual(course.slice(0,5),[id,name,length/1000,null,theme]);
+    assert.match(course[5],/^M[0-9 ,]+Z$/);
+  } else assert.deepEqual(course,[id,name,length/1000,ascent,theme]);
 }
-assert.equal(worlds.filter(w=>w.flat).length,9);
+assert.equal(worlds.filter(w=>!w.circuit && w.flat).length,9);
 assert.deepEqual(worlds.filter(w=>w.straight).map(w=>w.length),[5000,10000,20000,40000]);
 assert.equal(plans.length, 9);
 assert.equal(bikes.length,14);
@@ -93,7 +97,7 @@ for (const [i,bike] of bikes.entries()) {
 let offset = 0;
 const scenes = worlds.map((world, i) => {
   assert.equal(world.first, offset);
-  offset += world.length / 100;
+  if (!world.circuit) offset += world.length / 100;
   const bytes = gunzipSync(asset("world-" + i + ".gz"));
   const scene = readScene(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset+bytes.byteLength),world);
   if (world.flat) {
@@ -116,11 +120,20 @@ const scenes = worlds.map((world, i) => {
   replay.time = (scene.samples - 2) / 10;
   replay.advance(.2,0);
   assert.ok(replay.done, world.name);
+  if (world.circuit) {
+    assert.deepEqual(scene.route.slice(0,7),scene.route.slice(-7),world.name);
+    const ride = new Ride(scene,null,{sensor:true,traffic:true},world.length - 2);
+    ride.advance(15,{watts:240,rpm:85});
+    assert.ok(ride.position < ride.distance && ride.lapStart > 0,world.name);
+    assert.equal(ride.laps.length,0); // Joined just before the line.
+    assert.ok(!ride.car);
+    return null; // Release the resident circuit geometry before the next download.
+  }
   return scene;
 });
 assert.equal(offset,3004);
 {
-  const oval = scenes.at(-1), {world,route} = oval;
+  const oval = scenes[24], {world,route} = oval;
   assert.equal(world.id,"glenmore");
   assert.equal(world.group,"Track");
   assert.deepEqual([world.length,world.sprintStart,world.sprintEnd],[400,200,400]);
@@ -318,7 +331,7 @@ for (let i=0; i<file.length; i++) {
   if (i === 13) assert.equal(crc,0);
 }
 assert.equal(crc,0);
-console.log("All 25 course replays, interval boundaries, controls, timing, physics, telemetry, CSV and FIT passed.");
+console.log("All 185 course replays, interval boundaries, controls, timing, physics, telemetry, CSV and FIT passed.");
 
 import { buildTrack, routeVariant, district, districtTile } from "../Platforms/web/routes.js";
 import { Assessment, wake } from "../Platforms/web/session.js";

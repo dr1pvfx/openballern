@@ -2,6 +2,8 @@ import { account as signIn, signedIn, connected, post, protocols, request as api
 import { preference, remember } from "./library.js";
 import { media } from "./media.js";
 const get = id => document.getElementById(id);
+// Start moving out at seven metres and clear the other bike by two.
+const pass = gap => Math.min(1,Math.max(0,(7-Math.abs(gap))/5));
 // Start once per signed-in ride. Never auto-rejoin after an account switch,
 // session revocation or a newer ride taking over on another device.
 // SharedDesign on Mac uses a base64-encoded string map. Only consume
@@ -53,6 +55,52 @@ export function room(read,loadFriend,colors,refreshMap) {
   button.hidden = !connected;
   button.disabled = true;
 
+  // Keep the offer within reach while riding, even when the controls fade.
+  const pacerButton = document.createElement("button");
+  pacerButton.id = "pacer";
+  pacerButton.type = "button";
+  pacerButton.className = "course";
+  pacerButton.hidden = true;
+  pacerButton.style.maxWidth = "100%";
+  pacerButton.style.textAlign = "left";
+  const action = document.createElement("span");
+  Object.assign(action.style,{flexShrink:0,whiteSpace:"nowrap",padding:"7px 10px",borderRadius:"6px",color:"var(--ink)"});
+  const leader = document.createElement("strong");
+  const details = document.createElement("small");
+  details.style.margin = "2px 0 0";
+  const info = document.createElement("span");
+  info.append(leader,details);
+  pacerButton.append(action,info);
+  get("parked").before(pacerButton);
+
+  // Selection is local to this socket and this particular group. A late
+  // acknowledgement cannot start assistance after Leave or switch leaders.
+  let pacer, pacerID;
+  function showPacer(offer) {
+    if (pacer && pacer.id !== offer?.id) pace = 0;
+    pacer = offer;
+    if (pacerID !== pacer?.id) pacerID = undefined;
+    pacerButton.hidden = !pacer;
+    if (!pacer) return;
+    pacerButton.setAttribute("aria-pressed",String(!!pacerID));
+    action.textContent = pacerID ? "Leave pacer" : "Join pacer";
+    action.style.background = pacerID ? "#87fbea" : "var(--orange)";
+    leader.textContent = pacer.name.replace(/^Bot · /,"");
+    details.textContent = Math.round(pacer.speed*3.6)+" km/h · "+pacer.size+" bots";
+    const gap = Math.round(pacer.gap);
+    pacerButton.title = gap ? Math.abs(gap)+" m "+(gap>0 ? "ahead" : "behind") : "Alongside";
+  }
+  function currentPacer(now) {
+    if (pacer && (now-received>=1500 || socket?.readyState!==WebSocket.OPEN)) showPacer();
+    return pacer;
+  }
+  pacerButton.onclick = () => {
+    if (!currentPacer(performance.now())) return;
+    pacerID = pacerID ? undefined : pacer.id;
+    pace = 0;
+    showPacer(pacer);
+  };
+
   function labelFor(rider) {
     return rider.name+" · "+rider.watts+" W"+(Number.isFinite(rider.range)?" · "+Math.round(rider.range)+" m":"");
   }
@@ -75,25 +123,33 @@ export function room(read,loadFriend,colors,refreshMap) {
       row.dataset.id = rider.id;
       const label = document.createElement("span");
       label.textContent = labelFor(rider);
-      const cheer = document.createElement("button");
-      cheer.textContent = "Cheer";
-      cheer.onclick = () => {
-        if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type: "cheer", id: rider.id }));
-      };
+      row.append(label);
+      if (!rider.bot) {
+        const cheer = document.createElement("button");
+        cheer.textContent = "Cheer";
+        cheer.onclick = () => {
+          if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type: "cheer", id: rider.id }));
+        };
+        row.append(cheer);
+      }
       const hide = document.createElement("button");
       hide.textContent = "Hide";
       hide.onclick = () => {
         blocked.set(rider.id,rider.name);
-        get("standings").textContent=get("cheer").textContent="";
-        voice.leave();
+        if (rider.id === pacer?.id) showPacer();
+        if (!rider.bot) {
+          get("standings").textContent=get("cheer").textContent="";
+          voice.leave();
+        }
         saveHidden();
       };
-      row.append(label, cheer, hide);
+      row.append(hide);
       return row;
     }));
   }
   function leave() {
     voice.leave();
+    showPacer();
     designSupport=sentColors=false;
     get("standings").textContent="";
     get("share-design").hidden=true;
@@ -119,6 +175,7 @@ export function room(read,loadFriend,colors,refreshMap) {
     const [watts, rpm] = ride.power(input);
     const idle = paused || document.hidden || ride.done || (ride.sensor && !input);
     const fix={};
+    if (currentPacer(performance.now()) && pacerID && !idle && !ride.plan?.test) fix.pacerID = pacerID;
     if (designSupport && sentColors!==get("share-colors").checked) {
       sentColors=get("share-colors").checked;
       const hex=n=>"#"+n.toString(16).padStart(6,"0");
@@ -235,10 +292,11 @@ export function room(read,loadFriend,colors,refreshMap) {
     if (socket) leave();
     code = get("code").value.toUpperCase();
     sharing=!!ride.world.roam;
+    const band = get("band").checked;
     const url = new URL("/v1/ride", location.href);
     url.protocol = location.protocol === "https:" ? "wss:" : "ws:";
     url.search = new URLSearchParams({ world: ride.scene.roomWorld || ride.world.id, demo: ranked ? "0" : "1", room: code,
-      band:Number(get("band").checked),friends:1,
+      band:Number(band),friends:1,
       ...(sharing ? {space:ride.scene.cells?"atlas":"grid"} : {}) });
     social.open=false;
     const connection = new WebSocket(url, protocols(user.id,ranked));
@@ -302,9 +360,19 @@ export function room(read,loadFriend,colors,refreshMap) {
           const pan=Number.isFinite(lateral) ? Math.min(1,Math.max(-1,lateral/Math.max(2,range))) : 0;
           return { ...rider, range, pan, at:now, turns, palette,point,prior:old?.point,interval:old ? Math.min(500,now-old.at) : 0 };
         });
-        voice.state(data,latest.filter(r=>!blocked.has(r.id)));
+        voice.state(data,latest.filter(r=>!r.bot && !blocked.has(r.id)));
         count = data.count;
-        received=now; pace=data.pace || 0;
+        currentPacer(now);
+        const offer = data.pacer;
+        const eligible = !band && !code && !sharing && !ride.world.track && !ride.plan?.test &&
+          offer && typeof offer.id==="string" && /^bot-[a-zA-Z0-9_-]{1,28}$/.test(offer.id) &&
+          typeof offer.name==="string" && Number.isFinite(offer.gap) &&
+          Number.isFinite(offer.speed) && offer.speed>0 && offer.speed<=45 && Number.isInteger(offer.size) && offer.size>0 &&
+          !blocked.has(offer.id) && latest.some(r=>r.id===offer.id && r.bot && r.pacer);
+        showPacer(eligible ? offer : undefined);
+        received=now;
+        const following = pacerID && pacer.joined===true;
+        pace = (band || following) && Number.isFinite(data.pace) ? data.pace : 0;
         report();
       }
       if (data.type === "voice") voice.ticket(data);
@@ -407,7 +475,13 @@ export function room(read,loadFriend,colors,refreshMap) {
     leave, start,
     mute: voice.leave,
     talkEnabled:voice.talkEnabled, controllerTalk:voice.controllerTalk,
-    pace:now=>now-received<1500 ? pace : 0,
+    pace(now) {
+      if (currentPacer(now)) {
+        const {ride, paused, input} = read();
+        if (!pacerID || paused || document.hidden || ride.done || ride.plan?.test || (ride.sensor && !input)) return 0;
+      }
+      return now-received<1500 ? pace : 0;
+    },
     nearby(ride, now) {
       const result = [];
       if (ride.world.roam) {
@@ -451,6 +525,7 @@ export function room(read,loadFriend,colors,refreshMap) {
         return result;
       }
       const length = ride.scene.length;
+      const bots = [];
       const mapVisible=!get("course-map").hasAttribute("hidden");
       const markers=new Map();
       if (mapVisible && now-lastFix<3000) for (const fix of fixes) if (!blocked.has(fix.id)) markers.set(fix.id,fix);
@@ -458,13 +533,30 @@ export function room(read,loadFriend,colors,refreshMap) {
         if (blocked.has(rider.id) || now-rider.at > 3000) continue;
         const seconds = Math.max(0, Math.min(.5, (now-rider.at)/1000));
         const distance = rider.distance + seconds*rider.speed;
-        if (mapVisible) {
+        if (mapVisible && !rider.bot) {
           const i=7*Math.round(ride.world.track ? Math.min(length,distance) : distance%length);
           markers.set(rider.id,{x:ride.scene.route[i],z:ride.scene.route[i+2]});
         }
         const d = distance - ride.courseDistance;
         const gap = ride.world.track ? d : d - Math.round(d/length)*length;
-        if (gap > -10 && gap < 120) result.push({gap, distance,speed:rider.speed,bike:rider.bike,palette:rider.palette, lane: -1.2 * Math.max(0, 1-Math.abs(gap)/3), color:rider.green ? 0x31c571 : rider.color, turns: rider.turns + seconds*rider.rpm/60});
+        if (!(gap > -10 && gap < 120)) continue;
+        const peer = {gap, distance, speed:rider.speed, bike:rider.bike, palette:rider.palette,
+          lane:-1.2*Math.max(0,1-Math.abs(gap)/3), color:rider.green ? 0x31c571 : rider.color,
+          turns:rider.turns + seconds*rider.rpm/60};
+        // Simulated riders use the same no-draft rule as lap ghosts.
+        if (rider.bot) bots.push({...peer, id:rider.id, ghost:true});
+        else result.push(peer);
+      }
+      // Real riders keep their line. Give each bot a stable passing order
+      // so they don't swap lanes when the server reorders nearby riders.
+      bots.sort((a,b)=>a.id.localeCompare(b.id));
+      for (const bot of bots) {
+        bot.lane = -1.1*pass(bot.gap);
+        for (const other of result) {
+          bot.lane = Math.min(bot.lane,(other.lane-1.1)*pass(bot.gap-other.gap));
+        }
+        bot.lane = Math.max(-3.3,bot.lane);
+        result.push(bot);
       }
       ride.scene.markers=mapVisible ? Array.from(markers.values()) : [];
       return result;

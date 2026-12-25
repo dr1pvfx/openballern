@@ -41,6 +41,8 @@ enum Panel: String, CaseIterable {
 final class Game: ObservableObject {
     let devices = BikeDevices()
     let online: Multiplayer
+    @Published var workoutSyncStatus = WorkoutSyncStatus.idle
+    var workoutSyncTask: Task<Void, Never>?
     let roamControls = RoamControls()
     @Published var world: RideWorld = .azure
     private var trafficVisible: Bool { !desktopActive && !preview }
@@ -323,7 +325,9 @@ final class Game: ObservableObject {
         #endif
         online.selectProfile(library.active, defaults: previewOnly ? nil : .standard)
         online.loginNotice = { [weak self] in self?.problem = $0 }
+        online.didSignOut = { [weak self] in self?.cancelWorkoutSync() }
         online.didSignIn = { [weak self] in
+            self?.syncWorkouts()
             guard let self, !self.previewOnly, !self.preview, self.result == nil else { return }
             self.online.start(ride: self.ride)
         }
@@ -853,15 +857,22 @@ final class Game: ObservableObject {
 
     @discardableResult
     func setWorkoutSaved(_ id: UUID, saved: Bool) -> Bool {
-        guard WorkoutLibrary.byID[id] != nil, WinterPlan.slots[id] == nil else { return false }
+        guard WorkoutLink.canSave(id) else { return false }
         if library.savedWorkoutIDs.contains(id) == saved { return true }
+        var next = library
+        if saved { next.savedWorkoutIDs.insert(id) }
+        else { next.savedWorkoutIDs.remove(id) }
+        next.workoutLink?.pending.insert(id)
+        guard commitBookmarks(next) else { return false }
+        syncWorkouts()
+        return true
+    }
+
+    func commitBookmarks(_ next: Library) -> Bool {
         guard canWrite || previewOnly else {
             problem = "Local storage unavailable. My Workouts couldn’t be updated."
             return false
         }
-        var next = library
-        if saved { next.savedWorkoutIDs.insert(id) }
-        else { next.savedWorkoutIDs.remove(id) }
         if !previewOnly {
             do { try next.save() }
             catch { problem = "Couldn’t update My Workouts. " + error.localizedDescription; return false }
@@ -1064,6 +1075,7 @@ final class Game: ObservableObject {
     }
 
     func shutdown() {
+        cancelWorkoutSync()
         #if os(macOS)
         if let sleepObserver { NSWorkspace.shared.notificationCenter.removeObserver(sleepObserver) }
         #endif
@@ -1142,7 +1154,7 @@ final class Game: ObservableObject {
             let peers = nearbyRiders(now:now)
             let reduction = together && !online.banded
                 ? peers.reduce(0.0) { max($0, $1.draftReduction(demo:ride.source == .demo)) } : 0
-            let pace = together && online.banded ? online.pace : 0
+            let pace = together ? online.pace : 0
             let before = RideCue.Before(ride)
             let honks = ride.traffic.honks
             ride.advance(seconds: dt, sample: sample, groupPace: pace, draftReduction: reduction,

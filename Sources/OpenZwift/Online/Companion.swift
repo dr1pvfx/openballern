@@ -173,7 +173,7 @@ struct CompanionClient {
         try Task.checkCancellation()
         let query = revision.map { [URLQueryItem(name:"version", value:$0)] } ?? []
         var request = server.request("/v1/companion" + path, token:token, query:query)
-        request.timeoutInterval = 90
+        if path != "/bookmarks" { request.timeoutInterval = 90 }
         if let data {
             request.httpMethod = "POST"
             request.setValue("application/json", forHTTPHeaderField:"Content-Type")
@@ -185,6 +185,7 @@ struct CompanionClient {
         switch http.statusCode {
         case 200...299: return body
         case 401: throw OnlineError.expired
+        case 404 where path == "/bookmarks": throw OnlineError.message("This server doesn’t support My Workouts sync yet.")
         case 404 where path.isEmpty: throw OnlineError.message("This server doesn’t support Companion yet.")
         case 429: throw OnlineError.message("Too many requests. Wait a minute and try again.")
         case 500...599: throw OnlineError.message("The server is busy. Try again shortly.")
@@ -195,6 +196,25 @@ struct CompanionClient {
             }
             throw OnlineError.badResponse
         }
+    }
+
+    func bookmarks(accountID: String, add: Set<UUID>, remove: Set<UUID>) async throws -> Set<UUID> {
+        struct Changes: Encodable {
+            let accountID: String
+            let add, remove: Set<UUID>
+        }
+        struct Snapshot: Decodable {
+            let accountID: String
+            let ids: Set<UUID>
+        }
+        let body = add.isEmpty && remove.isEmpty ? nil :
+            try JSONEncoder().encode(Changes(accountID: accountID, add: add, remove: remove))
+        let data = try await send("/bookmarks", data: body)
+        guard let snapshot = try? JSONDecoder().decode(Snapshot.self, from: data),
+              snapshot.accountID == accountID, snapshot.ids.count <= 1000,
+              add.isSubset(of: snapshot.ids), remove.isDisjoint(with: snapshot.ids)
+        else { throw OnlineError.badResponse }
+        return snapshot.ids
     }
 
     func fetch() async throws -> CompanionLibrary {

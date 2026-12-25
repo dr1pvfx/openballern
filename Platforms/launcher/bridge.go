@@ -148,8 +148,8 @@ func connected(files http.Handler, host, key, storage string, testPort int) http
 			defer disk.Unlock()
 			localLibrary(w, r, storage)
 			return
-		case "GET /v1/connections", "GET /v1/social", "GET /v1/session", "GET /v1/companion", "GET /v1/ride":
-		case "POST /v1/connections/strava/rides", "POST /v1/join", "POST /v1/schedule", "POST /v1/friends", "POST /v1/login", "POST /v1/logout", "POST /v1/companion/rides", "POST /v1/companion/workouts":
+		case "GET /v1/connections", "GET /v1/social", "GET /v1/session", "GET /v1/companion", "GET /v1/companion/bookmarks", "GET /v1/ride":
+		case "POST /v1/connections/strava/rides", "POST /v1/join", "POST /v1/schedule", "POST /v1/friends", "POST /v1/login", "POST /v1/logout", "POST /v1/companion/rides", "POST /v1/companion/workouts", "POST /v1/companion/bookmarks":
 			r.Body = http.MaxBytesReader(w, r.Body, 32<<20)
 		default:
 			if r.Method != "GET" || (!routePath.MatchString(p) && !publicMap.MatchString(p)) {

@@ -444,7 +444,7 @@ private struct ElevationCard: View {
             HStack {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(ride.world.name).font(.system(size: 17, weight: .bold, design: .rounded))
-                        .lineLimit(ride.world.track == nil ? 1 : 2).minimumScaleFactor(0.8)
+                        .lineLimit(ride.world.track == nil && ride.world.circuit == nil ? 1 : 2).minimumScaleFactor(0.8)
                     Text(ride.courseProgressLabel).captionStyle()
                 }
                 Spacer()
@@ -457,7 +457,20 @@ private struct ElevationCard: View {
                 .padding(.horizontal, 9).padding(.vertical, 6)
                 .background(.white.opacity(0.095), in: RoundedRectangle(cornerRadius: 9))
             }
-            if ride.world == .glenmore {
+            if let circuit = ride.world.circuit, let map = WorldPicker.pictures[ride.world] {
+                let p = circuit.line.sample(Float(ride.lapDistance)).p
+                let marker = circuit.diagram.project(Double(p.x),Double(p.z))
+                Image(nsImage:map).resizable().frame(width:200,height:90)
+                    .overlay {
+                        Circle().fill(Paint.orange).overlay(Circle().strokeBorder(.white,lineWidth:2))
+                            .frame(width:12,height:12)
+                            .position(x:marker.x/1.8,y:marker.y/1.8)
+                    }
+                    .accessibilityLabel("Circuit map, \(Int(ride.lapDistance)) metres into the lap")
+                ProfileGraph(distance:ride.routeDistance,world:ride.world).frame(height:24)
+                Text("© OpenStreetMap contributors · Mapzen · F1DB")
+                    .font(.system(size:9)).foregroundStyle(Paint.dim)
+            } else if ride.world == .glenmore {
                 HStack {
                     Text("\(Int(ride.lapDistance)) m").digits(15)
                     Spacer()

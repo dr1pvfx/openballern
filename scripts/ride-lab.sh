@@ -51,7 +51,7 @@ if [[ $target != desktop ]]; then
     } > "$stage/web/livekit.js"
     "$stage/export" "$stage/web"
     # Keep argument lists short even with thousands of blocks under a long TMPDIR.
-    (cd "$stage/web" && gzip -n -6 world-{0..24} bike-?? parts-?? rider style-?? fit-?-?? road-??? road-????)
+    (cd "$stage/web" && gzip -n -6 world-{0..184} bike-?? parts-?? rider style-?? fit-?-?? road-??? road-????)
     cp Resources/RSVE/Tracks/{Nikolausfahrt,Hausrunde,Deichrundfahrt,Sonntagsrunde50,Sonntagsrunde100}.gpx Resources/Hamburg.gpx "$stage/web/"
     cp Platforms/web/{ride.css,ride.js,scene.js,session.js,setup.js,bike.js,room.js,activity.js,account.js,library.js,routes.js,media.js,trainer.js,garage.js,fitting.js,click.js,studio.js} Website/assets/mark.svg "$stage/web/"
     if [[ -n ${OPENBALLERN_PHYSICS_WASM:-} ]]; then

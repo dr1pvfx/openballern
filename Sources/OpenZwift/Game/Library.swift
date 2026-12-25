@@ -13,6 +13,14 @@ struct Library: Codable {
             savedWorkoutsByRider?[active.uuidString] = newValue
         }
     }
+    private var workoutLinks: [String: WorkoutLink]?
+    var workoutLink: WorkoutLink? {
+        get { workoutLinks?[active.uuidString] }
+        set {
+            if workoutLinks == nil { workoutLinks = [:] }
+            workoutLinks?[active.uuidString] = newValue
+        }
+    }
     var history: [RideSummary] = []
     private var ghosts: [String: LapGhost]?
     var ghost: LapGhost? { ghost(for: .azure) }

@@ -53,6 +53,7 @@ struct RiderBlocks {
     func filter(_ state: inout OnlineState) {
         guard !names.isEmpty else { return }
         state.riders?.removeAll { !allows($0.id) }
+        if let pacer = state.pacer, !allows(pacer.id) { state.pacer = nil }
         state.locations?.removeAll { !allows($0.id) }
         if !state.green && !allows(state.leaderID) {
             state.leader = ""
