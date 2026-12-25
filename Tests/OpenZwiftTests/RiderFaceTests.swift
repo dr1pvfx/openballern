@@ -84,6 +84,52 @@ final class RiderFaceTests: XCTestCase {
         XCTAssertGreaterThan(try jaw("Angular"), try jaw("Oval") + 0.005)
     }
 
+    func testNoseAndCheekTrianglesMirrorAcrossTheBridge() throws {
+        for nose in ["Petite","Broad","Aquiline"] {
+            let v = try render(["nose":nose,"glasses":"None","expression":"Smile"])
+            // Compare the triangulation on both sides. The diagonal over
+            // a curved patch changes its silhouette and shadow in profile.
+            var left = Set<Set<V3>>(), right = Set<Set<V3>>()
+            for i in stride(from:0,to:v.count,by:3) {
+                let triangle = v[i..<(i+3)]
+                guard triangle.allSatisfy({
+                    $0.rgb & 0x40000000 != 0 && $0.z < -0.07 && (-0.051 ... -0.018).contains($0.y)
+                }) else { continue }
+                let points = Set(triangle.map { V3(abs($0.x),$0.y,$0.z) })
+                if triangle.contains(where:{ $0.x < 0 }) { left.insert(points) }
+                else { right.insert(points) }
+            }
+            XCTAssertFalse(left.isEmpty)
+            XCTAssertTrue(left == right, nose)
+        }
+    }
+
+    func testLipsCarrySkinLightingAndFollowExpression() throws {
+        func corners(_ expression: String) throws -> Float {
+            let v = try render(["lipColor":"#BB543C","expression":expression])
+            let lip = v.filter { $0.rgb & 0x00ffffff == 0xbb543c }
+            XCTAssertTrue(lip.allSatisfy { $0.rgb == 0x40bb543c && $0.normal.w == 15 })
+            return try XCTUnwrap(lip.filter { abs($0.x) > 0.023 }.map(\.y).max())
+        }
+        let focused = try corners("Focused"), smile = try corners("Smile")
+        XCTAssertGreaterThan(smile, focused + 0.004)
+        XCTAssertGreaterThan(try corners("Grin"), smile)
+    }
+
+    func testWrapLensInterpolatesTheCoatingWithoutTintingTheRim() throws {
+        for style in ["","Shield"] {
+            let v = try render(["glasses":style,"lensColor":"#2A7C80"])
+            var gradients = 0
+            for i in stride(from:0,to:v.count,by:3) {
+                let triangle = v[i..<(i+3)]
+                guard triangle.contains(where:{ $0.rgb & 0x20000000 != 0 }) else { continue }
+                XCTAssertTrue(triangle.allSatisfy { $0.rgb >> 24 == 0x20 })
+                if v[i].rgb != v[i+2].rgb { gradients += 1 }
+            }
+            XCTAssertGreaterThan(gradients, 0)
+        }
+    }
+
     func testStubbleFollowsSkinWithoutAnOverlappingShell() throws {
         let clean = try render(["faceShape":"Oval"])
         let shaded = try render(["faceShape":"Oval","beard":"Stubble","beardColor":"#173045"])

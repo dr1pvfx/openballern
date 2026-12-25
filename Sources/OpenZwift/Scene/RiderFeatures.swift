@@ -18,27 +18,32 @@ private struct FaceProfile {
     init(_ kit: RiderKit, body: RiderBody) {
         let shape = kit.designValue("faceShape"), nose = kit.designValue("nose")
         let volume = body.mass*0.45 + body.softness*0.55
-        let jawStyle: Float = shape == "Round" ? 1.01 : shape == "Angular" ? 1.065 : shape == "Oval" ? 0.875 : 0.94
-        let jaw = jawStyle + volume*0.085
-        let chin: Float = shape == "Angular" ? 1.09 : shape == "Oval" ? 0.83 : 0.94
-        let cheekStyle: Float = shape == "Round" ? 1.055 : shape == "Oval" ? 0.95 : 1
-        let cheek = min(1.075,cheekStyle + volume*0.051)
-        let tip: Float = nose == "Aquiline" ? 4 : nose == "Petite" ? -5 : 0
-        span = nose == "Petite" ? 0.78 : nose == "Broad" ? 1.27 : 1
+        let jawStyle: Float = shape == "Round" ? 1.01 : shape == "Angular" ? 1.07 : shape == "Oval" ? 0.86 : 0.935
+        let jaw = jawStyle + volume*0.08
+        let chin: Float = shape == "Angular" ? 1.10 : shape == "Oval" ? 0.81 : shape == "Round" ? 0.98 : 0.90
+        let cheekStyle: Float = shape == "Round" ? 1.055 : shape == "Oval" ? 0.955 : 1
+        let cheek = min(1.075,cheekStyle + volume*0.047)
+        let tip: Float = nose == "Aquiline" ? 3.8 : nose == "Petite" ? -4 : 0
+        span = nose == "Petite" ? 0.81 : nose == "Broad" ? 1.21 : 1
         let expression = kit.designValue("expression")
         brow = expression == "Focused" ? 2 : 0
         smile = expression == "Grin" ? 1 : expression == "Smile" ? 0.65 : 0
+        // Blend the chin, jaw and cheek widths over several rings so no
+        // face shape develops a step at the corner of the mouth or temple.
+        func width(_ base: Float, _ weight: Float) -> Float {
+            base * (jaw + (cheek-jaw)*weight)
+        }
         rows = [
-            // The mental crease sets the lower lip off from the chin.
-            // Behind the corners of the mouth the jaw recedes to the ear.
-            Row(-112,5,66,-61), Row(-109,19*chin,84,-32), Row(-101,35*chin,93,0),
-            Row(-91,48*jaw,96,26), Row(-84,54*jaw,94,40), Row(-78,58*jaw,92,47),
-            Row(-71,60*jaw,95,54), Row(-64,62*jaw,97,61), Row(-56,65*jaw,97,68),
-            Row(-49,68*cheek,95,74,1), Row(-45,69*cheek,95,78,9),
-            Row(-41,70*cheek,95,81,20+tip), Row(-36,71*cheek,95,85,25+tip),
-            Row(-29,73*cheek,95,91,21+tip), Row(-21,75*cheek,95,95,16+tip),
-            Row(-13,76,94,98,12+tip*0.68), Row(-4,76,93,100,8+tip*0.44),
-            Row(4,76,96,102,5), Row(13,77,98,104,1), Row(23,78,98,105),
+            Row(-108,6,66,-54), Row(-105,21*chin,82,-27), Row(-99,35*chin,90,1),
+            Row(-91,46*jaw,94,27), Row(-84,52*jaw,92.5,40), Row(-78,56*jaw,90.5,47),
+            Row(-71,width(59,0.08),94,55), Row(-64,width(62,0.22),96,61),
+            Row(-56,width(65,0.42),96,68), Row(-49,width(67,0.62),95,74,2),
+            Row(-45,width(68,0.74),95,78,9), Row(-42,width(69,0.83),95,81,16+tip*0.66),
+            Row(-38,width(70,0.92),95,84,21+tip), Row(-34,71*cheek,95,87,22+tip),
+            Row(-28,73*cheek,95,92,19+tip), Row(-21,74*(0.8*cheek+0.2),95,95,15+tip),
+            Row(-13,75*(0.45*cheek+0.55),94,98,10+tip*0.75),
+            Row(-5,76*(0.2*cheek+0.8),94,100,6+tip*0.40),
+            Row(3,76,96,102,4), Row(12,77,98,104,1), Row(23,78,98,105),
             Row(41,79,94,102), Row(68,73,81,91), Row(92,53,56,70), Row(106,4,1,7)
         ]
     }
@@ -63,20 +68,20 @@ private struct FaceProfile {
         let z = d-row.front-d*c
         guard c > 0 else { return z }
         let y = row.y
-        let flat = d*c*(1-c)*0.34
-        let orbit = falloff((x-32)/26)
-        let socket = orbit*(5.2*falloff((y+5)/18)-(3+brow)*falloff((y-10)/14))
-        let cheek = (5.2+1.6*smile)*falloff((x-43)/28)*falloff((y+26-4*smile)/25)
-        // The soft tissue above the corner of the mouth gathers as the
-        // cheeks rise. The short fold stays on the outside of the lips.
-        let fold = smile*falloff((x-25+0.60*(y+50))/7)*falloff((y+51)/16)
-        let hollow = 3.2*falloff((x-49)/22)*falloff((y+53)/26)
-        let radius = span*(14+5*falloff((y+39)/9))
-        let bridge = row.bridge*falloff(x/radius)
-        let wing = 9.5*falloff((x/span-13)/8.6)*falloff((y+40)/10)
-        let muzzle = 3.2*falloff(x/30)*falloff((y+62)/17)
-        let philtrum = 1.3*falloff((x-5)/5)*falloff((y+54)/8)
-        return z-flat+socket-cheek+hollow+1.9*fold-bridge-wing-muzzle-philtrum
+        let flat = d*c*(1-c)*0.41
+        let orbit = falloff((x-32)/28)
+        let socket = orbit*(5.6*falloff((y+5)/19)-(3.4+brow)*falloff((y-11)/14))
+        let cheek = (5.8+2.6*smile)*falloff((x-42)/31)*falloff((y+28-5*smile)/26)
+        let fold = smile*falloff((x-26+0.56*(y+50))/9)*falloff((y+51)/18)
+        let hollow = 2.4*falloff((x-50)/24)*falloff((y+54)/27)
+        // The narrow root widens into a round tip. The alae grow out of
+        // the sides of the tip below the bridge.
+        let radius = 15+5*falloff((y+37)/12)+3*falloff((y-4)/21)
+        let bridge = row.bridge*falloff(x/(radius*span))
+        let wing = 7.8*falloff((x/span-13.5)/9)*falloff((y+40)/10)
+        let muzzle = 3.8*falloff(x/33)*falloff((y+62)/18)
+        let philtrum = 1.1*falloff((x-5)/5)*falloff((y+54)/8)
+        return z-flat+socket-cheek+hollow+2.3*fold-bridge-wing-muzzle-philtrum
     }
 
     func point(_ x: Float,_ y: Float,_ lift: Float = 1.4) -> V3 {
@@ -93,20 +98,26 @@ private struct FaceProfile {
 
     func draw(_ m: inout WorldMesh, rider: RiderMesh, roots: UInt32?) {
         let skin = rider.skin
-        let shade = rider.mix(skin,0x4c1c25,0.38)
-        let warm = rider.mix(skin,0xb73827,0.18)
-        // Paint soft transitions on the skin itself. A separate layer for
-        // short stubble cuts through the mesh as the jaw changes shape.
+        let shade = rider.mix(skin,0x331325,0.42)
+        let warm = rider.mix(skin,0xc63834,0.21)
+        let light = rider.mix(skin,0xffddb5,0.16)
+        // Put blush, reflected light and the soft shadow of the brim on
+        // the skin so the landmarks read even when the sun is behind us.
         func complexion(_ x: Float,_ y: Float,_ angle: Float) -> UInt32 {
             guard angle < 1.75 else { return skin }
-            let cheek = falloff((x-45)/28)*falloff((y+31)/18)
-            let tip = falloff(x/(20*span))*falloff((y+39)/10)
-            let socket = falloff((x-32)/28)*falloff((y+5)/18)
-            let nose = falloff(x/(19*span))*falloff((y+45)/5)
-            let chin = falloff(x/20)*falloff((y+77)/6)
-            let temple = falloff((angle-1.11)/0.42)*falloff((y-4)/31)
-            var tone = rider.mix(skin,warm,max(cheek,tip))
-            tone = rider.mix(tone,shade,max(socket*0.69,nose,chin*0.7,temple*0.56))
+            let cheek = falloff((x-44)/30)*falloff((y+33-4*smile)/22)
+            let tip = falloff(x/(20*span))*falloff((y+38)/10)
+            let socket = falloff((x-32)/29)*falloff((y-1)/21)
+            let nose = falloff(x/(22*span))*falloff((y+45)/6)
+            let chin = falloff(x/23)*falloff((y+77)/7)
+            let temple = falloff((angle-1.11)/0.42)*falloff((y-4)/35)
+            let brim = falloff((y-39)/32)
+            let ridge = falloff(x/(8*span))*falloff((y+24)/22)
+            let bone = falloff((x-43)/22)*falloff((y+20)/12)
+            let corner = falloff((x-28)/10)*falloff((y+62-6*smile)/9)
+            var tone = rider.mix(skin,warm,max(cheek*(0.73+0.27*smile),tip*0.72))
+            tone = rider.mix(tone,light,max(ridge,bone*0.85))
+            tone = rider.mix(tone,shade,max(socket*0.85,nose,chin*0.72,temple*0.55,brim*0.75,corner*0.52))
             if let roots {
                 let edge = -76 + 42*pow(angle/1.45,1.9)
                 let jaw = min(1,max(0,(edge-y+6)/16))*min(1,max(0,(1.64-angle)*5))
@@ -116,7 +127,7 @@ private struct FaceProfile {
             return tone | 0x40000000
         }
         // More samples around the nose and eyes than the back of the skull.
-        let side: [Float] = [0.074,0.144,0.21,0.29,0.405,0.52,0.65,0.78,0.96,1.15,1.37,1.60,1.92,2.25,2.58,2.88]
+        let side: [Float] = [0.061,0.12,0.177,0.239,0.315,0.413,0.52,0.64,0.78,0.95,1.13,1.35,1.59,1.92,2.31,2.72]
         let angles = side.reversed().map { -$0 } + [0] + side + [Float.pi]
         var prior = [WorldVertex]()
         for (i,row) in rows.enumerated() {
@@ -137,7 +148,13 @@ private struct FaceProfile {
             if i > 0 {
                 for j in angles.indices {
                     let k = (j+1)%angles.count
-                    m.vertices += [prior[j],ring[j],ring[k],prior[j],ring[k],prior[k]]
+                    // Mirror the diagonal too. The nasal wings would
+                    // otherwise catch the light differently on each side.
+                    if angles[j] < 0 {
+                        m.vertices += [prior[j],ring[j],prior[k],prior[k],ring[j],ring[k]]
+                    } else {
+                        m.vertices += [prior[j],ring[j],ring[k],prior[j],ring[k],prior[k]]
+                    }
                 }
             }
             if i == 0 || i == rows.count-1 {
@@ -155,7 +172,7 @@ extension RiderMesh {
     func head(_ m: inout WorldMesh) {
         m.joint = 15
         let face = FaceProfile(kit, body:body)
-        let lip = kit.designRGB("lipColor") ?? mix(skin,0x751f2b,0.45)
+        let lip = kit.designRGB("lipColor") ?? mix(skin,0x852632,0.42)
         let hair = kit.designRGB("hairColor") ?? 0x352331
         let style = kit.designValue("beard")
         let beardColor = kit.designRGB("beardColor") ?? hair
@@ -168,17 +185,20 @@ extension RiderMesh {
         for side: Float in [-1,1] {
             ear(&m,side)
             strap(&m,side,face)
-            let shadow = mix(lip,0x351523,0.70)
-            for i in 0..<5 {
-                let f = Float(i)/5, g = Float(i+1)/5
-                func nostril(_ t: Float,_ h: Float) -> V3 {
-                    let y = -44.8 + 1.9*t + sin(t * .pi)*(h-0.8)
-                    return face.point(side*(4.7+10.2*t)*face.span,y,2.1)
-                }
-                m.quad(nostril(f,0),nostril(g,0),nostril(g,3.2),nostril(f,3.2),shadow,-south)
+            // A recessed, tapered opening under each wing. Follow the
+            // bridge for every nose width, including the petite shape.
+            let shadow = mix(skin,0x240e18,0.80) | 0x40000000
+            func nostril(_ t: Float,_ edge: Float) -> V3 {
+                let arc = 1-t*t
+                let y = -44.0 + 0.9*t + arc*(0.46+edge*1.82)
+                return face.point(side*(10.3+4.9*t)*face.span,y,1.15)
+            }
+            for i in -3..<3 {
+                let a = Float(i)/3, b = Float(i+1)/3
+                m.quad(nostril(a,-1),nostril(b,-1),nostril(b,1),nostril(a,1),shadow,-south)
             }
             if let freckles = kit.designValue("freckles") {
-                let fleck = mix(skin,lip,0.8)
+                let fleck = mix(skin,0x511b17,0.34) | 0x40000000
                 var random = LandscapeRandom(side < 0 ? 20 : 92)
                 for _ in 0..<(freckles == "Dense" ? 22 : 9) {
                     let x = random.between(20,57), y = random.between(-39,-21)
@@ -200,41 +220,57 @@ extension RiderMesh {
         helmet(&m)
     }
 
-    /// The lip seam, cupid's bow and lower lip taper together at the corners.
+    /// Smooth lip rolls with a continuous seam. The upper lip lifts away
+    /// from the lower one on a grin, exposing a shaded band of enamel.
     private func mouth(_ m: inout WorldMesh,_ face: FaceProfile,_ tint: UInt32) {
         let expression = kit.designValue("expression")
         let grin = expression == "Grin", smile = expression == "Smile"
-        let arch: Float = grin ? 7.3 : smile ? 5.1 : expression == "Focused" ? -1.1 : 0.9
-        let width: Float = grin ? 29 : smile ? 26.5 : 23.8
-        let seam = mix(tint,0x240e1a,0.64)
-        let lower = mix(tint,skin,0.31)
-        func edge(_ ratio: Float) -> [V3] {
+        let arch: Float = grin ? 8.6 : smile ? 6.6 : expression == "Focused" ? -1.35 : 1.65
+        let width: Float = grin ? 30.5 : smile ? 28 : 25
+        let seam = mix(tint,0x210c1a,0.71)
+        let lower = mix(tint,skin,0.23)
+        let shine = mix(lower,0xffd5bf,0.22)
+        let upper = mix(tint,seam,0.26)
+        func edge(_ ratio: Float) -> [WorldVertex] {
             let f = abs(ratio)
             let full = 1-f*f
-            let bow = 1.9*max(0,1-abs(f-0.27)*3.1)
-            let center = -64.5 + arch*f*f - 0.32*bow
-            let gap = grin ? 7.4*full : 0
-            let lip = center-gap*0.57
-            let high = center+gap*0.43
+            let bow = 1.8*max(0,1-abs(f-0.28)*3.2)
+            let center = -64.0 + arch*f*f - 0.41*bow
+            let gap = grin ? 8.2*full : 0
+            let lip = center-gap*0.56
+            let high = center+gap*0.44
+            let seamWidth = min(1.13*full+0.20*f,4.0*full)
             let x = ratio*width
-            let seamWidth = 0.36+0.57*full
+            func vertex(_ y: Float,_ lift: Float,_ angle: Float,_ color: UInt32) -> WorldVertex {
+                let p = face.point(x,y,0.8+lift*full)
+                let n = normalize(V3(0.56*ratio,angle,-1))
+                return WorldVertex(p,color | 0x40000000,n,m.joint)
+            }
+            // Darken the corners progressively instead of drawing a flat,
+            // white strip all the way to the ends of the smile.
+            let enamel = mix(pearl,seam,0.04+0.95*f*f*f)
             return [
-                face.point(x,lip-6.6*full,1.25),
-                face.point(x,lip-3.6*full,1+3.0*full),
-                face.point(x,lip-seamWidth,1+2.7*full),
-                face.point(x,lip,1+1.6*full),
-                face.point(x,high,1+1.6*full),
-                face.point(x,high+seamWidth,1+3.1*full),
-                face.point(x,high+4.4*full+bow,1.1)
+                vertex(lip-7.9*full,0.1,-0.65,mix(lower,skin,0.55)),
+                vertex(lip-5.3*full,2.7,-0.35,lower),
+                vertex(lip-3.1*full,3.8,0.21,mix(lower,shine,full)),
+                vertex(lip-seamWidth,2.8,0.46,lower),
+                vertex(lip-seamWidth,2.8,0,seam),
+                vertex(lip,1.9,0,seam),
+                vertex(lip,1.9,0,enamel),
+                vertex(high,1.9,0,mix(enamel,seam,0.29)),
+                vertex(high,1.9,0,seam),
+                vertex(high+seamWidth,3.1,0,seam),
+                vertex(high+seamWidth,3.1,-0.46,upper),
+                vertex(high+3.1*full+bow*0.5,3.4,0,tint),
+                vertex(high+5.25*full+bow,0.23,0.35,mix(tint,skin,0.30))
             ]
         }
         var a = edge(-1)
-        let colors = [mix(lower,skin,0.35),lower,seam,pearl,seam,tint]
-        for j in -8..<8 {
-            let b = edge(Float(j+1)/8)
-            for i in colors.indices where i != 3 || grin {
-                let rgb = i == 3 && abs(Float(j)+0.5) > 5 ? mix(pearl,seam,0.48) : colors[i]
-                m.quad(a[i],a[i+1],b[i+1],b[i],rgb,-south)
+        for j in -10..<10 {
+            let b = edge(Float(j+1)/10)
+            for i in [0,1,2,4,6,8,10,11] where i != 6 || grin {
+                if j > -10 { m.vertices += [a[i],a[i+1],b[i+1]] }
+                if j < 9 { m.vertices += [a[i],b[i+1],b[i]] }
             }
             a = b
         }
@@ -244,116 +280,154 @@ extension RiderMesh {
         let style = kit.designValue("eyeStyle"), expression = kit.designValue("expression")
         let focused = expression == "Focused"
         let smiling = expression == "Smile" || expression == "Grin"
-        let height: Float = style == "Open" ? 7.1 : style == "Narrow" ? 4.3 : focused ? 4.9 : 5.85
-        let halfWidth: Float = 14.8
-        let slope: Float = style == "Upturned" ? 3.2 : 0.9
+        let height: Float = style == "Open" ? 7.5 : style == "Narrow" ? 4.65 : focused ? 5.1 : 6.05
+        let halfWidth: Float = 16.0
+        let slope: Float = style == "Upturned" ? 2.8 : 0.4
+        let crease = mix(skin,0x54202a,0.43)
+        let iris = kit.designRGB("eyeColor") ?? 0x357d78
+        let lash = mix(0x190f1c,hair,0.24)
         let brow = kit.designValue("browStyle")
-        let arch: Float = brow == "Arched" ? 7 : 4.2
-        let thickness: Float = brow == "Thick" ? 8.4 : brow == "Slim" ? 3.8 : 6
-        let crease = mix(skin,0x56202a,0.32)
-        let iris = kit.designRGB("eyeColor") ?? 0x47716a
-        let lash = mix(ink,hair,0.27)
+        let arch: Float = brow == "Arched" ? 7 : 4.1
+        let thickness: Float = brow == "Thick" ? 8.7 : brow == "Slim" ? 3.9 : 6.5
+
         func lid(_ t: Float,_ top: Bool) -> Float {
-            let arc = 1-t*t
-            // The high point of the upper lid is nasal. The lower lid
-            // peaks toward the temple and rises when the cheeks lift.
-            let curve: Float = top ? 1.02-0.24*t : -(smiling ? 0.56 : 0.76)-0.25*t
-            return -4.7+slope*t+curve*height*arc
+            let curve: Float = top ? 1-0.23*t : -(smiling ? 0.56 : 0.75)-0.21*t
+            return -4.7+slope*t+curve*height*(1-t*t)
         }
-        func point(_ t: Float,_ y: Float,_ lift: Float) -> V3 {
-            let cornea = (1-t*t)*(3.1+2.1*t)
-            return face.point(side*(31.5+halfWidth*t),y,1.1+cornea+lift)
+        // Span the socket with a shallow cornea. Interpolating between
+        // the corners keeps the iris round as the socket curves away.
+        let inner = face.point(side*(31.5-halfWidth),lid(-1,true)).z
+        let outer = face.point(side*(31.5+halfWidth),lid(1,true)).z
+        func cornea(_ t: Float,_ y: Float,_ lift: Float = 0) -> V3 {
+            let z = inner+(outer-inner)*(t+1)*0.5
+            return V3(side*(31.5+halfWidth*t)*0.001,y*0.001,z-0.0036*(1-t*t)-lift*0.001)
         }
         func row(_ t: Float) -> [V3] {
             let low = lid(t,false), high = lid(t,true)
-            let delta = 1-t*t
-            let browY: Float = 8.6+(focused ? 4.8 : 1.3)*t + arch*delta*(1+0.63*t)
-            let taper = min(1,(1-t)*2.1,0.18+(t+1)*3.6)
-            let w = thickness*(0.66+0.4*delta-0.26*t)*taper
-            let x = side*(33+21.5*t)
-            let lashWidth: Float = (1.55+0.74*t)*min(1,(t+1)*2.1)
+            let arc = 1-t*t
+            let x = side*(31.5+halfWidth*t)
+            let lashWidth = (1.85+0.78*t)*min(1,(t+1)*2.1,(1-t)*4.5)
+            let ridge = high+lashWidth+3.9*arc
+            let slope: Float = focused ? 5.8 : smiling ? -2.0 : -0.8
+            let browY: Float = (smiling ? 10.4 : 9.4)+slope*t+arch*arc*(1+0.52*t)
+            let taper = min(1,(1-t)*1.8,0.22+(t+1)*3.6)
+            let w = thickness*(0.66+0.4*arc-0.26*t)*taper
+            let bx = side*(33+21.5*t)
             return [
-                point(t,low-1.6*delta,0.3),point(t,low,0),
-                point(t,high-1.65*delta,0),point(t,high,0),
-                point(t,high+lashWidth,0.2),point(t,high+lashWidth+3.2*delta,-0.15),
-                point(t,high+lashWidth+4.25*delta,-0.5),
-                face.point(x,browY-0.5*w,1.5),face.point(x,browY+0.5*w,1.8)
+                face.point(x,low-4.3*arc,0.9),cornea(t,low-1.25*arc,0.36),
+                cornea(t,low),cornea(t,high-2.0*arc),cornea(t,high),
+                cornea(t,high+lashWidth,0.1),face.point(x,ridge,0.6),
+                face.point(x,ridge+1.25*arc,1),
+                face.point(bx,browY-0.5*w,1.3),face.point(bx,browY,2.4),face.point(bx,browY+0.5*w,1.3)
             ]
         }
-        // The upper lid sweeps over the cornea. Its normal is always -Z,
-        // so store the displacement to the closed pose in the unused XY
-        // normal channels, in units of 16 mm. The eyebrows stay fixed.
+        // Store the upper lid's blink displacement (in 16 mm units) in
+        // the normal's XY channels. Leave its crease and the brow fixed.
         func eyelid(_ points: [V3], _ index: Int, _ tint: UInt32) -> WorldVertex {
-            let open = points[index] - south*0.0018
-            let closed = points[1] - points[3] + V3(0,-0.0007,-0.0004)
-            let move = index == 5 ? V3.zero : closed / 0.016
+            let closed = points[2] - points[4] + V3(0,-0.0007,-0.0004)
+            let move = index == 6 ? V3.zero : closed / 0.016
             let n = V3(min(1,max(-1,move.y)),min(1,max(-1,move.z)),-1)
-            return WorldVertex(open,tint | 0x0c000000,n,15)
+            return WorldVertex(points[index]-south*0.0018,tint | 0x0c000000,n,15)
         }
         var prev = row(-1)
-        let shades = [crease,UInt32(0xe9e1d7),UInt32(0xb6a9a4),lash,mix(skin,crease,0.48) | 0x40000000,crease]
-        for i in -7..<7 {
-            let next = row(Float(i+1)/7)
+        for i in -8..<8 {
+            let next = row(Float(i+1)/8)
+            let t = (Float(i)+0.5)/8
+            let corner = t*t
+            let sclera = mix(0xfaf4e9,0xac7970,corner*0.72)
+            let waterline = mix(crease,lash,0.10+0.45*max(0,t))
+            let browTint = mix(hair,skin,0.035+0.27*corner)
+            let shades = [mix(skin,crease,0.31) | 0x40000000,waterline,
+                          sclera,mix(sclera,0x613d48,0.40),lash,
+                          mix(skin,crease,0.53) | 0x40000000,crease]
             for j in shades.indices {
-                if j == 3 || j == 4 {
-                    let a = eyelid(prev,j,shades[j]), b = eyelid(next,j,shades[j])
-                    let c = eyelid(next,j+1,shades[j]), d = eyelid(prev,j+1,shades[j])
+                let rgb = shades[j]
+                if j == 4 || j == 5 {
+                    let a = eyelid(prev,j,rgb), b = eyelid(next,j,rgb)
+                    let c = eyelid(next,j+1,rgb), d = eyelid(prev,j+1,rgb)
                     m.vertices += [a,b,c,a,c,d]
                 } else {
-                    m.quad(prev[j],next[j],next[j+1],prev[j+1],shades[j],-south)
+                    m.quad(prev[j],next[j],next[j+1],prev[j+1],rgb,-south)
                 }
             }
-            let browTint = mix(hair,skin,abs(i) > 5 ? 0.29 : 0.085)
-            m.quad(prev[7],next[7],next[8],prev[8],browTint,-south)
+            m.quad(prev[8],next[8],next[9],prev[9],mix(browTint,lash,0.31),-south)
+            m.quad(prev[9],next[9],next[10],prev[10],browTint,-south)
             prev = next
         }
-        // Clip the iris and pupil to the almond-shaped opening. Their depth
-        // follows the corneal surface instead of protruding in side views.
-        func disc(_ x: Float,_ y: Float,_ radius: Float,_ color: UInt32,_ layer: Float, lower: UInt32? = nil) {
+
+        // Clip the limbal ring, iris, pupil and catchlights to both lids.
+        // Keep every layer behind the moving lash even in a full blink.
+        func disc(_ x: Float,_ y: Float,_ radius: Float,_ color: UInt32,_ layer: Float,
+                  lower: UInt32? = nil, steps: Int = 16) {
             func sample(_ dx: Float,_ dy: Float) -> V3 {
                 let t = (x+dx*radius)/halfWidth
-                let low = lid(t,false), high = lid(t,true)
-                let v = min(1,max(0,(y+dy*radius-low)/(high-low)))
-                let a = point(t,low,0), b = point(t,high,0)
-                return a+(b-a)*v-south*(layer*0.001)
+                return cornea(t,min(lid(t,true),max(lid(t,false),y+dy*radius)),layer)
             }
-            let center = sample(0,0)
-            for k in 0..<14 {
-                func edge(_ i: Int) -> V3 {
-                    let t = Float(i) * .pi / 7
-                    return sample(cos(t),sin(t))
-                }
-                let tint = k > 7 ? lower ?? color : color
-                m.face(center,edge(k),edge(k+1),tint,-south)
+            // The lid shades the top of the iris. Blend toward the
+            // reflected light along its lower edge, with no horizontal seam.
+            func vertex(_ x: Float,_ y: Float) -> WorldVertex {
+                let tint = lower.map { mix(color,$0,max(0,-y)) } ?? color
+                let normal = normalize(V3(side*0.35,0,-1))
+                return WorldVertex(sample(x,y),tint,normal,m.joint)
+            }
+            let center = vertex(0,0)
+            var last = vertex(1,0)
+            for i in 1...steps {
+                let a = Float(i)*2 * .pi / Float(steps)
+                let next = vertex(cos(a),sin(a))
+                m.vertices += [center,last,next]
+                last = next
             }
         }
-        disc(-0.48,-3.25,6.4,ink,0.42)
-        disc(-0.48,-3.25,5.6,iris,0.76,lower:mix(iris,pearl,0.22))
-        disc(-0.48,-3.25,3.35,0x100f19,1.09)
-        disc(-0.48+side*2.15,-1.7,1.4,pearl,1.43)
+        let gaze: Float = -1.15
+        disc(gaze,-3.45,7.15,mix(iris,ink,0.82),0.44)
+        disc(gaze,-3.45,6.15,iris,0.76,lower:mix(iris,pearl,0.42))
+        disc(gaze,-3.45,3.7,0x110e1a,1.04)
+        disc(gaze+side*2.3,-1.65,1.48,pearl,1.37,steps:10)
+        disc(gaze-side*2.9,-5.65,0.8,0xbddeee,1.37,steps:7)
     }
 
     private func ear(_ m: inout WorldMesh,_ side: Float) {
+        let warm = mix(skin,0xa93427,0.22) | 0x40000000
         let shade = mix(skin,0x721e22,0.39) | 0x40000000
         let fold = mix(skin,0x401623,0.55) | 0x40000000
         func p(_ x: Float,_ y: Float,_ z: Float) -> V3 { V3(side*x,y,z)*0.001 }
+        // Round the helix into the lobe with a continuous rim normal.
+        // Each station gives its radius, height off the scalp and tint.
         let stations: [(Float,Float,UInt32)] = [
-            (0,80,fold),(0.34,83,fold),(0.49,87,skin),(0.72,85,shade),
-            (0.87,88,skin),(1,84,skin),(0.8,73,skin),(0,69,skin)
+            (0,80,fold),(0.34,83,fold),(0.49,87,warm),(0.72,85,shade),
+            (0.87,88,skin),(1,84,warm),(0.8,73,warm),(0,69,skin)
         ]
-        for j in 0..<14 {
-            func surface(_ n: Int,_ station: Int) -> V3 {
-                let t = Float(n)*Float.pi/7
-                let (r,x,_) = stations[station]
-                let y = sin(t)*r
-                let z = cos(t)*r*(15.5+4*y)
-                let lobe = max(0,-y-0.25)
-                let concha = max(0,1-r*1.35)
-                return p(x+2*y+0.11*z-4*lobe,-18+28*y-concha*4,4+z+4*y-concha*4)
+        func surface(_ n: Int,_ station: Int) -> V3 {
+            let t = Float(n)*Float.pi/7
+            let (r,x,_) = stations[station]
+            let y = sin(t)*r
+            let z = cos(t)*r*(15.5+4*y)
+            let lobe = max(0,-y-0.25)
+            let concha = max(0,1-r*1.35)
+            return p(x+2*y+0.11*z-4*lobe,-18+28*y-concha*4,4+z+4*y-concha*4)
+        }
+        func section(_ j: Int) -> [WorldVertex] {
+            stations.indices.map { k in
+                let normal: V3
+                if k == 0 { normal = east*side }
+                else if k == stations.count-1 { normal = -east*side }
+                else {
+                    let radial = surface(j,k+1)-surface(j,k-1)
+                    let tangent = surface(j+1,k)-surface(j-1,k)
+                    normal = normalize(cross(tangent,radial))*side
+                }
+                return WorldVertex(surface(j,k),stations[k].2,normal,m.joint)
             }
+        }
+        var previous = section(0)
+        for j in 1...14 {
+            let next = section(j%14)
             for k in 1..<stations.count {
-                m.quad(surface(j,k-1),surface(j+1,k-1),surface(j+1,k),surface(j,k),stations[k].2,east*side)
+                if k > 1 { m.vertices += [previous[k-1],next[k-1],next[k]] }
+                if k < stations.count-1 { m.vertices += [previous[k-1],next[k],previous[k]] }
             }
+            previous = next
         }
         // The inner ridge forks toward the top of the ear. Offset the
         // tragus toward the face, leaving a small opening behind it.
@@ -390,21 +464,27 @@ extension RiderMesh {
     private func beard(_ m: inout WorldMesh,_ face: FaceProfile,_ style: String,_ hair: UInt32) {
         let long = style == "Long", narrow = style == "Goatee"
         let shadows = mix(hair,ink,0.24), lights = mix(hair,pearl,0.10)
-        let lifted = ["Grin","Smile"].contains(kit.designValue("expression") ?? "")
+        let expression = kit.designValue("expression")
+        let drop: Float = expression == "Grin" ? 1.8 : expression == "Smile" ? 4.2 : 10.5
         for side: Float in [-1,1] {
-            var last = [V3]()
-            for i in 0...8 {
-                let t = Float(i)/8
-                let x = side*30*t
-                let y: Float = -54.7-(lifted ? 2.8 : 8)*t*t
-                let h: Float = 4.1*(1-t*t)
-                let layer: Float = 4+2*(1-t*t)
-                let next = [face.point(x,y+h,0.5),face.point(x,y+0.36*h,layer),
-                            face.point(x,y-h,layer+0.6),face.point(x,y-h,0.75)]
+            var last = [WorldVertex]()
+            for i in 0...10 {
+                // Part the moustache at the philtrum, then sweep the tips
+                // out along the upper lip as the smile lifts the corners.
+                let t = Float(i)/10
+                let x = side*31*t
+                let y: Float = -54.4-drop*t*t
+                let h = (2.4+2.6*sin(.pi*t))*(1-t*t*t)
+                let layer = 1.2+5.5*(1-t*t)
+                func vertex(_ dy: Float,_ lift: Float,_ tilt: Float,_ color: UInt32) -> WorldVertex {
+                    let n = normalize(V3(side*t*0.52,tilt,-1))
+                    return WorldVertex(face.point(x,y+dy*h,lift),color,n,m.joint)
+                }
+                let next = [vertex(1,0.5,0.74,shadows),vertex(0.52,layer,0.28,lights),
+                            vertex(-0.74,layer,-0.22,hair),vertex(-1,0.75,-0.72,shadows)]
                 if i > 0 {
                     for j in 0..<3 {
-                        let color = j==0 ? lights : j==2 ? shadows : hair
-                        m.quad(last[j],last[j+1],next[j+1],next[j],color,-south)
+                        m.vertices += [last[j],last[j+1],next[j+1],last[j],next[j+1],next[j]]
                     }
                 }
                 last = next
@@ -422,13 +502,13 @@ extension RiderMesh {
             let low: Float = -95 + 22*turn
             let z = cos(u)
             let point: Float = long ? -0.159 : narrow ? -0.124 : -0.119
-            let tip = point+turn*(long ? 0.035 : 0.016)
+            let tip = point + (narrow ? 0.011*v*v : turn*(long ? 0.035 : 0.016))
             let shade: Float = i.isMultiple(of:2) ? 0 : 0.001
             // Follow each rider's jaw past the corner before returning
             // under the chin. Fixed-width rings can disappear into a wide
             // jaw and expose a crescent of skin between beard and strap.
             let corner = face.jaw(u,-102+18*turn,9)
-            let turnUnder = face.jaw(u,-107+14*turn,10)
+            let turnUnder = face.jaw(u,-104+12*turn,10)
             let back = face.jaw(u,-101+21*turn,6)
             return [
                 face.jaw(u,high,1.4),face.jaw(u,high+(low-high)*0.33,5),
@@ -440,18 +520,30 @@ extension RiderMesh {
                 V3(back.x,back.y,narrow ? -0.067 : -0.004-z*0.022)
             ]
         }
-        var previous = strand(-13)
-        for i in -12...13 {
-            let next = strand(i)
-            let u = Float(i)/13
+        // Smooth across the chin while keeping narrow streaks in the
+        // direction of growth. The silhouette still follows the jaw.
+        let strands = (-13...13).map(strand)
+        func section(_ i: Int) -> [WorldVertex] {
+            let path = strands[i]
+            let left = strands[max(0,i-1)], right = strands[min(i+1,strands.count-1)]
+            let streak = i.isMultiple(of:4) ? mix(hair,lights,0.65) : hair
+            return path.indices.map { j in
+                let along = path[max(0,j-1)] - path[min(j+1,path.count-1)]
+                let normal = normalize(cross(along,right[j]-left[j]))
+                let color = j >= 6 ? shadows : j < 2 ? hair : streak
+                return WorldVertex(path[j],color,normal,m.joint)
+            }
+        }
+        var previous = section(0)
+        for i in 1..<strands.count {
+            let next = section(i)
             for j in 1..<next.count {
-                let color = j >= 7 ? shadows : i.isMultiple(of:4) && j > 3 ? lights : hair
-                m.quad(previous[j-1],previous[j],next[j],next[j-1],color,V3(u,-0.18,j>=7 ? 1 : -1))
+                m.vertices += [previous[j-1],previous[j],next[j],previous[j-1],next[j],next[j-1]]
             }
             previous = next
         }
         for side in [-1,1] {
-            let profile = strand(side*13)
+            let profile = strands[side < 0 ? 0 : strands.count-1]
             // Fan around the bend, so the cap clears the corner of the
             // jaw even where the helmet strap runs below the ear.
             let anchor = (profile[4]+profile[7])*0.5 + east*Float(side)*0.004
