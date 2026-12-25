@@ -114,6 +114,11 @@ struct StravaPane: View {
     @State private var includeRoute = true
     private let api = StravaUpload()
 
+    private var mapLabel: String {
+        if ride.hasVelodromeMap { return "Include the simulated Glenmore Velodrome map" }
+        return ride.freeRoam == true ? "Include your steered path and elevation" : "Include the ridden GPX route and elevation"
+    }
+
     private var title: String { editedTitle ?? ride.stravaTitle(for: kind) }
 
     private var kind: RideExportKind {
@@ -139,7 +144,7 @@ struct StravaPane: View {
                 .font(.system(size: 15, weight: .semibold)).foregroundStyle(Paint.mint)
             if ride.exportKind == .realLife && receipt == nil {
                 Toggle(isOn:$includeRoute) {
-                    Label(ride.freeRoam == true ? "Include your steered path and elevation" : "Include the ridden GPX route and elevation",systemImage:"map.fill")
+                    Label(mapLabel, systemImage: "map.fill")
                         .font(.system(size:14,weight:.semibold))
                 }
                 .toggleStyle(.switch).disabled(busy)
@@ -237,7 +242,7 @@ struct StravaPane: View {
             note = "Uploading FIT…"
             let data = try Data(contentsOf: Library.exportFIT(ride,kind:kind))
             let status = try await api.upload(fit: data, name: String(title.prefix(200)),
-                                              externalID: ride.id.uuidString + ".fit", accessToken: token, kind:kind, freeRoam: ride.freeRoam == true)
+                                              externalID: ride.id.uuidString + ".fit", accessToken: token, kind: kind)
             try accept(status)
             if status.activityID != nil || status.error != nil { return }
         }

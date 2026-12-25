@@ -6,8 +6,13 @@ enum RideExportKind: String, Codable, Sendable {
 }
 
 extension RideSummary {
+    // A built-in course needs a known geographic placement to offer a map.
+    var hasVelodromeMap: Bool {
+        course == .glenmore && routeID == nil && freeRoam != true && distance > 0
+    }
+
     // A stationary recording has no travelled section to put on a map.
-    var exportKind: RideExportKind { routeID != nil && distance > 0 ? .realLife : .virtual }
+    var exportKind: RideExportKind { (routeID != nil && distance > 0) || hasVelodromeMap ? .realLife : .virtual }
 }
 
 /// The legacy UUID.fit is always coordinate-free, even for an old GPX ride.
@@ -42,6 +47,9 @@ struct ActivityFiles {
         let route: RealTrack?
         switch kind {
         case .virtual: route = nil
+        case .realLife where ride.hasVelodromeMap:
+            guard track == nil, roam == nil else { throw Failure.mismatchedTrack }
+            route = nil
         case .realLife where ride.freeRoam == true:
             guard let roam else { throw Failure.missingTrace }
             guard roam.trackID == ride.routeID, track == nil || track?.id == roam.trackID else { throw Failure.mismatchedTrack }
@@ -51,7 +59,8 @@ struct ActivityFiles {
             guard selected.id == id else { throw Failure.mismatchedTrack }
             route = selected
         }
-        let data = ActivityFIT.encode(summary:ride,points:points,track:route,roam:kind == .realLife ? roam : nil)
+        let data = ActivityFIT.encode(summary: ride, points: points, track: route,
+                                      roam: kind == .realLife ? roam : nil, includeCourseMap: kind == .realLife)
         guard !data.isEmpty else {
             if kind == .realLife { throw Failure.mismatchedTrack }
             throw CocoaError(.fileReadCorruptFile)
