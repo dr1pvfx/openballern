@@ -30,7 +30,7 @@ func TestBotsOnPublicLoops(t *testing.T) {
 				names[b.Name], ids[b.ID] = true, true
 			}
 			for _, position := range []float64{start, 0, lap / 3, lap / 2} {
-				buf := pack.appendNearby([]byte("["), position, 0)
+				buf := pack.appendNearby([]byte("["), position, 0, nil)
 				var riders []publicRider
 				if err := json.Unmarshal(append(buf, ']'), &riders); err != nil {
 					t.Fatal(err)
