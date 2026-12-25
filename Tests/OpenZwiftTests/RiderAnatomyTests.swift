@@ -232,6 +232,79 @@ final class RiderAnatomyTests: XCTestCase {
         }
     }
 
+    func testEachSeatEdgeJoinsTwoPanels() {
+        for body in extremes + [.standard] {
+            var mesh = WorldMesh()
+            let rider = RiderMesh(kit:.standard,body:body)
+            rider.append(to:&mesh)
+            var edges = [Set<V3>:Int]()
+            for i in stride(from:0,to:mesh.vertices.count,by:3) {
+                let v = mesh.vertices[i...i+2].filter { $0.normal.w == 26 }
+                guard v.count >= 2 else { continue }
+                let points = v.map { V3($0.x,$0.y,$0.z) }
+                for j in points.indices {
+                    for k in points.indices where k > j {
+                        edges[Set([points[j],points[k]]),default:0] += 1
+                    }
+                }
+            }
+            // Every hip and saddle edge appears once on each side of the
+            // join. Check actual positions, including the shared gusset.
+            for side: Float in [-1,1] {
+                let rim = (0..<20).map { rider.bibEdge($0,side).0 }
+                for j in rim.indices {
+                    XCTAssertEqual(edges[Set([rim[j],rim[(j+1)%rim.count]])],2)
+                }
+            }
+        }
+    }
+
+    func testBothSleevesShareTheJerseyBoundary() throws {
+        for sleeve in ["Cap","Long"] {
+            let kit = try DesignCatalog.applying(["sleeveLength":sleeve],to:.standard)
+            var mesh = WorldMesh()
+            RiderMesh(kit:kit).append(to:&mesh)
+            var joins = [Int8:Set<V3>]()
+            var edges = [Set<V3>:Int]()
+            for i in stride(from:0,to:mesh.vertices.count,by:3) {
+                let triangle = mesh.vertices[i...i+2]
+                let chest = triangle.filter { $0.normal.w == 5 }.map { V3($0.x,$0.y,$0.z) }
+                guard !chest.isEmpty else { continue }
+                if let arm = triangle.first(where: { [16,19].contains($0.normal.w) }) {
+                    joins[arm.normal.w,default:[]].formUnion(chest)
+                }
+                for j in chest.indices {
+                    for k in chest.indices where k > j {
+                        edges[Set([chest[j],chest[k]]),default:0] += 1
+                    }
+                }
+            }
+            for arm: Int8 in [16,19] {
+                let rim = try XCTUnwrap(joins[arm])
+                XCTAssertEqual(rim.count,18)
+                let shared = edges.filter { $0.key.isSubset(of:rim) }
+                XCTAssertEqual(shared.count,18)
+                XCTAssertTrue(shared.values.allSatisfy { $0 == 2 })
+            }
+        }
+    }
+
+    func testHumanProfilesStayWithinTheirAnatomicalBounds() {
+        for base in [RiderBase.upperArm,.forearm,.thigh,.shin] {
+            var last: Float = 0
+            for row in base.sections {
+                XCTAssertEqual(row.count,21)
+                XCTAssertGreaterThan(row[0],last)
+                XCTAssertTrue(row.dropFirst().allSatisfy { (15...120).contains($0) })
+                last = row[0]
+            }
+        }
+        let arm = RiderBase.upperArm.radius(0.5,lateral:1,anterior:0)
+        let wrist = RiderBase.forearm.radius(0.98,lateral:1,anterior:0)
+        XCTAssertGreaterThan(arm,1.8*wrist)
+        XCTAssertLessThan(arm,2.6*wrist)
+    }
+
     func testStockBodyVertexBudget() {
         var mesh = WorldMesh()
         RiderMesh(kit:.standard).append(to:&mesh)

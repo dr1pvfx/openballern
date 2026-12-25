@@ -7,10 +7,10 @@ import Foundation
 enum Cyclist {
     // The humeral head sits below the crest of the shoulder. The sleeve
     // covers the joint and rises toward the base of the neck.
-    static let shoulderHeight: Float = 0.538
+    static let shoulderHeight: Float = 0.498
     static let shoulderWidth: Float = 0.169
     static let ankle = V3(0,0.101,0.094)
-    static let upperArm: Float = 0.307
+    static let upperArm: Float = 0.282
     static let forearm: Float = 0.272
 
     static func wrist(_ side: Float) -> V3 { V3(side*0.009,0.043,0.063) }
@@ -19,6 +19,8 @@ enum Cyclist {
     /// vary with stature. Joint spacing changes less than soft-tissue volume.
     struct Proportions {
         let torso, arm, shoulder, hip: Float
+        // Map the jersey pattern and the neck to the same anatomical span.
+        var jerseyScale: Float { 0.94*torso }
         init(_ body: RiderBody) {
             let size = body.stature - 1
             torso = 1 + size * 0.80
@@ -136,7 +138,7 @@ enum Cyclist {
         let lean = backAngle(hips: hips, grip: fit.grip, size: size, load: load) + 0.006*bob + breath
         let shoulders = pose(hips) * spin(-sway,south) * spin(0.56*sway,up)
         let spine = shoulders * spin(lean - .pi/2,east)
-        let headCenter = spine.point(V3(0,0.61*size.torso+0.118,0.031))
+        let headCenter = spine.point(V3(0,0.61*size.jerseyScale+0.118,0.031))
         let nod = -0.116 - load*0.036 - bob*0.012
         let head = pose(headCenter) * spin(gaze-sway*0.44,up) * spin(nod-breath*0.4,east)
         let gesture = ashTap?.motion(time: roadside.push > 0 ? 0 : time, head: head, grip: fit.grip)

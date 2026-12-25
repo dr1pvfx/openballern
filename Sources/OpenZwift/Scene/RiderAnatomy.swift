@@ -49,13 +49,14 @@ extension RiderMesh {
     struct Limb {
         enum Segment { case thigh, shin, upperArm, forearm }
         let segment: Segment
-        let side, length, definition: Float
+        let side, length, definition, scale: Float
 
-        init(_ segment: Segment, side: Float, length: Float, definition: Float) {
+        init(_ segment: Segment, side: Float, length: Float, definition: Float, scale: Float = 1) {
             self.segment = segment
             self.side = side
             self.length = length
             self.definition = definition
+            self.scale = scale
         }
 
         func sample(_ row: Ring,_ u: Float,_ z: Float) -> (point: V3, flex: Float) {
@@ -75,9 +76,18 @@ extension RiderMesh {
                 let d2 = d*d
                 return d2*d2*d2
             }
-            let relief, flex: Float
+            // Follow the resampled human surface between the clothing
+            // openings, fading into the rig's fitted caps at each end.
+            let base: RiderBase
+            let relief, flex, fit: Float
+            func fade(_ a: Float,_ b: Float) -> Float {
+                let v = min(1,max(0,(t-a)/(b-a)))
+                return v*v*(3-2*v)
+            }
             switch segment {
             case .thigh:
+                base = .thigh
+                fit = fade(0.175,0.33)*fade(0.90,0.73)
                 // The broad outer quad peaks higher than the inner
                 // teardrop. Two hamstring bellies frame the knee hollow.
                 let outer = band(0.47,0.39)*lobe(0.87,0.50)
@@ -88,6 +98,8 @@ extension RiderMesh {
                 relief = 9*outer + 6*rectus + 10*inner + 6*ham - 4*channel
                 flex = max(outer,rectus,inner,ham)
             case .shin:
+                base = .shin
+                fit = fade(0.15,0.32)*fade(0.91,0.71)
                 // Stagger the calf heads and keep a central Achilles
                 // tendon below them, opposite the narrow tibial ridge.
                 let outer = band(0.326,0.205)*lobe(0.60,-0.80)
@@ -99,6 +111,8 @@ extension RiderMesh {
                 relief = 7.5*outer + 9*inner + 4*soleus + 4*tendon + 4.8*tibia - 3.5*groove
                 flex = max(outer,inner,soleus*0.68)
             case .upperArm:
+                base = .upperArm
+                fit = fade(0.12,0.32)*fade(0.89,0.73)
                 let cap = band(0.105,0.32)*lobe(1,0)
                 let biceps = band(0.55,0.30)*lobe(-0.18,0.98)
                 let triceps = band(0.46,0.35)*lobe(0.52,-0.85)
@@ -107,6 +121,8 @@ extension RiderMesh {
                 relief = 7*cap + 8*biceps + 8*triceps + 4*elbow - 3*groove
                 flex = max(biceps,triceps,elbow*0.65)
             case .forearm:
+                base = .forearm
+                fit = fade(0.08,0.22)*fade(0.96,0.79)
                 // The brachioradialis sweeps across the outside toward
                 // the thumb. Taper the flexors well before the wrist.
                 let radial = band(0.34,0.25)*lobe(0.86,0.51)
@@ -116,9 +132,22 @@ extension RiderMesh {
                 relief = 5.5*radial + 4*flexors + 4*extensors + 3*ulna
                 flex = max(radial,flexors,extensors)
             }
+            // The sloped edges of the knee are fitted to the moving
+            // hinge. Keep both surfaces fixed there, including the back
+            // edge where a high knee compresses the most tissue.
+            let clearance: Float
+            switch segment {
+            case .thigh: clearance = length-row.y
+            case .shin: clearance = row.y
+            default: clearance = length
+            }
+            let blend = min(1,max(0,(clearance-45)/55))
             let radial = V3(u,0,z)
-            let p = surface + radial*(relief*definition*0.001)
-            return (p,min(1,flex*definition))
+            let center = V3(row.x*0.001,surface.y,row.z*0.001)
+            let radius = scale*base.radius(t,lateral:x,anterior:z)
+            let fitted = center + radial*(0.001*radius)
+            let offset = (fitted-surface)*fit + radial*(0.001*relief*(definition-0.74))
+            return (surface + offset*blend,min(1,flex*definition)*blend)
         }
     }
 
@@ -126,8 +155,8 @@ extension RiderMesh {
         let span = Cyclist.legLengths(kit.model.fit, body: body)
         let a = span.thigh*1000, b = span.shin*1000
         let side: Float = i == 0 ? 1 : -1
-        let k = shape.joint, q = shape.thigh, c = shape.calf
-        let base = (q+shape.pelvis)*0.5
+        let k = shape.joint, q = 0.965 + (shape.thigh-1)*0.70, c = 0.94 + (shape.calf-1)*0.74
+        let opening = (0..<20).map { bibEdge(i == 0 ? $0 : (30-$0)%20,side) }
         let tendon = (q+k)*0.5
         let mark = kit.designRGB("shortsColor") == nil ? kit.shorts.marking : contrast(shorts)
         m.joint = 9+3*i
@@ -135,9 +164,11 @@ extension RiderMesh {
         // inward above the kneecap. Sloped rings leave more room for flexion
         // behind the knee and round the patella through the pedal stroke.
         sweep(&m,shorts,[
-            Ring(-47,39*base,51*base), Ring(-29,66*base,81*base),
-            Ring(3,81*base,98*base,1), Ring(0.12*a,85*q,103*q,2,x:2*side),
-            Ring(0.24*a,82*q,99*q,6,x:4*side), Ring(0.36*a,77*q,94*q,9,x:5*side),
+            Ring(0.177*a,74*q,78*q,-5,tilt:-0.034*a,x:-2*side),
+            Ring(0.22*a,77*q,88*q,-3,tilt:-0.023*a,x:-side),
+            Ring(0.271*a,79*q,94*q,2,tilt:-0.009*a,x:side),
+            Ring(0.313*a,80*q,96*q,6,x:3*side),
+            Ring(0.36*a,77*q,94*q,9,x:5*side),
             Ring(0.47*a,73*q,88*q,11,x:6*side), Ring(0.56*a,69*q,83*q,11,jersey,x:5*side),
             Ring(0.585*a,68*q,81*q,11,shorts,x:4*side),
             Ring(0.61*a,67*q,79*q,10,mark,x:3*side),
@@ -151,7 +182,7 @@ extension RiderMesh {
             Ring(a-73,51*k,54*k,8,tilt:17,x:-4*side),
             Ring(a-57,48*k,49*k,7,tilt:25,x:-2*side),
             Ring(a-45,46*k,47*k,7,tilt:32), Ring(a,46*k,47*k,7)
-        ],n:20,end:22+i,limb:Limb(.thigh,side:side,length:a,definition:shape.definition))
+        ],n:20,end:22+i,limb:Limb(.thigh,side:side,length:a,definition:shape.definition,scale:q),root:opening)
 
         m.joint += 1
         let sock = kit.designRGB("socksColor") ?? kit.socks.rgb
@@ -183,12 +214,14 @@ extension RiderMesh {
             ? [(top, trim), (top+4, sock)]
             : [(top,sock), (top+12,trim), (top+19,sock), (top+27,jersey), (top+39,sock)]
         sweep(&m,skin,fabric(shin, changes:stripes),n:20,start:22+i,
-              limb:Limb(.shin,side:side,length:b,definition:shape.definition))
+              limb:Limb(.shin,side:side,length:b,definition:shape.definition,scale:c))
     }
 
-    func arm(_ m: inout WorldMesh, _ i: Int8) {
-        let a = Cyclist.upperArm*1000, b = Cyclist.forearm*1000
-        let f = shape.arm, g = shape.forearm, k = shape.joint
+    func arm(_ m: inout WorldMesh, _ i: Int8, root: [Vertex] = [], bind: simd_float4x4? = nil) {
+        // Sleeve artwork and cuff heights are cut on the same pattern.
+        let a: Float = 307, b = Cyclist.forearm*1000
+        let sleeveScale = size.arm*Cyclist.upperArm*1000/a
+        let f = 0.94 + (shape.arm-1)*0.57, g = 0.97 + (shape.forearm-1)*0.62, k = shape.joint
         let side: Float = i == 0 ? 1 : -1
         let shoulder = (f+shape.chest)*0.5
         m.joint = 16+3*i
@@ -211,18 +244,12 @@ extension RiderMesh {
         case "Tricolor": bands = [(end-36,cuff),(end-24,accent),(end-12,trim),(end,skin)]
         default: bands = [(end-33,cuff),(end-23,sleeves),(end-9,ink),(end,skin)]
         }
-        // Bias the sleeve cap toward the neck. The inner edge rises into
-        // the trapezius while the outside falls over the deltoid. The
-        // same oblique rings place the graphics on the moving sleeve.
+        // Oblique rings roll over the shoulder and drop farther under
+        // the arm. The proximal boundary belongs to the jersey.
         let upper = [
-            Ring(-74,10*shoulder,14*shoulder,-6,x:-64*side,roll:2*side),
-            Ring(-65,40*shoulder,42*shoulder,-6,x:-48*side,roll:9*side),
-            Ring(-53,61*shoulder,56*shoulder,-5,x:-31*side,roll:15*side),
-            Ring(-37,70*shoulder,65*shoulder,-4,x:-19*side,roll:14*side),
-            Ring(-16,70*shoulder,71*shoulder,-2,x:-9*side,roll:10*side),
-            Ring(7,66*shoulder,72*shoulder,x:-side,roll:6*side),
-            Ring(33,64*f,70*f,1,x:2*side,roll:4*side),
-            Ring(62,60*f,65*f,0,x:3*side,roll:2*side), Ring(92,54*f,60*f,-2,x:2*side),
+            Ring(11,60*shoulder,64*shoulder,-2,x:-2*side,roll:-34*side),
+            Ring(33,62*f,65*f,1,x:side,roll:-20*side),
+            Ring(62,58*f,61*f,0,x:2*side,roll:-4*side), Ring(92,54*f,60*f,-2,x:2*side),
             Ring(123,49*f,55*f,-2), Ring(153,48*f,55*f,-1),
             Ring(181,48*f,54*f,1,x:-side), Ring(207,46*f,51*f,2,x:-2*side),
             Ring(227,43*f,47*f,1,x:-2*side),
@@ -230,15 +257,16 @@ extension RiderMesh {
             Ring(a-46,38*k,38*k,-3,tilt:-6), Ring(a-34,36*k,36*k,-4,tilt:-11),
             Ring(a-25,37*k,36*k,-5,tilt:-14), Ring(a,37*k,36*k,-5)
         ]
-        let upperArm = Limb(.upperArm,side:side,length:a*size.arm,definition:shape.definition)
+        let upperArm = Limb(.upperArm,side:side,length:a*sleeveScale,definition:shape.definition,scale:f)
         let upperSleeve = long ? upper : fabric(upper, changes:bands)
-        sweep(&m,sleeves,upperSleeve.map { $0.scaled(size.arm) },n:18,end:24+i,limb:upperArm)
+        sweep(&m,sleeves,upperSleeve.map { $0.scaled(sleeveScale) },n:18,end:24+i,
+              limb:upperArm,root:root,shoulderBind:bind)
         if kit.pattern == .cycling1991 {
             let hem = min(end, 230) - 3
             Cycling1991.flame(&m, silver: accent, normal: east*side) { x,y in
                 let h = hem * (0.18 + y*0.0082)
                 let index = upper.firstIndex { $0.y >= h } ?? upper.count-1
-                let row = upper[index-1].towards(upper[index], at:h).scaled(size.arm)
+                let row = upper[index-1].towards(upper[index], at:h).scaled(sleeveScale)
                 let angle = x*0.033
                 let normal = V3(side*cos(angle),0,sin(angle))
                 // The flat print must clear the triceps at full contraction.
@@ -253,7 +281,7 @@ extension RiderMesh {
                 let index = upper.firstIndex { $0.y >= h } ?? upper.count-1
                 let r = upper[max(0,index-1)].towards(upper[index],at:h)
                 let t = x/0.068
-                return upperArm.sample(r.scaled(size.arm),side*cos(t),side*sin(t)).point + east*side*0.002
+                return upperArm.sample(r.scaled(sleeveScale),side*cos(t),side*sin(t)).point + east*side*0.002
             }
         }
         m.joint += 1
@@ -269,6 +297,6 @@ extension RiderMesh {
         ]
         let forearm = long ? fabric(lower, changes:bands) : lower
         sweep(&m,long ? sleeves : skin,forearm.map { $0.scaled(size.arm) },n:18,start:24+i,
-              limb:Limb(.forearm,side:side,length:b*size.arm,definition:shape.definition))
+              limb:Limb(.forearm,side:side,length:b*size.arm,definition:shape.definition,scale:g))
     }
 }
