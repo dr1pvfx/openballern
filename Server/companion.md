@@ -26,7 +26,7 @@ A FIT or CSV file may include heart rate and other sensor data. A mapped FIT may
 
 ## Reading and writing
 
-`GET /v1/companion` returns the complete index, including `profile` and `garage` (initially null), arrays for `workouts`, `plans`, `routes` and `rides`, and a `versions` object. Attachments have their own download endpoints. Sort by `date` for ride history.
+`GET /v1/companion` returns the library index, including `profile` and `garage` (initially null), arrays for `workouts`, `plans`, `routes` and `rides`, and a `versions` object. Attachments have their own download endpoints. Sort by `date` for ride history.
 
 Send one JSON record per POST. Success returns HTTP 200 with the saved record or file summary. For an edit, append `?version=` with the revision from the index. The revision key is `profile`, `garage`, `workouts/<id>` or `plans/<id>`. Initial creation omits the revision. On a stale edit the server returns 409 and preserves the existing record. Fetch the index again before resolving a conflict. UUID comparisons are case-insensitive.
 
@@ -43,6 +43,24 @@ Send one JSON record per POST. Success returns HTTP 200 with the saved record or
 | `DELETE /{collection}/{id}` | Remove a record from `workouts`, `plans`, `routes` or `rides`. Include the current version for workouts and plans. Update plans that still reference a workout or route first. |
 
 Training plans stay private. To schedule a solo or group ride in the shared game calendar, use the [calendar endpoints](README.md#friends-and-scheduled-rides) with an empty `invitees` list for solo rides. GPX invitations carry the fingerprint and optional name. Each participant needs the corresponding track.
+
+### My Workouts
+
+**My Workouts** saves references to built-in workouts for the signed-in rider. These bookmarks have their own endpoint and stay separate from the editable intervals in `/workouts` and the sessions in `/plans`.
+
+`GET /bookmarks` returns `{"accountID":"…","ids":[]}` for a new rider. The IDs are sorted, lowercase UUIDs. Use the signed-in rider's ID for `accountID` when sending changes. Browser clients can also send `X-Rider-ID` on reads and writes to detect a changed session.
+
+`POST /bookmarks` accepts changes to the set and returns the same shape as GET. For example, to save one workout and remove another, send the following JSON with the current account ID and catalog UUIDs.
+
+```json
+{
+  "accountID": "your-account-id",
+  "add": ["11b0a7d2-8edd-492f-850b-a07db4677d10"],
+  "remove": ["ba3b79bc-0ae4-4650-a3be-42cc06355dbb"]
+}
+```
+
+Either array can be omitted. Include only changes made on this device. The server applies them together to the latest set without a client revision. Repeated additions or removals have no further effect. For conflicting edits to the same ID across devices, the last committed change wins. A malformed UUID or an ID in both arrays returns 400. An account mismatch in the body or exceeding 1,000 bookmarks or the library storage limit returns 409. All rejected changes leave the collection intact.
 
 ### Ride settings
 
