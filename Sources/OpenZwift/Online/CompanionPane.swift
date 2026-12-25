@@ -28,7 +28,10 @@ struct CompanionPane: View {
                     ForEach(Page.allCases, id:\.self) { Text($0.rawValue).tag($0) }
                 }.pickerStyle(.segmented).labelsHidden()
                 Spacer()
-                IconButton(icon:"arrow.clockwise", label:"Refresh website data", size:33) { run { _ in } }
+                IconButton(icon:"arrow.clockwise", label:"Refresh website data", size:33) {
+                    if page == .workouts { game.syncWorkouts() }
+                    run { _ in }
+                }
                     .disabled(busy)
                 if let client = online.companion {
                     Link(destination:client.server.url.appendingPathComponent("companion")) {
@@ -63,6 +66,9 @@ struct CompanionPane: View {
             }.font(.system(size:12, weight:.medium))
         }.font(.system(size:14, weight:.medium))
         .onAppear { run { _ in } }
+        .onChange(of: page) { _, page in
+            if page == .workouts { game.syncWorkouts() }
+        }
         .onDisappear { transfer?.cancel() }
         .alert("Confirm transfer", isPresented:Binding(get:{ confirmation != nil },set:{ if !$0 { confirmation = nil } })) {
             Button("Cancel", role:.cancel) { confirmed = nil }
@@ -178,14 +184,16 @@ struct CompanionPane: View {
     }
 
     @ViewBuilder private func workouts(_ data: CompanionLibrary) -> some View {
-        Text("WEBSITE WORKOUTS").captionStyle()
+        WorkoutSyncControls(game: game, online: online)
+            .frame(maxWidth: .infinity, alignment: .leading).padding(13).tile()
+        Text("CUSTOM WORKOUTS ONLINE").captionStyle()
         if data.workouts.isEmpty { Text("Create an interval workout online or send one from this device.").foregroundStyle(Paint.dim) }
         ForEach(data.workouts) { workout in
             workoutRow(workout) {
                 Button("Use on device") { prepare(workout, data:data) }.buttonStyle(Press(accent:true, small:true))
             }
         }
-        Text("CUSTOM WORKOUTS ON THIS MAC").captionStyle().padding(.top,5)
+        Text("CUSTOM WORKOUTS ON THIS DEVICE").captionStyle().padding(.top,5)
         if game.library.workouts.isEmpty { Text("Save a workout in Builder to send it to the website.").foregroundStyle(Paint.dim) }
         ForEach(game.library.workouts) { workout in
             let previous = data.workouts.first { $0.id == workout.id }
@@ -309,6 +317,54 @@ struct CompanionPane: View {
                     run(success:"Ride saved online.") { try await $0.saveRide(ride, withFiles:files) }
                 }.buttonStyle(Press(small:true)).disabled(saved.contains(ride.id) || game.previewOnly)
             }.padding(10).tile()
+        }
+    }
+}
+
+struct WorkoutSyncControls: View {
+    @ObservedObject var game: Game
+    @ObservedObject var online: Multiplayer
+    private var linked: Bool { game.library.workoutLink != nil }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 9) {
+            Label("My Workouts", systemImage: "bookmark.fill").font(.headline)
+            Text(detail).font(.system(size: 13)).foregroundStyle(Paint.dim)
+                .fixedSize(horizontal: false, vertical: true)
+            HStack {
+                if online.companion == nil {
+                    Button("Open Online") { game.open(.online) }
+                } else if !linked {
+                    Button("Sync My Workouts") { game.setWorkoutSync(true) }
+                        .buttonStyle(Press(accent: true, small: true))
+                } else if game.workoutAccountMatches {
+                    Button("Sync now") { game.syncWorkouts() }
+                        .disabled(game.workoutSyncStatus == .syncing)
+                }
+                if linked {
+                    Button("Turn off sync") { game.setWorkoutSync(false) }
+                }
+            }.buttonStyle(Press(small: true))
+        }
+    }
+
+    private var detail: String {
+        guard let client = online.companion, let identity = online.identity else {
+            return linked ? "Sign back in to sync changes. Your bookmarks stay on this device." :
+                "Sign in to sync saved library workouts across your devices."
+        }
+        let account = "\(identity.name) on \(client.server.url.host ?? "")"
+        if !linked {
+            return "Merge \(game.library.rider.name)’s bookmarks with \(account). Saves and removals will sync across devices."
+        }
+        guard game.workoutAccountMatches else {
+            return "Sync paused. This rider is linked to a different Companion account or server."
+        }
+        switch game.workoutSyncStatus {
+        case .idle: return "Sync is on for \(account)."
+        case .syncing: return "Syncing with \(account)…"
+        case .synced: return "Synced with \(account). Turning off sync keeps your bookmarks here and in Companion."
+        case .failed(let reason): return "Saved on this device. \(reason)"
         }
     }
 }

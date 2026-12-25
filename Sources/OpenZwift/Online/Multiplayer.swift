@@ -32,6 +32,7 @@ final class Multiplayer: ObservableObject {
     private var profileID: UUID?
     var loginNotice: ((String) -> Void)?
     var didSignIn: (() -> Void)?
+    var didSignOut: (() -> Void)?
     @Published private(set) var verificationEmail: String?
     @Published private(set) var codeResent = false
     @Published var uploadNewRides = false
@@ -649,6 +650,7 @@ final class Multiplayer: ObservableObject {
         server = nil
         blocks.connect(to: nil)
         identity = nil
+        didSignOut?()
         address = OnlineServer.suggested
         guestOnline = false
         room = ""
