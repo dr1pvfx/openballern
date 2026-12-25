@@ -202,6 +202,10 @@ Scheduled GPX rides store the route fingerprint (`gpx-` followed by 32 lowercase
 
 The socket accepts one connection per identity. A newer connection replaces the previous one. Send the first tick promptly to start snapshots. The server sends four updates per second with at most 12 other riders within 400 metres around the lap, including across its seam. Room count includes the recipient and paused riders. Demo riders share presence with other riders. The sprint leader and group pace are computed separately for each category.
 
+Public virtual loops automatically include simulated cyclists. They ride a mix of steady and interval sessions, slowing on climbs and coasting on fast descents. Everyone on the loop sees the same field. The first tick starts the simulation and the last disconnect discards it. Enter a room code to ride without bots. Scheduled rides, GPX and free roam also stay bot-free.
+
+On `state.riders`, a simulated cyclist has `bot: true`, `demo: true`, a stable course-specific ID and a name such as **Bot · Emi Mori**. The prefix keeps bots identifiable on older clients. Connected riders take priority within the 12 nearby slots. Bots have no accounts or media identities. They never cheer, join group pacing, earn results or appear on the live map, in friend lists, in the room count or in server activity totals.
+
 GPX routes use a linear distance with no sprint or lap seam. Only riders on the same route in the same room affect nearby riders, cheers and group speed. Full map snapshots travel separately from road frames. Legacy room markers on road frames are limited to 64 riders. GPX rides only contribute to aggregate activity totals.
 
 The optional tick field `soloSpeed` is the unaided speed in metres per second. Values outside (0, 45] fall back to actual speed for group pacing. Opted-in moving riders contribute to a mean unaided speed and circular group centre. The correction is capped at ±2.5 m/s. A solitary rider, an ambiguous centre or entry into the neutral zone disables assistance. On roads this spans 200–450 m each lap. On Glenmore Velodrome it spans 150–400 m.
