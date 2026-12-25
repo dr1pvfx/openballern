@@ -34,6 +34,12 @@ For automatic resistance, pair a heart sensor and an ERG-capable trainer. On por
 
 Loss of usable heart rate cancels increases and keeps any reduction. A fresh minute is required before further adjustment. The controller does not diagnose exertion or enforce a medical heart-rate limit. Reduce the load or stop if the effort feels wrong.
 
+## Keep riding after a workout
+
+Finish all intervals without skipping and the ride switches to free shifting automatically. The workout time, distance, average power and peak power stay on screen while the live totals keep updating. Use **Finish** when you’re done. For measured rides, one FIT file includes both the workout and the free ride. You keep credit for completed winter sessions even if you ride longer than 45 minutes.
+
+FTP tests and workouts with skipped intervals still end at the last interval. A route with a finish line still ends there.
+
 ## On-screen workout callouts
 
 Short messages follow the ride clock in library workouts, winter sessions, presets, custom intervals and FTP tests. Watch for the next target in the last eight seconds of longer intervals. The number changes with your intensity setting. Short repeats leave quiet gaps. Pausing hides the message and skipping moves straight to the new interval.

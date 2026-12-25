@@ -561,7 +561,7 @@ async function start() {
       : toGate > 0 ? "Sprint in " + toGate + " m"
       : ride.best ? "Best sprint · " + ride.best.toFixed(2) + " s" : "Lap time · " + clock(ride.time - ride.lapStart));
     get("power").hidden = (ride.sensor && !ride.target && !ride.control) || ride.replay || ride.done || (!!ride.target && !!ride.plan?.test);
-    get("erg").hidden = !!ride.plan;
+    get("erg").hidden = !ride.freeRide;
     get("erg").setAttribute("aria-pressed", ride.erg);
     effort.hidden = !!ride.target || ride.sensor;
     update("level", ride.erg ? ride.target + " W target" : ride.target ?
@@ -576,8 +576,14 @@ async function start() {
       update("callout-text", cue.message);
       update("callout-count", cue.countdown ? cue.countdown+"s" : "");
     }
-    get("interval").hidden = !block;
-    if (block) {
+    const stats = ride.workoutStats;
+    get("interval").hidden = !block && !stats;
+    if (stats) {
+      update("step", "Workout complete · Free ride");
+      update("next", clock(stats.time) + " · " + (stats.distance/1000).toFixed(2) + " km · " +
+        stats.average + " W avg · " + Math.round(stats.peak) + " W peak");
+      get("skip").hidden = true;
+    } else if (block) {
       const blocks = ride.plan.blocks;
       const next = blocks[ride.index+1];
       const target = targetFor(next, ride.ftp, ride.bias);
@@ -749,7 +755,7 @@ async function start() {
     resume();
   };
   get("erg").onclick = () => {
-    if ((!ride.sensor || ride.control) && !ride.plan && !ride.replay) ride.erg = !ride.erg;
+    if ((!ride.sensor || ride.control) && ride.freeRide && !ride.replay) ride.erg = !ride.erg;
     resume();
   };
   function shift(step) {
@@ -880,7 +886,7 @@ function rideSound() {
     notes.forEach((hz,i)=>tone(hz,i*.12,.11,.17*alerts.value/100));
   }
   return {silence,update(ride,quiet) {
-    const next=ride.plan ? ride.target : null;
+    const next=ride.freeRide ? null : ride.target;
     if (quiet || previous!==ride) silence();
     else if (audio && button.checked && !ride.replay) {
       if (target!=null && next!=null && target!==next) chime(next>target ? [523,784] : [784,523]);

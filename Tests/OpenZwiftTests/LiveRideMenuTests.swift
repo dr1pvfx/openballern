@@ -25,7 +25,17 @@ final class LiveRideMenuTests: XCTestCase {
 
         game.open(.devices)
         for time in 18...20 { game.tick(now: Double(time)) }
-        XCTAssertNotNil(game.result)
+        XCTAssertNil(game.result)
+        XCTAssertEqual(game.panel, .devices)
+        XCTAssertEqual(game.ride.mode, .free)
+        XCTAssertTrue(game.active)
+        game.tick(now: 21)
+        XCTAssertEqual(game.ride.points.count, 11)
+        XCTAssertNil(game.ride.points.last?.erg)
+
+        game.finish()
+        XCTAssertEqual(game.result?.duration, 11)
+        XCTAssertEqual(game.result?.workoutStats?.duration, 10)
         XCTAssertNil(game.panel)
         XCTAssertFalse(game.active)
     }

@@ -244,6 +244,7 @@ export class Ride {
     this.nextCar=sensor ? 120+Math.random()*120 : 8;
   }
   get block() { return this.plan?.blocks[this.index]; }
+  get freeRide() { return !this.plan || !!this.workoutStats; }
   get heartGoal() { return this.block && this.index === 2 ? this.goal : null; }
   get target() {
     if (this.erg) return this.setpoint;
@@ -251,14 +252,14 @@ export class Ride {
     return this.heartGoal && watts ? clamp(watts + this.pulse.offset, 30, 800) : watts;
   }
   get courseDistance() { return this.distance + this.routeOffset; }
-  get done() { return this.ended || (!!this.world.track && this.courseDistance >= this.scene.length) || (this.replay ? this.distance >= this.scene.length : !!this.plan && !this.block); }
+  get done() { return this.ended || (!!this.world.track && this.courseDistance >= this.scene.length) || (this.replay ? this.distance >= this.scene.length : !this.freeRide && !this.block); }
   get position() { return (this.replay || this.world.track) && this.courseDistance >= this.scene.length ? this.scene.length : this.courseDistance % this.scene.length; }
   get grade() { return this.world.roam ? this.scene.route[6] : sample(this.scene.route, 7, this.position, 6); }
   get average() { return this.time ? Math.round(this.joules / this.time) : 0; }
   // Match the native ride's estimate at 22% cycling efficiency.
   get estimatedCalories() { return Math.round(this.joules / (4184 * .22)); }
   shift(direction) {
-    if (this.replay || this.done || (this.sensor && !this.plan && !this.control)) return;
+    if (this.replay || this.done || (this.sensor && this.freeRide && !this.control)) return;
     if (this.erg) this.setpoint = clamp(this.setpoint + direction*5, 30, 800);
     else if (!this.target) this.gear = clamp(this.gear + direction, 1, 24);
     else if (!this.plan.test) this.bias = clamp(this.bias + direction*5, -30, 30);
@@ -498,6 +499,11 @@ export class Ride {
       if (block && this.blockTime + 1e-8 >= block.seconds) {
         this.index++;
         this.blockTime = 0;
+        // Keep the plan for history and the same recording for the entire ride.
+        if (!this.block && !this.plan.test && !this.skipped) {
+          this.workoutStats = {time:this.time, distance:this.distance, average:this.average, peak:this.peak};
+          if (this.sensor) this.gear = 1;
+        }
       }
       seconds -= dt;
     }
@@ -704,7 +710,7 @@ export function recordCareer(c,ride,catalog) {
     counts[id] = (counts[id] || 0) + 1;
   }
   const slot = ride.plan?.winterSlot;
-  if (workout && !custom && seconds === 2700 && Number.isInteger(slot) && slot >= 0 && slot < 52 &&
+  if (workout && !custom && (ride.workoutStats?.time ?? seconds) === 2700 && Number.isInteger(slot) && slot >= 0 && slot < 52 &&
       winterWeek(ride.started) === Math.floor(slot / 4)) {
     const year = new Date(ride.started).getFullYear();
     const winter = c.winter ??= {};
