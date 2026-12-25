@@ -45,7 +45,7 @@ extension Coast {
         let palette: [[UInt32]]
         switch scenery {
         case .real: return m
-        case .azure, .midnight:
+        case .azure, .midnight, .glenmore:
             heights = [340,135,58]
             caps = 0xf3fbff
             palette = [[0x6a8bb1,0x829fc3,0x7197b8,0x5c82a8],

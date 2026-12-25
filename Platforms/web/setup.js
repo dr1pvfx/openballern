@@ -327,7 +327,8 @@ export function setup(catalog, start, local, updatePower) {
     button.textContent = world.name;
     const info = document.createElement("span");
     const terrain = world.flat ? (world.straight ? "Straight · 0%" : "Bends · 0%") : world.ascent + " m up";
-    info.textContent = world.length / 1000 + " km · " + terrain;
+    info.textContent = world.id === "glenmore"
+      ? "400 m · 29° banks · 0% · Flying 200 m" : world.length / 1000 + " km · " + terrain;
     button.append(info);
     button.onclick = () => select(index);
     get("worlds").append(button);

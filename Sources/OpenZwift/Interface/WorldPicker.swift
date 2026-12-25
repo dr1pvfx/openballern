@@ -18,7 +18,9 @@ struct WorldPicker: View {
             guard let i = worlds.firstIndex(of: active) else { return }
             switch action {
             case .up: cursor = worlds[i >= 4 ? i - 4 : i]
-            case .down: cursor = worlds[i + 4 < worlds.count ? i + 4 : i]
+            case .down:
+                if i + 4 < worlds.count { cursor = worlds[i + 4] }
+                else if active.routeGroup != .track { cursor = .glenmore }
             case .left: cursor = worlds[max(i - 1, 0)]
             case .right: cursor = worlds[min(i + 1, worlds.count - 1)]
             case .confirm: game.chooseWorld(worlds[i])
@@ -50,23 +52,26 @@ struct WorldGrid: View {
             Picker("Routes", selection: selectedCollection) {
                 ForEach(RideWorld.RouteGroup.allCases, id: \.self) { Text($0.rawValue).tag($0) }
             }
-            .labelsHidden().pickerStyle(.segmented).frame(maxWidth: 480)
+            .labelsHidden().pickerStyle(.segmented).frame(maxWidth: 560)
 
             GeometryReader { bounds in
                 // Two rows share the space left by the route labels and profiles.
                 let imageHeight = min(112, max(58, (bounds.size.height - 172) / 2))
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 4), spacing: 10) {
+                let track = collection == .track
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: track ? 1 : 4), spacing: 10) {
                     ForEach(collection.routes) { world in
                         Button { select(world) } label: {
-                            card(world, imageHeight: imageHeight)
+                            card(world, imageHeight: track ? min(235, max(90, bounds.size.height - 100)) : imageHeight)
                         }
                         .buttonStyle(.plain).rideCursor(cursor == world)
                         .onHover { inside in hovered = inside ? world : nil }
                         .accessibilityAddTraits(world == current ? .isSelected : [])
-                        .accessibilityLabel("\(world.name), \(Int(world.length / 1000)) kilometers")
-                        .accessibilityValue(world.isFlat ? (world.isStraight ? "Straight, zero percent grade" : "Bends, zero percent grade") : "\(world.ascent) meters ascent")
+                        .accessibilityLabel("\(world.name), \(world.distanceLabel)")
+                        .accessibilityValue(track ? "Outdoor oval, 29 degree banks, timed flying 200 metres" : world.isFlat ? (world.isStraight ? "Straight, zero percent grade" : "Bends, zero percent grade") : "\(world.ascent) meters ascent")
                     }
                 }
+                .frame(maxWidth: track ? 540 : .infinity)
+                .frame(maxWidth: .infinity)
             }
         }
     }
@@ -93,15 +98,22 @@ struct WorldGrid: View {
             VStack(alignment: .leading, spacing: 3) {
                 Text(world.name).font(.system(size: 15, weight: .bold, design: .rounded))
                 HStack {
-                    Text("\(Int(world.length / 1000)) km")
+                    Text(world.distanceLabel)
                     Spacer()
-                    if world.isFlat {
+                    if world == .glenmore {
+                        Text("Outdoor oval · 29° banks · 0%").foregroundStyle(Paint.mint)
+                    } else if world.isFlat {
                         Text(world.isStraight ? "Straight · 0%" : "Bends · 0%").foregroundStyle(Paint.mint)
                     } else {
                         Label("\(world.ascent) m", systemImage: "mountain.2.fill")
                     }
                 }.font(.system(size: 12,weight:.semibold)).foregroundStyle(Paint.dim)
-                ProfileGraph(distance: 0, world: world, marker: false).frame(height: 22)
+                if world == .glenmore {
+                    Text("Calgary, Canada · Flying 200 m every lap")
+                        .font(.system(size: 13, weight: .medium)).foregroundStyle(Paint.dim)
+                } else {
+                    ProfileGraph(distance: 0, world: world, marker: false).frame(height: 22)
+                }
             }.padding(.horizontal,10).padding(.bottom,5)
         }.background(Paint.ink.opacity(0.55)).clipShape(RoundedRectangle(cornerRadius: 13))
             .overlay(RoundedRectangle(cornerRadius: 13).strokeBorder(chosen ? Paint.orange : hovered == world ? color : Paint.line, lineWidth: chosen ? 2 : 1))

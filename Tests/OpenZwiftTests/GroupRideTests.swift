@@ -7,14 +7,14 @@ final class GroupRideTests: XCTestCase {
     func testInterpolatedSprintAndPauseForfeit() {
         for world in RideWorld.allCases {
             var clock = SprintClock()
-            clock.advance(world:world,from:249,to:253,at:0,duration:1)
+            clock.advance(world:world,from:world.sprintStart-1,to:world.sprintStart+3,at:0,duration:1)
             XCTAssertEqual(clock.startedAt,0.25)
             clock.interrupt()
-            clock.advance(world:world,from:448,to:452,at:20,duration:1)
+            clock.advance(world:world,from:world.sprintEnd-2,to:world.sprintEnd+2,at:20,duration:1)
             XCTAssertNil(clock.best)
             let lap = world.length
-            clock.advance(world:world,from:lap+249,to:lap+253,at:100,duration:1)
-            clock.advance(world:world,from:lap+448,to:lap+452,at:120,duration:1)
+            clock.advance(world:world,from:lap+world.sprintStart-1,to:lap+world.sprintStart+3,at:100,duration:1)
+            clock.advance(world:world,from:lap+world.sprintEnd-2,to:lap+world.sprintEnd+2,at:120,duration:1)
             XCTAssertEqual(clock.attempts,1)
             XCTAssertEqual(clock.best,20.25)
         }

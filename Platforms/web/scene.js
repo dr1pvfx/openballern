@@ -214,6 +214,13 @@ export function riderTurn(scene,local) {
 }
 const lean=(bend,speed)=>Math.max(-.23,Math.min(.23,bend*speed*speed/9.81));
 
+const trackLean = (bend,speed) => Math.max(-.43,Math.min(.43,Math.atan(bend*speed*speed/9.81)));
+export function trackBank(local) {
+  const d = local % 200;
+  const t = Math.max(0,Math.min(1,(Math.min(d,200-d)-24)/36));
+  return (3 + 26*t*t*(3-2*t))*Math.PI/180;
+}
+
 export const cameras = [
   { title: "Chase", eye: [0, 1.94, 4.65], look: [0, -1.08, -4.65], tangent: .45 },
   { title: "Wide", eye: [-2.15, 3.2, 7.6], look: [2.15, -1.9, -8.6], tangent: .51 },
@@ -313,7 +320,10 @@ export function renderer(gl, scene, model, jersey = 0xff5322, stock, enamel, pri
   // one prefetch. Reuse the same five GPU buffers throughout the ride.
   const blocks = Math.ceil(scene.length / 100);
   const delta = [0,1,2].map(i => route[7 * scene.length + i] - route[i]);
-  const pool = Array.from({length: scene.cells ? 9 : 5}, mesh);
+  // Glenmore is one closed bowl. Its four sections stay in view across
+  // the infield, with no translated copies or prefetch after the finish.
+  const oval = scene.world.id === "glenmore";
+  const pool = Array.from({length: oval ? blocks : scene.cells ? 9 : 5}, mesh);
   let first,mapRevision;
   function prepare(distance) {
     if (scene.world.roam) {
@@ -344,7 +354,7 @@ export function renderer(gl, scene, model, jersey = 0xff5322, stock, enamel, pri
       pool[0].count = bytes.length/20;
       return;
     }
-    const start = Math.floor(distance / 100) - 1;
+    const start = oval ? 0 : Math.floor(distance / 100) - 1;
     const revision=scene.scenery?.update(distance);
     const changed=revision!==mapRevision;
     if (first === start && !changed) return;
@@ -397,11 +407,16 @@ export function renderer(gl, scene, model, jersey = 0xff5322, stock, enamel, pri
   function frame(local, matrix, position, shift, lane, tilt=0, speed=0) {
     const at = i => sample(route, 7, local, i);
     const {forward,right,bend}=riderTurn(scene,local);
-    tilt+=lean(bend,speed);
+    tilt+=oval ? trackLean(bend,speed) : lean(bend,speed);
     const up=cross(right,forward);
     const c=Math.cos(tilt),s=Math.sin(tilt);
     gl.uniformMatrix3fv(matrix,false,[...right.map((x,i)=>x*c-up[i]*s),...up.map((x,i)=>x*c+right[i]*s),...forward.map(x=>-x)]);
-    gl.uniform3fv(position, right.map((v,i) => at(i) + shift*delta[i] + v*lane));
+    // The exported racing line is level. Pass and ghost on the outside
+    // of the track, on the same cross slope as Velodrome.surface.
+    const bank = oval ? trackBank(local) : 0;
+    const across = oval ? Math.abs(lane) : lane;
+    gl.uniform3fv(position, right.map((v,i) => at(i) + shift*delta[i] +
+      across * (i === 1 ? Math.sin(bank) : v*Math.cos(bank))));
     return bend;
   }
   function draw(distance, turns, view, riders = [], weather, time=0, speed=0) {
@@ -423,13 +438,14 @@ export function renderer(gl, scene, model, jersey = 0xff5322, stock, enamel, pri
       activeView = undefined;
     }
     const bend=frame(local, locations.road, locations.origin, 0, 0);
-    if (view !== activeView) {
+    if (view !== activeView || (oval && view === 3)) {
       activeView = view;
       const { eye, look, tangent } = scene.studio ? view : cameras[view];
-      const back = unit(look).map(x => -x);
+      const lift = oval && view === 3 ? eye[0]*Math.tan(trackBank(local)) : 0;
+      const back = unit([look[0],look[1]-lift,look[2]]).map(x => -x);
       const x = unit(cross([0,1,0],back));
       const y = cross(back,x);
-      gl.uniform3fv(locations.eye, eye);
+      gl.uniform3fv(locations.eye, [eye[0],eye[1]+lift,eye[2]]);
       gl.uniformMatrix3fv(locations.camera, false, x.flatMap((v,i) => [v, y[i], back[i]]));
       const zoom = Math.min(1, (w/h) / (view === 3 ? 1 : .6)) / tangent;
       gl.uniform2f(locations.lens, zoom*h/w, zoom);
@@ -437,7 +453,7 @@ export function renderer(gl, scene, model, jersey = 0xff5322, stock, enamel, pri
     if (peerBikes.size || riders.length) nearbyModels(riders);
     const ownVAO=rider.vao;
     gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
-    pose(distance, turns,model,lean(bend,speed));
+    pose(distance, turns,model,oval ? trackLean(bend,speed) : lean(bend,speed));
     gl.uniform3f(locations.offset, 0, 0, 0);
     gl.bindVertexArray(rider.vao);
     if (print) gl.uniform1i(locations.printed,true);

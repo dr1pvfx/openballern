@@ -4,13 +4,13 @@
 
 [Ride in your browser](https://ballern.finn.wtf/ride/) · [Windows and Linux builds](Platforms/README.md) · [Build and install on your iPad](Platforms/iPad/README.md#install-on-your-own-ipad)
 
-Connect a bike or power meter to ride in your browser, or watch a recorded lap without hardware. The [portable clients](Platforms/README.md#ride-from-this-checkout) share 24 routes across eight worlds, GPX, continuous Atlas free roam, opt-in weather, offline street packs, a 3D Garage with 14 bikes, local rider profiles, workouts and optional FTMS control across Windows, Linux and WebGL. Use **Ride together** to sign in, meet friends or join a scheduled ride. Companion imports saved routes, colors and workouts and accepts measured activities. A matching server supports opt-in measured competition on built-in courses. Nearby media and Atlas require a configured server. Physical trainer control still needs device testing.
+Connect a bike or power meter to ride in your browser, or watch a recorded lap without hardware. The [portable clients](Platforms/README.md#ride-from-this-checkout) share 24 road routes and a 400 m outdoor velodrome, GPX, continuous Atlas free roam, opt-in weather, offline street packs, a 3D Garage with 14 bikes, local rider profiles, workouts and optional FTMS control across Windows, Linux and WebGL. Use **Ride together** to sign in, meet friends or join a scheduled ride. Companion imports saved routes, colors and workouts and accepts measured activities. A matching server supports opt-in measured competition on built-in courses. Nearby media and Atlas require a configured server. Physical trainer control still needs device testing.
 
 [Download the Mac app](https://github.com/dr1pvfx/openballern/releases/download/v0.2.3-alpha.4/openballern-macOS-arm64.zip) · [Website](https://ballern.finn.wtf) · [Ride Atlas](https://ballern.finn.wtf/atlas) · [Build from source](#build-and-verification)
 
 > Early hardware tests exposed excessive trainer resistance. The revised controls still need verification on a physical trainer. See [First ride](#first-ride) before pairing.
 
-A native macOS indoor cycling game built with Swift, MetalKit, SwiftUI and CoreBluetooth. Eight worlds offer 24 routes covering 300 km, with four cameras and a cadence-driven rider. You can ride offline, join as a guest or sign in. Signed-in rides appear on the public live map and friends can join. Scheduled events are invite-only.
+A native macOS indoor cycling game built with Swift, MetalKit, SwiftUI and CoreBluetooth. Ride 300 km of roads across eight worlds or lap the 400 m outdoor velodrome, with four cameras and a cadence-driven rider. You can ride offline, join as a guest or sign in. Signed-in rides appear on the public live map and friends can join. Scheduled events are invite-only.
 
 ![Free ride on Azure Coast](Preview/Azure-Coast.png)
 
@@ -142,6 +142,8 @@ For a replayable rendering check, run `scripts/heavy -- dist/openballern-dev.app
 
 Choose **Ride setup → Worlds**. Select a route, then choose Free ride, a workout or an FTP test. Your choice is saved on your local profile. Lap ghosts and fastest lap times are specific to the route.
 
+For track cycling, choose **Track → Glenmore Velodrome**. The design takes its 400 m lap, concrete surface and 29° banking from the [Calgary Bicycle Track League's description](https://cbtl.ca/about-us/). The straights, transitions and surroundings are a stylized interpretation. Ride counterclockwise on the level black line with no motor traffic. The banking lifts the outside lanes while the trainer stays at 0% grade in simulation. Each lap includes a flying 200 from the far straight to the finish. Ten laps cover 4 km.
+
 For base miles, open **Flat · 0%**. The first row has four straight roads that continue through the lap line without a turn. The second row has four winding roads at the same constant grade. All eight stay at 0% for the entire ride. Your power and speed settings still determine your pace.
 
 Find the eight familiar laps under **Original routes**. Choose **Rollers & climbs** for anything from a short sprint circuit to a long mountain pass. Distances and ascent below are per lap.
@@ -171,7 +173,7 @@ Find the eight familiar laps under **Original routes**. Choose **Rollers & climb
 
 **Stay together** blends the group's moving speeds and helps close gaps. Riders must keep pedaling. When riding ungrouped, follow a moving rider in your class to draft, even with Traffic off. The effect is strongest directly behind them, weakens in crosswinds and fades out by 18 m. **CdA 3s** in the ride stats shows your effective drag area in square metres over the last three seconds. Click your speed for the power breakdown. These features adjust virtual speed only. FTP tests use solo physics. Group pace and drafting stop 50 m before the sprint and remain off to its end. Assisted rides are excluded from personal lap ghosts and lap records.
 
-**Sprint** between the green gates at 250 m and 450 m each lap. The fastest active rider in each room and class wears green. A pause forfeits the current attempt. An offline personal best also earns green during the ride. Sprint timing runs during workouts without changing ERG targets.
+**Sprint** between the green gates at 250 m and 450 m on road courses, or from 200 m to the 400 m finish line on the velodrome. The fastest active rider in each room and class wears green. A pause forfeits the current attempt. An offline personal best also earns green during the ride. Sprint timing runs during workouts without changing ERG targets.
 
 ![Synthetic riders at the sprint gate](Server/web/pack.png)
 

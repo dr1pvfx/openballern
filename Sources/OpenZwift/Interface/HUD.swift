@@ -152,7 +152,8 @@ private struct HUD: View {
                                     Image(systemName: "flag.checkered").foregroundStyle(Paint.mint)
                                     Text("Lap \(ride.lap) complete").fontWeight(.bold)
                                     Spacer()
-                                    Text(durationText(Int(previous.rounded()))).digits(16)
+                                    Text(ride.world == .glenmore ? String(format: "%.2f s", previous)
+                                         : durationText(Int(previous.rounded()))).digits(16)
                                 }.padding(13).frame(width: 262).glass(15)
                             } else if let milestone = game.milestones.current, ride.source == .bluetooth {
                                 HStack(spacing: 10) {
@@ -431,7 +432,7 @@ extension Ride {
         let left = remaining < 1000 ? "\(Int(ceil(remaining))) M" : String(format: "%.2f KM", remaining / 1000)
         if world.track != nil { return "\(left) TO GO" }
         if partialLap { return "LAP 1 IN \(left)" }
-        return "LAP \(lap + 1)  /  \(Int(world.length / 1000)) KM"
+        return "LAP \(lap + 1)  /  \(world.distanceLabel.uppercased())"
     }
 }
 
@@ -456,7 +457,16 @@ private struct ElevationCard: View {
                 .padding(.horizontal, 9).padding(.vertical, 6)
                 .background(.white.opacity(0.095), in: RoundedRectangle(cornerRadius: 9))
             }
-            ProfileGraph(distance: ride.routeDistance, world: ride.world).frame(height: 49)
+            if ride.world == .glenmore {
+                HStack {
+                    Text("\(Int(ride.lapDistance)) m").digits(15)
+                    Spacer()
+                    Text(String(format: "%.2f s", ride.lapElapsed)).digits(17)
+                }
+                ProfileGraph(distance: ride.routeDistance, world: ride.world).frame(height: 24)
+            } else {
+                ProfileGraph(distance: ride.routeDistance, world: ride.world).frame(height: 49)
+            }
             if let ghost {
                 let gap = ghost.delta(distance: ride.lapDistance, elapsed: ride.lapElapsed)
                 HStack {

@@ -62,12 +62,23 @@ async function smoke(browser, url) {
   assert.equal(await page.locator("#worlds button:visible").count(), 8);
   assert.equal(await page.evaluate(()=>performance.getEntriesByType("resource").some(r=>
     /\/(?:world-|road-|bike-|rider\.gz|v1\/)/.test(new URL(r.name).pathname))),false);
-  assert.equal(await page.locator("#worlds button").count(), 24);
+  assert.equal(await page.locator("#worlds button").count(), 25);
   const routes = page.locator("#route-groups button");
   await routes.filter({hasText:"Rollers & climbs"}).click();
   assert.equal(await page.locator("#worlds button:visible").count(), 8);
   assert.match(await page.innerText('[data-id="summitpass"]'), /501 m up/);
   await page.setViewportSize({width:375,height:720});
+  await routes.filter({hasText:"Track"}).click();
+  assert.equal(await page.locator("#worlds button:visible").count(), 1);
+  assert.match(await page.innerText('[data-id="glenmore"]'), /400 m · 29° banks · 0% · Flying 200 m/);
+  assert.ok(await page.locator("#setup").evaluate(el=>el.scrollWidth<=el.clientWidth));
+  await page.selectOption("#plan", "replay");
+  await page.click("#start");
+  await page.locator("#mode").filter({hasText:"One-lap replay"}).waitFor();
+  assert.equal(await page.textContent("#length"),"400");
+  assert.equal(await page.getAttribute("body","data-world"),"glenmore");
+  await page.click("#menu");
+  await page.selectOption("#plan", "free");
   await routes.filter({hasText:"Flat"}).click();
   assert.equal(await page.locator("#worlds button:visible").count(), 8);
   assert.equal(await page.locator("#worlds button:visible span").filter({hasText:"Straight · 0%"}).count(),4);
@@ -85,6 +96,8 @@ async function smoke(browser, url) {
   }
   await page.selectOption("#plan", "replay");
   await page.click("#start");
+  // Both courses use the same replay label. Wait for the new scene.
+  await page.locator("#course").filter({hasText:"Desert Straight"}).waitFor();
   await page.locator("#mode").filter({hasText:"One-lap replay"}).waitFor();
   assert.equal(await page.isVisible("#power"), false);
   assert.equal(await page.textContent("#length"),"40000");
@@ -606,11 +619,11 @@ async function smoke(browser, url) {
       }
       return {buffers, samples, sections};
     });
-    assert.equal(metrics.buffers, 6*24);
-    assert.equal(metrics.sections, 3000);
-    assert.equal(metrics.samples.length, 48);
+    assert.equal(metrics.buffers, 6*24 + 5);
+    assert.equal(metrics.sections, 3004);
+    assert.equal(metrics.samples.length, 50);
     assert.ok(metrics.samples.every(n => n > 4));
-    console.log("All 3000 blocks and 24 lap seams passed with six GPU buffers per course.");
+    console.log("All 3004 blocks and 25 lap seams passed with six buffers per road and five for the oval.");
   }
   if (!process.env.RIDE_URL) {
     await page.click("#menu");

@@ -28,6 +28,7 @@ enum Coast {
         if let track = world.track { return RealScenerySnapshot.fallback(index,track:track) }
         let lap = Int(world.length) / block
         let local = (index % lap + lap) % lap
+        if world == .glenmore { return Velodrome.segment(local) }
         // Repeat the exact mesh across the lap seam. Generating distant copies
         // in-place loses sub-millimetre detail to single-precision coordinates.
         if index != local {

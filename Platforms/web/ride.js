@@ -163,7 +163,7 @@ function results(ride) {
     item.append(dt,dd);
     return item;
   }));
-  update("splits", ride.laps.map((time,i) => "Lap " + (i+1) + " · " + clock(time)).join("\n"));
+  update("splits", ride.laps.map((time,i) => "Lap " + (i+1) + " · " + (ride.world.id === "glenmore" ? time.toFixed(2)+" s" : clock(time))).join("\n"));
   const ftp=ride.sensor && ride.plan?.test && ride.assessment.estimate(ride.ramp);
   update("source", !ride.sensor ? "Excluded from records and FTP" :
     ftp ? "Measured FTP estimate · "+ftp+" W" : ride.plan?.test ? "A continuous measured effort is required for FTP." : ride.ranked ? "Measured class entered" : "Measured ride · unranked");
@@ -547,6 +547,8 @@ async function start() {
       scene.turnAt && ride.courseDistance<scene.turnAt+5 ? (ride.courseDistance>=scene.turnAt ? "Turning around" :
         Math.ceil(scene.turnAt-ride.courseDistance)+" m to turn") :
       ride.world.track ? Math.ceil(scene.length-ride.courseDistance)+" m to finish" : ride.sprint !== null ? "Sprint · " + (ride.time - ride.sprint).toFixed(1) + " s"
+      : ride.world.id === "glenmore" && ride.laps.length && ride.time - ride.lapStart < 8
+        ? "Lap " + ride.laps.at(-1).toFixed(2) + " s" + (ride.lastSprint ? " · 200 m " + ride.lastSprint.toFixed(2) + " s" : "")
       : toGate > 0 ? "Sprint in " + toGate + " m"
       : ride.best ? "Best sprint · " + ride.best.toFixed(2) + " s" : "Lap time · " + clock(ride.time - ride.lapStart));
     get("power").hidden = (ride.sensor && !ride.target && !ride.control) || ride.replay || ride.done || (!!ride.target && !!ride.plan?.test);

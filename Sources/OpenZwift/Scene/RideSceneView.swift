@@ -337,8 +337,9 @@ private struct RideCamera {
         let (r, bend) = world.riderTurn(at: s)
         let normal = normalize(cross(r.right, r.forward))
         let speed = Float(ghost.speed)
-        let lean = min(0.23,max(-0.23,bend * speed * speed / 9.81))
-        let bike = pose(r.point(-0.48), x:r.right, y:normal, z:-r.forward) * spin(-lean,south)
+        let lean = world.riderLean(bend: bend, speed: speed)
+        let ghostLane: Float = world == .glenmore ? Float(Drafting.lane) + 1.15 : -0.48
+        let bike = pose(world.riderPosition(r, lane: ghostLane), x:r.right, y:normal, z:-r.forward) * spin(-lean,south)
         let crank = Float(ghost.phase.truncatingRemainder(dividingBy: 2 * .pi))
         let roll = Float((ghost.distance / Double(model.fit.wheelRadius)).truncatingRemainder(dividingBy: 2 * .pi))
         return Array(repeating: matrix_identity_float4x4, count: 4)
@@ -384,16 +385,19 @@ private struct RideCamera {
             (r, bend) = world.riderTurn(at: meters)
         }
         let fwd = r.forward
-        let rider = isRoaming ? r.p : r.point(Float(Drafting.lane))
+        let rider = isRoaming ? r.p : world.riderPosition(r)
         let terrainUp = normalize(cross(r.right, fwd))
-        let load = bend * speed * speed / 9.81
-        let lean = isRoaming ? min(0.43,max(-0.43,atan(load))) : min(0.23,max(-0.23,load))
+        let lean = world.riderLean(bend: bend, speed: speed)
         let bike = pose(rider, x:r.right, y:terrainUp, z:-fwd) * spin(-lean,south)
         let wide = mode == 1, cockpit = mode == 2, profile = mode == 4
         let back: Float = cockpit ? -0.61 : (wide ? 7.6 : 5.32)
         let height: Float = cockpit ? 1.56 : (wide ? 3.24 : 2.13)
         var eye: V3, look: V3
-        if aerialPreview {
+        if aerialPreview && world == .glenmore {
+            let center = (world.sample(0).p + world.sample(200).p) * 0.5
+            eye = center + V3(100,111,37)
+            look = normalize(center - eye)
+        } else if aerialPreview {
             // Look along the route from above the roofs. Keep the horizon
             // level on steep climbs and leave the live ride camera untouched.
             let heading = normalize(cross(up, r.right))
@@ -401,7 +405,8 @@ private struct RideCamera {
             look = normalize(rider + heading * 12 - eye)
         } else if profile {
             let offset = r.right * Float(2.15) - fwd * Float(0.28)
-            eye = rider + offset + terrainUp * Float(1.03)
+            let rise: Float = world == .glenmore ? 2.15 * tan(Velodrome.bank(r)) : 0
+            eye = rider + offset + terrainUp * (1.03 + rise)
             let target = rider + terrainUp * Float(0.94) + fwd * Float(0.12)
             look = normalize(target - eye)
         } else {
@@ -527,7 +532,7 @@ private struct SceneFrame {
                                0.06 + 0.53 * daylight, 0.14 + (0.83 - 0.29 * clouds) * daylight + 0.17 * warm, warm)
             }
             atmosphere = .init(clouds,horizon.w,Float(weather.precipitationIntensity),1)
-        case .azure: break
+        case .azure, .glenmore: break
         case .dunes: horizon = .init(1,0.84,0.59,0); zenith = .init(0.16,0.64,0.86,0.18)
         case .fjord: horizon = .init(0.76,0.98,1,0); zenith = .init(0.10,0.37,0.64,0)
         case .alpine: horizon = .init(0.87,0.94,1,0); zenith = .init(0.12,0.34,0.82,0)
@@ -682,7 +687,10 @@ private final class RideRenderer {
         let trip = world.track?.outbound == nil ? nil : world.track
         let station = trip?.roadDistance(at: state.distance) ?? Double(state.meters)
         let block = Int(floor(station / Double(Coast.block)))
-        let range = (block - (trip == nil ? 1 : 5))...(block + 5)
+        // The entire closed oval is visible across the infield. Draw each
+        // section once, including shadows on both sides of the finish line.
+        let range = world == .glenmore ? 0...(Int(world.length) / Coast.block - 1)
+            : (block - (trip == nil ? 1 : 5))...(block + 5)
         if drawWorld && !state.isRoaming && activeBlock != block {
             activeBlock = block
             terrain = terrain.filter { range.contains($0.key) }
@@ -750,7 +758,8 @@ private final class RideRenderer {
             map.setDepthStencilState(depth)
             bind(map)
             contextBatch?.draw(map,shadow:true)
-            for i in (block-1)...(block+1) { terrain[i]?.draw(map,shadow:true) }
+            let shadowRange = world == .glenmore ? range : (block-1)...(block+1)
+            for i in shadowRange { terrain[i]?.draw(map,shadow:true) }
             if !traffic.isEmpty {
                 // Articulated meshes normally use the rider's close-up light.
                 // Project the whole car into the wider roadside shadow map.

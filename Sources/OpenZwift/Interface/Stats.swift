@@ -250,7 +250,9 @@ private struct PersonalBests: View {
             let lap = rides.filter { $0.courseID == world.rawValue && $0.assisted != true && $0.analytics?.bestLap != nil }
                 .min { ($0.analytics?.bestLap ?? .infinity) < ($1.analytics?.bestLap ?? .infinity) }
             let lapTitle = world.track == nil ? "\(world.name) lap" : "\(world.distanceLabel) lap"
-            record(lapTitle, lap, lap?.analytics?.bestLap.map { durationText(Int($0.rounded())) })
+            record(lapTitle, lap, lap?.analytics?.bestLap.map {
+                world == .glenmore ? String(format: "%.2f s", $0) : durationText(Int($0.rounded()))
+            })
                 .help("\(world.name) · \(world.distanceLabel) per lap")
             let distance = rides.max { $0.distance < $1.distance }
             record("Distance", distance, distance.map { ($0.distance / 1000).formatted(.number.precision(.fractionLength(2))) + " km" })
