@@ -70,6 +70,7 @@ extension Panel {
             return [
                 ("Trainer", "Close other cycling apps, pedal to wake the trainer, then scan and connect. Pairing alone won’t change resistance."),
                 ("Optional sensors", "Connect a heart monitor for pulse or a Click for shifting. The Cog is mechanical and doesn’t pair."),
+                ("Saved devices", "At startup the app looks for your last trainer, heart monitor and shifter for 30 seconds. Disconnect keeps a device saved. Choose Forget to remove it."),
                 ("Missing readings?", "Hardware Support checks what your device reports. Rides need FTMS control and power. ERG also needs live cadence.")
             ]
         case .riders:

@@ -4,7 +4,7 @@ import Foundation
 // Independent implementation of the public interop notes and packet formats at
 // github.com/jat255/zwift_click_handling and github.com/thomaschampagne/zwiftboard.
 // See also github.com/benoitzelsmann/swift-click for the single right pod setup.
-enum ClickModel {
+enum ClickModel: String, Codable {
     case unknown, v1, left, right
 
     var label: String {

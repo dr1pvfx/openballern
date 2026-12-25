@@ -30,14 +30,16 @@ private enum BLE {
     static let trainerServices = [fitness, power, cadence, heart, deviceInfo]
 }
 
-/// Owns the app's BLE connections on the main queue. Launch and demo rides
-/// never initialize CoreBluetooth. Connecting a trainer is read-only until
+/// Owns the app's BLE connections on the main queue. Startup scans only
+/// for remembered pairings. Connecting a trainer remains read-only until
 /// requestControl() is explicitly invoked.
 @MainActor
 final class BikeDevices: NSObject, ObservableObject {
     @Published private(set) var status = "Scan to find nearby Bluetooth devices."
     @Published private(set) var scanning = false
     @Published private(set) var found: [BikeDevice] = []
+    @Published private(set) var remembered: RememberedDevices
+    var rows: [BikeDevice] { remembered.rows(found: found) }
     @Published private(set) var connecting: Set<UUID> = []
     @Published private(set) var trainerName: String?
     @Published private(set) var trainerModel: String?
@@ -92,6 +94,35 @@ final class BikeDevices: NSObject, ObservableObject {
     private var heartAt = -Double.infinity
     private var now: TimeInterval { ProcessInfo.processInfo.systemUptime }
 
+    private let makeCentral: (CBCentralManagerDelegate) -> CBCentralManager?
+
+    init(defaults: UserDefaults? = .standard,
+         makeCentral: @escaping (CBCentralManagerDelegate) -> CBCentralManager? = {
+             CBCentralManager(delegate: $0, queue: .main)
+         }) {
+        self.makeCentral = makeCentral
+        remembered = RememberedDevices(defaults: defaults)
+        super.init()
+    }
+
+    func reconnectSaved() {
+        guard !scanning else { return }
+        remembered.beginReconnect(excluding: Set(selected.keys))
+        if !remembered.pending.isEmpty { scan() }
+    }
+
+    func cancelReconnect(_ device: BikeDevice) {
+        guard remembered.shouldReconnect(device) else { return }
+        remembered.cancel(device.role)
+        if remembered.pending.isEmpty { stopScan() }
+    }
+
+    func forget(_ device: BikeDevice) {
+        guard remembered.contains(device), !isSelected(device) else { return }
+        cancelReconnect(device)
+        remembered.forget(device.role)
+    }
+
     func scan() {
         guard !scanning else { return }
         scanning = true
@@ -101,7 +132,7 @@ final class BikeDevices: NSObject, ObservableObject {
             centralManagerDidUpdateState(central)
         } else {
             status = "Waiting for Bluetooth permission…"
-            central = CBCentralManager(delegate: self, queue: .main)
+            central = makeCentral(self)
         }
     }
 
@@ -110,7 +141,8 @@ final class BikeDevices: NSObject, ObservableObject {
         found.removeAll { !retained.contains($0.id) }
         peripherals = peripherals.filter { retained.contains($0.key) }
         models = models.filter { retained.contains($0.key) }
-        status = "Searching… Pedal or wake your Click."
+        status = remembered.pending.isEmpty ? "Searching… Pedal or wake your Click."
+            : "Searching for saved devices… Wake your equipment."
 
         // A sensor connected to another Mac app may have stopped advertising.
         // Querying these handles does not subscribe, connect or take control.
@@ -120,13 +152,14 @@ final class BikeDevices: NSObject, ObservableObject {
                 offer(p, advertisement: [:], services: [service], rssi: 0)
             }
         }
-        central.scanForPeripherals(withServices: nil)
+        if scanning { central.scanForPeripherals(withServices: nil) }
     }
 
     func stopScan() {
         guard scanning else { return }
         if central?.state == .poweredOn { central?.stopScan() }
         scanning = false
+        remembered.stop()
         if status.hasPrefix("Searching") || status.hasPrefix("Waiting") {
             status = found.isEmpty ? "No devices found. Wake them and scan again." : "Scan complete."
         }
@@ -144,6 +177,7 @@ final class BikeDevices: NSObject, ObservableObject {
             role = .click
             let model = ClickModel.detect(name: name, advertisement: advertisement)
             if model != .unknown { models[id] = model }
+            else if models[id] == nil { models[id] = remembered.clickModel(for: id) }
         } else if services.contains(BLE.heart) || lower.hasPrefix("h613") || lower.contains("tickr") {
             role = .heart
         } else { return }
@@ -157,15 +191,27 @@ final class BikeDevices: NSObject, ObservableObject {
         let item = BikeDevice(id: id, name: label, role: role, rssi: rssi == 127 ? 0 : rssi)
         peripherals[id] = peripheral
         if let index = found.firstIndex(where: { $0.id == id }) {
-            if found[index].role != .trainer || role == .trainer { found[index] = item }
+            guard found[index].role != .trainer || role == .trainer else { return }
+            found[index] = item
         } else { found.append(item) }
+
+        if selected[role] == nil, remembered.shouldReconnect(item) {
+            connect(item)
+            if remembered.pending.isEmpty { stopScan() }
+        }
     }
 
     func isSelected(_ device: BikeDevice) -> Bool { selected[device.role]?.id == device.id }
 
     func connect(_ device: BikeDevice) {
+        if peripherals[device.id] == nil, remembered.contains(device), selected[device.role] == nil {
+            remembered.request(device)
+            scan()
+            return
+        }
         guard let central, central.state == .poweredOn, let p = peripherals[device.id],
               !selected.values.contains(where: { $0.id == device.id }) else { return }
+        remembered.cancel(device.role)
         if selected[device.role] != nil {
             if device.role == .trainer && controller.state != .idle {
                 nextTrainer = device
@@ -429,6 +475,7 @@ extension BikeDevices: @preconcurrency CBCentralManagerDelegate {
         default: status = "Bluetooth is unavailable."
         }
         scanning = false
+        remembered.stop()
         for role in DeviceRole.allCases { clear(role) }
         found.removeAll()
         peripherals.removeAll()
@@ -497,6 +544,11 @@ extension BikeDevices: @preconcurrency CBPeripheralDelegate {
             status = "This device has no training or power service."
             return
         }
+        if role == .heart, !services.contains(where: { $0.uuid == BLE.heart }) {
+            disconnect(role)
+            status = "This device has no heart rate service."
+            return
+        }
         if role == .click {
             guard !services.contains(where: { $0.uuid == BLE.power || $0.uuid == BLE.fitness }),
                   services.contains(where: { ClickSession.serviceUUIDs.contains($0.uuid) }) else {
@@ -512,6 +564,11 @@ extension BikeDevices: @preconcurrency CBPeripheralDelegate {
                 onTalk: { [weak self] in self?.onTalk?($0) })
             click = ClickSession(peripheral: peripheral, input: input,
                 onStatus: { [weak self] in self?.status = $0 })
+        }
+        // Save only after this role's services pass validation. A failed
+        // replacement must leave the last working preference intact.
+        if let device = selected[role] {
+            remembered.remember(device, model: models[device.id])
         }
         for service in services {
             if role == .click {
