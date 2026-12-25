@@ -37,6 +37,15 @@ export function remember(key,value) {
   return write();
 }
 
+// Bookmarks reference the catalogue, separate from editable device workouts.
+export async function storeWorkoutIDs(ids) {
+  const rider = data, previous = rider.savedWorkoutIDs;
+  rider.savedWorkoutIDs = [...ids];
+  if (await write()) return true;
+  rider.savedWorkoutIDs = previous;
+  return false;
+}
+
 export function mission(ride) {
   if (!goal) return;
   let value=goal.value;

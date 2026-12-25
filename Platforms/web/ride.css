@@ -349,6 +349,12 @@ body:not([data-world]) > canvas {
 #training-detail, #winter-plan, #training-library {
   border-radius: 12px; background: #101d34; padding: 1px 14px 14px; margin-top: 10px;
 }
+#training-tools { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 7px; margin-top: 12px }
+#training-tools input { margin: 0 }
+#training-tools button, #training-save { min-height: 40px; height: auto }
+#training-key { margin-top: 8px; color: #bfd1e7; font-size: 12px; line-height: 1.4 }
+#training-save { margin-top: 10px; width: 100%; color: #86e4e0 }
+#training-status:not(:empty) { display: block; margin-top: 8px }
 #training-source { color: #86e4e0; font-size: 13px }
 #featured-title { font-size: 14px; margin: 12px 0 6px; color: #86e4e0 }
 #featured-rides { display: grid; grid-auto-columns: minmax(0, 1fr); grid-auto-flow: column; gap: 6px }
@@ -357,8 +363,13 @@ body:not([data-world]) > canvas {
   overflow-wrap: anywhere;
 }
 #featured-rides span { display: block; color: #bfd1e7; font-size: 12px; font-weight: 500; margin-bottom: 4px }
+#featured-rides [data-level="Easy"] { color: #86e4e0 }
+#featured-rides [data-level="Medium"] { color: #ffc257 }
+#featured-rides [data-level="Hard"] { color: #ff9959 }
 #featured-rides button[aria-pressed=true] { box-shadow: inset 0 0 0 2px #70d7ff; background: #173c53 }
 @media (max-width: 560px) {
+  #training-tools { grid-template-columns: 1fr 1fr }
+  #training-tools input { grid-column: 1 / -1 }
   #featured-rides { grid-auto-flow: row }
   #featured-rides button { display: flex; justify-content: space-between; min-height: 44px }
   #featured-rides span { order: 1; margin: 0; max-width: 43%; text-align: right }

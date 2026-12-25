@@ -143,6 +143,10 @@ struct RideSummary: Identifiable, Codable {
     // Recorded activities retain the FIT start independently of the date
     // used for history and progression. Older activities use their date.
     var fitStartedAt: Date? = nil
+    // History and sample indices use whole seconds. FIT totals also include
+    // the fraction ridden after the last sample, including GPX finishes.
+    var fitDuration: TimeInterval? = nil
+    var peakSpeed: Double? = nil
     let riderID: UUID
     let title: String
     let duration: Int
@@ -253,6 +257,7 @@ struct Ride {
     var lapDistance: Double { world.track == nil ? routeDistance.truncatingRemainder(dividingBy: world.length) : routeDistance }
     var lapElapsed: Double { elapsed - lapStart }
     var speed = 0.0
+    private(set) var peakSpeed = 0.0
     var gear = 12
     var effort = 0
     var bias = 0
@@ -367,7 +372,7 @@ struct Ride {
                            blockElapsed: blockElapsed, lapStart: lapStart, previousLap: previousLap,
                            freeERGEnabled: freeERGEnabled, skipped: skipped, assisted: assisted,
                            sprint: sprint, roam: roam?.recovery, finished: nil, pulseOffset: pulse.offset,
-                           lastDrinkBreak: lastDrinkBreak)
+                           lastDrinkBreak: lastDrinkBreak, peakSpeed: peakSpeed)
     }
 
     init(recovery: RideRecovery) throws {
@@ -393,6 +398,7 @@ struct Ride {
         ascent = state.ascent
         joules = state.joules
         peak = state.peak
+        peakSpeed = state.peakSpeed ?? 0
         index = state.index
         blockElapsed = state.blockElapsed
         lastDrinkBreak = state.lastDrinkBreak
@@ -632,6 +638,8 @@ struct Ride {
             if roam == nil { ascent += max(0, world.elevation(at: routeDistance) - world.elevation(at: old)) }
             joules += Double(watts) * slice
             peak = max(peak, watts)
+            // A sprint or a GPX finish may peak between one-second records.
+            peakSpeed = max(peakSpeed, speed)
             elapsed += slice
             blockElapsed += slice
             if abs(elapsed - elapsed.rounded()) < 1e-8 {
@@ -653,7 +661,8 @@ struct Ride {
     }
 
     var summary: RideSummary {
-        RideSummary(riderID: rider.id, title: title, duration: Int(elapsed), distance: distance, ascent: ascent,
+        RideSummary(fitDuration: elapsed, peakSpeed: peakSpeed, riderID: rider.id, title: title,
+                    duration: Int(elapsed), distance: distance, ascent: ascent,
                     average: meanPower, peak: peak, kilojoules: Int((joules / 1000).rounded()), joules: joules,
                     ftp: estimate, input: source.rawValue,
                     mode: mode.rawValue, workoutCompleted: mode == .workout && index >= blocks.count && !skipped,

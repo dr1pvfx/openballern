@@ -428,10 +428,19 @@
       <button type="button" id="recover" hidden>Resume</button>
       <label>Ride mode<select id="plan"></select></label>
       <div id="training-library" hidden>
+        <div id="training-tools">
+          <input type="search" id="training-search" aria-label="Search workouts" placeholder="Search VO₂, 30/15…" maxlength="60">
+          <button type="button" id="training-mine" aria-pressed="false" title="Show only workouts saved for this rider on this device">My Workouts</button>
+          <button type="button" id="training-reset">Reset filters</button>
+        </div>
         <div class="pair">
           <label>Focus<select id="training-focus"></select></label>
-          <label>Search<input type="search" id="training-search" placeholder="VO2, sprints, 30/15…" maxlength="60"></label>
+          <label>Intensity<select id="training-intensity" aria-describedby="training-key">
+            <option value="">All intensities</option>
+            <option>Easy</option><option>Medium</option><option>Hard</option>
+          </select></label>
         </div>
+        <div id="training-key">Peak target · Easy up to 75% of FTP · Medium up to 95% · Hard above 95%</div>
         <div class="pair">
           <label>Minimum time<select id="training-min"><option value="">Any</option></select></label>
           <label>Maximum time<select id="training-max"><option value="">Any</option></select></label>
@@ -440,7 +449,9 @@
           <h2 id="featured-title" title="Your most completed matches come first. Classic picks fill any remaining spots."><span aria-hidden="true">★</span> Featured</h2>
           <div id="featured-rides"></div>
         </div>
-        <label><span id="training-count"></span><select id="training-choice" required disabled></select></label>
+        <label><span id="training-count" aria-live="polite"></span><select id="training-choice" required disabled></select></label>
+        <button type="button" id="training-save" hidden>Add to My Workouts</button>
+        <output id="training-status"></output>
       </div>
       <div id="winter-plan" hidden>
         <label>OpenBallern Winter Improvement Plan<select id="winter-week"></select></label>

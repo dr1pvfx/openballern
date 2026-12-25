@@ -4,6 +4,15 @@ struct Library: Codable {
     var riders: [Rider]
     var active: UUID
     var workouts: [Workout] = []
+    // Catalog bookmarks belong to one local rider. Builder workouts stay separate.
+    private var savedWorkoutsByRider: [String: Set<UUID>]?
+    var savedWorkoutIDs: Set<UUID> {
+        get { savedWorkoutsByRider?[active.uuidString] ?? [] }
+        set {
+            if savedWorkoutsByRider == nil { savedWorkoutsByRider = [:] }
+            savedWorkoutsByRider?[active.uuidString] = newValue
+        }
+    }
     var history: [RideSummary] = []
     private var ghosts: [String: LapGhost]?
     var ghost: LapGhost? { ghost(for: .azure) }

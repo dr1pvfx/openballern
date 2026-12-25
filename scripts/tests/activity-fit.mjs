@@ -1,0 +1,88 @@
+// Run with node scripts/tests/activity-fit.mjs. No ride assets or hardware required.
+import assert from "node:assert/strict";
+import { fit } from "../../Platforms/web/activity.js";
+import { Ride } from "../../Platforms/web/session.js";
+
+// Read the definitions from the file so the assertions use FIT field numbers,
+// independent of field order and the writer's local message assignments.
+function decode(file) {
+  const data = Buffer.from(file);
+  assert.equal(data.toString("ascii", 8, 12), ".FIT");
+  assert.equal(data.readUInt32LE(4) + 16, data.length);
+  let crc = 0;
+  for (const byte of data) {
+    crc ^= byte;
+    for (let bit = 0; bit < 8; bit++) crc = (crc >>> 1) ^ (crc & 1 ? 0xa001 : 0);
+  }
+  assert.equal(crc, 0);
+  const layouts = [], messages = {};
+  let i = data[0];
+  while (i < data.length - 2) {
+    const header = data[i++], local = header & 15;
+    if (header & 64) {
+      const number = data.readUInt16LE(i + 2), count = data[i + 4];
+      i += 5;
+      const fields = [];
+      for (let n = 0; n < count; n++, i += 3) fields.push([data[i], data[i + 1], data[i + 2]]);
+      layouts[local] = {number, fields};
+    } else {
+      const {number, fields} = layouts[local];
+      const values = {};
+      for (const [field, size, type] of fields) {
+        values[field] = type === 7 ? data.toString("utf8", i, i + size) : data.readUIntLE(i, size);
+        i += size;
+      }
+      (messages[number] ??= []).push(values);
+    }
+  }
+  assert.equal(i, data.length - 2);
+  return messages;
+}
+
+const route = new Float32Array(32 * 7);
+for (let i = 0; i < 32; i++) route[i * 7 + 1] = 50 - i / 5;
+const ride = {
+  id: "ffffffff-0000-4000-8000-000000000000", sensor: true, started: 1700000000000,
+  world: {}, scene: {route, length: 31}, routeOffset: 3, time: 2.5, distance: 25,
+  joules: 603.25, average: 241, peak: 270, peakSpeed: 10.317, estimatedCalories: 1, ascent: 0,
+  points: [[1, 220, 90, null, "9.90", "36.00", "-1.50"], [2, 270, 80, 140, "20.00", "36.00", "1.00"]]
+};
+const file = decode(fit(ride));
+assert.equal(file[0][0][8], "openballern\0");
+assert.equal(file[0][0][3], 0xffffffff);
+const records = file[20], [lap] = file[19], [session] = file[18], [activity] = file[34];
+assert.deepEqual(records.map(r => r[253]), [1068934400, 1068934401, 1068934402]);
+assert.deepEqual(records.map(r => r[5]), [0, 990, 2500]);
+assert.deepEqual(records.map(r => r[7]), [65535, 220, 270]);
+assert.deepEqual(records.map(r => r[3]), [255, 255, 140]);
+assert.deepEqual(records.map(r => r[2]), [2747, 2737, 2722]);
+assert.ok(records.every(r => r[0] == null && r[1] == null));
+assert.equal(records[0][9], 32767);
+assert.equal(records[1][9], 65536 - 150);
+assert.deepEqual([lap[25], lap[39], session[5], session[6]], [2, 58, 2, 58]);
+assert.deepEqual([session[16], session[18]], [140, 85]);
+assert.deepEqual([lap[13], session[14]], [10000, 10000]);
+assert.deepEqual([lap[14], session[15]], [10317, 10317]);
+assert.deepEqual([lap[22], session[23]], [5, 5]);
+assert.deepEqual([lap[41], session[48]], [603, 603]);
+assert.equal(activity[0], 2500);
+for (const summary of [lap, session]) {
+  assert.deepEqual([summary[7], summary[8], summary[9], summary[11]], [2500, 2500, 2500, 1]);
+}
+for (const world of [{track: true}, {roam: true}]) {
+  const privateFile = decode(fit({...ride, world}));
+  assert.ok(privateFile[20].every(r => r[0] == null && r[1] == null && r[2] == null));
+  assert.equal(privateFile[18][0][6], 58);
+  assert.equal(privateFile[18][0][23], undefined);
+}
+assert.throws(() => fit({...ride, distance: 18}), /Invalid ride sample/);
+assert.throws(() => fit({...ride, time: 3}), /Invalid ride time/);
+
+const sessionRide = new Ride({...ride.scene, world: {length: 31}}, null, {sensor: true});
+sessionRide.advance(2.5, {watts: 350, rpm: 90});
+const measured = decode(fit(sessionRide));
+assert.ok(sessionRide.peakSpeed > Number(sessionRide.points.at(-1)[5]) / 3.6);
+assert.equal(measured[18][0][15], Math.round(sessionRide.peakSpeed * 1000));
+assert.equal(measured[18][0][48], 875);
+assert.equal(measured[20].at(-1)[5], Math.round(sessionRide.distance * 100));
+console.log("Virtual cycling FIT timing, distance, energy, elevation, privacy and CRC passed.");

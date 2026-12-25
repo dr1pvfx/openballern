@@ -29,6 +29,7 @@ var (
 		"petalpath": 3000, "snowline": 8000, "lavaflow": 15000, "copperflats": 25000,
 		"neonsprint": 2000, "cinderkick": 5000, "oasisrollers": 7000, "orchardhills": 9000,
 		"mesasteps": 10000, "glacierrise": 11000, "beaconroad": 13000, "summitpass": 17000,
+		"glenmore": 400,
 	}
 )
 

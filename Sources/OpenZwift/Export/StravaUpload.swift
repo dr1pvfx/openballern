@@ -51,6 +51,9 @@ struct StravaUpload: Sendable {
             append("--\(boundary)\r\nContent-Disposition: form-data; name=\"\(key)\"\r\n\r\n\(value)\r\n")
         }
         field("data_type", "fit")
+        // The sport and the stationary flag are independent. A simulated
+        // track is still a virtual ride, including in older road-tagged FITs.
+        field("sport_type", "VirtualRide")
         switch kind {
         case .virtual:
             field("trainer", "1")

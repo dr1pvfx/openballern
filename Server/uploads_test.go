@@ -93,12 +93,16 @@ func TestUploadAndResume(t *testing.T) {
 					if !bytes.Equal(b, sampleFIT()) || head.Filename != "ride.fit" || r.FormValue("name") != "Climb & descend" || r.FormValue("account") != "" {
 						t.Error("bad provider payload")
 					}
+					if test.id != "strava" && r.FormValue("sport_type") != "" {
+						t.Error("unexpected Strava field on another provider")
+					}
 					switch test.id {
 					case "intervals":
 						return 201, `{"activities":[{"id":"i42"}]}`
 					case "strava":
-						if r.FormValue("trainer") != "1" || r.FormValue("visibility") != "only_me" || r.FormValue("data_type") != "fit" {
-							t.Error("missing trainer or privacy fields")
+						if r.FormValue("sport_type") != "VirtualRide" || r.FormValue("trainer") != "1" ||
+							r.FormValue("visibility") != "only_me" || r.FormValue("data_type") != "fit" {
+							t.Error("missing virtual sport, trainer or privacy fields")
 						}
 						return 201, `{"id_str":"888","id":888,"error":null,"activity_id":null}`
 					case "ridewithgps":

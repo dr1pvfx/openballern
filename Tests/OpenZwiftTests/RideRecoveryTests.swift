@@ -51,7 +51,7 @@ final class RideRecoveryTests: XCTestCase {
         XCTAssertEqual(bytes, ActivityFIT.encode(summary: later, points: finished.points))
         var reader = FITReader()
         reader.read(bytes)
-        XCTAssertEqual(reader.recordCount, 14_400)
+        XCTAssertEqual(reader.recordCount, 14_401) // Zero-distance start plus 14,400 measured seconds.
         XCTAssertEqual(reader.latest?.rpm, 87)
         try FileManager.default.removeItem(at: fit)
         XCTAssertNil(library.archivedFiles(summary, in: directory))
@@ -186,6 +186,8 @@ final class RideRecoveryTests: XCTestCase {
         XCTAssertEqual(restored.index, 1)
         XCTAssertEqual(restored.blockElapsed, 2.5, accuracy: 1e-8)
         XCTAssertEqual(restored.target, ride.target)
+        XCTAssertGreaterThan(ride.peakSpeed, 0)
+        XCTAssertEqual(restored.peakSpeed, ride.peakSpeed)
         XCTAssertEqual(restored.routeOffset, 120)
         XCTAssertEqual(restored.world.track?.samples, track.samples)
         XCTAssertEqual(restored.summary.customWorkout, true)
