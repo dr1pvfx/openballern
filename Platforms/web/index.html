@@ -446,7 +446,7 @@
       <div id="training-library" hidden>
         <div id="training-tools">
           <input type="search" id="training-search" aria-label="Search workouts" placeholder="Search VO₂, 30/15…" maxlength="60">
-          <button type="button" id="training-mine" aria-pressed="false" title="Show only workouts saved for this rider on this device">My Workouts</button>
+          <button type="button" id="training-mine" aria-pressed="false" title="Show only workouts saved for this rider">My Workouts</button>
           <button type="button" id="training-reset">Reset filters</button>
         </div>
         <div class="pair">
@@ -468,6 +468,11 @@
         <label><span id="training-count" aria-live="polite"></span><select id="training-choice" required disabled></select></label>
         <button type="button" id="training-save" hidden>Add to My Workouts</button>
         <output id="training-status"></output>
+        <div id="training-cloud" hidden>
+          <button type="button" id="training-sync" title="Sync this rider’s saved library workouts with Companion">Sync My Workouts</button>
+          <button type="button" id="training-disconnect" hidden>Disconnect</button>
+          <output id="training-sync-status"></output>
+        </div>
       </div>
       <div id="winter-plan" hidden>
         <label>OpenBallern Winter Improvement Plan<select id="winter-week"></select></label>

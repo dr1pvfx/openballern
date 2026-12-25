@@ -10,7 +10,7 @@ extension RiderMesh {
             let f = (y-a.y)/max(b.y-a.y,1)
             let x = sin(u), z = cos(u)
             var surface = a.surface(x,z)*(1-f)+b.surface(x,z)*f
-            surface.y *= size.torso
+            surface.y *= size.jerseyScale
             return surface+V3(x,0,z)*(lift*0.001)
         }
         func panel(_ left: Float, _ right: Float, _ base: Float, _ top: Float, _ tint: UInt32,

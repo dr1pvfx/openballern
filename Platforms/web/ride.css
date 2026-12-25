@@ -365,6 +365,10 @@ body:not([data-world]) > canvas {
 #training-key { margin-top: 8px; color: #bfd1e7; font-size: 12px; line-height: 1.4 }
 #training-save { margin-top: 10px; width: 100%; color: #86e4e0 }
 #training-status:not(:empty) { display: block; margin-top: 8px }
+#training-cloud:not([hidden]) { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; margin-top: 8px }
+#training-cloud button { flex: 1 0 auto; font-size: 13px }
+#training-sync-status:empty { display: none }
+#training-sync-status:not(:empty) { flex-basis: 100%; line-height: 1.4 }
 #training-source { color: #86e4e0; font-size: 13px }
 #featured-title { font-size: 14px; margin: 12px 0 6px; color: #86e4e0 }
 #featured-rides { display: grid; grid-auto-columns: minmax(0, 1fr); grid-auto-flow: column; gap: 6px }

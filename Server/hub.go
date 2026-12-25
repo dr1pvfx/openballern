@@ -31,6 +31,7 @@ type peer struct {
 	votes                       tileVotes
 	key                         roomKey
 	demo, band, friends         bool
+	offeredPacer                string
 	schedule                    string
 	roaming                     bool
 	space                       string
@@ -235,6 +236,11 @@ func (h *hub) apply(e event) {
 	case "leave", "finish":
 		h.detach(p, e.when, e.ack)
 	case "tick":
+		// A bot ID visible on the road is not itself an invitation. Only
+		// accept a selection made against this socket's recent offer.
+		if e.msg.PacerID != p.offeredPacer || e.when.Sub(p.at) >= 3*time.Second {
+			e.msg.PacerID = ""
+		}
 		if e.msg.Friends != nil && !p.Guest && p.schedule == "" {
 			p.friends = *e.msg.Friends
 		}
@@ -465,8 +471,6 @@ func (r *room) publish(now time.Time, lap float64, markers ...mapMarker) {
 		b = append(b, prefix[tier]...)
 		b = append(b, `,"designs":true,"green":`...)
 		b = strconv.AppendBool(b, leaders[tier] == p)
-		b = append(b, `,"pace":`...)
-		b = strconv.AppendFloat(b, pace, 'f', 2, 64)
 		b = append(b, `,"last":`...)
 		b = strconv.AppendFloat(b, p.last, 'f', -1, 64)
 		b = append(b, `,"liveMap":true`...)
@@ -489,12 +493,27 @@ func (r *room) publish(now time.Time, lap float64, markers ...mapMarker) {
 			b = append(b, `,"voiceAvailable":true`...)
 		}
 		b = append(b, `,"riders":[`...)
+		var offer *pacerOffer
 		if p.space != "" {
 			b = streetRiders(b, p, nearby, now)
 		} else {
-			b = r.neighbors(b, i, lap, now)
+			b, offer = r.neighbors(b, i, lap, now)
 		}
-		b = append(b, ']', '}')
+		b = append(b, ']')
+		p.offeredPacer = ""
+		if offer != nil {
+			p.offeredPacer = offer.ID
+			data, _ := json.Marshal(offer)
+			b = append(b, `,"pacer":`...)
+			b = append(b, data...)
+			pace = offer.pace(p, lap, now)
+		}
+		if p.previous.PacerID != p.offeredPacer {
+			p.previous.PacerID = ""
+		}
+		b = append(b, `,"pace":`...)
+		b = strconv.AppendFloat(b, pace, 'f', 2, 64)
+		b = append(b, '}')
 		select {
 		case p.frames <- b:
 		default:
@@ -502,7 +521,7 @@ func (r *room) publish(now time.Time, lap float64, markers ...mapMarker) {
 	}
 }
 
-func (r *room) neighbors(b []byte, i int, lap float64, now time.Time) []byte {
+func (r *room) neighbors(b []byte, i int, lap float64, now time.Time) ([]byte, *pacerOffer) {
 	order := r.order
 	n := len(order)
 	me := order[i]
@@ -510,7 +529,7 @@ func (r *room) neighbors(b []byte, i int, lap float64, now time.Time) []byte {
 	hasDesigns := false
 	if me.public == nil {
 		me.visible, me.hasDesigns = visible, false
-		return b
+		return b, nil
 	}
 	written := 0
 
@@ -558,9 +577,10 @@ func (r *room) neighbors(b []byte, i int, lap float64, now time.Time) []byte {
 	me.hasDesigns = hasDesigns
 	// A bot never displaces a person, their design delta or their voice ID.
 	if r.bots != nil && written < maxNearby {
-		b = r.bots.appendNearby(b, me.position, written)
+		group, offer := r.bots.offer(me, now)
+		return r.bots.appendNearby(b, me.position, written, group), offer
 	}
-	return b
+	return b, nil
 }
 
 func appendDetails(b []byte, me, p *peer, distance float64, now time.Time, visible *visibleDesign) []byte {
