@@ -5,6 +5,7 @@ import { gunzipSync } from "node:zlib";
 import { Ride, rideTrends, gamepadInput, roadStep, targetFor, workoutCallout } from "../Platforms/web/session.js";
 import { Bike, indoorBike } from "../Platforms/web/bike.js";
 import { fit } from "../Platforms/web/activity.js";
+import "./tests/activity-fit.mjs";
 import { readScene, readBike } from "../Platforms/web/scene.js";
 import { virtualCourses } from "../Website/assets/worlds.js";
 

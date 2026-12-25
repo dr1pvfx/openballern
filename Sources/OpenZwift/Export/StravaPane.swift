@@ -60,8 +60,8 @@ struct ManualStravaButton: View {
         }
         .buttonStyle(Press(small: true))
         .help(kind == .realLife
-              ? "Save the simulated route and elevation as Road cycling. Choose “Only You” on Strava."
-              : "Save a Virtual cycling FIT without a map and open Strava’s upload page.")
+              ? "Save a Virtual Ride with the simulated route and elevation. Choose “Only You” on Strava."
+              : "Save a Virtual Ride without a map and open Strava’s upload page.")
     }
 
     func download(to folder: URL, files: ActivityFiles = .local) throws -> URL {
@@ -90,6 +90,14 @@ struct ManualStravaButton: View {
     }
 }
 
+extension RideSummary {
+    func stravaTitle(for kind: RideExportKind) -> String {
+        // The default title must not disclose a hidden GPX or free-roam start.
+        let prefix = kind == .virtual && routeID != nil ? AppIdentity.name : courseName
+        return prefix + " · " + title
+    }
+}
+
 struct StravaPane: View {
     let ride: RideSummary
     let login: StravaLogin
@@ -102,9 +110,11 @@ struct StravaPane: View {
     @State private var waiting = false
     @State private var note = ""
     @State private var receipt: UploadReceipt?
-    @State private var title = ""
+    @State private var editedTitle: String?
     @State private var includeRoute = true
     private let api = StravaUpload()
+
+    private var title: String { editedTitle ?? ride.stravaTitle(for: kind) }
 
     private var kind: RideExportKind {
         if let receipt { return receipt.kind ?? .virtual }
@@ -123,7 +133,8 @@ struct StravaPane: View {
                     IconButton(icon: "xmark", label: "Close", size: 33) { dismiss() }.disabled(busy)
                 }
             }
-            TextField("Activity name", text: $title).fieldStyle().disabled(receipt != nil || busy)
+            TextField("Activity name", text: Binding(get: { title }, set: { editedTitle = $0 }))
+                .fieldStyle().disabled(receipt != nil || busy)
             Text("\(kind.label)  ·  \(durationText(ride.duration))  ·  \(String(format: "%.2f km", ride.distance / 1000))  ·  \(ride.average) W average")
                 .font(.system(size: 15, weight: .semibold)).foregroundStyle(Paint.mint)
             if ride.exportKind == .realLife && receipt == nil {
@@ -184,7 +195,6 @@ struct StravaPane: View {
         .foregroundStyle(.white).preferredColorScheme(.dark).tint(Paint.orange)
         .interactiveDismissDisabled(busy)
         .onAppear {
-            title = ride.courseName + " · " + ride.title
             receipt = UploadReceipt.load(ride.id)
             connected = login.connected(rider: ride.riderID)
             if connected, receipt?.activity == nil {

@@ -73,9 +73,9 @@
         <form id="upload" method="post" hidden>
           <h2>Upload a ride</h2>
           <label>Send to<select id="destination" required></select></label>
-          <label>Indoor ride <small>(.fit, up to 8 MiB)</small><input type="file" id="fit" accept=".fit" required></label>
-          <label>Activity name<input id="activity" required maxlength="200" value="openballern indoor ride"></label>
-          <p class="warning" id="privacy">The server sends the entire file, including recorded heart rate and any route coordinates. Strava uploads request <strong>Only Me</strong> and mark the ride as a trainer session. Other apps use their own privacy settings. Check the activity after upload.</p>
+          <label>Virtual ride <small>(.fit, up to 8 MiB)</small><input type="file" id="fit" accept=".fit" required></label>
+          <label>Activity name<input id="activity" required maxlength="200" value="openballern virtual ride"></label>
+          <p class="warning" id="privacy">The server sends the entire file, including recorded heart rate and any route coordinates. Strava uploads request <strong>Virtual Ride</strong> and <strong>Only Me</strong>. Other apps use their own privacy settings. Check the activity after upload.</p>
           <button class="cta btn hot" aria-describedby="privacy" id="send">Upload ride</button>
         </form>
         <p role="status" id="receipt"></p>

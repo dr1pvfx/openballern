@@ -232,7 +232,7 @@ export class Ride {
     this.setpoint = clamp(Math.round(.6 * ftp / 5) * 5, 30, 800);
     this.bias = this.index = this.blockTime = 0;
     this.time = this.distance = this.turns = this.lapStart = 0;
-    this.ascent = this.peak = this.joules = 0;
+    this.ascent = this.peak = this.peakSpeed = this.joules = 0;
     this.points = [];
     this.lastDrinkBreak = 0;
     this.laps = [];
@@ -476,6 +476,7 @@ export class Ride {
       if (this.world.track) this.distance = Math.min(this.scene.length-this.routeOffset,this.distance);
       this.turns += dt * rpm / 60;
       this.peak = Math.max(this.peak, watts);
+      this.peakSpeed = Math.max(this.peakSpeed, this.speed);
       this.joules += watts * dt;
       if (!this.world.roam) this.ascent += Math.max(0, y() - height);
       if (!this.world.track && !this.world.roam) this.crossings(old, dt);
