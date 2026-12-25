@@ -6,6 +6,7 @@ import { Ride, rideTrends, gamepadInput, roadStep, targetFor, workoutCallout } f
 import { Bike, indoorBike } from "../Platforms/web/bike.js";
 import { fit } from "../Platforms/web/activity.js";
 import "./tests/activity-fit.mjs";
+import "./tests/ride-display.mjs";
 import { readScene, readBike, trackBank, circuitLift } from "../Platforms/web/scene.js";
 import { virtualCourses } from "../Website/assets/worlds.js";
 
