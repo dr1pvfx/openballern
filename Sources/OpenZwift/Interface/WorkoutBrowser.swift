@@ -2,7 +2,21 @@ import SwiftUI
 
 struct WorkoutFilter {
     var focus: WorkoutFocus?
-    var minutes = 0
+    // Keep the most recent choice when the rider moves one limit past the other.
+    var minimumMinutes: Int? {
+        didSet {
+            if let minimumMinutes, let maximumMinutes, minimumMinutes > maximumMinutes {
+                self.maximumMinutes = nil
+            }
+        }
+    }
+    var maximumMinutes: Int? {
+        didSet {
+            if let minimumMinutes, let maximumMinutes, maximumMinutes < minimumMinutes {
+                self.minimumMinutes = nil
+            }
+        }
+    }
     var query = ""
     var threshold = ""
     var selection: UUID?
@@ -27,9 +41,11 @@ struct WorkoutFilter {
     func choices(winter: Bool, completions: [UUID: Int] = [:]) -> [TrainingSession] {
         if winter { return Array(WinterPlan.sessions[(week * 4)..<(week * 4 + 4)]) }
         let term = Self.normalized(query)
+        let minimumSeconds = (minimumMinutes ?? 0) * 60
+        let maximumSeconds = maximumMinutes.map { $0 * 60 } ?? .max
         let matches: [TrainingSession] = Self.index.compactMap { row in
             guard focus == nil || row.item.focus == focus,
-                  minutes == 0 || row.seconds <= minutes * 60,
+                  row.seconds >= minimumSeconds, row.seconds <= maximumSeconds,
                   term.isEmpty || row.search.contains(term) else { return nil }
             return row.item
         }
@@ -47,6 +63,10 @@ struct WorkoutFilter {
         let featured = top.map(\.item)
         let ids = Set(featured.map(\.id))
         return featured + matches.filter { !ids.contains($0.id) }
+    }
+
+    mutating func resetFilters() {
+        self = WorkoutFilter(threshold: threshold, week: week)
     }
 
     func selected(in choices: [TrainingSession]) -> TrainingSession? {
@@ -121,7 +141,8 @@ struct WorkoutBrowser: View {
                 }
             } else {
                 ContentUnavailableView("No matching workouts", systemImage: "magnifyingglass",
-                                       description: Text("Try a longer time limit or a different category."))
+                                       description: Text("Try a wider duration range or change your search."))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
     }
@@ -133,9 +154,16 @@ struct WorkoutBrowser: View {
         return Button { filter.selection = item.id } label: {
             VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 4) {
-                    Text(count == 0 ? "Classic pick" : "Ridden \(count)×").foregroundStyle(count == 0 ? Paint.dim : Paint.mint)
+                    ViewThatFits(in: .horizontal) {
+                        Text(count == 0 ? "Classic pick" : "Ridden \(count)×")
+                        if count == 0 {
+                            Image(systemName: "star.fill").accessibilityLabel("Classic pick")
+                        } else {
+                            Text("\(count)×").accessibilityLabel("Ridden \(count) times")
+                        }
+                    }.foregroundStyle(count == 0 ? Paint.dim : Paint.mint)
                     Spacer(minLength: 0)
-                    Text(includesTime ? item.focus.rawValue : durationText(plan.duration)).monospacedDigit()
+                    Text(includesTime ? item.focus.rawValue : durationText(plan.duration)).monospacedDigit().layoutPriority(1)
                 }.font(.system(size: 12, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.8)
                 Text(plan.name).font(.system(size: 14, weight: .bold)).lineLimit(2, reservesSpace: true)
                     .minimumScaleFactor(0.8).multilineTextAlignment(.leading)
@@ -143,6 +171,8 @@ struct WorkoutBrowser: View {
             }.padding(10).frame(maxWidth: .infinity, alignment: .leading).tile(active).contentShape(Rectangle())
         }.buttonStyle(.plain).accessibilityAddTraits(active ? .isSelected : [])
     }
+
+    private static let durations = Array(stride(from: 15, through: 90, by: 5)) + [105, 120, 135, 150, 165, 180]
 
     private func controls(count: Int) -> some View {
         HStack(spacing: 10) {
@@ -152,17 +182,21 @@ struct WorkoutBrowser: View {
                     Text(focus.rawValue).tag(Optional(focus))
                 }
             }.labelsHidden().frame(width: 165)
-            Picker("Time available", selection: $filter.minutes) {
-                Text("Any length").tag(0)
-                ForEach([30, 45, 60, 90], id: \.self) { Text("Up to \($0) min").tag($0) }
-            }.labelsHidden().frame(width: 145)
-            TextField("Search VO₂, sprints, 30/15…", text: $filter.query).fieldStyle()
+            HStack(spacing: 6) {
+                Image(systemName: "clock").foregroundStyle(Paint.dim).accessibilityHidden(true)
+                Picker("Minimum duration", selection: $filter.minimumMinutes) {
+                    Text("No minimum").tag(nil as Int?)
+                    ForEach(Self.durations, id: \.self) { Text("From \($0) min").tag(Optional($0)) }
+                }.labelsHidden().frame(width: 135)
+                Picker("Maximum duration", selection: $filter.maximumMinutes) {
+                    Text("No maximum").tag(nil as Int?)
+                    ForEach(Self.durations, id: \.self) { Text("Up to \($0) min").tag(Optional($0)) }
+                }.labelsHidden().frame(width: 135)
+            }
+            TextField("Search VO₂, 30/15…", text: $filter.query).fieldStyle().accessibilityLabel("Search workouts")
             Text(count == 1 ? "1 ride" : "\(count) rides").digits(13).foregroundStyle(Paint.dim)
             IconButton(icon: "arrow.counterclockwise", label: "Reset filters", size: 34) {
-                filter.focus = nil
-                filter.minutes = 0
-                filter.query = ""
-                filter.selection = nil
+                filter.resetFilters()
             }
         }.pickerStyle(.menu)
     }
