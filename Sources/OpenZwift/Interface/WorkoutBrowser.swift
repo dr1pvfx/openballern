@@ -141,7 +141,8 @@ struct WorkoutBrowser: View {
                 }
             } else {
                 ContentUnavailableView("No matching workouts", systemImage: "magnifyingglass",
-                                       description: Text("Try a wider duration range, a different category or a shorter search."))
+                                       description: Text("Try a wider duration range or change your search."))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
     }
@@ -153,9 +154,16 @@ struct WorkoutBrowser: View {
         return Button { filter.selection = item.id } label: {
             VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 4) {
-                    Text(count == 0 ? "Classic pick" : "Ridden \(count)×").foregroundStyle(count == 0 ? Paint.dim : Paint.mint)
+                    ViewThatFits(in: .horizontal) {
+                        Text(count == 0 ? "Classic pick" : "Ridden \(count)×")
+                        if count == 0 {
+                            Image(systemName: "star.fill").accessibilityLabel("Classic pick")
+                        } else {
+                            Text("\(count)×").accessibilityLabel("Ridden \(count) times")
+                        }
+                    }.foregroundStyle(count == 0 ? Paint.dim : Paint.mint)
                     Spacer(minLength: 0)
-                    Text(includesTime ? item.focus.rawValue : durationText(plan.duration)).monospacedDigit()
+                    Text(includesTime ? item.focus.rawValue : durationText(plan.duration)).monospacedDigit().layoutPriority(1)
                 }.font(.system(size: 12, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.8)
                 Text(plan.name).font(.system(size: 14, weight: .bold)).lineLimit(2, reservesSpace: true)
                     .minimumScaleFactor(0.8).multilineTextAlignment(.leading)
@@ -185,7 +193,7 @@ struct WorkoutBrowser: View {
                     ForEach(Self.durations, id: \.self) { Text("Up to \($0) min").tag(Optional($0)) }
                 }.labelsHidden().frame(width: 135)
             }
-            TextField("Search VO₂, sprints, 30/15…", text: $filter.query).fieldStyle()
+            TextField("Search VO₂, 30/15…", text: $filter.query).fieldStyle().accessibilityLabel("Search workouts")
             Text(count == 1 ? "1 ride" : "\(count) rides").digits(13).foregroundStyle(Paint.dim)
             IconButton(icon: "arrow.counterclockwise", label: "Reset filters", size: 34) {
                 filter.resetFilters()
