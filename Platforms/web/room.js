@@ -55,6 +55,52 @@ export function room(read,loadFriend,colors,refreshMap) {
   button.hidden = !connected;
   button.disabled = true;
 
+  // Keep the offer within reach while riding, even when the controls fade.
+  const pacerButton = document.createElement("button");
+  pacerButton.id = "pacer";
+  pacerButton.type = "button";
+  pacerButton.className = "course";
+  pacerButton.hidden = true;
+  pacerButton.style.maxWidth = "100%";
+  pacerButton.style.textAlign = "left";
+  const action = document.createElement("span");
+  Object.assign(action.style,{flexShrink:0,whiteSpace:"nowrap",padding:"7px 10px",borderRadius:"6px",color:"var(--ink)"});
+  const leader = document.createElement("strong");
+  const details = document.createElement("small");
+  details.style.margin = "2px 0 0";
+  const info = document.createElement("span");
+  info.append(leader,details);
+  pacerButton.append(action,info);
+  get("parked").before(pacerButton);
+
+  // Selection is local to this socket and this particular group. A late
+  // acknowledgement cannot start assistance after Leave or switch leaders.
+  let pacer, pacerID;
+  function showPacer(offer) {
+    if (pacer && pacer.id !== offer?.id) pace = 0;
+    pacer = offer;
+    if (pacerID !== pacer?.id) pacerID = undefined;
+    pacerButton.hidden = !pacer;
+    if (!pacer) return;
+    pacerButton.setAttribute("aria-pressed",String(!!pacerID));
+    action.textContent = pacerID ? "Leave pacer" : "Join pacer";
+    action.style.background = pacerID ? "#87fbea" : "var(--orange)";
+    leader.textContent = pacer.name.replace(/^Bot · /,"");
+    details.textContent = Math.round(pacer.speed*3.6)+" km/h · "+pacer.size+" bots";
+    const gap = Math.round(pacer.gap);
+    pacerButton.title = gap ? Math.abs(gap)+" m "+(gap>0 ? "ahead" : "behind") : "Alongside";
+  }
+  function currentPacer(now) {
+    if (pacer && (now-received>=1500 || socket?.readyState!==WebSocket.OPEN)) showPacer();
+    return pacer;
+  }
+  pacerButton.onclick = () => {
+    if (!currentPacer(performance.now())) return;
+    pacerID = pacerID ? undefined : pacer.id;
+    pace = 0;
+    showPacer(pacer);
+  };
+
   function labelFor(rider) {
     return rider.name+" · "+rider.watts+" W"+(Number.isFinite(rider.range)?" · "+Math.round(rider.range)+" m":"");
   }
@@ -90,6 +136,7 @@ export function room(read,loadFriend,colors,refreshMap) {
       hide.textContent = "Hide";
       hide.onclick = () => {
         blocked.set(rider.id,rider.name);
+        if (rider.id === pacer?.id) showPacer();
         if (!rider.bot) {
           get("standings").textContent=get("cheer").textContent="";
           voice.leave();
@@ -102,6 +149,7 @@ export function room(read,loadFriend,colors,refreshMap) {
   }
   function leave() {
     voice.leave();
+    showPacer();
     designSupport=sentColors=false;
     get("standings").textContent="";
     get("share-design").hidden=true;
@@ -127,6 +175,7 @@ export function room(read,loadFriend,colors,refreshMap) {
     const [watts, rpm] = ride.power(input);
     const idle = paused || document.hidden || ride.done || (ride.sensor && !input);
     const fix={};
+    if (currentPacer(performance.now()) && pacerID && !idle && !ride.plan?.test) fix.pacerID = pacerID;
     if (designSupport && sentColors!==get("share-colors").checked) {
       sentColors=get("share-colors").checked;
       const hex=n=>"#"+n.toString(16).padStart(6,"0");
@@ -243,10 +292,11 @@ export function room(read,loadFriend,colors,refreshMap) {
     if (socket) leave();
     code = get("code").value.toUpperCase();
     sharing=!!ride.world.roam;
+    const band = get("band").checked;
     const url = new URL("/v1/ride", location.href);
     url.protocol = location.protocol === "https:" ? "wss:" : "ws:";
     url.search = new URLSearchParams({ world: ride.scene.roomWorld || ride.world.id, demo: ranked ? "0" : "1", room: code,
-      band:Number(get("band").checked),friends:1,
+      band:Number(band),friends:1,
       ...(sharing ? {space:ride.scene.cells?"atlas":"grid"} : {}) });
     social.open=false;
     const connection = new WebSocket(url, protocols(user.id,ranked));
@@ -312,7 +362,17 @@ export function room(read,loadFriend,colors,refreshMap) {
         });
         voice.state(data,latest.filter(r=>!r.bot && !blocked.has(r.id)));
         count = data.count;
-        received=now; pace=data.pace || 0;
+        currentPacer(now);
+        const offer = data.pacer;
+        const eligible = !band && !code && !sharing && !ride.world.track && !ride.plan?.test &&
+          offer && typeof offer.id==="string" && /^bot-[a-zA-Z0-9_-]{1,28}$/.test(offer.id) &&
+          typeof offer.name==="string" && Number.isFinite(offer.gap) &&
+          Number.isFinite(offer.speed) && offer.speed>0 && offer.speed<=45 && Number.isInteger(offer.size) && offer.size>0 &&
+          !blocked.has(offer.id) && latest.some(r=>r.id===offer.id && r.bot && r.pacer);
+        showPacer(eligible ? offer : undefined);
+        received=now;
+        const following = pacerID && pacer.joined===true;
+        pace = (band || following) && Number.isFinite(data.pace) ? data.pace : 0;
         report();
       }
       if (data.type === "voice") voice.ticket(data);
@@ -415,7 +475,13 @@ export function room(read,loadFriend,colors,refreshMap) {
     leave, start,
     mute: voice.leave,
     talkEnabled:voice.talkEnabled, controllerTalk:voice.controllerTalk,
-    pace:now=>now-received<1500 ? pace : 0,
+    pace(now) {
+      if (currentPacer(now)) {
+        const {ride, paused, input} = read();
+        if (!pacerID || paused || document.hidden || ride.done || ride.plan?.test || (ride.sensor && !input)) return 0;
+      }
+      return now-received<1500 ? pace : 0;
+    },
     nearby(ride, now) {
       const result = [];
       if (ride.world.roam) {
