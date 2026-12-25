@@ -63,7 +63,7 @@ final class StravaAutoUpload: ObservableObject {
                 guard signedIn(), let provider = providers.first(where: { $0.writableStrava && $0.autoUpload == true })
                     else { return }
                 updates[ride.id] = .sending
-                var receipt = try await client.submit(ride, provider: provider, name: "openballern · Indoor ride",
+                var receipt = try await client.submit(ride, provider: provider, name: "openballern · Virtual ride",
                                                       check: false, automatic: true)
                 for _ in 0..<6 {
                     guard receipt.status == .processing else { break }
@@ -93,7 +93,7 @@ final class StravaAutoUpload: ObservableObject {
             receipt = saved
         } else {
             let fit = try Data(contentsOf: files.export(ride, kind: .virtual))
-            let status = try await api.upload(fit: fit, name: "openballern · Indoor ride",
+            let status = try await api.upload(fit: fit, name: "openballern · Virtual ride",
                                               externalID: ride.id.uuidString + ".fit", accessToken: token, kind: .virtual)
             receipt = UploadReceipt(upload: status.uploadID, activity: status.activityID, kind: .virtual)
             try receipt.save(ride.id, directory: files.directory)
