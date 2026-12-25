@@ -137,6 +137,14 @@ private func estimatedKilocalories(joules: Double) -> Int {
     Int(exactly: (max(0, joules) / (4184 * 0.22)).rounded()) ?? 0
 }
 
+/// Captured at the final interval boundary, before any free riding.
+struct WorkoutStats: Codable, Equatable {
+    let duration: Int
+    let distance: Double
+    let average: Int
+    let peak: Int
+}
+
 struct RideSummary: Identifiable, Codable {
     var id = UUID()
     var date = Date()
@@ -164,6 +172,7 @@ struct RideSummary: Identifiable, Codable {
     let input: String
     var mode: String? = nil
     var workoutCompleted: Bool? = nil
+    var workoutStats: WorkoutStats? = nil
     var workoutID: UUID? = nil
     var customWorkout: Bool? = nil
     var analytics: RideAnalytics? = nil
@@ -239,6 +248,9 @@ struct Ride {
     var unassistedSpeed: Double { soloSpeed ?? speed }
     var source: RideInput
     var mode: Mode
+    private(set) var workoutStats: WorkoutStats?
+    // Live controls switch to free ride. The recording keeps its workout identity.
+    private var recordedMode: Mode { workoutStats == nil ? mode : .workout }
     var title: String
     var blocks: [Interval]
     var elapsed = 0.0
@@ -319,7 +331,7 @@ struct Ride {
         return min(800, max(30, watts + pulse.offset))
     }
     var routeComplete: Bool { roam == nil && world.track != nil && distance >= world.length - routeOffset }
-    var finished: Bool { routeComplete || (!blocks.isEmpty && index >= blocks.count) }
+    var finished: Bool { routeComplete || (mode != .free && !blocks.isEmpty && index >= blocks.count) }
     var grade: Double { roam?.pose.grade ?? world.roadProfile(at: routeDistance).grade }
     var meanPower: Int { elapsed > 0 ? Int((joules / elapsed).rounded()) : 0 }
     var estimatedCalories: Int { estimatedKilocalories(joules: joules) }
@@ -360,7 +372,7 @@ struct Ride {
         // never look up mutable or removed route library data.
         profile.preferredWorld = nil
         let track: Data? = try world.track.flatMap { $0.isRoaming ? nil : try RealTrackStore.encodeArchive($0) }
-        return RideRecovery.Header(startedAt: startedAt, rider: profile, title: title, mode: mode.rawValue,
+        return RideRecovery.Header(startedAt: startedAt, rider: profile, title: title, mode: recordedMode.rawValue,
                                    blocks: blocks, customWorkout: customWorkout, world: world.rawValue, courseName: world.name,
                                    routeOffset: routeOffset, track: track, roamStart: world.track?.roamStart,
                                    workoutID: workoutID)
@@ -372,7 +384,7 @@ struct Ride {
                            blockElapsed: blockElapsed, lapStart: lapStart, previousLap: previousLap,
                            freeERGEnabled: freeERGEnabled, skipped: skipped, assisted: assisted,
                            sprint: sprint, roam: roam?.recovery, finished: nil, pulseOffset: pulse.offset,
-                           lastDrinkBreak: lastDrinkBreak, peakSpeed: peakSpeed)
+                           lastDrinkBreak: lastDrinkBreak, peakSpeed: peakSpeed, workoutStats: workoutStats)
     }
 
     init(recovery: RideRecovery) throws {
@@ -407,6 +419,14 @@ struct Ride {
         lapStart = state.lapStart
         previousLap = state.previousLap
         skipped = state.skipped
+        if let stats = state.workoutStats {
+            guard mode == .workout, !skipped, index == blocks.count,
+                  stats.duration == blocks.reduce(0, { $0 + $1.seconds }),
+                  stats.duration <= Int(elapsed) else { throw CocoaError(.fileReadCorruptFile) }
+            workoutStats = stats
+            self.mode = .free
+            freeERGEnabled = state.freeERGEnabled
+        }
         assisted = state.assisted
         sprint = state.sprint
         sprint.interrupt()
@@ -655,6 +675,11 @@ struct Ride {
             if let block = current, blockElapsed + 1e-8 >= Double(block.seconds) {
                 blockElapsed = 0
                 index += 1
+                if mode == .workout, index == blocks.count, !skipped {
+                    workoutStats = WorkoutStats(duration: Int(elapsed), distance: distance, average: meanPower, peak: peak)
+                    mode = .free
+                    if source == .bluetooth { gear = 1 }
+                }
             }
             dt -= slice
         }
@@ -665,7 +690,9 @@ struct Ride {
                     duration: Int(elapsed), distance: distance, ascent: ascent,
                     average: meanPower, peak: peak, kilojoules: Int((joules / 1000).rounded()), joules: joules,
                     ftp: estimate, input: source.rawValue,
-                    mode: mode.rawValue, workoutCompleted: mode == .workout && index >= blocks.count && !skipped,
+                    mode: recordedMode.rawValue,
+                    workoutCompleted: recordedMode == .workout && index >= blocks.count && !skipped,
+                    workoutStats: workoutStats,
                     workoutID: workoutID, customWorkout: customWorkout, analytics: RideAnalytics(points: points, world: world, routeOffset: routeOffset),
                     routeID: world.track?.id, routeName: world.track?.name, routeLength: world.track?.length,
                     routeOffset: routeOffset > 0 ? routeOffset : nil,

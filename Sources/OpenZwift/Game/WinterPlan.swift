@@ -123,7 +123,8 @@ enum WinterPlan {
         mutating func record(_ ride: RideSummary, calendar: Calendar) {
             let date = ride.fitStartedAt ?? ride.date
             guard let id = ride.workoutID, let slot = slots[id], ride.mode == Mode.workout.rawValue,
-                  ride.workoutCompleted == true, ride.customWorkout == false, ride.duration == seconds,
+                  ride.workoutCompleted == true, ride.customWorkout == false,
+                  (ride.workoutStats?.duration ?? ride.duration) == seconds,
                   date <= ride.date, week(at: date, calendar: calendar) == slot / 4 else { return }
             completed[calendar.component(.year, from: date), default: []].insert(slot)
         }

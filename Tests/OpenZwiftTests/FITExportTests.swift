@@ -88,6 +88,43 @@ final class FITExportTests: XCTestCase {
         XCTAssertEqual(messages[9].fields[1], 1)
     }
 
+    func testWorkoutAndFreeRideShareOneFITTimerAndRecording() throws {
+        let workout = Workout(name: "Spin", blocks: [.init("Steady", 5, 70)])
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = RideRecovery.Store(directory: directory.appendingPathComponent("Recovery"))
+        let writer = RideAutosave(store: store, startedAt: Date(timeIntervalSince1970: 1_700_000_000))
+        var library = Library()
+        var ride = Ride(rider: library.rider, source: .bluetooth, mode: .workout, workout: workout)
+        ride.advance(seconds: 4, sample: .init(watts: 180, rpm: 85))
+        try writer.checkpoint(ride)
+        ride.advance(seconds: 1, sample: .init(watts: 180, rpm: 85))
+        XCTAssertFalse(ride.finished)
+        ride.advance(seconds: 3.25, sample: .init(watts: 240, rpm: 95))
+        try writer.checkpoint(ride)
+        let saved = try store.load(writer.id)
+        XCTAssertNil(saved.state.finished)
+        let (continued, summary) = try saved.restore()
+        XCTAssertFalse(continued.finished)
+        XCTAssertEqual(summary.workoutStats?.duration, 5)
+        try library.record(summary, points: continued.points, in: directory)
+        XCTAssertEqual(library.history.map(\.id), [writer.id])
+        let files = ActivityFiles(directory: directory, loadTrack: { _ in nil })
+        let url = try files.export(summary, kind: .virtual)
+        let messages = try decode(Data(contentsOf: url))
+        let records = messages.filter { $0.global == 20 }
+        XCTAssertEqual(records.count, 9) // Start, five workout seconds, three free ride seconds.
+        XCTAssertEqual(records.dropFirst().compactMap { $0.fields[7] }, [180, 180, 180, 180, 180, 240, 240, 240])
+        XCTAssertEqual(messages.filter { $0.global == 21 }.compactMap { $0.fields[1] }, [0, 4])
+        let sessions = messages.filter { $0.global == 18 }
+        XCTAssertEqual(sessions.count, 1)
+        let session = try XCTUnwrap(sessions.first)
+        XCTAssertEqual(session.fields[2], 1_068_934_400)
+        XCTAssertEqual(session.fields[8], 8250)
+        XCTAssertEqual(session.fields[9], Int((ride.distance * 100).rounded()))
+        XCTAssertEqual(session.fields[48], 1680)
+    }
+
     func testBuiltInCoursePreservesFractionalTimeWorkAndElevationWithoutCoordinates() throws {
         var ride = Ride(rider: Rider(), source: .bluetooth, mode: .free, world: .fjord, routeOffset: 300)
         ride.advance(seconds: 2.25, sample: SensorSample(watts: 301, rpm: 83, bpm: 132))

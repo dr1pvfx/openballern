@@ -135,6 +135,9 @@ private struct HUD: View {
                                 Rectangle().fill(Paint.line).frame(height: 1)
                                 WorkoutPanel(game: game)
                                 WorkoutCueCard(game: game, alerts: game.alerts)
+                            } else if let stats = ride.workoutStats {
+                                Rectangle().fill(Paint.line).frame(height: 1)
+                                CompletedWorkoutPanel(stats: stats)
                             }
                         }.frame(width: 586).glass(16)
                         Spacer()

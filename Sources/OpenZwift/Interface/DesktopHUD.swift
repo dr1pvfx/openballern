@@ -68,6 +68,8 @@ struct DesktopHUD: View {
                     }.padding(.horizontal, 15).frame(height: 39)
                     WorkoutCueCard(game: game, alerts: game.alerts, compact: true)
                 }.frame(width: 390).desktopCard(prefs.opacity)
+            } else if let stats = ride.workoutStats, items.contains(.interval) || items.contains(.workout) {
+                CompletedWorkoutPanel(stats: stats).frame(width: 390).desktopCard(prefs.opacity)
             }
             if hasTraces {
                 DesktopTraces(ride: ride, power: items.contains(.powerGraph),

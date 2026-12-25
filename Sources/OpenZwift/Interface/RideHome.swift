@@ -257,7 +257,8 @@ struct RideHome: View {
             if let track = world.track {
                 RideMapStatus(scenery: game.scenery, streaming: game.liveEarth)
                 if game.mode != .free && !track.isRoaming {
-                    Text("Ends at the route finish or the end of the session.")
+                    Text(game.mode.isTest ? "Ends at the route finish or the end of the test."
+                         : "After the workout, keep riding until the route finish.")
                 }
             }
             FriendSharing(online: online).foregroundStyle(Paint.mint)
