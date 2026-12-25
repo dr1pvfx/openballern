@@ -10,6 +10,31 @@ enum RideAssets {
         let flat, straight: Bool
         let length, ascent, first: Int
         let sprintStart, sprintEnd: Double
+        var circuit: Circuit?
+        var credit: String?
+    }
+
+    struct Circuit: Encodable {
+        let country, seasons, outline, aliases: String
+        let year: Int
+        let night: Bool
+        let ranges: [Int]
+        let banks: [GrandPrix.Banking]
+
+        init(_ circuit: GrandPrix, _ ranges: [Int]) {
+            country = circuit.layout.country
+            aliases = circuit.venue+" "+circuit.aliases
+            seasons = circuit.layout.seasons
+            year = circuit.year
+            night = circuit.night
+            banks = circuit.banks
+            self.ranges = ranges
+            let coords = circuit.layout.points.map { point -> String in
+                let p = circuit.diagram.project(point[0],point[1])
+                return "\(Int(p.x.rounded())),\(Int(p.y.rounded()))"
+            }
+            outline = "M" + coords.joined(separator:" ") + "Z"
+        }
     }
 
     struct Step: Encodable {
@@ -306,6 +331,7 @@ enum RideAssets {
     }
 
     struct Catalog: Encodable {
+        var circuitLicenses = [String]()
         let rigs = ClubBike.allCases.map(Rig.init)
         let unlocks = (1...100).map { RiderKit.unlocks(at:$0) }
         let rewardBikes = CatalogueBike.allCases.map(RewardBike.init)
@@ -331,6 +357,9 @@ enum RideAssets {
     static func main() throws {
         let output = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
         var catalog = Catalog()
+        catalog.circuitLicenses = try ["Layouts-LICENSE.md","Surroundings-LICENSE.md"].map {
+            try String(contentsOf: RealResources.url($0,in:"GrandPrix"),encoding:.utf8)
+        }
         let progression = Progression(rider: Rider(), history: [])
         catalog.awards = (progression.badges + progression.challenges).map(Award.init)
         for ramp in RampProtocol.allCases {
@@ -355,30 +384,43 @@ enum RideAssets {
         }
         var first = 0
         for (index, world) in RideWorld.allCases.enumerated() {
-            let course = Course(id: world.id, name: world.name, theme: world.scenery.rawValue,
+            var course = Course(id: world.id, name: world.name, theme: world.scenery.rawValue,
                                 group: world.routeGroup.rawValue, flat: world.isFlat, straight: world.isStraight,
                                 length: Int(world.length), ascent: world.ascent, first: first,
                                 sprintStart: world.sprintStart, sprintEnd: world.sprintEnd)
+            course.circuit = try export(world, index: index, first: first, to: output)
+            if course.circuit != nil { course.credit = "© OpenStreetMap contributors · Mapzen · julesr0y · bacinger" }
             catalog.worlds.append(course)
-            try export(world, index: index, first: first, to: output)
-            first += course.length / Coast.block
+            if course.circuit == nil { first += course.length / Coast.block }
         }
         // The website and offline packagers allow exactly these asset ranges.
-        precondition(first == 3004 && catalog.worlds.count == 25)
+        precondition(first == 3004 && catalog.worlds.count == 185)
         let encoder = JSONEncoder()
         encoder.outputFormatting = .sortedKeys
         try encoder.encode(catalog).write(to: output.appendingPathComponent("rides.json"))
     }
 
-    private static func export(_ world: RideWorld, index: Int, first: Int, to output: URL) throws {
+    private static func export(_ world: RideWorld, index: Int, first: Int, to output: URL) throws -> Circuit? {
         let length = Int(world.length)
-        let vertices = Coast.horizon(world: world).vertices
-        precondition(length % Coast.block == 0 && Coast.block == 100)
-        for i in 0..<(length / Coast.block) {
-            let block = Coast.segment(i, world: world).0.vertices
-            var bytes = Data()
-            append(block, to: &bytes)
-            try bytes.write(to: output.appendingPathComponent(String(format: "road-%03d", first + i)))
+        var vertices = Coast.horizon(world: world).vertices
+        var circuit: Circuit?
+        if let c = world.circuit {
+            // A circuit is a single download. Rendering nearby sections by
+            // location keeps infields, switchbacks and overpasses together.
+            var ranges = [vertices.count]
+            for i in 0..<c.sections {
+                vertices += Coast.segment(i, world: world).0.vertices
+                ranges.append(vertices.count)
+            }
+            circuit = Circuit(c,ranges)
+        } else {
+            precondition(length % Coast.block == 0 && Coast.block == 100)
+            for i in 0..<(length / Coast.block) {
+                let block = Coast.segment(i, world: world).0.vertices
+                var bytes = Data()
+                append(block, to: &bytes)
+                try bytes.write(to: output.appendingPathComponent(String(format: "road-%03d", first + i)))
+            }
         }
 
         // One sample per metre. The renderer interpolates between samples.
@@ -404,7 +446,8 @@ enum RideAssets {
 
         try write("OB03", length, UInt32(trace.count / 4), [route, trace], vertices,
                   to: output.appendingPathComponent("world-\(index)"))
-        print("\(world.name) · \(length) m · \(length / Coast.block) road blocks · \(vertices.count / 3) resident triangles")
+        print("\(world.name) · \(length) m · \(vertices.count / 3) resident triangles")
+        return circuit
     }
 
     private static func export(_ bike: ClubBike, index: Int, fit: Int, body: RiderBody, to output: URL) throws -> [Int] {
@@ -464,6 +507,14 @@ enum RideAssets {
 
     private static func append(_ vertices: [WorldVertex], to data: inout Data) {
         precondition(!vertices.isEmpty && vertices.count.isMultiple(of: 3))
+        #if _endian(little)
+        // The native packed Metal vertex is also the WebGL wire layout.
+        precondition(MemoryLayout<WorldVertex>.stride == 20 &&
+                     MemoryLayout<WorldVertex>.offset(of: \.rgb) == 12 &&
+                     MemoryLayout<WorldVertex>.offset(of: \.normal) == 16)
+        precondition(vertices.allSatisfy { (0..<36).contains($0.normal.w) })
+        vertices.withUnsafeBytes { data.append(contentsOf:$0) }
+        #else
         data.reserveCapacity(data.count + vertices.count * 20)
         for v in vertices {
             precondition((0..<36).contains(v.normal.w))
@@ -472,5 +523,6 @@ enum RideAssets {
             }
             for axis in 0..<4 { data.append(UInt8(bitPattern: v.normal[axis])) }
         }
+        #endif
     }
 }

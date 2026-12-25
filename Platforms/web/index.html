@@ -244,7 +244,23 @@
       <div id="sync" role="alert"></div>
       <div class="row"><small>Worlds</small><button type="button" hidden id="companion">Use companion setup</button></div>
       <div id="route-groups" role="group" aria-label="Course groups"></div>
+      <section id="gp-filter" hidden aria-label="Grand Prix layouts">
+        <div class="pair">
+          <input type="search" id="gp-search" aria-label="Search Grand Prix circuits" placeholder="Circuit, country, year">
+          <select id="gp-era" aria-label="Grand Prix season">
+            <option value="all">All layouts</option><option value="current">2026</option><option value="historic">Historic</option>
+          </select>
+        </div>
+        <small id="gp-match" aria-live="polite"></small>
+      </section>
       <div id="worlds"></div>
+      <small id="gp-credit" hidden>
+        <a href="https://github.com/julesr0y/f1-circuits-svg" target="_blank" rel="noopener">Layouts · julesr0y CC BY 4.0</a> ·
+        <a href="https://github.com/f1db/f1db" target="_blank" rel="noopener">F1DB CC BY 4.0</a> ·
+        <a href="https://github.com/bacinger/f1-circuits" target="_blank" rel="noopener">bacinger</a> ·
+        <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors (ODbL)</a> ·
+        <a href="https://github.com/tilezen/joerd/blob/master/docs/attribution.md" target="_blank" rel="noopener">Mapzen</a>
+      </small>
       <div class="pair routes">
         <button type="button" id="open-track">Import GPX</button>
         <button type="button" id="roam">Free roam</button>
@@ -430,7 +446,7 @@
       <div id="training-library" hidden>
         <div id="training-tools">
           <input type="search" id="training-search" aria-label="Search workouts" placeholder="Search VO₂, 30/15…" maxlength="60">
-          <button type="button" id="training-mine" aria-pressed="false" title="Show only workouts saved for this rider on this device">My Workouts</button>
+          <button type="button" id="training-mine" aria-pressed="false" title="Show only workouts saved for this rider">My Workouts</button>
           <button type="button" id="training-reset">Reset filters</button>
         </div>
         <div class="pair">
@@ -452,6 +468,11 @@
         <label><span id="training-count" aria-live="polite"></span><select id="training-choice" required disabled></select></label>
         <button type="button" id="training-save" hidden>Add to My Workouts</button>
         <output id="training-status"></output>
+        <div id="training-cloud" hidden>
+          <button type="button" id="training-sync" title="Sync this rider’s saved library workouts with Companion">Sync My Workouts</button>
+          <button type="button" id="training-disconnect" hidden>Disconnect</button>
+          <output id="training-sync-status"></output>
+        </div>
       </div>
       <div id="winter-plan" hidden>
         <label>OpenBallern Winter Improvement Plan<select id="winter-week"></select></label>

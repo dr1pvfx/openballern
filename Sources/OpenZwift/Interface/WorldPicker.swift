@@ -4,26 +4,35 @@ struct WorldPicker: View {
     @ObservedObject var game: Game
     var inputEnabled = true
     @State private var cursor: RideWorld?
+    @State private var results: [RideWorld]?
     private var current: RideWorld { game.preview ? game.world : game.ride.world }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
             Text("Choose a route").font(.system(size: 24, weight: .heavy, design: .rounded))
-            WorldGrid(current: current, cursor: cursor, browse: { cursor = $0 }, select: game.chooseWorld)
+            WorldGrid(current: current, cursor: cursor, browse: { cursor = $0 },
+                      filtered: { results = $0 }, select: game.chooseWorld)
                 .disabled(!game.preview)
         }
         .modifier(RideMenuInput(game: game, panel: .worlds, enabled: inputEnabled) { action in
-            let worlds = WorldGrid.courses
             let active = cursor ?? (current.track == nil ? current : .dunes)
-            guard let i = worlds.firstIndex(of: active) else { return }
+            let worlds = active.circuit != nil && results != nil
+                ? Array(WorldGrid.courses.prefix { $0.circuit == nil }) + (results ?? [])
+                : WorldGrid.courses
+            guard let oval = worlds.firstIndex(of:.glenmore) else { return }
+            let i = worlds.firstIndex(of: active) ?? min(oval+1,worlds.count-1)
+            let step = active.circuit == nil ? 4 : 3
             switch action {
-            case .up: cursor = worlds[i >= 4 ? i - 4 : i]
+            case .up:
+                if active.circuit != nil && i-step <= oval { cursor = .glenmore }
+                else { cursor = worlds[i >= step ? i - step : i] }
             case .down:
-                if i + 4 < worlds.count { cursor = worlds[i + 4] }
-                else if active.routeGroup != .track { cursor = .glenmore }
+                if active.routeGroup == .track && i+1 < worlds.count { cursor = worlds[i+1] }
+                else if active.routeGroup == .hills && i+step >= oval { cursor = .glenmore }
+                else if i + step < worlds.count { cursor = worlds[i + step] }
             case .left: cursor = worlds[max(i - 1, 0)]
             case .right: cursor = worlds[min(i + 1, worlds.count - 1)]
-            case .confirm: game.chooseWorld(worlds[i])
+            case .confirm: if active.circuit == nil || results?.isEmpty != true { game.chooseWorld(worlds[i]) }
             case .back: game.panel = .setup
             }
         })
@@ -36,6 +45,7 @@ struct WorldGrid: View {
     let current: RideWorld
     var cursor: RideWorld?
     var browse: ((RideWorld) -> Void)?
+    var filtered: (([RideWorld]?) -> Void)?
     let select: (RideWorld) -> Void
     @State private var hovered: RideWorld?
 
@@ -52,26 +62,30 @@ struct WorldGrid: View {
             Picker("Routes", selection: selectedCollection) {
                 ForEach(RideWorld.RouteGroup.allCases, id: \.self) { Text($0.rawValue).tag($0) }
             }
-            .labelsHidden().pickerStyle(.segmented).frame(maxWidth: 560)
+            .labelsHidden().pickerStyle(.segmented).frame(maxWidth: 690)
 
-            GeometryReader { bounds in
-                // Two rows share the space left by the route labels and profiles.
-                let imageHeight = min(112, max(58, (bounds.size.height - 172) / 2))
-                let track = collection == .track
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: track ? 1 : 4), spacing: 10) {
-                    ForEach(collection.routes) { world in
-                        Button { select(world) } label: {
-                            card(world, imageHeight: track ? min(235, max(90, bounds.size.height - 100)) : imageHeight)
+            if collection == .grandPrix {
+                GrandPrixPicker(current:current,cursor:cursor,filtered:filtered,select:select)
+            } else {
+                GeometryReader { bounds in
+                    // Two rows share the space left by the route labels and profiles.
+                    let imageHeight = min(112, max(58, (bounds.size.height - 172) / 2))
+                    let track = collection == .track
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: track ? 1 : 4), spacing: 10) {
+                        ForEach(collection.routes) { world in
+                            Button { select(world) } label: {
+                                card(world, imageHeight: track ? min(235, max(90, bounds.size.height - 100)) : imageHeight)
+                            }
+                            .buttonStyle(.plain).rideCursor(cursor == world)
+                            .onHover { inside in hovered = inside ? world : nil }
+                            .accessibilityAddTraits(world == current ? .isSelected : [])
+                            .accessibilityLabel("\(world.name), \(world.distanceLabel)")
+                            .accessibilityValue(track ? "Outdoor oval, 29 degree banks, timed flying 200 metres" : world.isFlat ? (world.isStraight ? "Straight, zero percent grade" : "Bends, zero percent grade") : "\(world.ascent) meters ascent")
                         }
-                        .buttonStyle(.plain).rideCursor(cursor == world)
-                        .onHover { inside in hovered = inside ? world : nil }
-                        .accessibilityAddTraits(world == current ? .isSelected : [])
-                        .accessibilityLabel("\(world.name), \(world.distanceLabel)")
-                        .accessibilityValue(track ? "Outdoor oval, 29 degree banks, timed flying 200 metres" : world.isFlat ? (world.isStraight ? "Straight, zero percent grade" : "Bends, zero percent grade") : "\(world.ascent) meters ascent")
                     }
+                    .frame(maxWidth: track ? 540 : .infinity)
+                    .frame(maxWidth: .infinity)
                 }
-                .frame(maxWidth: track ? 540 : .infinity)
-                .frame(maxWidth: .infinity)
             }
         }
     }
@@ -126,6 +140,10 @@ extension WorldPicker {
         var artwork = [RideWorld.Scenery:NSImage]()
         var images = [RideWorld:NSImage]()
         for world in RideWorld.allCases {
+            if let circuit = world.circuit {
+                images[world] = GrandPrixPicker.diagram(circuit)
+                continue
+            }
             let theme = world.scenery
             if artwork[theme] == nil {
                 artwork[theme] = NSImage(contentsOf: RealResources.url(theme.rawValue + ".jpg", in:"Worlds"))

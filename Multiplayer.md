@@ -46,6 +46,8 @@ Use the course ID as `world` for rides, leaderboards, schedules and Companion pr
 
 Glenmore Velodrome (`glenmore`) has 400 m laps. Its flying 200 m starts at 200 m and finishes at the lap line. Group pacing switches off from 150 m through the finish.
 
+The [Grand Prix collection](GrandPrix.md) has 160 additional rooms by layout ID. For example, `gpmonza2` uses the 10,000 m combined circuit and `gpmonza7` uses the 5,793 m layout. Every configuration has separate lap records and a 250–450 m sprint. The generated distance table is in [Server/grandprix.go](Server/grandprix.go).
+
 ### Ride messages
 
 * WS /v1/ride?world=azure&room=&band=0&demo=0 . Room optional alphanumeric up to 16 chars, uppercase, blank for public. band=1 enables stay together for opted in group. demo=1 enables demo ride with unranked results. Same public world/room shares presence for demos and regular riders.

@@ -138,6 +138,15 @@ h1 { margin: 0; font-size: 26px; letter-spacing: -.05em }
 #worlds button { display: block; height: auto; text-align: left; padding: 9px 12px; border-left: 4px solid #70d7ff }
 #worlds button[aria-pressed=true] { box-shadow: 0 0 0 2px var(--orange); background: #392b27; color: #fff }
 #worlds span { display: block; margin-top: 3px; font-size: 12px; color: #c4cfdf }
+#gp-filter .pair > * { min-width: 0; width: 100% }
+#gp-match, #gp-credit { display: block; margin: 8px 0; font-size: 12px; color: #b6cadd }
+#gp-credit a { color: inherit }
+#gp-credit pre { max-height: 12em; white-space: pre-wrap; overflow: auto; overflow-wrap: anywhere }
+#gp-credit summary { cursor: pointer }
+#worlds.circuits { max-height: min(45vh,430px); overflow-y: auto; padding: 3px; overscroll-behavior: contain }
+#worlds [data-theme="grandPrix"] { border-color: #64deac; overflow-wrap: anywhere }
+#worlds svg { display: block; width: 100%; height: 66px; margin-bottom: 5px; fill: none; stroke: #64deac; stroke-linejoin: round; stroke-width: 7 }
+@media (max-width: 530px) { #route-groups { flex-wrap: wrap } #route-groups button { flex-basis: 27% } }
 #worlds [data-theme="glenmore"] { grid-column: 1 / -1; border-color: #55d6ff }
 #worlds [data-theme="dunes"] { border-color: #ffc257 }
 #worlds [data-theme="alpine"] { border-color: #b9ccff }
@@ -356,6 +365,10 @@ body:not([data-world]) > canvas {
 #training-key { margin-top: 8px; color: #bfd1e7; font-size: 12px; line-height: 1.4 }
 #training-save { margin-top: 10px; width: 100%; color: #86e4e0 }
 #training-status:not(:empty) { display: block; margin-top: 8px }
+#training-cloud:not([hidden]) { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; margin-top: 8px }
+#training-cloud button { flex: 1 0 auto; font-size: 13px }
+#training-sync-status:empty { display: none }
+#training-sync-status:not(:empty) { flex-basis: 100%; line-height: 1.4 }
 #training-source { color: #86e4e0; font-size: 13px }
 #featured-title { font-size: 14px; margin: 12px 0 6px; color: #86e4e0 }
 #featured-rides { display: grid; grid-auto-columns: minmax(0, 1fr); grid-auto-flow: column; gap: 6px }

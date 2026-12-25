@@ -26,8 +26,16 @@ export function readScene(bytes, world) {
   const file = header(bytes, 0x4f423033); // OB03
   const length = file.size;
   const samples = file.view.getUint32(12, true);
-  if (length !== world.length || !length || length % 100 || samples < 2) throw Error("Invalid ride scene");
-  return { world, length, samples, route: file.floats(7*(length+1)), trace: file.floats(samples*4), vertices: file.mesh() };
+  if (length !== world.length || !length || (!world.circuit && length % 100) || samples < 2) throw Error("Invalid ride scene");
+  const scene = { world, length, samples, route: file.floats(7*(length+1)), trace: file.floats(samples*4), vertices: file.mesh() };
+  if (world.circuit) {
+    const {ranges} = world.circuit;
+    if (!Array.isArray(ranges) || ranges.length !== Math.ceil(length/100)+1 ||
+        ranges.at(-1)*20 !== scene.vertices.length ||
+        ranges.some((v,i)=>!Number.isInteger(v) || v%3 || v <= (ranges[i-1] ?? 0)))
+      throw Error("Invalid circuit sections");
+  }
+  return scene;
 }
 
 export function readBike(bytes) {
@@ -305,7 +313,7 @@ export function renderer(gl, scene, model, jersey = 0xff5322, stock, enamel, pri
   }
   colorAt("stock",stock);
   colorAt("enamel",enamel??stock);
-  gl.uniform1i(locations.night, (scene.world.theme ?? scene.world.id) === "midnight");
+  gl.uniform1i(locations.night, !!scene.world.circuit?.night || (scene.world.theme ?? scene.world.id) === "midnight");
   const rider = mesh();
   gl.bufferData(gl.ARRAY_BUFFER, count*20+car.length+damaged.length+scooter.length, gl.STATIC_DRAW);
   gl.bufferSubData(gl.ARRAY_BUFFER, 0, vertices);
@@ -323,9 +331,11 @@ export function renderer(gl, scene, model, jersey = 0xff5322, stock, enamel, pri
   // Glenmore is one closed bowl. Its four sections stay in view across
   // the infield, with no translated copies or prefetch after the finish.
   const oval = scene.world.id === "glenmore";
-  const pool = Array.from({length: oval ? blocks : scene.cells ? 9 : 5}, mesh);
+  const circuit = scene.world.circuit;
+  const pool = Array.from({length: circuit ? 0 : oval ? blocks : scene.cells ? 9 : 5}, mesh);
   let first,mapRevision;
   function prepare(distance) {
+    if (circuit) return;
     if (scene.world.roam) {
       if (scene.cells) {
         for (const slot of pool) {
@@ -407,7 +417,7 @@ export function renderer(gl, scene, model, jersey = 0xff5322, stock, enamel, pri
   function frame(local, matrix, position, shift, lane, tilt=0, speed=0) {
     const at = i => sample(route, 7, local, i);
     const {forward,right,bend}=riderTurn(scene,local);
-    tilt+=oval ? trackLean(bend,speed) : lean(bend,speed);
+    tilt+=(oval || circuit) ? trackLean(bend,speed) : lean(bend,speed);
     const up=cross(right,forward);
     const c=Math.cos(tilt),s=Math.sin(tilt);
     gl.uniformMatrix3fv(matrix,false,[...right.map((x,i)=>x*c-up[i]*s),...up.map((x,i)=>x*c+right[i]*s),...forward.map(x=>-x)]);
@@ -415,8 +425,11 @@ export function renderer(gl, scene, model, jersey = 0xff5322, stock, enamel, pri
     // of the track, on the same cross slope as Velodrome.surface.
     const bank = oval ? trackBank(local) : 0;
     const across = oval ? Math.abs(lane) : lane;
+    const turn = circuit?.banks?.find(b=>local>b.start && local<b.end);
+    const t = turn ? Math.min(1, (local-turn.start)/turn.ramp, (turn.end-local)/turn.ramp) : 0;
+    const slope = turn ? turn.slope*t*t*(3-2*t) : Math.sin(bank);
     gl.uniform3fv(position, right.map((v,i) => at(i) + shift*delta[i] +
-      across * (i === 1 ? Math.sin(bank) : v*Math.cos(bank))));
+      across * (i === 1 ? slope : v*Math.cos(bank))));
     return bend;
   }
   function draw(distance, turns, view, riders = [], weather, time=0, speed=0) {
@@ -453,11 +466,22 @@ export function renderer(gl, scene, model, jersey = 0xff5322, stock, enamel, pri
     if (peerBikes.size || riders.length) nearbyModels(riders);
     const ownVAO=rider.vao;
     gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
-    pose(distance, turns,model,oval ? trackLean(bend,speed) : lean(bend,speed));
+    pose(distance, turns,model,(oval || circuit) ? trackLean(bend,speed) : lean(bend,speed));
     gl.uniform3f(locations.offset, 0, 0, 0);
     gl.bindVertexArray(rider.vao);
     if (print) gl.uniform1i(locations.printed,true);
-    gl.drawArrays(gl.TRIANGLES, 0, count);
+    if (circuit) {
+      const {ranges} = circuit;
+      const center = i => 7*Math.min(scene.length-1, i*100+50);
+      const here = center(Math.floor((local % scene.length)/100));
+      gl.drawArrays(gl.TRIANGLES, 0, ranges[0]);
+      for (let i=0; i<blocks; i++) {
+        const p = center(i);
+        const dx = route[p]-route[here], dz = route[p+2]-route[here+2];
+        if (dx*dx + dz*dz <= 500*500) gl.drawArrays(gl.TRIANGLES, ranges[i], ranges[i+1]-ranges[i]);
+      }
+      gl.drawArrays(gl.TRIANGLES, horizon, count-horizon);
+    } else gl.drawArrays(gl.TRIANGLES, 0, count);
     if (print) gl.uniform1i(locations.printed,false);
     if (riders.length) {
       gl.uniform1i(locations.peer, true);

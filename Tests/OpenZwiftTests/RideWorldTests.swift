@@ -7,8 +7,8 @@ final class RideWorldTests: XCTestCase {
         let worlds = RideWorld.allCases
         XCTAssertEqual(worlds.prefix(8).map(\.length),[8000,4000,12000,24000,6000,16000,20000,10000])
         XCTAssertEqual(worlds.prefix(8).map(\.id),["azure","dunes","fjord","alpine","blossom","canyon","ember","midnight"])
-        XCTAssertEqual(worlds.count,25)
-        XCTAssertEqual(worlds.reduce(0) { $0 + $1.length },300_400)
+        XCTAssertEqual(worlds.count,185)
+        XCTAssertEqual(worlds.prefix(25).reduce(0) { $0 + $1.length },300_400)
         XCTAssertEqual(Set(worlds.map(\.id)).count,worlds.count)
         XCTAssertEqual(Set(worlds.map(\.name)).count,worlds.count)
         XCTAssertEqual(Set(worlds.map(\.accent)).count,worlds.count)
@@ -47,7 +47,7 @@ final class RideWorldTests: XCTestCase {
     }
 
     func testFlatCoursesStayLevelAcrossLaps() {
-        let flats = RideWorld.allCases.filter(\.isFlat)
+        let flats = RideWorld.allCases.prefix(25).filter(\.isFlat)
         XCTAssertEqual(flats.count, 9)
         XCTAssertEqual(Set(flats.map(\.scenery)).count, 9)
         XCTAssertEqual(flats.filter(\.isStraight).map(\.length), [5000,10_000,20_000,40_000])
@@ -86,7 +86,7 @@ final class RideWorldTests: XCTestCase {
     func testPickerReachesEveryCourseAndGroupsTheStraights() {
         XCTAssertEqual(Set(WorldGrid.courses), Set(RideWorld.allCases))
         for group in RideWorld.RouteGroup.allCases {
-            XCTAssertEqual(group.routes.count, group == .track ? 1 : 8)
+            XCTAssertEqual(group.routes.count, group == .track ? 1 : group == .grandPrix ? 160 : 8)
             XCTAssertTrue(group.routes.allSatisfy { $0.routeGroup == group })
         }
         let flat = RideWorld.RouteGroup.flat.routes
@@ -105,7 +105,7 @@ final class RideWorldTests: XCTestCase {
     }
 
     func testAllWorldsHaveSceneryAndRepeatBothSprintGates() {
-        for world in RideWorld.allCases {
+        for world in RideWorld.allCases where world.circuit == nil {
             let backdrop = Coast.horizon(world:world)
             XCTAssertFalse(backdrop.vertices.isEmpty)
             XCTAssertTrue(backdrop.vertices.allSatisfy { (1...3).contains($0.normal.w) })
