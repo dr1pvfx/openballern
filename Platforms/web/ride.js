@@ -132,6 +132,11 @@ function elevation(scene) {
   const line = profile.querySelector("line"), dot = profile.querySelector("circle");
   return position => {
     showMap(position);
+    const sections = scene.world.circuit?.sections;
+    if (sections) {
+      const current = sections.findLast(s => s.start <= position % scene.length);
+      update("course", "Nordschleife · "+current.name);
+    }
     const x = 300 * position / scene.length;
     line.setAttribute("x1", x);
     line.setAttribute("x2", x);

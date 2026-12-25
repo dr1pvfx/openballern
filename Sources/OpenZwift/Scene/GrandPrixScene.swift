@@ -10,16 +10,27 @@ enum GrandPrixScene {
         let blocks: [[(feature: GrandPrix.Feature, station: Int)]]
         let pit, stand: Bool
         let terrain: [[GrandPrixTerrain.Tile]]
+        let survey: Nordschleife.Survey?
         let occupied: [(center: V3, radius: Float)]
         init(_ circuit: GrandPrix, _ line: GrandPrix.Line) {
-            let landmarks = GrandPrixLandmarks.exclusions(venue:circuit.venue,year:circuit.year,
-                length:Double(circuit.length),sample:line.sample,clear:line.clear)
+            let landmarks: [(center: V3, radius: Float)]
+            if let ring = circuit.ring {
+                let index = Nordschleife.Survey(ring,line)
+                survey = index
+                landmarks = NordschleifeLandmarks.exclusions(line)
+                terrain = index.tiles(circuit,line,landmarks)
+            } else {
+                survey = nil
+                landmarks = GrandPrixLandmarks.exclusions(venue:circuit.venue,year:circuit.year,
+                    length:Double(circuit.length),sample:line.sample,clear:line.clear)
+                terrain = GrandPrixTerrain.tiles(circuit,line)
+            }
             marks = landmarks
-            terrain = GrandPrixTerrain.tiles(circuit,line)
             var table = Array(repeating:[(GrandPrix.Feature, Int)](),count:circuit.sections)
             var lots = [(V3,Float)]()
             var hasPit = false, hasStand = false
             for item in circuit.surroundings?.features ?? [] where item.points.count >= 2 {
+                if survey != nil && ["barrier","fence","wood"].contains(item.kind) { continue }
                 let pts = item.points.map { V3($0[0],0,$0[1]) }
                 let p = pts.reduce(.zero,+) / Float(pts.count)
                 let closest = line.nearest(p)
@@ -67,13 +78,14 @@ enum GrandPrixScene {
         let urban, old, night, sand, woodland: Bool
         let grass, asphalt, runoff: UInt32
         let stripes: [UInt32]
-        let ricard, brick: Bool
+        let ricard, brick, historicalRing: Bool
         let banks: [GrandPrix.Banking]
         init(_ c: GrandPrix) {
             banks = c.banks
+            historicalRing = c.layout.id == "gpnurburgring1"
             brick = c.venue == "avus"
             urban = c.street
-            old = c.year < 1970
+            old = c.year > 0 && c.year < 1970
             night = c.night
             sand = c.desert
             woodland = ["spa-francorchamps","nurburgring","hockenheimring","bremgarten","mont-tremblant",
@@ -114,6 +126,16 @@ enum GrandPrixScene {
         mesh.vertices.reserveCapacity(15000)
         for tile in sites.terrain[block] {
             mesh.quad(tile.a,tile.b,tile.c,tile.d,style.grass)
+        }
+        if let ring = c.ring, let survey = sites.survey {
+            ring.pavement(&mesh,line,survey,start,end)
+            let shadow = mesh.vertices.count
+            for entry in sites.blocks[block] {
+                feature(&mesh,entry.feature,line,entry.station,style,&rng,survey:survey)
+            }
+            ring.trackside(&mesh,line,survey,sites,start,end,&rng)
+            NordschleifeLandmarks.draw(&mesh,line,start,end)
+            return (mesh,shadow)
         }
         road(&mesh,line,style,start,end)
         let shadow = mesh.vertices.count
@@ -178,7 +200,18 @@ enum GrandPrixScene {
             let deck = a.bridge || b.bridge
             let banked = abs(a.slope) > 0.02
             let pavement: UInt32 = s.brick && banked ? (i%4 == 0 ? 0x9b624c : 0x995f48) : s.asphalt
-            m.quad(a.edge(-1),a.edge(1),b.edge(1),b.edge(-1),pavement)
+            if s.historicalRing && banked {
+                let left = a.r.point(0.65,a.slope*0.65), right = b.r.point(0.65,b.slope*0.65)
+                m.quad(a.edge(-1),left,right,b.edge(-1),i%8 < 4 ? 0xb5b0a5 : 0xc3bcae)
+                m.quad(left,a.edge(1),b.edge(1),right,pavement)
+                if i%4 == 0 {
+                    let p = a.edge(-1,0,0.012), q = left+up*0.012
+                    let v = a.r.forward*0.07
+                    m.quad(p,q,q+v,p+v,0x635e58)
+                }
+            } else {
+                m.quad(a.edge(-1),a.edge(1),b.edge(1),b.edge(-1),pavement)
+            }
             for side: Float in [-1,1] {
                 func strip(_ l: Float,_ h: Float,_ r: Float,_ k: Float,_ tint: UInt32) {
                     m.quad(a.edge(side,l,h),b.edge(side,l,h),b.edge(side,r,k),a.edge(side,r,k),tint)
@@ -448,8 +481,13 @@ enum GrandPrixScene {
     }
 
     private static func feature(_ m: inout WorldMesh,_ feature: GrandPrix.Feature,
-                                _ line: GrandPrix.Line,_ station: Int,_ s: Style,_ rng: inout LandscapeRandom) {
-        let y = line.points[station].y
+                                _ line: GrandPrix.Line,_ station: Int,_ s: Style,_ rng: inout LandscapeRandom,
+                                survey: Nordschleife.Survey? = nil) {
+        var y = line.points[station].y
+        if let survey, ["building","stand","pit"].contains(feature.kind) {
+            let footprint = feature.points.map { survey.height(V3($0[0],y,$0[1])) }
+            y = footprint.reduce(0,+) / Float(footprint.count)
+        }
         let pts = feature.points.map { V3($0[0],y,$0[1]) }
         switch feature.kind {
         case "stand":

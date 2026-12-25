@@ -10,7 +10,7 @@ enum OpenballernApp {
             TrainerBridge().serve()
             return
         case "--desktop-previews", "--world-previews", "--design-previews", "--snapshots",
-             "--grand-prix-previews", "--track-previews", "--traffic-previews", "--real-previews", "--roam-previews", "--training-previews":
+             "--grand-prix-previews", "--nordschleife-previews", "--track-previews", "--traffic-previews", "--real-previews", "--roam-previews", "--training-previews":
             #if DEBUG
             guard CommandLine.arguments.count == 3 else {
                 FileHandle.standardError.write(Data("Usage: openballern \(command) OUTPUT_DIR\n".utf8))
@@ -87,6 +87,35 @@ enum OpenballernApp {
             guard let raw = image.tiffRepresentation, let rep = NSBitmapImageRep(data: raw),
                   let data = rep.representation(using: .png, properties: [:]) else { throw CocoaError(.fileWriteUnknown) }
             try data.write(to: directory.appendingPathComponent(name + ".png"))
+        }
+        if CommandLine.arguments[1] == "--nordschleife-previews" {
+            guard let world = RideWorld(rawValue:"gpnordschleife") else { throw RealTrackError.coordinates }
+            game.chooseWorld(world)
+            game.panel = .worlds
+            try capture("picker")
+            var ride = Ride(rider:game.library.rider,source:.bluetooth,mode:.free,world:world)
+            let power = SensorSample(watts:220,rpm:85,bpm:133)
+            let stops: [(String,Double)] = [
+                ("t13",2), ("hatzenbach",999), ("hocheichen",1872), ("flugplatz",2282),
+                ("schwedenkreuz",3498), ("aremberg",3988), ("fuchsroehre",4475), ("adenauer-forst",5314),
+                ("wehrseifen",7374), ("breidscheid",7989), ("exmuehle",8161), ("bergwerk",9018),
+                ("kesselchen",10257), ("steilstrecke",11675), ("karussell-entry",12021),
+                ("karussell",12084), ("hohe-acht",12550), ("wippermann",13500),
+                ("bruennchen",14324), ("eiskurve",14749), ("pflanzgarten",15328), ("bellof",15948),
+                ("mini-karussell",17004), ("galgenkopf",17724), ("doettinger-hoehe",18047),
+                ("diner",19254), ("antoniusbuche",19805), ("nuerburg",19869), ("tiergarten",20130),
+                ("hohenrain",20502), ("finish",20805), ("lap-two",20845)
+            ]
+            for (name,station) in stops {
+                while ride.distance < station && ride.elapsed < 7200 {
+                    ride.advance(seconds:min(1,(station-ride.distance)/30+0.01),sample:power)
+                }
+                game.camera = ["t13","diner","nuerburg","breidscheid","karussell-entry"].contains(name) ? 1 :
+                    ["hocheichen","wippermann","galgenkopf","mini-karussell"].contains(name) ? 2 : 0
+                game.showPreviewRide(ride)
+                try capture(name)
+            }
+            return
         }
         if CommandLine.arguments[1] == "--grand-prix-previews" {
             let layouts = GrandPrix.circuits

@@ -62,14 +62,26 @@ async function smoke(browser, url) {
   assert.equal(await page.locator("#worlds button:visible").count(), 8);
   assert.equal(await page.evaluate(()=>performance.getEntriesByType("resource").some(r=>
     /\/(?:world-|road-|bike-|rider\.gz|v1\/)/.test(new URL(r.name).pathname))),false);
-  assert.equal(await page.locator("#worlds button").count(), 185);
+  assert.equal(await page.locator("#worlds button").count(), 186);
   const routes = page.locator("#route-groups button");
   await routes.filter({hasText:"Rollers & climbs"}).click();
   assert.equal(await page.locator("#worlds button:visible").count(), 8);
   assert.match(await page.innerText('[data-id="summitpass"]'), /501 m up/);
   await page.setViewportSize({width:375,height:720});
   await routes.filter({hasText:"Grand Prix"}).click();
-  assert.equal(await page.locator("#worlds button:visible").count(), 160);
+  assert.equal(await page.locator("#worlds button:visible").count(), 161);
+  await page.fill("#gp-search","Nordschleife");
+  assert.equal(await page.locator("#worlds button:visible").count(), 2);
+  assert.match(await page.innerText('[data-id="gpnordschleife"]'),/20\.832 km/);
+  assert.match(await page.innerText('[data-id="gpnurburgring1"]'),/22\.835 km/);
+  await page.fill("#gp-search","Green Hell");
+  await page.click('[data-id="gpnordschleife"]');
+  await page.selectOption("#plan","replay");
+  await page.click("#start");
+  await page.locator("#course").filter({hasText:"Nordschleife · T13"}).waitFor();
+  assert.equal(await page.textContent("#length"),"20832");
+  await page.click("#menu");
+  await page.fill("#gp-search","");
   await page.selectOption("#gp-era","current");
   assert.equal(await page.locator("#worlds button:visible").count(), 23);
   await page.fill("#gp-search","Suzuka");
@@ -636,11 +648,11 @@ async function smoke(browser, url) {
       }
       return {buffers, samples, sections, expected: worlds.reduce((n,w)=>n+Math.ceil(w.length/100),0)};
     });
-    assert.equal(metrics.buffers, 6*24 + 5 + 160);
+    assert.equal(metrics.buffers, 6*24 + 5 + 161);
     assert.equal(metrics.sections, metrics.expected);
-    assert.equal(metrics.samples.length, 370);
+    assert.equal(metrics.samples.length, 372);
     assert.ok(metrics.samples.every(n => n > 4));
-    console.log("All "+metrics.sections+" blocks and 185 lap seams passed.");
+    console.log("All "+metrics.sections+" blocks and 186 lap seams passed.");
   }
   if (!process.env.RIDE_URL) {
     await page.click("#menu");

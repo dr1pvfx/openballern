@@ -10,11 +10,15 @@ struct GrandPrixPicker: View {
 
     private var results: [RideWorld] {
         let term = query.trimmingCharacters(in:.whitespacesAndNewlines)
-        return RideWorld.RouteGroup.grandPrix.routes.filter { world in
+        var choices = RideWorld.RouteGroup.grandPrix.routes.filter { world in
             guard let c = world.circuit else { return false }
-            if era == 1 && c.year != 2026 || era == 2 && c.year == 2026 { return false }
+            if era == 1 && c.year != 2026 || era == 2 && (c.year == 2026 || c.ring != nil) { return false }
             return c.matches(term)
         }
+        if let i = choices.firstIndex(where:{ $0.circuit?.ring != nil }) {
+            choices.insert(choices.remove(at:i),at:0)
+        }
+        return choices
     }
 
     var body: some View {
@@ -84,7 +88,7 @@ struct GrandPrixPicker: View {
                     }
                 }
                 Text(c.layout.name).font(.system(size:15,weight:.bold,design:.rounded))
-                Text(c.layout.country+" · "+c.layout.seasons.replacingOccurrences(of:",",with:", "))
+                Text(c.layout.country+" · "+c.subtitle.replacingOccurrences(of:",",with:", "))
                     .foregroundStyle(Paint.dim)
                 HStack {
                     Text(world.distanceLabel).monospacedDigit()

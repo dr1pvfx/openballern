@@ -46,7 +46,7 @@ Use the course ID as `world` for rides, leaderboards, schedules and Companion pr
 
 Glenmore Velodrome (`glenmore`) has 400 m laps. Its flying 200 m starts at 200 m and finishes at the lap line. Group pacing switches off from 150 m through the finish.
 
-The [Grand Prix collection](GrandPrix.md) has 160 additional rooms by layout ID. For example, `gpmonza2` uses the 10,000 m combined circuit and `gpmonza7` uses the 5,793 m layout. Every configuration has separate lap records and a 250–450 m sprint. The generated distance table is in [Server/grandprix.go](Server/grandprix.go).
+The [Grand Prix collection](GrandPrix.md) has 161 additional rooms by layout ID. The full Nordschleife (`gpnordschleife`, 20,832 m) and the historical Nürburgring (`gpnurburgring1`, 22,835 m) have independent timing and rider positions. For example, `gpmonza2` uses the 10,000 m combined circuit and `gpmonza7` uses the 5,793 m layout. Every configuration has separate lap records and a 250–450 m sprint. The generated distance table is in [Server/grandprix.go](Server/grandprix.go).
 
 ### Ride messages
 

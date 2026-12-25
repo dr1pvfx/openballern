@@ -6,11 +6,13 @@ final class GrandPrixTests: XCTestCase {
     let layouts = GrandPrix.circuits
 
     func testCalendarAndHistoricRoster() throws {
-        XCTAssertEqual(layouts.count,160)
+        XCTAssertEqual(layouts.count,161)
+        let championship = layouts.filter { $0.year > 0 }
+        XCTAssertEqual(championship.count,160)
         XCTAssertEqual(Set(layouts.map(\.venue)).count,78)
         XCTAssertEqual(layouts.filter { $0.year == 2026 }.count,23)
-        XCTAssertEqual(layouts.filter { $0.layout.mapped }.count,151)
-        XCTAssertEqual(layouts.reduce(0) { $0 + $1.length },841869)
+        XCTAssertEqual(championship.filter { $0.layout.mapped }.count,151)
+        XCTAssertEqual(championship.reduce(0) { $0 + $1.length },841869)
         XCTAssertEqual(RideWorld(rawValue:"gpmonza2")?.length,10000)
         XCTAssertEqual(RideWorld(rawValue:"gpmonza7")?.length,5793)
         XCTAssertEqual(RideWorld(rawValue:"gpspafrancorchamps1")?.length,14100)
@@ -61,11 +63,11 @@ final class GrandPrixTests: XCTestCase {
             XCTAssertEqual(map.elevation.first,map.elevation.last)
             for item in map.features {
                 kinds.insert(item.kind)
-                XCTAssertGreaterThanOrEqual(item.points.count,item.kind == "barrier" ? 2 : 3)
+                XCTAssertGreaterThanOrEqual(item.points.count,["barrier","fence"].contains(item.kind) ? 2 : 3)
                 XCTAssertTrue(item.points.allSatisfy { $0.count == 2 && $0.allSatisfy(\.isFinite) })
             }
         }
-        XCTAssertEqual(kinds,["pit","pit_lane","stand","building","sand","wood","water","barrier"])
+        XCTAssertEqual(kinds,["pit","pit_lane","stand","building","sand","wood","water","barrier","fence"])
         let monza = try XCTUnwrap(RideWorld(rawValue:"gpmonza7")?.circuit)
         XCTAssertTrue(monza.sites.blocks.joined().contains { $0.feature.kind == "stand" })
         XCTAssertTrue(monza.sites.blocks.joined().contains { $0.feature.kind == "pit" })
@@ -73,6 +75,7 @@ final class GrandPrixTests: XCTestCase {
 
     func testHistoricAndModernBankingKeepsTheMeasuredLineLevelAcrossTheRoad() throws {
         for (id,d,angle) in [("gpmonza2",6900,-38.66),("gpavus1",7800,43.0),
+                             ("gpnurburgring1",13660,11.0),("gpnurburgring1",18645,9.5),
                              ("gpindianapolis1",500,9.2),("gpzandvoort5",940,19.0),("gpzandvoort5",3890,-18.0)] {
             let world = try XCTUnwrap(RideWorld(rawValue:id))
             let road = world.sample(Float(d))

@@ -20,11 +20,15 @@ enum RideAssets {
         let night: Bool
         let ranges: [Int]
         let banks: [GrandPrix.Banking]
+        let sections: [Nordschleife.Section]?
+        let crossfall: [Float]?
 
         init(_ circuit: GrandPrix, _ ranges: [Int]) {
             country = circuit.layout.country
             aliases = circuit.venue+" "+circuit.aliases
-            seasons = circuit.layout.seasons
+            seasons = circuit.subtitle
+            sections = circuit.ring?.sections
+            crossfall = circuit.ring?.crossfall
             year = circuit.year
             night = circuit.night
             banks = circuit.banks
@@ -357,7 +361,7 @@ enum RideAssets {
     static func main() throws {
         let output = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
         var catalog = Catalog()
-        catalog.circuitLicenses = try ["Layouts-LICENSE.md","Surroundings-LICENSE.md"].map {
+        catalog.circuitLicenses = try ["Layouts-LICENSE.md","Surroundings-LICENSE.md","Nordschleife-LICENSE.md"].map {
             try String(contentsOf: RealResources.url($0,in:"GrandPrix"),encoding:.utf8)
         }
         let progression = Progression(rider: Rider(), history: [])
@@ -389,12 +393,14 @@ enum RideAssets {
                                 length: Int(world.length), ascent: world.ascent, first: first,
                                 sprintStart: world.sprintStart, sprintEnd: world.sprintEnd)
             course.circuit = try export(world, index: index, first: first, to: output)
-            if course.circuit != nil { course.credit = "© OpenStreetMap contributors · Mapzen · julesr0y · bacinger" }
+            if let circuit = world.circuit {
+                course.credit = circuit.ring != nil ? circuit.credit : "© OpenStreetMap contributors · Mapzen · julesr0y · bacinger"
+            }
             catalog.worlds.append(course)
             if course.circuit == nil { first += course.length / Coast.block }
         }
         // The website and offline packagers allow exactly these asset ranges.
-        precondition(first == 3004 && catalog.worlds.count == 185)
+        precondition(first == 3004 && catalog.worlds.count == 186)
         let encoder = JSONEncoder()
         encoder.outputFormatting = .sortedKeys
         try encoder.encode(catalog).write(to: output.appendingPathComponent("rides.json"))

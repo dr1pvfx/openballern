@@ -31,6 +31,8 @@ enum RideWorld: RawRepresentable, Hashable, Codable, CaseIterable, Identifiable 
             switch self {
             case .track: return [.glenmore]
             case .grandPrix: return GrandPrix.circuits.sorted { a,b in
+                    // Append non-championship additions after the stable portable indices.
+                    if (a.year == 0) != (b.year == 0) { return b.year == 0 }
                     if (a.year == 2026) != (b.year == 2026) { return a.year == 2026 }
                     return a.venue == b.venue ? a.year > b.year : a.venue < b.venue
                 }.map(RideWorld.grandPrix)
@@ -404,7 +406,8 @@ enum RideWorld: RawRepresentable, Hashable, Codable, CaseIterable, Identifiable 
         if let circuit {
             let x = lane-Float(Drafting.lane)
             let meters = road.phase*(Float(circuit.length)/(2 * .pi))
-            return road.point(x,x*circuit.crossSlope(at:meters))
+            let y = circuit.ring?.lift(at:meters,across:x) ?? (x*circuit.crossSlope(at:meters))
+            return road.point(x,y)
         }
         return road.point(lane)
     }

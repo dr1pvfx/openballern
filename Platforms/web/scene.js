@@ -126,6 +126,7 @@ uniform sampler2D decal;
 flat in int joint;
 uniform vec3 eye;
 uniform bool night;
+uniform float fogEnd;
 out vec4 pixel;
 void main() {
   if (joint==-2) {
@@ -159,7 +160,7 @@ void main() {
       // Soft contact shadow on the road directly below the wheels.
       vec2 s = local.xz * vec2(3.2,1.3);
       c *= 1. - .43 * exp(-dot(s,s));
-      c = mix(c, haze, smoothstep(55.,220.,d));
+      c = mix(c, haze, smoothstep(55.,fogEnd,d));
     } else {
       c += .10 * smoothstep(.83,1.,light);
     }
@@ -229,6 +230,22 @@ export function trackBank(local) {
   return (3 + 26*t*t*(3-2*t))*Math.PI/180;
 }
 
+// Match the native ride surface for passing riders, including the steeper
+// inner edge of the two concrete bowls.
+export function circuitLift(circuit, local, across, length) {
+  const turn = circuit.banks.find(b=>local>b.start && local<b.end);
+  const t = turn ? Math.min(1,(local-turn.start)/turn.ramp,(turn.end-local)/turn.ramp) : 0;
+  const blend = t*t*(3-2*t);
+  if (!circuit.crossfall) return turn ? across*turn.slope*blend : 0;
+  const samples = circuit.crossfall;
+  const f = Math.max(0, Math.min(1,local/length))*(samples.length-1);
+  const i = Math.min(Math.floor(f),samples.length-2);
+  const slope = samples[i]+(samples[i+1]-samples[i])*(f-i);
+  const outer = slope+(.138-slope)*blend;
+  const inner = Math.min(0,Math.max(-4.25,across)+1.5);
+  return across*outer+(turn ? inner*(turn.slope-outer)*blend : 0);
+}
+
 export const cameras = [
   { title: "Chase", eye: [0, 1.94, 4.65], look: [0, -1.08, -4.65], tangent: .45 },
   { title: "Wide", eye: [-2.15, 3.2, 7.6], look: [2.15, -1.9, -8.6], tangent: .51 },
@@ -251,7 +268,7 @@ export function renderer(gl, scene, model, jersey = 0xff5322, stock, enamel, pri
   let disposed=false;
   const shader = program(gl);
   const locations = {};
-  for (const name of ["peerPaint","palette","storm","printed","decal","bones", "road", "origin", "camera", "lens", "eye", "wheel", "offset", "peer", "riderFrame", "riderPosition", "night", "jersey", "stock", "enamel"]) {
+  for (const name of ["peerPaint","palette","storm","printed","decal","bones", "road", "origin", "camera", "lens", "eye", "wheel", "offset", "peer", "riderFrame", "riderPosition", "night", "fogEnd", "jersey", "stock", "enamel"]) {
     locations[name] = gl.getUniformLocation(shader, name);
   }
   function mesh() {
@@ -313,6 +330,7 @@ export function renderer(gl, scene, model, jersey = 0xff5322, stock, enamel, pri
   }
   colorAt("stock",stock);
   colorAt("enamel",enamel??stock);
+  gl.uniform1f(locations.fogEnd,scene.world.id === "gpnordschleife" ? 445 : 220);
   gl.uniform1i(locations.night, !!scene.world.circuit?.night || (scene.world.theme ?? scene.world.id) === "midnight");
   const rider = mesh();
   gl.bufferData(gl.ARRAY_BUFFER, count*20+car.length+damaged.length+scooter.length, gl.STATIC_DRAW);
@@ -425,11 +443,9 @@ export function renderer(gl, scene, model, jersey = 0xff5322, stock, enamel, pri
     // of the track, on the same cross slope as Velodrome.surface.
     const bank = oval ? trackBank(local) : 0;
     const across = oval ? Math.abs(lane) : lane;
-    const turn = circuit?.banks?.find(b=>local>b.start && local<b.end);
-    const t = turn ? Math.min(1, (local-turn.start)/turn.ramp, (turn.end-local)/turn.ramp) : 0;
-    const slope = turn ? turn.slope*t*t*(3-2*t) : Math.sin(bank);
+    const lift = circuit ? circuitLift(circuit,local,across,scene.length) : across*Math.sin(bank);
     gl.uniform3fv(position, right.map((v,i) => at(i) + shift*delta[i] +
-      across * (i === 1 ? slope : v*Math.cos(bank))));
+      (i === 1 ? lift : across*v*Math.cos(bank))));
     return bend;
   }
   function draw(distance, turns, view, riders = [], weather, time=0, speed=0) {

@@ -25,7 +25,7 @@ def build(layouts):
     for item in layouts:
         key, length = item["id"], item["length"]
         assert re.fullmatch("gp[a-z0-9]+", key)
-        year = max(re.findall(r"\d{4}", item["seasons"]))
+        year = max(re.findall(r"\d{4}", item["seasons"]), default="Full lap")
         name = f'{item["name"]} · {year}'
         go.append(f'laps["{key}"] = {length}')
         row = [key, name, length/1000, None, "grandPrix", diagram(item["points"]), item["country"]]
@@ -43,7 +43,9 @@ if __name__ == "__main__":
     circuits = json.loads((ROOT / "Resources/GrandPrix/layouts.json").read_text())
     assert len({c["id"] for c in circuits}) == len(circuits) == 160
     assert len({c["venue"] for c in circuits}) == 78
-    for target, content in build(circuits):
+    ring = json.loads((ROOT / "Resources/GrandPrix/Nordschleife.json").read_text())["layout"]
+    assert ring["id"] == "gpnordschleife" and ring["length"] == 20832
+    for target, content in build(circuits + [ring]):
         path = ROOT / target
         if args.check:
             if path.read_text() != content:
