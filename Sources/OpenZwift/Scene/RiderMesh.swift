@@ -223,7 +223,8 @@ struct RiderMesh {
     func append(to m: inout WorldMesh) {
         let shoulders = torso(&m)
         head(&m)
-        let bind = Cyclist.skeleton(matrix_identity_float4x4,phase:0,roll:0,activity:0,model:kit.model,body:body)
+        let bind = Cyclist.skeleton(matrix_identity_float4x4,phase:0,roll:0,activity:0,model:kit.model,
+                                    crankLength:kit.crankLength,body:body)
         for i: Int8 in 0...1 {
             leg(&m,i)
             shoe(&m,i)

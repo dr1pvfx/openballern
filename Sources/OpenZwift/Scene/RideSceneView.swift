@@ -112,6 +112,7 @@ final class RideSceneView: MTKView, MTKViewDelegate {
         guard kit != equipped || body != frameState.body || bikeOnly != frameState.bikeOnly else { return }
         equipped = kit
         frameState.model = kit.model
+        frameState.crankLength = kit.crankLength
         frameState.cosmetics = BikeCosmetics(kit: kit)
         frameState.ashTap = bikeOnly ? nil : AshTap(kit)
         frameState.body = body
@@ -306,6 +307,7 @@ private struct RideCamera {
     var parked: ParkedTraffic?
     var green = false
     var model: ClubBike = .terraRace
+    var crankLength = ClubBike.terraRace.fit.crankLength
     var cosmetics = BikeCosmetics()
     var ashTap: AshTap?
     var body = RiderBody.standard
@@ -343,13 +345,15 @@ private struct RideCamera {
         let crank = Float(ghost.phase.truncatingRemainder(dividingBy: 2 * .pi))
         let roll = Float((ghost.distance / Double(model.fit.wheelRadius)).truncatingRemainder(dividingBy: 2 * .pi))
         return Array(repeating: matrix_identity_float4x4, count: 4)
-            + Cyclist.skeleton(bike, phase: crank, roll: roll, activity: min(1.6,max(0,Float(ghost.cadence)/90)), model: model, body: body, ashTap: ashTap)
+            + Cyclist.skeleton(bike, phase: crank, roll: roll, activity: min(1.6,max(0,Float(ghost.cadence)/90)), model: model,
+                               crankLength: crankLength, body: body, ashTap: ashTap)
     }
 
     private func showroom(_ aspect: Float) -> (SceneFrame, [simd_float4x4]) {
         let bike = spin(-azimuth,up) * pose(south*0.045)
         let roll = PedalPreview.roll(phase:studioPhase, model:model)
-        let skeleton = Cyclist.skeleton(bike, phase:studioPhase, roll:roll, activity:bikeOnly ? 0 : 0.67, model:model, body:body, time:time, ashTap:ashTap)
+        let skeleton = Cyclist.skeleton(bike, phase:studioPhase, roll:roll, activity:bikeOnly ? 0 : 0.67, model:model,
+                                        crankLength:crankLength, body:body, time:time, ashTap:ashTap)
         let shot = focus.shot(bikeOnly:bikeOnly, fit:model.fit, skeleton:skeleton, angle:azimuth, cosmetics:cosmetics)
         let eye = shot.target + V3(0,sin(shot.pitch),cos(shot.pitch))*StudioFocus.eyeDistance
         let look = normalize(shot.target-eye)
@@ -488,7 +492,7 @@ private struct RideCamera {
         let horizon = pose(.init(eye.x,horizonY,eye.z))
         var joints = [matrix_identity_float4x4, horizon, horizon, horizon]
         joints += Cyclist.skeleton(bike, phase: phase, roll: Float(distance / Double(model.fit.wheelRadius)),
-                                   activity: min(1.6,cadence/90), model: model, effort: effort, body: body,
+                                   activity: min(1.6,cadence/90), model: model, crankLength: crankLength, effort: effort, body: body,
                                    time: time, gaze: -min(0.19,max(-0.19,bend*speed*0.7)), ashTap: ashTap,
                                    roadside:RoadsideGesture(parked))
         return (frame,joints)
