@@ -28,6 +28,8 @@ targets:
       - path: ../../Resources/Hamburg.gpx
         buildPhase: resources
       - path: ../../Resources/Land.json
+      - path: ../../Resources/GrandPrix
+        type: folder
       - path: ../../Resources/Worlds
         type: folder
       - path: ../../Resources/RSVE

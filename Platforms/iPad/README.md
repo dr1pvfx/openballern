@@ -2,7 +2,7 @@
 
 The landscape iPad app runs on iPadOS 17 or later. It shares the Swift ride simulation, Metal renderer, SwiftUI editors, account and multiplayer clients, LiveKit media, and Bluetooth trainer controls with the Mac app. Choose **Continue offline** to browse rides without an account. In production, choose **Pair trainer** and connect a compatible trainer to start riding. For a guided start on a built-in free ride, open **Settings → First ride**. **Start demo** is available only in Debug builds. Demo rides do not update history or FTP.
 
-- Choose **Worlds** for 24 road routes and a 400 m outdoor velodrome under **Track**. **Flat · 0%** includes straight roads of 5, 10, 20 and 40 km. **Real world** includes Atlas and RSVE routes, **Use own GPX** for Files, GPS free roam and [route preloading](../../MapStudio.md). Choose **ERG workout** for workouts, FTP tests and the Builder. Open **Advanced options** for weather and ride controls. Tap the gear in the header for settings and help.
+- Choose **Worlds** for 24 road routes, a 400 m outdoor velodrome under **Track** and [160 circuit layouts](../../GrandPrix.md) under **Grand Prix**. **Flat · 0%** includes straight roads of 5, 10, 20 and 40 km. **Real world** includes Atlas and RSVE routes, **Use own GPX** for Files, GPS free roam and [route preloading](../../MapStudio.md). Choose **ERG workout** for workouts, FTP tests and the Builder. Open **Advanced options** for weather and ride controls. Tap the gear in the header for settings and help.
 - Use **−** and **+** for gears or ERG adjustments. Hold the arrows to steer in free roam and the hand button to brake. With proximity chat enabled on a fixed course, hold the microphone to talk. Bluetooth Click controls, gamepads and keyboard shortcuts are also available.
 - On a connected trainer, use **End & release** to finish. Losing foreground focus pauses a ride, mutes voice, and requests release of trainer control. A request does not guarantee a mechanical reset. Stop pedaling if resistance feels excessive. Verify pause, release, disconnect and reconnection on a real trainer before relying on them.
 - Use the share sheet to save FIT and CSV files or send them to another app. Rider data stays in the app container unless you choose to share it.
@@ -92,7 +92,7 @@ scripts/heavy -- xcodebuild -project Platforms/iPad/openballern.xcodeproj \
     -destination 'generic/platform=iOS Simulator' build
 ```
 
-Run `Platforms/iPad/check.sh "$SIMULATOR_ID"` with a dedicated iPad simulator UUID for a debug-only, in-memory check of all 25 virtual routes, six bundled GPX files, Metal readback, gear and ERG changes, interruption, resume, finish, and training modes. This installs the app, terminates any previous instance on that simulator and leaves the simulator booted.
+Run `Platforms/iPad/check.sh "$SIMULATOR_ID"` with a dedicated iPad simulator UUID for a debug-only, in-memory check of all 185 virtual routes, six bundled GPX files, Metal readback, gear and ERG changes, interruption, resume, finish, and training modes. This installs the app, terminates any previous instance on that simulator and leaves the simulator booted.
 
 Use a dedicated iPad simulator for UI tests. They change the selected rider's course and exercise demo rides without connecting to a physical sensor. Replace the destination with its simulator ID.
 

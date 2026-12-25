@@ -62,12 +62,26 @@ async function smoke(browser, url) {
   assert.equal(await page.locator("#worlds button:visible").count(), 8);
   assert.equal(await page.evaluate(()=>performance.getEntriesByType("resource").some(r=>
     /\/(?:world-|road-|bike-|rider\.gz|v1\/)/.test(new URL(r.name).pathname))),false);
-  assert.equal(await page.locator("#worlds button").count(), 25);
+  assert.equal(await page.locator("#worlds button").count(), 185);
   const routes = page.locator("#route-groups button");
   await routes.filter({hasText:"Rollers & climbs"}).click();
   assert.equal(await page.locator("#worlds button:visible").count(), 8);
   assert.match(await page.innerText('[data-id="summitpass"]'), /501 m up/);
   await page.setViewportSize({width:375,height:720});
+  await routes.filter({hasText:"Grand Prix"}).click();
+  assert.equal(await page.locator("#worlds button:visible").count(), 160);
+  await page.selectOption("#gp-era","current");
+  assert.equal(await page.locator("#worlds button:visible").count(), 23);
+  await page.fill("#gp-search","Suzuka");
+  assert.equal(await page.locator("#worlds button:visible").count(), 1);
+  await page.click('[data-id="gpsuzuka2"]');
+  assert.ok(await page.locator("#setup").evaluate(el=>el.scrollWidth<=el.clientWidth));
+  await page.selectOption("#plan","replay");
+  await page.click("#start");
+  await page.locator("#mode").filter({hasText:"One-lap replay"}).waitFor();
+  assert.equal(await page.getAttribute("body","data-world"),"grandPrix");
+  assert.match(await page.textContent("#course"),/Suzuka/);
+  await page.click("#menu");
   await routes.filter({hasText:"Track"}).click();
   assert.equal(await page.locator("#worlds button:visible").count(), 1);
   assert.match(await page.innerText('[data-id="glenmore"]'), /400 m · 29° banks · 0% · Flying 200 m/);
@@ -75,6 +89,7 @@ async function smoke(browser, url) {
   await page.selectOption("#plan", "replay");
   await page.click("#start");
   await page.locator("#mode").filter({hasText:"One-lap replay"}).waitFor();
+  await page.locator('body[data-world="glenmore"] #length').filter({hasText:"400"}).waitFor();
   assert.equal(await page.textContent("#length"),"400");
   assert.equal(await page.getAttribute("body","data-world"),"glenmore");
   await page.click("#menu");
@@ -601,7 +616,9 @@ async function smoke(browser, url) {
       let sections = 0;
       for (const [index,world] of worlds.entries()) {
         const draw = renderer(gl, readScene(await load("world-" + index + ".gz"), world), model);
-        for (let d = 0; d <= world.length + 100; d += 100) {
+        const blocks = Math.ceil(world.length/100);
+        for (let i=0; i<=blocks+1; i++) {
+          const d = i < blocks ? i*100 : world.length+(i-blocks)*100;
           const deadline = performance.now() + 10000;
           while (!draw(d, d / 500, 0, [{gap:5, distance:d+5, turns:.5}])) {
             if (performance.now() > deadline) throw Error("Road unavailable at " + d);
@@ -617,13 +634,13 @@ async function smoke(browser, url) {
         }
         draw.dispose();
       }
-      return {buffers, samples, sections};
+      return {buffers, samples, sections, expected: worlds.reduce((n,w)=>n+Math.ceil(w.length/100),0)};
     });
-    assert.equal(metrics.buffers, 6*24 + 5);
-    assert.equal(metrics.sections, 3004);
-    assert.equal(metrics.samples.length, 50);
+    assert.equal(metrics.buffers, 6*24 + 5 + 160);
+    assert.equal(metrics.sections, metrics.expected);
+    assert.equal(metrics.samples.length, 370);
     assert.ok(metrics.samples.every(n => n > 4));
-    console.log("All 3004 blocks and 25 lap seams passed with six buffers per road and five for the oval.");
+    console.log("All "+metrics.sections+" blocks and 185 lap seams passed.");
   }
   if (!process.env.RIDE_URL) {
     await page.click("#menu");

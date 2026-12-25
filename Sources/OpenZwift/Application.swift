@@ -10,7 +10,7 @@ enum OpenballernApp {
             TrainerBridge().serve()
             return
         case "--desktop-previews", "--world-previews", "--design-previews", "--snapshots",
-             "--track-previews", "--traffic-previews", "--real-previews", "--roam-previews", "--training-previews":
+             "--grand-prix-previews", "--track-previews", "--traffic-previews", "--real-previews", "--roam-previews", "--training-previews":
             #if DEBUG
             guard CommandLine.arguments.count == 3 else {
                 FileHandle.standardError.write(Data("Usage: openballern \(command) OUTPUT_DIR\n".utf8))
@@ -87,6 +87,36 @@ enum OpenballernApp {
             guard let raw = image.tiffRepresentation, let rep = NSBitmapImageRep(data: raw),
                   let data = rep.representation(using: .png, properties: [:]) else { throw CocoaError(.fileWriteUnknown) }
             try data.write(to: directory.appendingPathComponent(name + ".png"))
+        }
+        if CommandLine.arguments[1] == "--grand-prix-previews" {
+            let layouts = GrandPrix.circuits
+            guard let first = layouts.first(where:{ $0.year == 2026 }) else { throw RealTrackError.coordinates }
+            game.chooseWorld(.grandPrix(first))
+            game.panel = .worlds
+            try capture("GrandPrix")
+            let views: [(String,String,Double)] = [
+                ("gpmonza7","monza",-48), ("gpmonza7","chicane",588),
+                ("gpmonza2","combined",3205), ("gpmonaco6","monaco",1610),
+                ("gpmonaco6","harbour",2210), ("gpsuzuka2","suzuka",5360),
+                ("gpsuzuka2","bridge",2267), ("gpspafrancorchamps4","spa",810),
+                ("gplasvegas1","las-vegas",1750), ("gpsilverstone8","silverstone",-85),
+                ("gpnurburgring1","nordschleife",1850), ("gpyasmarina2","yas-marina",4240),
+                ("gpinterlagos2","interlagos",198), ("gpshanghai1","shanghai",137),
+                ("gpmarinabay4","singapore",4310), ("gpavus1","avus",7740),
+                ("gpmonza2","banking",6500), ("gpzandvoort5","zandvoort",893)
+            ]
+            for (id,name,at) in views {
+                guard let world = RideWorld(rawValue:id) else { throw RealTrackError.coordinates }
+                let station = at < 0 ? world.length+at : at
+                var ride = Ride(rider:game.library.rider,source:.bluetooth,mode:.free,world:world)
+                let power = SensorSample(watts:193,rpm:83,bpm:128)
+                while ride.distance < station && ride.elapsed < 7200 {
+                    ride.advance(seconds:min(2,(station-ride.distance)/24+0.02),sample:power)
+                }
+                game.showPreviewRide(ride)
+                try capture(name)
+            }
+            return
         }
         if CommandLine.arguments[1] == "--track-previews" {
             game.chooseWorld(.glenmore)

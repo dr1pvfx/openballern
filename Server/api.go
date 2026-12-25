@@ -22,7 +22,7 @@ var (
 	usernamePattern = regexp.MustCompile(`^[a-zA-Z0-9_]{3,24}$`)
 	roomPattern     = regexp.MustCompile(`^[A-Z0-9]{0,16}$`)
 	// Each virtual course has its own rooms and sprint standings, even when it shares scenery.
-	laps = map[string]float64{
+	laps = withGrandPrixLaps(map[string]float64{
 		"azure": 8000, "dunes": 4000, "fjord": 12000, "alpine": 24000,
 		"blossom": 6000, "canyon": 16000, "ember": 20000, "midnight": 10000,
 		"neonstraight": 5000, "polarstraight": 10000, "coaststraight": 20000, "desertstraight": 40000,
@@ -30,7 +30,7 @@ var (
 		"neonsprint": 2000, "cinderkick": 5000, "oasisrollers": 7000, "orchardhills": 9000,
 		"mesasteps": 10000, "glacierrise": 11000, "beaconroad": 13000, "summitpass": 17000,
 		"glenmore": 400,
-	}
+	})
 )
 
 type app struct {

@@ -533,6 +533,11 @@ private struct SceneFrame {
             }
             atmosphere = .init(clouds,horizon.w,Float(weather.precipitationIntensity),1)
         case .azure, .glenmore: break
+        case .grandPrix:
+            if world.circuit?.night == true {
+                horizon = .init(0.33,0.28,0.46,1)
+                zenith = .init(0.025,0.06,0.14,0)
+            }
         case .dunes: horizon = .init(1,0.84,0.59,0); zenith = .init(0.16,0.64,0.86,0.18)
         case .fjord: horizon = .init(0.76,0.98,1,0); zenith = .init(0.10,0.37,0.64,0)
         case .alpine: horizon = .init(0.87,0.94,1,0); zenith = .init(0.12,0.34,0.82,0)
@@ -581,6 +586,7 @@ private final class RideRenderer {
     private let samples: Int
     private var terrain: [Int: Batch] = [:]
     private var activeBlock: Int?
+    private var circuitBlocks = [Int]()
     private var contextBatch: Batch?
     private var revision: Int?
 
@@ -686,11 +692,16 @@ private final class RideRenderer {
         // road lies at decreasing stations, including across block boundaries.
         let trip = world.track?.outbound == nil ? nil : world.track
         let station = trip?.roadDistance(at: state.distance) ?? Double(state.meters)
-        let block = Int(floor(station / Double(Coast.block)))
+        let local = world.circuit == nil ? station : station.truncatingRemainder(dividingBy:world.length)
+        let block = Int(floor(local / Double(Coast.block)))
         // The entire closed oval is visible across the infield. Draw each
         // section once, including shadows on both sides of the finish line.
-        let range = world == .glenmore ? 0...(Int(world.length) / Coast.block - 1)
-            : (block - (trip == nil ? 1 : 5))...(block + 5)
+        if let circuit = world.circuit, activeBlock != block {
+            circuitBlocks = circuit.visibleBlocks(block)
+        }
+        let range = world.circuit != nil ? circuitBlocks : world == .glenmore
+            ? Array(0..<(Int(world.length) / Coast.block))
+            : Array((block - (trip == nil ? 1 : 5))...(block + 5))
         if drawWorld && !state.isRoaming && activeBlock != block {
             activeBlock = block
             terrain = terrain.filter { range.contains($0.key) }
@@ -758,7 +769,7 @@ private final class RideRenderer {
             map.setDepthStencilState(depth)
             bind(map)
             contextBatch?.draw(map,shadow:true)
-            let shadowRange = world == .glenmore ? range : (block-1)...(block+1)
+            let shadowRange = world == .glenmore || world.circuit != nil ? range : Array((block-1)...(block+1))
             for i in shadowRange { terrain[i]?.draw(map,shadow:true) }
             if !traffic.isEmpty {
                 // Articulated meshes normally use the rider's close-up light.
