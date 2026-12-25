@@ -100,10 +100,10 @@ func checkAssets(base string) error {
 			names = append(names, fmt.Sprintf("fit-%d-%02d.gz", fit, i))
 		}
 	}
-	for i := 0; i < 8; i++ {
+	for i := 0; i < 24; i++ {
 		names = append(names, fmt.Sprintf("world-%d.gz", i))
 	}
-	for i := 0; i < 1000; i++ {
+	for i := 0; i < 3000; i++ {
 		names = append(names, fmt.Sprintf("road-%03d.gz", i))
 	}
 	for _, name := range names {

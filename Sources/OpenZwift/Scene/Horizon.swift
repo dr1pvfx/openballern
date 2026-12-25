@@ -11,18 +11,19 @@ extension Coast {
             m.quad(V3(-4000,y,4000),V3(4000,y,4000),V3(4000,y,-4000),V3(-4000,y,-4000),0x637b69)
             return m
         }
+        let scenery = world.scenery
         var rnd = LandscapeRandom(152)
-        m.joint = world == .azure || world == .fjord ? 3 : 1
-        let floor: UInt32 = world == .midnight ? 0x0d152c : world.materials.shoulder[9]
+        m.joint = scenery == .azure || scenery == .fjord ? 3 : 1
+        let floor: UInt32 = scenery == .midnight ? 0x0d152c : world.materials.shoulder[9]
         m.quad(V3(-2800,0,1800),V3(2800,0,1800),V3(2800,0,-2500),V3(-2800,0,-2500),floor)
-        if world == .midnight {
+        if scenery == .midnight {
             m.skyline(&rnd)
             return m
         }
         m.joint = 2
-        let base: Float = world == .azure ? 0 : Float(world.minElevation+world.maxElevation)*0.46
+        let base: Float = scenery == .azure ? 0 : Float(world.minElevation+world.maxElevation)*0.46
         for i in -10...10 {
-            if world == .dunes && i%4 != 0 { continue }
+            if scenery == .dunes && i%4 != 0 { continue }
             let a = Float(i) * 0.19
             let d = V3(sin(a),0,-cos(a))
             let e = V3(cos(a),0,sin(a))
@@ -38,11 +39,11 @@ extension Coast {
         }
 
         m.joint = 1
-        if world == .blossom || world == .ember { m.volcano(world,&rnd) }
+        if scenery == .blossom || scenery == .ember { m.volcano(scenery,&rnd) }
         let heights: [Float]
         let caps: UInt32?
         let palette: [[UInt32]]
-        switch world {
+        switch scenery {
         case .real: return m
         case .azure, .midnight:
             heights = [340,135,58]
@@ -85,9 +86,9 @@ extension Coast {
                 let e = V3(cos(yaw),0,sin(yaw))
                 let wave = cos(yaw*16+Float(layer)*8 - 1.6) * 0.17
                 let ridge = 0.095 * sin(yaw*67 + Float(layer))
-                let bay: Float = world == .azure || world == .fjord ? 1 - 0.6*exp(-pow((yaw-0.75)/0.28, 2)) : 1
+                let bay: Float = scenery == .azure || scenery == .fjord ? 1 - 0.6*exp(-pow((yaw-0.75)/0.28, 2)) : 1
                 let h = height*(rnd.between(0.76,1.02)+ridge+wave)*bay
-                let mesa = world == .canyon || world == .dunes
+                let mesa = scenery == .canyon || scenery == .dunes
                 let y = mesa ? height*(0.78+0.28*sin(floorf(yaw*4)*4+Float(layer)))+h*0.14 : h
                 let r = dist * rnd.between(0.97,1.035)
                 let snow = min(y, height * rnd.between(0.56,0.85))
@@ -132,8 +133,8 @@ private extension WorldMesh {
         }
     }
 
-    mutating func volcano(_ world: RideWorld,_ rnd: inout LandscapeRandom) {
-        let active = world == .ember
+    mutating func volcano(_ scenery: RideWorld.Scenery,_ rnd: inout LandscapeRandom) {
+        let active = scenery == .ember
         let origin = V3(active ? 430 : -320,0,-1230)
         let h: Float = active ? 681 : 486
         let lava: UInt32 = active ? 0xff5d19 : 0xf5fcff

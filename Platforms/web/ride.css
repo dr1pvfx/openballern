@@ -132,17 +132,19 @@ h1 { margin: 0; font-size: 26px; letter-spacing: -.05em }
 .row { justify-content: space-between; gap: 8px; margin-bottom: 12px }
 .row small { margin: 0 }
 #companion { font-size: 12px; height: 30px }
+#route-groups { display: flex; gap: 5px; margin-bottom: 10px }
+#route-groups button { flex: 1; padding: 3px; font-size: 13px; line-height: 1.1 }
 #worlds, .pair, dl { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px }
 #worlds button { display: block; height: auto; text-align: left; padding: 9px 12px; border-left: 4px solid #70d7ff }
 #worlds button[aria-pressed=true] { box-shadow: 0 0 0 2px var(--orange); background: #392b27; color: #fff }
 #worlds span { display: block; margin-top: 3px; font-size: 12px; color: #c4cfdf }
-#worlds [data-id="dunes"] { border-color: #ffc257 }
-#worlds [data-id="alpine"] { border-color: #b9ccff }
-#worlds [data-id="fjord"] { border-color: #73f2e7 }
-#worlds [data-id="blossom"] { border-color: #ff92bd }
-#worlds [data-id="canyon"] { border-color: #ff8754 }
-#worlds [data-id="ember"] { border-color: #ff5441 }
-#worlds [data-id="midnight"] { border-color: #b88bff }
+#worlds [data-theme="dunes"] { border-color: #ffc257 }
+#worlds [data-theme="alpine"] { border-color: #b9ccff }
+#worlds [data-theme="fjord"] { border-color: #73f2e7 }
+#worlds [data-theme="blossom"] { border-color: #ff92bd }
+#worlds [data-theme="canyon"] { border-color: #ff8754 }
+#worlds [data-theme="ember"] { border-color: #ff5441 }
+#worlds [data-theme="midnight"] { border-color: #b88bff }
 dialog label { margin-top: 15px; color: #c4cfdf; min-width: 0 }
 dialog input, select {
   display: block; width: 100%; min-width: 0; border: 1px solid #455572; border-radius: 7px;

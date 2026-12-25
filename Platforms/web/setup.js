@@ -55,7 +55,14 @@ export function setup(catalog, start, local, updatePower) {
     get("return-option").hidden=!!scene?.loop;
     info.textContent=scene?.world.roam ? "Free roam · Steer with A / D, arrows, touch or gamepad. Brake with X, B or either trigger." :
       scene ? scene.world.name+" · "+(scene.length/1000).toFixed(2)+" km · "+scene.world.ascent+" m up" : "";
-    [...get("worlds").children].forEach((el,i)=>el.setAttribute("aria-pressed",!extra && selected===i));
+    const group = worlds[selected].group;
+    for (const button of get("route-groups").children) {
+      button.setAttribute("aria-pressed",button.textContent === group);
+    }
+    [...get("worlds").children].forEach((el,i)=>{
+      el.hidden = worlds[i].group !== group;
+      el.setAttribute("aria-pressed",!extra && selected===i);
+    });
     mode.querySelector('[value=replay]').disabled=!!extra;
     if (extra && mode.value==="replay") {mode.value="free";preview();}
   }
@@ -289,13 +296,25 @@ export function setup(catalog, start, local, updatePower) {
     selected = index;
     use(null);
   }
+  // Keep the original catalog indices for replays, saved rides and invites.
+  for (const group of new Set(worlds.map(world => world.group))) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = group;
+    button.onclick = () => {
+      if (worlds[selected].group !== group) select(worlds.findIndex(world => world.group === group));
+    };
+    get("route-groups").append(button);
+  }
   worlds.forEach((world, index) => {
     const button = document.createElement("button");
     button.type = "button";
     button.dataset.id = world.id;
+    button.dataset.theme = world.theme;
     button.textContent = world.name;
     const info = document.createElement("span");
-    info.textContent = world.length / 1000 + " km · " + world.ascent + " m up";
+    const terrain = world.flat ? (world.straight ? "Straight · 0%" : "Bends · 0%") : world.ascent + " m up";
+    info.textContent = world.length / 1000 + " km · " + terrain;
     button.append(info);
     button.onclick = () => select(index);
     get("worlds").append(button);
