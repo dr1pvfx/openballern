@@ -1154,7 +1154,7 @@ final class Game: ObservableObject {
             let peers = nearbyRiders(now:now)
             let reduction = together && !online.banded
                 ? peers.reduce(0.0) { max($0, $1.draftReduction(demo:ride.source == .demo)) } : 0
-            let pace = together && online.banded ? online.pace : 0
+            let pace = together ? online.pace : 0
             let before = RideCue.Before(ride)
             let honks = ride.traffic.honks
             ride.advance(seconds: dt, sample: sample, groupPace: pace, draftReduction: reduction,
