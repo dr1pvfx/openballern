@@ -17,7 +17,7 @@ struct VoicePeer: Equatable {
     // Check distance again on the current local clock, including across lap zero.
     static func nearby(_ riders: [OnlineRider], ride: Ride) -> [String: Self] {
         var result = [String: Self]()
-        for rider in riders.prefix(12) {
+        for rider in riders.prefix(12) where !rider.isBot {
             let distance = abs(rider.gap(from: ride.routeDistance, world: ride.world))
             guard distance < 50, let id = rider.voiceID, VoiceTicket.validID(id) else { continue }
             result[id] = Self(riderID: rider.id, gain: min(1, (50 - distance) / 40))

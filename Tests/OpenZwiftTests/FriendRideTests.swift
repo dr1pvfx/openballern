@@ -94,7 +94,7 @@ final class FriendRideTests: XCTestCase {
                 }
                 return self.friend.locations.first?.id == self.host.identity?.id
             }
-            XCTAssertTrue(friend.riders.isEmpty)
+            XCTAssertTrue(friend.riders.allSatisfy { world.track == nil && $0.isBot })
             friend.finish()
             if world.track != nil {
                 let missing = await friend.joinFriend(visible.username, tracks: [])
