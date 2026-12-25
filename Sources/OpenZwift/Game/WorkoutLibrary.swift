@@ -63,12 +63,27 @@ enum WorkoutFocus: String, CaseIterable {
     }
 }
 
+enum WorkoutIntensity: String, CaseIterable {
+    case easy = "Easy", medium = "Medium", hard = "Hard"
+}
+
 struct TrainingSession: Identifiable {
     let workout: Workout
     let focus: WorkoutFocus
     let source: TrainingSource
     let heartPercent: Int?
     var id: UUID { workout.id }
+
+    // Compare the hardest prescribed interval before ERG rounding or live HR adjustments.
+    func intensity(ftp: Int) -> WorkoutIntensity {
+        var result = WorkoutIntensity.easy
+        for block in workout.blocks {
+            let target = block.absolute ? block.percent * 100 : block.percent * ftp
+            if target > 95 * ftp { return .hard }
+            if target > 75 * ftp { result = .medium }
+        }
+        return result
+    }
 
     // Content-derived UUIDs keep references stable when the catalogue is reordered.
     // Winter slots use explicit keys so repeats in different weeks stay distinct.

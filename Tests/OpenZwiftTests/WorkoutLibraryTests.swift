@@ -38,7 +38,7 @@ final class WorkoutLibraryTests: XCTestCase {
         let names = Set(catalog.map { $0.workout.name })
         XCTAssertTrue(Set(WorkoutLibrary.classicPicks).isSubset(of: names))
         var filter = WorkoutFilter()
-        XCTAssertEqual(filter.choices(winter: false).prefix(3).map { $0.workout.name },
+        XCTAssertEqual(filter.choices(winter: false, ftp: 220).prefix(3).map { $0.workout.name },
                        Array(WorkoutLibrary.classicPicks.prefix(3)))
         let counts = Dictionary(uniqueKeysWithValues: catalog.enumerated().map { ($1.id, $0 + 1) })
         for focus in WorkoutFocus.allCases {
@@ -47,7 +47,7 @@ final class WorkoutLibraryTests: XCTestCase {
                 filter.maximumMinutes = limit
                 let seconds = limit.map { $0 * 60 } ?? Int.max
                 let expected = catalog.filter { $0.focus == focus && $0.workout.duration <= seconds }
-                let result = filter.choices(winter: false, completions: counts)
+                let result = filter.choices(winter: false, ftp: 220, completions: counts)
                 XCTAssertEqual(result.prefix(3).map(\.id), expected.reversed().prefix(3).map(\.id))
                 XCTAssertEqual(result.count, expected.count)
                 XCTAssertEqual(Set(result.map(\.id)), Set(expected.map(\.id)))
@@ -56,50 +56,123 @@ final class WorkoutLibraryTests: XCTestCase {
             }
         }
         filter = WorkoutFilter(focus: .pulse, maximumMinutes: 45, query: "aerobic pulse")
-        let three = filter.choices(winter: false, completions: counts)
+        let three = filter.choices(winter: false, ftp: 220, completions: counts)
         XCTAssertEqual(three.map { $0.workout.duration }, [2700, 2400, 1800])
         filter.selection = three.last?.id
         XCTAssertEqual(filter.selected(in: three)?.id, three.last?.id)
         filter.maximumMinutes = 30
-        XCTAssertEqual(filter.choices(winter: false, completions: counts).count, 1)
+        XCTAssertEqual(filter.choices(winter: false, ftp: 220, completions: counts).count, 1)
         filter.query = "sprint"
-        XCTAssertTrue(filter.choices(winter: false, completions: counts).isEmpty)
+        XCTAssertTrue(filter.choices(winter: false, ftp: 220, completions: counts).isEmpty)
         filter.week = 0
-        XCTAssertEqual(filter.choices(winter: true, completions: counts).map(\.id), WinterPlan.sessions.prefix(4).map(\.id))
+        XCTAssertEqual(filter.choices(winter: true, ftp: 220, completions: counts).map(\.id), WinterPlan.sessions.prefix(4).map(\.id))
     }
 
     func testDurationRangeIncludesBothEndsAndFiltersFeaturedRides() throws {
         var filter = WorkoutFilter(focus: .pulse, query: "aerobic pulse")
-        let short = try XCTUnwrap(filter.choices(winter: false).first { $0.workout.duration == 45 * 60 })
+        let short = try XCTUnwrap(filter.choices(winter: false, ftp: 220).first { $0.workout.duration == 45 * 60 })
         filter.selection = short.id
         filter.minimumMinutes = 60
         filter.maximumMinutes = 90
-        let matches = filter.choices(winter: false, completions: [short.id: 20])
+        let matches = filter.choices(winter: false, ftp: 220, completions: [short.id: 20])
         XCTAssertEqual(matches.map { $0.workout.duration }.sorted(), [3600, 4500, 5400])
         XCTAssertEqual(filter.selected(in: matches)?.id, matches.first?.id)
 
         filter.minimumMinutes = 90
-        XCTAssertEqual(filter.choices(winter: false).map { $0.workout.duration }, [5400])
+        XCTAssertEqual(filter.choices(winter: false, ftp: 220).map { $0.workout.duration }, [5400])
         filter.minimumMinutes = 105
         XCTAssertNil(filter.maximumMinutes)
-        XCTAssertEqual(filter.choices(winter: false).map { $0.workout.duration }.sorted(), [6300, 7200])
+        XCTAssertEqual(filter.choices(winter: false, ftp: 220).map { $0.workout.duration }.sorted(), [6300, 7200])
         filter.maximumMinutes = 30
         XCTAssertNil(filter.minimumMinutes)
-        XCTAssertEqual(filter.choices(winter: false).map { $0.workout.duration }, [1800])
+        XCTAssertEqual(filter.choices(winter: false, ftp: 220).map { $0.workout.duration }, [1800])
     }
 
     func testDurationRangeUsesFullSecondsAndResetKeepsRiderSettings() {
         var filter = WorkoutFilter(minimumMinutes: 45, maximumMinutes: 60, threshold: "170", week: 2)
         let expected = WorkoutLibrary.sessions.filter { (2700...3600).contains($0.workout.duration) }
-        XCTAssertEqual(Set(filter.choices(winter: false).map(\.id)), Set(expected.map(\.id)))
+        XCTAssertEqual(Set(filter.choices(winter: false, ftp: 220).map(\.id)), Set(expected.map(\.id)))
         filter.focus = .recovery
         filter.query = "soft pedal"
-        filter.selection = filter.choices(winter: false).first?.id
+        filter.selection = filter.choices(winter: false, ftp: 220).first?.id
         filter.resetFilters()
-        XCTAssertEqual(filter.choices(winter: false).count, WorkoutLibrary.sessions.count)
+        XCTAssertEqual(filter.choices(winter: false, ftp: 220).count, WorkoutLibrary.sessions.count)
         XCTAssertNil(filter.selection)
         XCTAssertEqual(filter.threshold, "170")
         XCTAssertEqual(filter.week, 2)
+    }
+
+    func testIntensityUsesPeakPrescriptionAndRiderFTP() {
+        func intensity(_ target: Int, absolute: Bool = false, ftp: Int = 200) -> WorkoutIntensity {
+            TrainingSession("Test", .aerobic, .levels, [
+                Interval("Warm up", 300, 50), Interval("Peak", 10, target, absolute: absolute),
+                Interval("Recover", 300, 45)
+            ]).intensity(ftp: ftp)
+        }
+        XCTAssertEqual(intensity(75), .easy)
+        XCTAssertEqual(intensity(76), .medium)
+        XCTAssertEqual(intensity(95), .medium)
+        XCTAssertEqual(intensity(96), .hard)
+        XCTAssertEqual(intensity(150, absolute: true), .easy)
+        XCTAssertEqual(intensity(151, absolute: true), .medium)
+        XCTAssertEqual(intensity(190, absolute: true), .medium)
+        XCTAssertEqual(intensity(191, absolute: true), .hard)
+        XCTAssertEqual(intensity(150, absolute: true, ftp: 150), .hard)
+    }
+
+    func testIntensityComposesWithSearchTimeSavedRidesAndFeaturedRanking() throws {
+        var filter = WorkoutFilter(focus: .fixed, intensity: .medium, minimumMinutes: 60, maximumMinutes: 90,
+                                   query: "Steady 160 W")
+        let all = filter.choices(winter: false, ftp: 200)
+        XCTAssertEqual(all.map { $0.workout.duration }.sorted(), [3600, 4500, 5400])
+        XCTAssertTrue(filter.choices(winter: false, ftp: 220).isEmpty)
+        let saved = try XCTUnwrap(all.first { $0.workout.duration == 4500 })
+        XCTAssertEqual(filter.choices(winter: false, ftp: 200, savedIDs: [saved.id, UUID()]).map(\.id), [saved.id])
+        XCTAssertTrue(filter.choices(winter: false, ftp: 200, savedIDs: []).isEmpty)
+        filter.resetFilters()
+        XCTAssertNil(filter.intensity)
+        filter.intensity = .hard
+        let hard = filter.choices(winter: false, ftp: 200, completions: [saved.id: 50])
+        XCTAssertFalse(hard.isEmpty)
+        XCTAssertTrue(hard.allSatisfy { $0.intensity(ftp: 200) == .hard })
+        filter.week = 0
+        XCTAssertEqual(filter.choices(winter: true, ftp: 200, savedIDs: []).map(\.id), WinterPlan.sessions.prefix(4).map(\.id))
+    }
+
+    @MainActor
+    func testMyWorkoutsPersistsPerRiderWithoutChangingSetupOrBuilder() throws {
+        var library = Library()
+        let owner = library.rider
+        library.workouts = [.endurance]
+        let game = Game(previewOnly: true, previewLibrary: library)
+        game.open(.training)
+        let initial = game.selected
+        let item = try XCTUnwrap(WorkoutLibrary.sessions.first { $0.heartPercent != nil })
+        XCTAssertFalse(game.setWorkoutSaved(WinterPlan.sessions[0].id, saved: true))
+        XCTAssertFalse(game.setWorkoutSaved(UUID(), saved: true))
+        XCTAssertTrue(game.setWorkoutSaved(item.id, saved: true))
+        XCTAssertTrue(game.setWorkoutSaved(item.id, saved: true))
+        XCTAssertEqual(game.library.savedWorkoutIDs, [item.id])
+        XCTAssertEqual(game.selected, initial)
+        XCTAssertEqual(game.mode, .free)
+        XCTAssertEqual(game.panel, .training)
+        XCTAssertEqual(game.library.workouts, library.workouts)
+        XCTAssertNil(game.library.rider.cyclingThresholdHR)
+
+        let stored = try JSONEncoder().encode(game.library)
+        let reopened = Game(previewOnly: true, previewLibrary: try JSONDecoder().decode(Library.self, from: stored))
+        let choices = WorkoutFilter().choices(winter: false, ftp: owner.ftp, savedIDs: reopened.library.savedWorkoutIDs)
+        XCTAssertEqual(choices.map(\.id), [item.id])
+        XCTAssertFalse(WorkoutFilter().canSelect(try XCTUnwrap(choices.first)))
+        let other = Rider()
+        XCTAssertTrue(reopened.saveRider(other))
+        XCTAssertTrue(reopened.library.savedWorkoutIDs.isEmpty)
+        XCTAssertTrue(reopened.setWorkoutSaved(item.id, saved: true))
+        XCTAssertTrue(reopened.saveRider(owner))
+        XCTAssertTrue(reopened.setWorkoutSaved(item.id, saved: false))
+        XCTAssertTrue(reopened.library.savedWorkoutIDs.isEmpty)
+        XCTAssertTrue(reopened.saveRider(other))
+        XCTAssertEqual(reopened.library.savedWorkoutIDs, [item.id])
     }
 
     func testFeaturedRidesUseOnlyDistinctCompletedActivitiesForCurrentRider() {
@@ -119,7 +192,7 @@ final class WorkoutLibraryTests: XCTestCase {
         let counts = Progression(rider: rider, history: history).workoutCompletions
         XCTAssertEqual(counts, [item.id: 2])
         XCTAssertEqual(Progression(rider: other, history: history).workoutCompletions, [item.id: 1])
-        let result = WorkoutFilter().choices(winter: false, completions: counts)
+        let result = WorkoutFilter().choices(winter: false, ftp: 220, completions: counts)
         XCTAssertEqual(result.first?.id, item.id)
         XCTAssertEqual(result.dropFirst().prefix(2).map { $0.workout.name }, Array(WorkoutLibrary.classicPicks.prefix(2)))
     }
@@ -127,25 +200,25 @@ final class WorkoutLibraryTests: XCTestCase {
     func testBrowserFiltersAndHeartThreshold() throws {
         var filter = WorkoutFilter()
         filter.query = "seiler"
-        XCTAssertEqual(filter.choices(winter: false).count, 3)
+        XCTAssertEqual(filter.choices(winter: false, ftp: 220).count, 3)
         filter.query = "fatburn"
-        XCTAssertFalse(filter.choices(winter: false).isEmpty)
+        XCTAssertFalse(filter.choices(winter: false, ftp: 220).isEmpty)
         filter.query = "vo2max"
         filter.maximumMinutes = 45
-        let aerobic = filter.choices(winter: false)
+        let aerobic = filter.choices(winter: false, ftp: 220)
         XCTAssertFalse(aerobic.isEmpty)
         XCTAssertTrue(aerobic.allSatisfy { $0.focus == .vo2 && $0.workout.duration <= 2700 })
         filter.focus = .pulse
-        XCTAssertTrue(filter.choices(winter: false).isEmpty)
+        XCTAssertTrue(filter.choices(winter: false, ftp: 220).isEmpty)
         filter.query = "Aerobic pulse"
-        let choices = filter.choices(winter: false)
+        let choices = filter.choices(winter: false, ftp: 220)
         XCTAssertEqual(choices.count, 3)
         let item = try XCTUnwrap(choices.last)
         XCTAssertFalse(filter.canSelect(item))
         filter.threshold = "170"
         XCTAssertTrue(filter.canSelect(item))
         filter.week = 12
-        XCTAssertEqual(filter.choices(winter: true).map(\.id), WinterPlan.sessions.suffix(4).map(\.id))
+        XCTAssertEqual(filter.choices(winter: true, ftp: 220).map(\.id), WinterPlan.sessions.suffix(4).map(\.id))
     }
 
     @MainActor
