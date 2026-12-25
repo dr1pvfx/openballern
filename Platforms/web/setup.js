@@ -2,7 +2,7 @@ import { garage } from "./garage.js";
 import { shiftFields, shiftProfile, gradeTarget } from "./trainer.js";
 import { connected, account, signedIn, request, post } from "./account.js";
 import { readTrack, routeVariant, district, streetScene, saveArea, openArea, mappedTrack } from "./routes.js";
-import { recovery, storePlan, preference, remember } from "./library.js";
+import { recovery, storePlan, storeWorkoutIDs, preference, remember } from "./library.js";
 import { clock, targetFor, heartTarget, winterDate, winterWeek, winterWeeks, featuredWorkouts } from "./session.js";
 
 const get = id => document.getElementById(id);
@@ -11,6 +11,19 @@ const svg = (name, attrs) => {
   for (const [key, value] of Object.entries(attrs)) shape.setAttribute(key, value);
   return shape;
 };
+
+// Rate the hardest prescribed block, before rounding or trainer adjustments.
+function workoutIntensity(plan, ftp) {
+  let level = "Easy";
+  for (const {absolute, percent} of plan.blocks) {
+    if (absolute && !ftp) return "Set FTP";
+    const power = absolute ? percent * 100 : percent;
+    const scale = absolute ? ftp : 1;
+    if (power > 95 * scale) return "Hard";
+    if (power > 75 * scale) level = "Medium";
+  }
+  return level;
+}
 
 export function setup(catalog, start, local, updatePower) {
   const {worlds, plans, bikes, fits}=catalog;
@@ -401,6 +414,12 @@ export function setup(catalog, start, local, updatePower) {
   }
   const focus = get("training-focus"), choice = get("training-choice"), weeks = get("winter-week");
   const minimum = get("training-min"), maximum = get("training-max"), search = get("training-search");
+  const intensity = get("training-intensity"), mine = get("training-mine"), saveWorkout = get("training-save");
+  const filters = [focus, intensity, minimum, maximum, search];
+  const ftpField = get("ftp");
+  const stored = preference("savedWorkoutIDs");
+  let saved = new Set(Array.isArray(stored) ? stored : []);
+  let mineOnly = false;
   const featured = get("featured-rides");
   const threshold = get("threshold-hr");
   focus.add(new Option("All categories", ""));
@@ -416,20 +435,30 @@ export function setup(catalog, start, local, updatePower) {
     const normalize = text => text.toLowerCase().replaceAll("₂","2").replace(/[\s-]/g,"");
     const query = normalize(search.value);
     const from = +minimum.value * 60, to = maximum.value ? +maximum.value * 60 : Infinity;
-    const matches = catalog.training.map((p, i) => ({p, i, seconds:duration(p)})).filter(({p, seconds}) =>
+    const ftp = ftpField.validity.valid ? +ftpField.value : 0;
+    const savedCount = catalog.training.filter(p => saved.has(p.libraryID)).length;
+    mine.setAttribute("aria-pressed", String(mineOnly));
+    mine.textContent = "My Workouts · " + savedCount;
+    const matches = catalog.training.map((p, i) => ({
+      p, i, seconds: duration(p), level: workoutIntensity(p, ftp)
+    })).filter(({p, seconds, level}) =>
+      (!mineOnly || saved.has(p.libraryID)) && (!intensity.value || intensity.value === level) &&
       (!focus.value || p.focus === focus.value) && seconds >= from && seconds <= to &&
       normalize(p.focus + " " + p.name + " " + p.source).includes(query));
     matches.sort((a,b) => a.seconds - b.seconds);
     const counts = preference("career")?.workoutCompletions || {};
     const picks = featuredWorkouts(matches, counts);
     get("training-featured").hidden = !picks.length;
-    featured.replaceChildren(...picks.map(({p,i,seconds}) => {
+    featured.replaceChildren(...picks.map(({p,i,seconds,level}) => {
       const card = document.createElement("button"), detail = document.createElement("span");
       const count = counts[p.libraryID];
       card.type = "button";
       card.value = String(i);
-      const info = p.name.endsWith(" · " + seconds / 60 + " min") ? p.focus : clock(seconds);
-      detail.textContent = (count ? "Ridden " + count + "×" : "Classic pick") + " · " + info;
+      const time = p.name.endsWith(" · " + seconds / 60 + " min") ? "" : " · " + clock(seconds);
+      const rating = document.createElement("strong");
+      rating.dataset.level = rating.textContent = level;
+      const label = count ? "Ridden " + count + "×" : saved.has(p.libraryID) ? "Saved" : "Classic pick";
+      detail.append(label + " · ", rating, time);
       card.append(detail, p.name);
       card.onclick = () => {
         choice.value = card.value;
@@ -438,12 +467,41 @@ export function setup(catalog, start, local, updatePower) {
       return card;
     }));
     const previous = choice.value;
-    choice.replaceChildren(...matches.map(({p,i,seconds}) => new Option(clock(seconds) + " · " + p.name, String(i))));
+    choice.replaceChildren(...matches.map(({p,i,seconds,level}) =>
+      new Option(clock(seconds) + " · " + level + " · " + p.name + (saved.has(p.libraryID) ? " · Saved" : ""), String(i))));
     if (matches.some(({i}) => String(i) === previous)) choice.value = previous;
     else if (picks.length) choice.value = String(picks[0].i);
-    get("training-count").textContent = matches.length ? "Workouts · " + matches.length : "No matches · change filters";
+    get("training-count").textContent = matches.length ? "Workouts · " + matches.length :
+      mineOnly && !savedCount ? "My Workouts is empty · reset filters to browse" : "No matches · change filters";
   }
-  for (const field of [focus, minimum, maximum, search]) field.oninput = filterLibrary;
+  for (const field of filters) field.oninput = filterLibrary;
+  ftpField.addEventListener("input", filterLibrary);
+  mine.onclick = () => {
+    mineOnly = !mineOnly;
+    filterLibrary();
+    preview();
+  };
+  get("training-reset").onclick = () => {
+    for (const field of filters) field.value = "";
+    mineOnly = false;
+    filterLibrary();
+    preview();
+  };
+  saveWorkout.onclick = async () => {
+    const plan = chosen();
+    if (mode.value !== "library" || !plan?.libraryID) return;
+    const next = new Set(saved);
+    if (next.has(plan.libraryID)) next.delete(plan.libraryID);
+    else next.add(plan.libraryID);
+    saveWorkout.disabled = true;
+    const ok = await storeWorkoutIDs(next);
+    saveWorkout.disabled = false;
+    get("training-status").textContent = ok ? "" : "Could not update My Workouts on this device. Try again.";
+    if (!ok) return;
+    saved = next;
+    filterLibrary();
+    preview();
+  };
   filterLibrary();
 
   const today = new Date();
@@ -488,6 +546,8 @@ export function setup(catalog, start, local, updatePower) {
     const library = mode.value === "library", winter = mode.value === "winter";
     get("training-library").hidden = choice.disabled = !library;
     if (library) {
+      saveWorkout.hidden = !plan?.libraryID;
+      saveWorkout.textContent = saved.has(plan?.libraryID) ? "Remove from My Workouts" : "Add to My Workouts";
       for (const card of featured.children) card.setAttribute("aria-pressed", String(card.value === choice.value));
     }
     get("winter-plan").hidden = !winter;
@@ -625,7 +685,8 @@ export function setup(catalog, start, local, updatePower) {
           const score=([h,w])=>Math.hypot((profile.height-h)/10,(build(profile.height,profile.weight)-build(h,w))/4);
           fit.selectedIndex=fits.reduce((best,p,i)=>score(p)<score(fits[best]) ? i : best,0);
         }
-        get("ftp").value = profile.ftp;
+        ftpField.value = profile.ftp;
+        filterLibrary();
         const index = worlds.findIndex(world => world.id === profile.preferredWorld);
         if (index >= 0) select(index);
       }

@@ -279,7 +279,8 @@ async function smoke(browser, url) {
   await page.getByText("Road, traffic and drafting").click();
   await page.selectOption("#plan", "library");
   const rides = page.locator("#training-choice option");
-  assert.ok(await rides.count() >= 500);
+  const allRides = await rides.count();
+  assert.ok(allRides >= 500);
   const featured = page.locator("#featured-rides button");
   assert.equal(await featured.count(),3);
   assert.match(await featured.first().textContent(),/Classic pick.*Base miles/);
@@ -289,7 +290,9 @@ async function smoke(browser, url) {
       const bounds = selector => document.querySelector(selector).getBoundingClientRect();
       const list = bounds("#featured-rides");
       const minimum = bounds("#training-min"), maximum = bounds("#training-max");
-      return bounds("#training-search").bottom <= maximum.top && minimum.right <= maximum.left &&
+      return bounds("#training-search").bottom <= bounds("#training-intensity").top &&
+        bounds("#training-intensity").bottom <= maximum.top && minimum.right <= maximum.left &&
+        document.querySelector("#training-library").scrollWidth <= document.querySelector("#training-library").clientWidth &&
         maximum.bottom <= list.top && list.bottom <= bounds("#training-choice").top &&
         [...document.querySelectorAll("#featured-rides button")].every(button => {
           const box = button.getBoundingClientRect();
@@ -297,6 +300,36 @@ async function smoke(browser, url) {
         });
     }));
   }
+  await page.selectOption("#training-min", "60");
+  await page.selectOption("#training-max", "90");
+  await page.fill("#ftp", "220");
+  const inRange = await rides.count();
+  const counts = [];
+  for (const level of ["Easy", "Medium", "Hard"]) {
+    await page.selectOption("#training-intensity", level);
+    const results = await rides.allTextContents();
+    assert.ok(results.length && results.every(label => label.includes(" · " + level + " · ")));
+    assert.ok((await featured.allTextContents()).every(label => label.includes(level)));
+    counts.push(results.length);
+  }
+  assert.equal(counts.reduce((sum,n) => sum+n), inRange);
+  console.log("60–90 minutes at 220 W FTP (easy, medium, hard)", counts);
+  await page.selectOption("#training-focus", "Fixed watts");
+  await page.fill("#training-search", "Steady 180 W");
+  await page.selectOption("#training-intensity", "Easy");
+  await page.fill("#ftp", "240"); // Exactly 75%.
+  assert.equal(await rides.count(), 3);
+  await page.fill("#ftp", "239");
+  assert.equal(await rides.count(), 0);
+  await page.selectOption("#training-intensity", "Medium");
+  assert.equal(await rides.count(), 3);
+  await page.fill("#ftp", "189");
+  assert.equal(await rides.count(), 0);
+  await page.selectOption("#training-intensity", "Hard");
+  assert.equal(await rides.count(), 3);
+  await page.fill("#ftp", "240");
+  await page.click("#training-reset");
+  assert.equal(await rides.count(), allRides);
   await page.selectOption("#training-focus", "Heart rate");
   await page.selectOption("#training-max", "45");
   await page.fill("#training-search","Aerobic pulse");
@@ -315,10 +348,26 @@ async function smoke(browser, url) {
   assert.equal(await rides.count(), 5);
   await page.selectOption("#training-max", "90");
   assert.deepEqual(await rides.allTextContents(), [
-    "1:00:00 · Aerobic pulse · 60 min", "1:15:00 · Aerobic pulse · 75 min", "1:30:00 · Aerobic pulse · 90 min"
+    "1:00:00 · Easy · Aerobic pulse · 60 min", "1:15:00 · Easy · Aerobic pulse · 75 min", "1:30:00 · Easy · Aerobic pulse · 90 min"
   ]);
   assert.equal(await featured.count(), 3);
   for (const name of await featured.allTextContents()) assert.match(name, /Aerobic pulse · (60|75|90) min/);
+  const savedRide = await page.inputValue("#training-choice");
+  if (!process.env.RIDE_URL) {
+    await page.selectOption("#training-intensity", "Easy");
+    await page.getByRole("button", {name:"Add to My Workouts"}).click();
+    await page.getByRole("button", {name:"Remove from My Workouts"}).waitFor();
+    await page.click("#training-mine");
+    assert.equal(await rides.count(), 1);
+    assert.match(await rides.first().textContent(), / · Saved$/);
+    assert.equal(await featured.count(), 1);
+    await page.selectOption("#training-intensity", "Hard");
+    assert.equal(await rides.count(), 0);
+    assert.ok(await page.isHidden("#training-save"));
+    await page.selectOption("#training-intensity", "Easy");
+    assert.equal(await page.inputValue("#training-choice"), savedRide);
+    await page.click("#training-mine");
+  }
   if (process.env.RIDE_FEATURED_CAPTURE) await page.locator("#training-library").screenshot({path:process.env.RIDE_FEATURED_CAPTURE});
   await page.selectOption("#training-min", "90");
   assert.equal(await rides.count(), 1);
@@ -577,9 +626,22 @@ async function smoke(browser, url) {
     };
     await switchRider("1");
     assert.equal(await page.locator("#looks option").count(),0);
+    await page.selectOption("#plan", "library");
+    await page.click("#training-mine");
+    assert.equal(await rides.count(), 0);
+    assert.match(await page.textContent("#training-count"), /My Workouts is empty/);
     await switchRider("0");
     assert.equal(await page.locator("#looks option").count(),1);
-    console.log("Local rider and saved look isolation passed.");
+    await page.selectOption("#plan", "library");
+    await page.click("#training-mine");
+    assert.equal(await rides.count(), 1);
+    assert.equal(await page.inputValue("#training-choice"), savedRide);
+    await page.getByRole("button", {name:"Remove from My Workouts"}).click();
+    await page.locator("#training-count").filter({hasText:"My Workouts is empty"}).waitFor();
+    assert.equal(await rides.count(), 0);
+    await page.click("#training-reset");
+    assert.equal(await rides.count(), allRides);
+    console.log("Local rider, saved workout and saved look isolation passed.");
   }
   assert.deepEqual(errors, []);
   await page.close();
