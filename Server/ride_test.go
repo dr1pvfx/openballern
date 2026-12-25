@@ -258,8 +258,13 @@ func TestRoomIsolationAndLeaders(t *testing.T) {
 	other := join("separate", roomKey{"azure", "PRIVATE"}, 50, 9)
 	h.rooms[k].publish(now, 8000)
 	v := readFrame(t, a)
-	if v.Count != 4 || len(v.Riders) != 2 || v.Best != 17 || v.Leader != b.Name || v.Green {
+	if v.Count != 4 || len(v.Riders) < 2 || v.Riders[0].ID != d.ID || v.Riders[1].ID != b.ID || v.Best != 17 || v.Leader != b.Name || v.Green {
 		t.Fatal(v)
+	}
+	for _, extra := range v.Riders[2:] {
+		if !extra.Bot {
+			t.Fatal("unexpected peer in room", extra.ID)
+		}
 	}
 	if !readFrame(t, b).Green {
 		t.Fatal("best real time not green")

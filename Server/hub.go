@@ -60,6 +60,7 @@ func (p *peer) class() int {
 }
 
 type room struct {
+	bots      *botPack
 	peers     map[string]*peer
 	order     []*peer
 	voiceRoom string
@@ -253,17 +254,23 @@ func (h *hub) apply(e event) {
 			delete(h.resume, p.ID)
 		}
 		prev, before := p.previous, p.pending.meters
-		result := p.advance(e.msg, e.when, laps[p.key.world])
+		lap := laps[p.key.world]
+		result := p.advance(e.msg, e.when, lap)
+		// Only public, fixed loops have a shared lap and a known road.
+		r := h.rooms[p.key]
+		if r.bots == nil && lap > 0 && p.key.code == "" && p.schedule == "" && p.space == "" {
+			r.bots = newBotPack(p.key.world, lap, p.position, e.when)
+		}
 		p.votes.observe(prev, e.msg, p.pending.meters-before, h.demand)
 		if result && p.ranked() {
-			if !p.won && h.rooms[p.key].takesLead(p, e.when) {
+			if !p.won && r.takesLead(p, e.when) {
 				p.won = true
 				p.pending.wins++
 			}
 			h.save(p, nil)
 		}
 		if e.msg.VoiceToken && h.voice != nil {
-			h.voice.offer(h.rooms[p.key], p, e.when)
+			h.voice.offer(r, p, e.when)
 		}
 	case "cheer":
 		target := h.rooms[p.key].peers[e.msg.ID]
@@ -363,6 +370,9 @@ func (h *hub) run(ctx context.Context) {
 }
 
 func (r *room) publish(now time.Time, lap float64, markers ...mapMarker) {
+	if r.bots != nil {
+		r.bots.advance(now)
+	}
 	var leaders [2]*peer
 	var band [2]peloton
 	var streets spatialIndex
@@ -412,7 +422,8 @@ func (r *room) publish(now time.Time, lap float64, markers ...mapMarker) {
 			m.Watts = 0
 			m.RPM = 0
 		}
-		v := publicRider{p.ID, p.Name, m.Distance, m.Speed, m.Watts, m.RPM, m.Bike, m.Color, leaders[p.class()] == p, p.demo}
+		v := publicRider{ID: p.ID, Name: p.Name, Distance: m.Distance, Speed: m.Speed, Watts: m.Watts,
+			RPM: m.RPM, Bike: m.Bike, Color: m.Color, Green: leaders[p.class()] == p, Demo: p.demo}
 		p.public, _ = json.Marshal(v)
 	}
 	var prefix [2][]byte
@@ -447,6 +458,9 @@ func (r *room) publish(now time.Time, lap float64, markers ...mapMarker) {
 			pace = band[tier].pace(p, lap)
 		}
 		size := 180 + min(maxNearby, len(r.order)-1)*195
+		if r.bots != nil {
+			size = 180 + maxNearby*195
+		}
 		b := make([]byte, 0, size)
 		b = append(b, prefix[tier]...)
 		b = append(b, `,"designs":true,"green":`...)
@@ -478,7 +492,7 @@ func (r *room) publish(now time.Time, lap float64, markers ...mapMarker) {
 		if p.space != "" {
 			b = streetRiders(b, p, nearby, now)
 		} else {
-			b = neighbors(b, r.order, i, lap, now)
+			b = r.neighbors(b, i, lap, now)
 		}
 		b = append(b, ']', '}')
 		select {
@@ -488,7 +502,8 @@ func (r *room) publish(now time.Time, lap float64, markers ...mapMarker) {
 	}
 }
 
-func neighbors(b []byte, order []*peer, i int, lap float64, now time.Time) []byte {
+func (r *room) neighbors(b []byte, i int, lap float64, now time.Time) []byte {
+	order := r.order
 	n := len(order)
 	me := order[i]
 	var visible [maxNearby]visibleDesign
@@ -541,6 +556,10 @@ func neighbors(b []byte, order []*peer, i int, lap float64, now time.Time) []byt
 	}
 	me.visible = visible
 	me.hasDesigns = hasDesigns
+	// A bot never displaces a person, their design delta or their voice ID.
+	if r.bots != nil && written < maxNearby {
+		b = r.bots.appendNearby(b, me.position, written)
+	}
 	return b
 }
 
