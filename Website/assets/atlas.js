@@ -123,10 +123,22 @@ function update(base, pack, community, mapped, classics, live) {
     const lat = Math.atan(Math.sinh(Math.PI*(1-(y+.5)/8192)))*180/Math.PI;
     places.push({group:'Scenery',name:lat.toFixed(2)+'°, '+lon.toFixed(2)+'°',info:'Community scenery',cells:rows});
   }
-  const catalog = [...classics,...routes];
+  // Offline previews predate classic IDs. A featured copy supplies the
+  // download and live footprint while its preview supplies the category.
+  const previews = new Map(routes.map(route => [route.name,route]));
+  const matched = new Set();
+  const catalog = classics.map(route => {
+    const preview = previews.get(route.name);
+    if (!preview || Math.abs(preview.metres-route.metres) > route.metres*0.01) return route;
+    const footprint = new Set(route.cells.map(key));
+    if (!preview.cells.some(cell => footprint.has(key(cell)))) return route;
+    matched.add(preview);
+    return {...route, category:preview.category};
+  });
+  catalog.push(...routes.filter(route => !matched.has(route)));
   for (const route of catalog) {
     const prefix = [route.country,route.category,(route.metres/1000).toFixed(1)+' km'].filter(Boolean).join(' · ');
-    places.push({group:route.id?'Featured routes':'Route collection',name:route.name,route:true,
+    places.push({group:route.id?'Atlas classics':'Route collection',name:route.name,route:true,
       cells:route.cells,classic:route.id,get info() {
         return prefix+' · '+this.cells.filter(isPlayable).length+'/'+this.cells.length+' playable';
       }});

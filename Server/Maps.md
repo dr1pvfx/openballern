@@ -103,8 +103,18 @@ With an operator archive enabled, Companion advertises `atlasEnabled`. A signed-
 
 The dedicated writer can GET `/v1/atlas-jobs` with its bearer token. This returns up to 512 missing coordinate pairs in library insertion order, followed by operator routes. Only the longest continuous imported segment contributes, sampled at most 40 m apart with a 525 m scenery buffer. Duplicate cells share one job. Each successful archive upload removes the cell from subsequent responses. No rider IDs, names, original tracks or account credentials are needed on the mapper. Treat this feed as sensitive location data.
 
-For public featured rides, install a private, service-readable `classics.json` in the archive root and restart. Use a JSON array with `id` (lowercase slug), `name`, `country` and `gpx` (XML string) per entry. Use only reviewed public routes with the OSM/FOSSGIS and Mapzen provenance credited in the download. Validate the staged directory via `OPENBALLERN_TEST_CLASSICS_DIRECTORY=/path/to/stage ../scripts/heavy -- go test -count=1 -run TestStagedClassics` from Server. A missing or invalid catalog leaves rider mapping operational. GET `/v1/atlas-classics` lists public footprints and their directional GPX fingerprints (`trackID`), and GET `/v1/atlas-classics/{id}` downloads cleaned GPX. These use only the operator catalog. Live coverage is independent of scenery approved for game distribution.
+For the 28 Atlas classics, use the public Atlas **Rides** export and a new staging directory outside the checkout. The staging script reads only the listed GPX files and checks each against its reviewed SHA-256. It uses the original bundled Deichrundfahrt with millimetre elevations to preserve the RSVE multiplayer and saved ride ID. Keep the existing eight slugs stable. Never add rider libraries, timestamps or telemetry to this collection.
 
+```sh
+python3 scripts/atlas-classics.py "$PUBLIC/Rides" "$STAGE"
+(cd Server && OPENBALLERN_TEST_CLASSICS_DIRECTORY="$STAGE" ../scripts/heavy -- go test -count=1 -run TestStagedClassics -v)
+```
+
+With a disposable loopback server configured to use that directory, check the listing, download all 28 courses and verify the native route picker with `OPENBALLERN_TEST_CLASSICS_SERVER="$LOCAL_URL" scripts/heavy -- swift test --filter RouteLibraryTests`. The app shows the bundled Außenalster alongside the collection. Deichrundfahrt appears once under Atlas classics when featured and returns to RSVE offline. The website merges matching previews with their downloadable classics.
+
+Only during an approved deployment, back up the existing catalog, install the staged `classics.json` privately in the archive root with service read access and restart. The operator catalog is a JSON array with `id` (lowercase slug), `name`, `country`, `source` and `gpx` (XML string) per entry. Use `osrm` for FOSSGIS routing (also the default for older catalogs), `osm` for the mapped Al Qudra loop and `rsve` for the club plan. The server recreates credits from the source and strips original metadata. A missing or invalid catalog leaves rider mapping operational.
+
+GET `/v1/atlas-classics` lists public footprints and directional GPX fingerprints (`trackID`). GET `/v1/atlas-classics/{id}` downloads cleaned GPX. Both endpoints use only the operator catalog. Live coverage is independent of scenery approved for game distribution.
 
 ### Streaming to the game
 

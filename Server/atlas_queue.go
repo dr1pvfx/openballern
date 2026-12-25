@@ -85,7 +85,7 @@ func loadClassics(root string) ([]classic, error) {
 	if err != nil {
 		return nil, err
 	}
-	var input []struct{ ID, Name, Country, GPX string }
+	var input []struct{ ID, Name, Country, Source, GPX string }
 	if err = json.Unmarshal(data, &input); err != nil {
 		return nil, err
 	}
@@ -100,7 +100,19 @@ func loadClassics(root string) ([]classic, error) {
 		if err != nil {
 			return nil, err
 		}
-		meta := "<metadata><name>" + html.EscapeString(v.Name) + "</name><desc>Virtual ride. © OpenStreetMap contributors (ODbL), routing via FOSSGIS. Modelled elevation via Mapzen.</desc><link href=\"https://www.openstreetmap.org/copyright\"/></metadata>"
+		// Rebuild credits from trusted text, never from uploaded GPX metadata.
+		const osm = "© OpenStreetMap contributors (ODbL) via Protomaps. Terrain via Mapzen (https://github.com/tilezen/joerd/blob/master/docs/attribution.md)."
+		credit, link := osm, "https://www.openstreetmap.org/copyright"
+		switch v.Source {
+		case "", "osrm":
+			credit += " Routing via FOSSGIS OSRM."
+		case "osm":
+		case "rsve":
+			credit, link = "RSVE Süderelbe club plan with GPX elevations.", "https://rsve.finn.wtf/rides"
+		default:
+			return nil, errors.New("unknown Atlas classic source")
+		}
+		meta := "<metadata><name>" + html.EscapeString(v.Name) + "</name><desc>Virtual ride. " + credit + `</desc><link href="` + link + `"/></metadata>`
 		routes = append(routes, classic{
 			ID: v.ID, TrackID: route.ID, Name: v.Name, Country: v.Country,
 			Metres: int(math.Round(route.Distance)), Cells: atlasCells(route.Atlas),

@@ -57,8 +57,10 @@ struct RouteCatalog {
         var remote = Set<String>()
         for route in classics {
             if let id = route.trackID, !remote.insert(id).inserted { continue }
-            if city.contains(where: route.matches) || club.contains(where: route.matches) { continue }
-            if let track = imports.first(where: route.matches) {
+            if city.contains(where: route.matches) { continue }
+            // An advertised club course is already playable offline. Show it
+            // once under Classics while featured, otherwise in its club list.
+            if let track = club.first(where: route.matches) ?? imports.first(where: route.matches) {
                 if matched.insert(Self.key(track)).inserted {
                     featured.append(.local(track, country: route.country))
                 }
@@ -66,11 +68,13 @@ struct RouteCatalog {
                 featured.append(.download(route))
             }
         }
-        let other = imports.filter { !matched.contains(Self.key($0)) }
+        func remaining(_ tracks: [RealTrack]) -> [Entry] {
+            tracks.filter { !matched.contains(Self.key($0)) }.map { .local($0) }
+        }
         return [
             Section(id: "Atlas classics", entries: featured),
-            Section(id: "RSVE", entries: club.map { .local($0) }),
-            Section(id: "Saved", entries: other.map { .local($0) })
+            Section(id: "RSVE", entries: remaining(club)),
+            Section(id: "Saved", entries: remaining(imports))
         ].filter { !$0.entries.isEmpty }
     }
 }
