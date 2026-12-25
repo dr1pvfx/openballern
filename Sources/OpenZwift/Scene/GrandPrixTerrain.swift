@@ -14,7 +14,8 @@ enum GrandPrixTerrain {
             let j = Int(x)
             return samples[j] + (x-Double(j))*(samples[j+1]-samples[j])
         }
-        let radius = dem.isEmpty ? 16 : 42
+        // The 1 m laser survey has no canopy returns. Keep crests and compressions.
+        let radius = circuit.ring != nil ? 5 : dem.isEmpty ? 16 : 42
         for _ in 0..<2 {
             var total = (-radius...radius).reduce(0.0) { $0 + h[($1+n)%n] }
             var smooth = [Double]()

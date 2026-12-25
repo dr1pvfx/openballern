@@ -73,7 +73,7 @@ export function setup(catalog, start, local, updatePower) {
           const [first, last=first] = range.split("-").map(Number);
           return +term >= first && +term <= last;
         });
-        visible = (era==="all" || (year===2026)===(era==="current")) &&
+        visible = (era==="all" || (year>0 && (year===2026)===(era==="current"))) &&
           (season || fold(name+" "+country+" "+seasons+" "+circuit.aliases).includes(term));
         if (visible) matches++;
       }
@@ -364,6 +364,7 @@ export function setup(catalog, start, local, updatePower) {
     const button = document.createElement("button");
     button.type = "button";
     button.dataset.id = world.id;
+    if (world.id === "gpnordschleife") button.style.order = -1;
     button.dataset.theme = world.theme;
     button.textContent = world.name;
     const info = document.createElement("span");

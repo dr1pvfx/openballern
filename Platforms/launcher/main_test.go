@@ -30,7 +30,7 @@ func testBundle() fstest.MapFS {
 			files[fmt.Sprintf("fit-%d-%02d.gz", fit, i)] = &fstest.MapFile{Data: []byte{1}}
 		}
 	}
-	for i := 0; i < 185; i++ {
+	for i := 0; i < 186; i++ {
 		files[fmt.Sprintf("world-%d.gz", i)] = &fstest.MapFile{Data: []byte{1}}
 	}
 	for i := 0; i < 3004; i++ {
@@ -97,7 +97,7 @@ func TestWasmPolicy(t *testing.T) {
 }
 
 func TestLoopbackCheck(t *testing.T) {
-	for _, invalid := range []string{"", "index.html", "ride.js", "rides.json", "world-23.gz", "road-2999.gz", "world-24.gz", "world-184.gz", "road-3003.gz"} {
+	for _, invalid := range []string{"", "index.html", "ride.js", "rides.json", "world-23.gz", "road-2999.gz", "world-24.gz", "world-184.gz", "world-185.gz", "road-3003.gz"} {
 		files := testBundle()
 		if invalid == "rides.json" {
 			files[invalid].Data = nil

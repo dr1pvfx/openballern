@@ -1,7 +1,7 @@
 import Foundation
 import simd
 
-/// One World Championship layout, in local east/south metres. The timing
+/// One Grand Prix collection layout, in local east/south metres. The timing
 /// distance is the published lap length, independent of digitisation error.
 final class GrandPrix: Hashable {
     struct Layout: Decodable {
@@ -26,8 +26,10 @@ final class GrandPrix: Hashable {
         return try? JSONDecoder().decode(type, from: data)
     }
 
+    static let nordschleife = read("Nordschleife.json", as: Nordschleife.self)
     static let circuits: [GrandPrix] = {
-        let lines = read("layouts.json", as: [Layout].self) ?? []
+        var lines = read("layouts.json", as: [Layout].self) ?? []
+        if let ring = nordschleife { lines.append(ring.layout) }
         return lines.enumerated().map { GrandPrix($0.element, ordinal: $0.offset) }
     }()
     private static let scenery = read("surroundings.json", as: [String:Surroundings].self) ?? [:]
@@ -65,6 +67,10 @@ final class GrandPrix: Hashable {
 
     private static func banks(_ id: String) -> [Banking] {
         switch id {
+        case "gpnordschleife": return Nordschleife.banks
+        // The historical line reaches the bowls later, after the old
+        // start/finish loop. Use an average cross slope for this era.
+        case "gpnurburgring1": return [Banking(13578,13738,27,11),Banking(18600,18704,22,9.5)]
         case "gpavus1": return [Banking(7470,8080,120,43)]
         case "gpmonza2": return [Banking(6080,7380,265,-38.66),Banking(8190,9460,265,-38.66)]
         case "gpindianapolis1":
@@ -77,6 +83,7 @@ final class GrandPrix: Hashable {
 
     let banks: [Banking]
     func crossSlope(at d: Float) -> Float {
+        if let ring { return ring.crossSlope(at:d) }
         for bank in banks where d >= bank.start && d <= bank.end { return bank.crossSlope(at:d) }
         return 0
     }
@@ -89,7 +96,10 @@ final class GrandPrix: Hashable {
     var venue: String { layout.venue }
     var length: Int { layout.length }
     var sections: Int { (length + Coast.block - 1) / Coast.block }
-    var surroundings: Surroundings? { Self.scenery[layout.id] }
+    var ring: Nordschleife? { layout.id == "gpnordschleife" ? Self.nordschleife : nil }
+    var surroundings: Surroundings? { ring?.surroundings ?? Self.scenery[layout.id] }
+    var subtitle: String { ring == nil ? layout.seasons : "Full lap · T13" }
+    var credit: String { ring == nil ? "© OpenStreetMap contributors · Mapzen · F1DB" : Nordschleife.credit }
     var night: Bool { ["marina-bay","las-vegas","jeddah","lusail","yas-marina"].contains(venue) || (venue == "bahrain" && year >= 2014) }
 
     private init(_ layout: Layout, ordinal: Int) {
@@ -97,9 +107,9 @@ final class GrandPrix: Hashable {
         diagram = Diagram(layout)
         banks = Self.banks(layout.id)
         year = layout.seasons.split(whereSeparator: { !$0.isNumber }).compactMap { Int($0) }.max() ?? 0
-        name = layout.name + " · " + String(year)
+        name = layout.name + (layout.seasons.isEmpty ? " · Full lap" : " · " + String(year))
         let palette: [UInt32] = [0xff6740,0x68dca0,0x54bbef,0xffcb49,0xaaa1fa,0xfd7eaf]
-        accent = palette[ordinal % palette.count] + UInt32(ordinal / palette.count) * 0x100
+        accent = layout.seasons.isEmpty ? 0x62e6ab : palette[ordinal % palette.count] + UInt32(ordinal / palette.count) * 0x100
     }
     static func == (lhs: GrandPrix, rhs: GrandPrix) -> Bool { lhs.layout.id == rhs.layout.id }
     func hash(into hasher: inout Hasher) { hasher.combine(layout.id) }
@@ -289,7 +299,9 @@ final class GrandPrix: Hashable {
 
 extension GrandPrix {
     var aliases: String {
+        if let ring { return "Nuerburgring Green Hell Grüne Hölle Full lap T13 20.832 km " + ring.sections.map(\.name).joined(separator:" ") }
         switch venue {
+        case "nurburgring": return "Nuerburgring"
         case "austin": return "Circuit of the Americas"
         case "bahrain": return "Sakhir Bahrain International Circuit"
         case "catalunya": return "Montmeló Barcelona"

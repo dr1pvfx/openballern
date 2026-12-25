@@ -468,8 +468,19 @@ private struct ElevationCard: View {
                     }
                     .accessibilityLabel("Circuit map, \(Int(ride.lapDistance)) metres into the lap")
                 ProfileGraph(distance:ride.routeDistance,world:ride.world).frame(height:24)
-                Text("© OpenStreetMap contributors · Mapzen · F1DB")
+                if let ring = circuit.ring {
+                    HStack {
+                        Text(ring.section(at:Int(ride.lapDistance)).name)
+                            .font(.system(size:14,weight:.bold,design:.rounded))
+                            .foregroundStyle(Paint.mint).lineLimit(1).minimumScaleFactor(0.7)
+                        Spacer()
+                        Text(String(format:"%.2f km",ride.lapDistance/1000))
+                            .font(.caption.monospacedDigit())
+                    }
+                }
+                Text(circuit.credit.replacingOccurrences(of:" · ©",with:"\n©"))
                     .font(.system(size:9)).foregroundStyle(Paint.dim)
+                    .multilineTextAlignment(.center).lineLimit(2).minimumScaleFactor(0.82)
             } else if ride.world == .glenmore {
                 HStack {
                     Text("\(Int(ride.lapDistance)) m").digits(15)

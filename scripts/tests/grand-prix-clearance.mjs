@@ -3,9 +3,19 @@
 // or a roof that was drawn through the lower road of a crossover.
 import { readFileSync } from "node:fs";
 import { gunzipSync } from "node:zlib";
-import { readScene } from "../../Platforms/web/scene.js";
+import { readScene, circuitLift } from "../../Platforms/web/scene.js";
 
-function blocked({vertices, route, length, world}) {
+function blocked({vertices, route, length, world}, across=0) {
+  if (across) {
+    route = route.slice();
+    for (let d=0; d<length; d++) {
+      const row = 7*d, dx = route[row+3], dz = route[row+5];
+      const scale = across / Math.hypot(dx,dz);
+      route[row] -= scale*dz;
+      route[row+1] += circuitLift(world.circuit,d,across,length);
+      route[row+2] += scale*dx;
+    }
+  }
   const pos = new Float32Array(vertices.buffer, vertices.byteOffset, vertices.byteLength/4);
   const colors = new Uint32Array(vertices.buffer, vertices.byteOffset, vertices.byteLength/4);
   const cells = new Map();
@@ -46,10 +56,13 @@ for (const [index,world] of worlds.entries()) {
   if (!world.circuit) continue;
   const bytes = gunzipSync(asset("world-"+index+".gz"));
   const scene = readScene(bytes.buffer.slice(bytes.byteOffset,bytes.byteOffset+bytes.byteLength),world);
-  const hit = blocked(scene);
-  if (hit) errors.push(hit);
+  const lanes = world.id === "gpnordschleife" ? [0,-1.5,1.5,-2.75,2.75] : [0];
+  for (const lane of lanes) {
+    const hit = blocked(scene,lane);
+    if (hit) errors.push(hit+" at lateral offset "+lane+" m");
+  }
   laps++;
   meters += scene.length;
 }
-if (laps!==160 || errors.length) throw Error(errors.join("\n") || "Incomplete Grand Prix catalogue");
-console.log("Clearance checked at "+meters+" one-metre stations on "+laps+" Grand Prix layouts.");
+if (laps!==161 || errors.length) throw Error(errors.join("\n") || "Incomplete Grand Prix catalogue");
+console.log("Clearance checked at "+meters+" one-metre stations on "+laps+" Grand Prix layouts, including four extra lines on the full Nordschleife.");

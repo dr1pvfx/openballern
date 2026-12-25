@@ -90,6 +90,8 @@ extension Coast {
             caps = nil
             palette = [[0x38283f,0x3c2a52],[0x492642,0x602332],[0x662637,0x491c39]]
         }
+        // Low, wooded ridges beyond the surveyed Eifel terrain.
+        let eifel = world.circuit?.venue == "nurburgring"
         for layer in 0...2 {
             let dist: Float = [1400,850,550][layer]
             let height = heights[layer]
@@ -102,7 +104,12 @@ extension Coast {
                 let wave = cos(yaw*16+Float(layer)*8 - 1.6) * 0.17
                 let ridge = 0.095 * sin(yaw*67 + Float(layer))
                 let bay: Float = scenery == .azure || scenery == .fjord ? 1 - 0.6*exp(-pow((yaw-0.75)/0.28, 2)) : 1
-                let h = height*(rnd.between(0.76,1.02)+ridge+wave)*bay
+                var h = height*(rnd.between(0.76,1.02)+ridge+wave)*bay
+                if eifel {
+                    let phase = Float(layer)*2.4
+                    h = 154-Float(layer)*55 + sin(yaw*4+phase)*21 + cos(yaw*7-phase)*12
+                    h += sin(yaw*16+phase)*4.5+rnd.between(-3,3)
+                }
                 let mesa = scenery == .canyon || scenery == .dunes
                 let y = mesa ? height*(0.78+0.28*sin(floorf(yaw*4)*4+Float(layer)))+h*0.14 : h
                 let r = dist * rnd.between(0.97,1.035)

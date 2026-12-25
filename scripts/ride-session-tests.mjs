@@ -6,7 +6,7 @@ import { Ride, rideTrends, gamepadInput, roadStep, targetFor, workoutCallout } f
 import { Bike, indoorBike } from "../Platforms/web/bike.js";
 import { fit } from "../Platforms/web/activity.js";
 import "./tests/activity-fit.mjs";
-import { readScene, readBike, trackBank } from "../Platforms/web/scene.js";
+import { readScene, readBike, trackBank, circuitLift } from "../Platforms/web/scene.js";
 import { virtualCourses } from "../Website/assets/worlds.js";
 
 const padFixture={buttons:[],axes:[.1]};
@@ -19,7 +19,7 @@ assert.deepEqual(gamepadInput(padFixture),{steer:1,brake:.65});
 
 const asset = name => readFileSync("dist/ride-lab/web/" + name);
 const { worlds, plans, bikes, training, winter, phases } = JSON.parse(asset("rides.json"));
-assert.equal(worlds.length, 185);
+assert.equal(worlds.length, 186);
 // Companion keeps its gallery order. Match by ID so an index change cannot
 // silently select a different course for a saved profile or a scheduled ride.
 assert.equal(virtualCourses.length,worlds.length);
@@ -100,6 +100,19 @@ const scenes = worlds.map((world, i) => {
   if (!world.circuit) offset += world.length / 100;
   const bytes = gunzipSync(asset("world-" + i + ".gz"));
   const scene = readScene(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset+bytes.byteLength),world);
+  if (world.id === "gpnordschleife") {
+    assert.equal(i,185);
+    assert.equal(world.length,20832);
+    assert.equal(world.circuit.banks.length,2);
+    for(const d of [12120,17045]) {
+      assert.equal(circuitLift(world.circuit,d,0,world.length),0);
+      assert.ok(circuitLift(world.circuit,d,-4,world.length)<-.82);
+      assert.ok(circuitLift(world.circuit,d,4,world.length)>.49);
+    }
+    assert.equal(world.circuit.sections[0].start,0);
+    assert.ok(world.circuit.sections.some(s=>s.name==="Döttinger Höhe"));
+    assert.ok(world.ascent>400 && world.ascent<650);
+  }
   if (world.flat) {
     assert.equal(world.ascent,0);
     const steady = new Ride(scene,null,{sensor:true},world.length - 5);
@@ -331,7 +344,7 @@ for (let i=0; i<file.length; i++) {
   if (i === 13) assert.equal(crc,0);
 }
 assert.equal(crc,0);
-console.log("All 185 course replays, interval boundaries, controls, timing, physics, telemetry, CSV and FIT passed.");
+console.log("All 186 course replays, interval boundaries, controls, timing, physics, telemetry, CSV and FIT passed.");
 
 import { buildTrack, routeVariant, district, districtTile } from "../Platforms/web/routes.js";
 import { Assessment, wake } from "../Platforms/web/session.js";

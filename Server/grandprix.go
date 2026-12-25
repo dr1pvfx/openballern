@@ -162,5 +162,6 @@ func withGrandPrixLaps(laps map[string]float64) map[string]float64 {
 	laps["gpzeltweg1"] = 3186
 	laps["gpzolder1"] = 4220
 	laps["gpzolder2"] = 4262
+	laps["gpnordschleife"] = 20832
 	return laps
 }
