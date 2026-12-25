@@ -65,15 +65,20 @@ struct DesignRow: View {
         HStack(spacing:8) {
             HStack(spacing:6) {
                 Circle().fill(value.isEmpty ? Paint.line : Paint.mint).frame(width:5,height:5)
-                Text(field.label).font(.system(size:13,weight:.semibold)).lineLimit(1).minimumScaleFactor(0.82)
+                Text(rowLabel).font(.system(size:13,weight:.semibold)).lineLimit(1).minimumScaleFactor(0.82)
             }.frame(width:113,alignment:.leading)
                 .help(hint)
             Spacer(minLength:0)
             switch field.kind {
             case .choice: choice
             case .text:
-                TextField("Add text",text:Binding(get:{ value },set:{ apply(String($0.prefix(DesignCatalog.textLimit))) }))
-                    .fieldStyle().font(.system(size:14,weight:.semibold)).accessibilityLabel(field.label)
+                if field.key == MeasuredBuild.field, let build = kit.measuredBuild {
+                    Text(build.summary).font(.system(size: 12, weight: .semibold)).foregroundStyle(Paint.mint)
+                        .help(hint)
+                } else {
+                    TextField("Add text",text:Binding(get:{ value },set:{ apply(String($0.prefix(DesignCatalog.textLimit))) }))
+                        .fieldStyle().font(.system(size:14,weight:.semibold)).accessibilityLabel(field.label)
+                }
             case .color: color
             case .logo:
                 Button { showLogo = true } label: {
@@ -90,12 +95,30 @@ struct DesignRow: View {
                 Image(systemName:"arrow.counterclockwise").font(.system(size:12,weight:.medium))
                     .foregroundStyle(Paint.dim).frame(width:20,height:30).contentShape(Rectangle())
             }.buttonStyle(.plain).disabled(value.isEmpty).opacity(value.isEmpty ? 0.3 : 1)
-                .help("Reset " + field.label.lowercased()).accessibilityLabel("Reset " + field.label)
+                .help("Reset " + rowLabel.lowercased()).accessibilityLabel("Reset " + rowLabel)
         }.frame(minHeight:57)
     }
 
+    private var rowLabel: String {
+        field.key == MeasuredBuild.field && kit.measuredBuild != nil ? "Bike fit" : field.label
+    }
+
     private var hint: String {
-        field.rideEffect ?? (field.group == "Drive"
+        if field.key == MeasuredBuild.field, kit.measuredBuild != nil {
+            return "This build uses measured dimensions in place of a top tube decal. Reset to remove all three measurements."
+        }
+        if let build = kit.measuredBuild {
+            switch field.key {
+            case "tyres":
+                return "Choose the tread and sidewall. Width stays at \(build.tyreMM) mm. Reset Bike fit under Decals to use the catalogue width."
+            case "crankset":
+                return "Choose the crank design. Length stays at \(build.crankMM) mm. Reset Bike fit under Decals to use stock length."
+            case "wheels", "frontWheel", "rearWheel", "spokes", "fork", "bag", "bottles", "guards", "computer", "lights":
+                return "The measured \(build.kg.formatted()) kg includes all equipment. Reset Bike fit under Decals to estimate weight from parts."
+            default: break
+            }
+        }
+        return field.rideEffect ?? (field.group == "Drive"
             ? "Changes drivetrain appearance. The bike model determines transmission loss and trainer settings control shifting."
             : "Appearance only. This leaves weight, drag and rolling resistance unchanged.")
     }
@@ -104,6 +127,14 @@ struct DesignRow: View {
         if text.isEmpty { return kit.designValue(field.key) ?? "Default" }
         if field.key == "bike", let item = RiderKit.Frame(rawValue:text) { return item.name }
         return field.read == nil ? text : text.capitalized
+    }
+
+    private var selectionTitle: String {
+        if value.isEmpty, let build = kit.measuredBuild {
+            if field.key == "tyres" { return "Measured · \(build.tyreMM) mm" }
+            if field.key == "crankset" { return "Measured · \(build.crankMM) mm" }
+        }
+        return title(value)
     }
 
     private var choice: some View {
@@ -124,8 +155,14 @@ struct DesignRow: View {
                 if field.read != nil, let color = RiderKit.Finish(rawValue:value) {
                     Circle().fill(RiderKit.color(color.rgb)).frame(width:15,height:15)
                 }
-                Text(title(value)).font(.system(size:13,weight:.semibold))
-                    .lineLimit(1).minimumScaleFactor(0.78).foregroundStyle(value.isEmpty ? Paint.dim : .white)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(selectionTitle).font(.system(size:13,weight:.semibold))
+                        .lineLimit(1).minimumScaleFactor(0.78).foregroundStyle(value.isEmpty ? Paint.dim : .white)
+                    if !value.isEmpty, let build = kit.measuredBuild, field.key == "tyres" || field.key == "crankset" {
+                        Text("Measured · \(field.key == "tyres" ? build.tyreMM : build.crankMM) mm")
+                            .font(.system(size: 11)).foregroundStyle(Paint.mint)
+                    }
+                }
                 Spacer(minLength:0)
                 Image(systemName:"chevron.up.chevron.down").font(.system(size:11,weight:.bold)).foregroundStyle(Paint.dim)
             }.padding(.horizontal,12).frame(height:37).tile().contentShape(Rectangle())

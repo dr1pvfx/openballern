@@ -83,7 +83,9 @@ struct DevicesPane: View {
             }
             if !guided {
                 HStack(spacing: 12) {
-                    Text("Pairing reads sensors only. Close other trainer apps before riding or testing.")
+                    Text(game.usesControl && !game.paused
+                         ? "Pair sensors as you ride. Disconnecting the trainer pauses the ride."
+                         : "Pairing reads sensors only. Close other trainer apps before riding or testing.")
                         .foregroundStyle(Paint.dim).font(.system(size: 13))
                     Spacer()
                     Button("Hardware Support") {

@@ -114,12 +114,14 @@ enum Cyclist {
     }
 
     static func skeleton(_ world: simd_float4x4, phase: Float, roll: Float,
-                         activity: Float, model: ClubBike = .terraRace,
+                         activity: Float, model: ClubBike = .terraRace, crankLength: Float? = nil,
                          effort: Float = 0.5, body: RiderBody = .standard,
                          time: Float = 0, gaze: Float = 0, ashTap: AshTap? = nil,
                          roadside: RoadsideGesture = RoadsideGesture(nil)) -> [simd_float4x4] {
         let fit = model.fit
         let size = Proportions(body)
+        // The pedal orbit follows the crank. The same rider keeps their leg lengths.
+        let radius = crankLength ?? fit.crankLength
         let legs = legLengths(fit, body: body)
         let load = min(1.6,max(0,effort))
         let stroke = Stroke(phase:phase,activity:activity,load:load)
@@ -155,7 +157,7 @@ enum Cyclist {
 
         for i in 0...1 {
             let side: Float = i == 0 ? 1 : -1
-            let pedal = spider.point(V3(fit.pedalOffset*side,fit.crankLength*side,0))
+            let pedal = spider.point(V3(fit.pedalOffset*side,radius*side,0))
             let pitch = stroke.shoePitch(side)
             var shoe = pose(pedal) * spin(pitch,east)
             let hip = pelvis.point(east*(side*size.hip))
