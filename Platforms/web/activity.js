@@ -1,8 +1,8 @@
 import { sample } from "./scene.js";
 
-// Coordinate-free virtual cycling, matching ActivityFIT.swift. A local
+// Virtual cycling, matching ActivityFIT.swift. A local
 // message definition describes the sizes even when a sensor value is absent.
-export function fit(ride) {
+export function fit(ride, {includeCourseMap = true} = {}) {
   if (!ride.sensor || !ride.points.length) throw Error("No measured samples");
   const seconds = ride.points.length;
   const duration = ride.time ?? seconds;
@@ -15,7 +15,7 @@ export function fit(ride) {
   }
   const body = [];
   const locals = new Map();
-  const option = 0, byte = 2, text = 7, word = 0x84, signed = 0x83, long = 0x86, serial = 0x8c;
+  const option = 0, byte = 2, text = 7, word = 0x84, signed = 0x83, semicircles = 0x85, long = 0x86, serial = 0x8c;
   const width = type => type === word || type === signed ? 2 : type < 3 ? 1 : 4;
   function put(output, value, n) {
     for (let i=0; i<n; i++) output.push((value >>> (8*i)) & 255);
@@ -34,8 +34,10 @@ export function fit(ride) {
         continue;
       }
       const n = width(type);
-      const invalid = type === serial ? 0 : type === signed ? 32767 : 2**(8*n)-1;
-      const valid = Number.isFinite(value) && value < (type === serial ? 2**32 : invalid) && value >= (type === signed ? -32768 : 0);
+      const isSigned = type === signed || type === semicircles;
+      const limit = 2 ** (8*n - (isSigned ? 1 : 0));
+      const invalid = type === serial ? 0 : limit - 1;
+      const valid = Number.isFinite(value) && value < (type === serial ? limit : invalid) && value >= (isSigned ? -limit : 0);
       put(body, valid ? Math.round(value) : invalid, n);
     }
   }
@@ -48,10 +50,25 @@ export function fit(ride) {
   // Only built-in worlds supply a profile. Omit real-world elevation along
   // with the route, including for steered free roam.
   const profile = ride.scene?.route && ride.world && !ride.world.track && !ride.world.roam;
-  const height = d => sample(ride.scene.route, 7, ((ride.routeOffset ?? 0) + d) % ride.scene.length, 1);
+  const local = d => ((ride.routeOffset ?? 0) + d) % ride.scene.length;
+  const height = d => sample(ride.scene.route, 7, local(d), 1);
+  // Same Calgary placement as ActivityFIT. Only the simulated oval has
+  // a fixed map here. Never use a rider's location or a real route.
+  const oval = includeCourseMap && profile && ride.world.id === "glenmore" && ride.distance > 0;
+  function position(d, first) {
+    if (!oval) return [];
+    const {route, length} = ride.scene;
+    const relative = axis => sample(route, 7, local(d), axis) -
+      (route[axis] + sample(route, 7, length / 2, axis)) / 2;
+    const lat = 51.00569 - relative(0) / 111248;
+    const lon = -114.10315 - relative(2) / 70190;
+    if (!(Math.abs(lat) <= 90 && Math.abs(lon) < 180)) throw Error("Invalid velodrome position");
+    return [[first, semicircles, lat * 2**31 / 180], [first+1, semicircles, lon * 2**31 / 180]];
+  }
   function record(t, distance, power, rpm, bpm, speed, grade) {
     const fields = [[253,long,start+t],[3,byte,bpm],[4,byte,rpm],[5,long,distance*100],
       [6,word,speed*1000],[7,word,power],[9,signed,grade*100]];
+    fields.push(...position(distance, 0));
     if (profile) fields.push([2,word,(height(distance)+500)*5]);
     message(20, fields);
   }
@@ -86,8 +103,11 @@ export function fit(ride) {
     [word,ride.average],[word,ride.peak],[word,ride.ascent]];
   if (profile) metrics.push([word, Math.max(0, ride.ascent + height(0) - height(ride.distance))]);
   const totals = from => metrics.map(([type,n],i) => [from+i,type,n]);
-  message(19, [...common,...totals(13),[0,option,9],[24,option,7],[25,option,2],[39,option,58],[41,long,ride.joules]]);
-  message(18, [...common,...totals(14),[0,option,8],[5,option,2],[6,option,58],[25,word,0],[26,word,1],[28,option,0],[48,long,ride.joules]]);
+  const startPosition = position(0, 3);
+  message(19, [...common,...totals(13),[0,option,9],[24,option,7],[25,option,2],[39,option,58],[41,long,ride.joules],
+    ...startPosition,...position(ride.distance, 5)]);
+  message(18, [...common,...totals(14),[0,option,8],[5,option,2],[6,option,58],[25,word,0],[26,word,1],[28,option,0],[48,long,ride.joules],
+    ...startPosition,...position(ride.distance, 38)]);
   message(34, [[253,long,end],[0,long,ms],[1,word,1],[2,option,0],[3,option,26],[4,option,1],
     [5,long,end - new Date((end + 631065600)*1000).getTimezoneOffset()*60]]);
   function crc(data) {
@@ -113,7 +133,7 @@ export async function saveRide(ride) {
   const user = await account();
   if (!user) return false;
   if (!confirm("Save this ride to " + user.name + "’s Companion history? The FIT and CSV include power, cadence and any recorded heart rate.")) return false;
-  const bytes = fit(ride);
+  const bytes = fit(ride, {includeCourseMap: false}); // Companion backups stay map-free.
   let binary = "";
   for (let i=0; i<bytes.length; i+=8192) binary += String.fromCharCode(...bytes.subarray(i,i+8192));
   const body = {

@@ -29,7 +29,8 @@ function decode(file) {
       const {number, fields} = layouts[local];
       const values = {};
       for (const [field, size, type] of fields) {
-        values[field] = type === 7 ? data.toString("utf8", i, i + size) : data.readUIntLE(i, size);
+        values[field] = type === 7 ? data.toString("utf8", i, i + size) :
+          type === 0x85 ? data.readInt32LE(i) : data.readUIntLE(i, size);
         i += size;
       }
       (messages[number] ??= []).push(values);
@@ -77,6 +78,24 @@ for (const world of [{track: true}, {roam: true}]) {
 }
 assert.throws(() => fit({...ride, distance: 18}), /Invalid ride sample/);
 assert.throws(() => fit({...ride, time: 3}), /Invalid ride time/);
+
+// A start on the west bend, one lap, then the home straight.
+const track = new Float32Array(401 * 7);
+track[200 * 7] = -66;
+track[300 * 7 + 2] = 81;
+const oval = {...ride, world:{id:"glenmore"}, scene:{route:track, length:400}, routeOffset:300,
+  distance:500, points:[[1,220,90,120,400,36,0],[2,230,92,125,500,36,0]]};
+const mapped = decode(fit(oval));
+const [a,b,c] = mapped[20], [ovalLap] = mapped[19], [ovalSession] = mapped[18];
+assert.deepEqual([ovalLap[25],ovalLap[39],ovalSession[5],ovalSession[6]], [2,58,2,58]);
+assert.deepEqual([a[0],a[1]], [b[0],b[1]]);
+assert.ok(Math.abs(a[0]*180/2**31 - 51.005393) < 0.000001);
+assert.ok(Math.abs(a[1]*180/2**31 + 114.104304) < 0.000001);
+assert.ok(c[1] > a[1]);
+for (const [summary, end] of [[ovalLap,5],[ovalSession,38]]) {
+  assert.deepEqual([summary[3],summary[4],summary[end],summary[end+1]], [a[0],a[1],c[0],c[1]]);
+}
+assert.ok(decode(fit(oval, {includeCourseMap:false}))[20].every(r => r[0] == null && r[1] == null));
 
 const sessionRide = new Ride({...ride.scene, world: {length: 31}}, null, {sensor: true});
 sessionRide.advance(2.5, {watts: 350, rpm: 90});
