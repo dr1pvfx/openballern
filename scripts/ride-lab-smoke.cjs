@@ -262,7 +262,8 @@ async function smoke(browser, url) {
   assert.ok(await page.isChecked("#sound"));
   await page.getByText("Road, traffic and drafting").click();
   await page.selectOption("#plan", "library");
-  assert.ok(await page.locator("#training-choice option").count() >= 500);
+  const rides = page.locator("#training-choice option");
+  assert.ok(await rides.count() >= 500);
   const featured = page.locator("#featured-rides button");
   assert.equal(await featured.count(),3);
   assert.match(await featured.first().textContent(),/Classic pick.*Base miles/);
@@ -271,7 +272,9 @@ async function smoke(browser, url) {
     assert.ok(await page.evaluate(() => {
       const bounds = selector => document.querySelector(selector).getBoundingClientRect();
       const list = bounds("#featured-rides");
-      return bounds("#training-search").bottom <= list.top && list.bottom <= bounds("#training-choice").top &&
+      const minimum = bounds("#training-min"), maximum = bounds("#training-max");
+      return bounds("#training-search").bottom <= maximum.top && minimum.right <= maximum.left &&
+        maximum.bottom <= list.top && list.bottom <= bounds("#training-choice").top &&
         [...document.querySelectorAll("#featured-rides button")].every(button => {
           const box = button.getBoundingClientRect();
           return box.left >= 0 && box.right <= innerWidth && button.scrollWidth <= button.clientWidth;
@@ -279,9 +282,9 @@ async function smoke(browser, url) {
     }));
   }
   await page.selectOption("#training-focus", "Heart rate");
-  await page.selectOption("#training-time", "45");
+  await page.selectOption("#training-max", "45");
   await page.fill("#training-search","Aerobic pulse");
-  assert.equal(await page.locator("#training-choice option").count(),3);
+  assert.equal(await rides.count(),3);
   assert.equal(await featured.count(),3);
   for (const name of await featured.allTextContents()) assert.match(name,/Aerobic pulse · (30|40|45) min/);
   await featured.last().click();
@@ -291,12 +294,25 @@ async function smoke(browser, url) {
   await page.fill("#threshold-hr","170");
   assert.match(await page.textContent("#pulse-goal"),/134 bpm/);
   assert.match(await page.getAttribute("#training-source","href"),/trainingpeaks/);
+  await page.selectOption("#training-min", "60");
+  assert.equal(await page.inputValue("#training-max"), "");
+  assert.equal(await rides.count(), 5);
+  await page.selectOption("#training-max", "90");
+  assert.deepEqual(await rides.allTextContents(), [
+    "1:00:00 · Aerobic pulse · 60 min", "1:15:00 · Aerobic pulse · 75 min", "1:30:00 · Aerobic pulse · 90 min"
+  ]);
+  assert.equal(await featured.count(), 3);
+  for (const name of await featured.allTextContents()) assert.match(name, /Aerobic pulse · (60|75|90) min/);
   if (process.env.RIDE_FEATURED_CAPTURE) await page.locator("#training-library").screenshot({path:process.env.RIDE_FEATURED_CAPTURE});
-  await page.selectOption("#training-time", "30");
+  await page.selectOption("#training-min", "90");
+  assert.equal(await rides.count(), 1);
+  assert.match(await page.textContent("#preview"), /1:30:00/);
+  await page.selectOption("#training-max", "30");
+  assert.equal(await page.inputValue("#training-min"), "");
   assert.equal(await featured.count(),1);
   assert.match(await page.textContent("#preview"),/30:00/);
   await page.fill("#training-search","no such ride");
-  assert.equal(await page.locator("#training-choice option").count(),0);
+  assert.equal(await rides.count(),0);
   assert.ok(await page.isHidden("#training-featured"));
   assert.equal(await featured.count(),0);
   await page.selectOption("#plan", "winter");

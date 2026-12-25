@@ -429,13 +429,12 @@
       <div id="training-library" hidden>
         <div class="pair">
           <label>Focus<select id="training-focus"></select></label>
-          <label>Time available<select id="training-time">
-            <option value="180">Any length</option><option value="30">Up to 30 min</option>
-            <option value="45">Up to 45 min</option><option value="60">Up to 60 min</option>
-            <option value="90">Up to 90 min</option>
-          </select></label>
+          <label>Search<input type="search" id="training-search" placeholder="VO2, sprints, 30/15…" maxlength="60"></label>
         </div>
-        <label>Search<input type="search" id="training-search" placeholder="VO2, sprints, 30/15…" maxlength="60"></label>
+        <div class="pair">
+          <label>Minimum time<select id="training-min"><option value="">Any</option></select></label>
+          <label>Maximum time<select id="training-max"><option value="">Any</option></select></label>
+        </div>
         <div id="training-featured" role="group" aria-labelledby="featured-title" hidden>
           <h2 id="featured-title" title="Your most completed matches come first. Classic picks fill any remaining spots."><span aria-hidden="true">★</span> Featured</h2>
           <div id="featured-rides"></div>
