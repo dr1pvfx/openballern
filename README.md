@@ -1,12 +1,12 @@
 # openballern
 
-**Alpha Stage 2 · 0.2.3 · Apple silicon Mac, Windows, Linux and WebGL 2**
+**Alpha Stage 2 · 0.2.4 · Apple silicon Mac, Windows, Linux and WebGL 2**
 
 [Ride in your browser](https://ballern.finn.wtf/ride/) · [Windows and Linux builds](Platforms/README.md) · [Build and install on your iPad](Platforms/iPad/README.md#install-on-your-own-ipad)
 
 Connect a bike or power meter to ride in your browser, or watch a recorded lap without hardware. The [portable clients](Platforms/README.md#ride-from-this-checkout) share 24 road routes, a 400 m outdoor velodrome, the full Nordschleife, 160 championship layouts, GPX, continuous Atlas free roam, opt-in weather, offline street packs, a 3D Garage with 14 bikes, local rider profiles, workouts and optional FTMS control across Windows, Linux and WebGL. Use **Ride together** to sign in, meet friends or join a scheduled ride. Companion imports saved routes, colors and workouts and accepts measured activities. A matching server supports opt-in measured competition on built-in courses. Nearby media and Atlas require a configured server. Physical trainer control still needs device testing.
 
-[Download the Mac app](https://github.com/dr1pvfx/openballern/releases/download/v0.2.3-alpha.4/openballern-macOS-arm64.zip) · [Website](https://ballern.finn.wtf) · [Ride Atlas](https://ballern.finn.wtf/atlas) · [Build from source](#build-and-verification)
+[Download the Mac app](https://github.com/dr1pvfx/openballern/releases/download/v0.2.4-alpha.5/openballern-macOS-arm64.zip) · [Website](https://ballern.finn.wtf) · [Ride Atlas](https://ballern.finn.wtf/atlas) · [Build from source](#build-and-verification)
 
 > Early hardware tests exposed excessive trainer resistance. The revised controls still need verification on a physical trainer. See [First ride](#first-ride) before pairing.
 
