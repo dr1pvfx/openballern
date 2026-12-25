@@ -2,7 +2,7 @@ import Foundation
 
 enum RideExportKind: String, Codable, Sendable {
     case virtual, realLife
-    var label: String { self == .realLife ? "Road cycling" : "Virtual cycling" }
+    var label: String { self == .realLife ? "Virtual Ride with map" : "Virtual Ride" }
 }
 
 extension RideSummary {
@@ -22,9 +22,9 @@ struct ActivityFiles {
         case missingTrack, mismatchedTrack, missingTrace
         var errorDescription: String? {
             switch self {
-            case .missingTrace: return "The recorded free-roam map is unavailable. Choose Virtual cycling to export without a map."
-            case .missingTrack: return "Reimport the original GPX in the same direction, or choose Virtual cycling without a map."
-            case .mismatchedTrack: return "The recorded distances don’t match this route. Choose Virtual cycling to export without a map."
+            case .missingTrace: return "The recorded free-roam map is unavailable. Choose the map-free export."
+            case .missingTrack: return "Reimport the original GPX in the same direction, or choose the map-free export."
+            case .mismatchedTrack: return "The recorded distances don’t match this route. Choose the map-free export."
             }
         }
     }
@@ -82,7 +82,18 @@ struct ActivityFiles {
     func export(_ ride: RideSummary, kind: RideExportKind) throws -> URL {
         guard kind == .virtual || ride.exportKind == .realLife else { throw Failure.missingTrack }
         let file = url(for:ride,kind:kind)
-        if FileManager.default.fileExists(atPath:file.path) { return file }
+        if FileManager.default.fileExists(atPath:file.path) {
+            // Before fractional durations were saved, mapped rides were
+            // tagged as road cycling. Keep the original archive intact.
+            if kind == .realLife, ride.fitDuration == nil,
+               let corrected = try ActivityFIT.virtualMapCopy(Data(contentsOf: file)) {
+                let copy = directory.appendingPathComponent(ride.id.uuidString + "-Virtual-Map.fit")
+                try corrected.write(to: copy, options: .atomic)
+                try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: copy.path)
+                return copy
+            }
+            return file
+        }
         // Recreate older activity files on demand from the original ride's
         // samples and route ID, never the active profile's current track.
         let csv = directory.appendingPathComponent(ride.id.uuidString + ".csv")

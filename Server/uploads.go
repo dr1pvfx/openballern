@@ -267,6 +267,7 @@ func (c *connections) submit(ctx context.Context, p provider, token string, fit 
 	case "strava":
 		path = "/api/v3/uploads"
 		form.WriteField("data_type", "fit")
+		form.WriteField("sport_type", "VirtualRide")
 		form.WriteField("trainer", "1")
 		form.WriteField("visibility", "only_me")
 		form.WriteField("external_id", external+".fit")

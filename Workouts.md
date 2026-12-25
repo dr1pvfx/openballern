@@ -4,6 +4,10 @@ On Mac or iPad, open **ERG workout → Library**. In the browser or a Windows or
 
 Set a minimum and maximum duration to find rides in a time range. For example, **60–90 min** includes rides of exactly 60 or 90 minutes. Leave either limit open for shorter or longer rides, or set both to the same value for an exact length. The time includes warm-up, recovery and cool-down.
 
+**Intensity** uses the highest planned power target relative to your FTP. **Easy** goes up to 75%, **Medium** is above 75% through 95%, and **Hard** is above 95%. A short sprint can make a ride Hard even with long recoveries. Fixed-watt rides can change category when you change your FTP. Heart-rate rides use the planned power before any automatic adjustments.
+
+Select a ride to preview it, then choose **Add to My Workouts**. On Mac and iPad, open the **My Workouts** tab. In the browser or desktop launcher, turn on **My Workouts** in the library. You can combine the same filters to narrow your saved list. **Remove from My Workouts** removes the bookmark and keeps the original workout and ride history. Bookmarks belong to the current rider on this device. Builder and Companion workouts stay in their usual locations.
+
 **Featured** shows up to three rides that match all your filters. The rides you’ve completed most often on the active local rider profile come first. The count includes saved, measured workouts completed without skipping. Ties favor classic sessions, then rides close to 45 minutes. A **Classic pick** fills an open spot when you have fewer than three matching rides in your history. On portable clients, per-workout counts start with this update and require local history to be enabled. Select a card to preview the ride.
 
 ## Choose a ride

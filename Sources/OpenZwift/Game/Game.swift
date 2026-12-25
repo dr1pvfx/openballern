@@ -851,6 +851,26 @@ final class Game: ObservableObject {
         return true
     }
 
+    @discardableResult
+    func setWorkoutSaved(_ id: UUID, saved: Bool) -> Bool {
+        guard WorkoutLibrary.byID[id] != nil, WinterPlan.slots[id] == nil else { return false }
+        if library.savedWorkoutIDs.contains(id) == saved { return true }
+        guard canWrite || previewOnly else {
+            problem = "Local storage unavailable. My Workouts couldn’t be updated."
+            return false
+        }
+        var next = library
+        if saved { next.savedWorkoutIDs.insert(id) }
+        else { next.savedWorkoutIDs.remove(id) }
+        if !previewOnly {
+            do { try next.save() }
+            catch { problem = "Couldn’t update My Workouts. " + error.localizedDescription; return false }
+        }
+        objectWillChange.send()
+        library = next
+        return true
+    }
+
     func saveWorkout(_ workout: Workout) {
         guard workout.valid else { return }
         if let i = library.workouts.firstIndex(where: { $0.id == workout.id }) { library.workouts[i] = workout }
