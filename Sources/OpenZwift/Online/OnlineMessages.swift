@@ -55,13 +55,20 @@ struct OnlineRider: Decodable, Identifiable {
     let bike: String
     let color: UInt32
     let green, demo: Bool
+    var bot: Bool?
     var design: String?
     var voiceID: String?
     var sharedKit: RiderKit?
 
     enum CodingKeys: String, CodingKey {
-        case id, name, distance, speed, watts, rpm, bike, color, green, demo, design, voiceID
+        case id, name, distance, speed, watts, rpm, bike, color, green, demo, bot, design, voiceID
     }
+
+    // Demo mode is also available to people. Only the server flag identifies a bot.
+    var isBot: Bool { bot == true }
+
+    /// Older clients need the prefix in the name. The HUD has a dedicated badge.
+    var hudName: String { isBot ? String(name.trimmingPrefix("Bot · ")) : name }
 
     mutating func resolveDesign(previous: RiderKit?) {
         if let design {

@@ -86,6 +86,7 @@ type publicRider struct {
 	Color    int     `json:"color"`
 	Green    bool    `json:"green"`
 	Demo     bool    `json:"demo"`
+	Bot      bool    `json:"bot,omitempty"`
 }
 
 // Only the room loop changes a rider's live state. The first cumulative

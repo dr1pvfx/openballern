@@ -8,11 +8,11 @@ struct PackPose: Equatable {
     let model: ClubBike
     let color: UInt32
     let kit: RiderKit?
-    let green, demo: Bool
+    let green, demo, isBot: Bool
     let gap, lane, phase, roll, activity, effort, speed: Float
 
     func draftReduction(demo localDemo: Bool) -> Double {
-        guard demo == localDemo, speed > 1 else { return 0 }
+        guard !isBot, demo == localDemo, speed > 1 else { return 0 }
         return Drafting.rider(gap:Double(gap),offset:Double(lane)-Drafting.lane)
     }
 
@@ -66,7 +66,8 @@ struct RiderPack {
             // Line up behind the first moving rider in each group. Peel
             // sideways before wheels overlap. Keep the others side by side.
             func available(_ lane: Float) -> Bool { !occupied.contains { abs($0 - lane) < 0.9 } }
-            let blend = rider.speed > 1 ? min(1,max(0,(relative-1.4)/0.6)) : 0
+            // Bots hold a side lane so they can be passed without offering a tow.
+            let blend = !rider.isBot && rider.speed > 1 ? min(1,max(0,(relative-1.4)/0.6)) : 0
             var lane = t.lane + (Float(Drafting.lane) - t.lane) * blend
             if !available(lane) {
                 guard let side = available(t.lane) ? t.lane : lanes.first(where:available) else { continue }
@@ -76,7 +77,8 @@ struct RiderPack {
             active[rider.id] = t
             let roll = (t.position / Double(model.fit.wheelRadius)).truncatingRemainder(dividingBy:2 * .pi)
             poses.append(PackPose(id:rider.id, name:rider.name, model:model, color:rider.green ? Self.jersey : rider.color,
-                                  kit:rider.sharedKit, green:rider.green, demo:rider.demo, gap:relative, lane:lane, phase:Float(t.phase), roll:Float(roll),
+                                  kit:rider.sharedKit, green:rider.green, demo:rider.demo, isBot:rider.isBot,
+                                  gap:relative, lane:lane, phase:Float(t.phase), roll:Float(roll),
                                   activity:min(1.6,Float(rider.rpm)/90), effort:Float(rider.watts)/245,
                                   speed:Float(rider.speed)))
             if poses.count == 12 { break }
