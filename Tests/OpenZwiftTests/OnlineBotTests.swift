@@ -1,7 +1,127 @@
+import Observation
+import SwiftUI
 import XCTest
 @testable import OpenZwift
 
 final class OnlineBotTests: XCTestCase {
+    private func bot(at distance: Double) -> OnlineRider {
+        OnlineRider(id: "bot-1", name: "Bot · Sam Park", distance: distance, speed: 10,
+                    watts: 185, rpm: 84, bike: "brff", color: 12345, green: false, demo: true, bot: true)
+    }
+
+    func testBotHoldsGapAcrossLapWithAMissedBroadcast() throws {
+        let world = try XCTUnwrap(RideWorld(rawValue: "gpmonza5"))
+        for fps in [30, 60] {
+            var pack = RiderPack()
+            let start = world.length - 7
+            for frame in 0...fps {
+                let now = Double(frame) / Double(fps)
+                // Skip every other 250 ms broadcast. The camera crosses the
+                // finish line as the bot continues onto the next lap.
+                let sample = floor(now * 2) / 2
+                let rider = bot(at: start + 5 + sample * 10)
+                let poses = pack.update([rider], distance: start + now * 10, world: world, now: now)
+                let pose = try XCTUnwrap(poses.first)
+                XCTAssertEqual(pose.gap, 5, accuracy: 0.02)
+                XCTAssertEqual(pose.draftReduction(demo: true), 0)
+            }
+        }
+    }
+
+    func testBotEasesPacketJitterAndStopsPredictingStaleData() throws {
+        var pack = RiderPack()
+        var last: Float = 0
+        for frame in 0...60 {
+            let now = Double(frame) / 60
+            // Alternately late and on-time packets, then a link interruption.
+            let sample = frame < 20 ? 0.0 : frame < 30 ? 0.25 : frame < 50 ? 0.5 : 0.75
+            let poses = pack.update([bot(at: 10 + sample * 10)], distance: 0, world: .azure, now: now)
+            let gap = try XCTUnwrap(poses.first?.gap)
+            if frame > 0 {
+                XCTAssertEqual((gap - last) * 60, 10, accuracy: 1.21)
+            }
+            last = gap
+        }
+        let stale = bot(at: 17.5)
+        for frame in 61...90 {
+            let gap = try XCTUnwrap(pack.update([stale], distance: 0, world: .azure, now: Double(frame) / 60).first?.gap)
+            XCTAssertGreaterThanOrEqual(gap, last)
+            last = gap
+        }
+        XCTAssertEqual(last, 24, accuracy: 0.3)
+        let stopped = try XCTUnwrap(pack.update([stale], distance: 0, world: .azure, now: 3.1).first)
+        XCTAssertEqual(stopped.gap, last)
+        let moved = try XCTUnwrap(pack.update([bot(at: 48)], distance: 0, world: .azure, now: 3.2).first)
+        XCTAssertEqual(moved.gap, 48)
+    }
+
+    @MainActor
+    func testRiderOverlayTracksEachSceneFrameWhileStopped() async throws {
+        guard ProcessInfo.processInfo.environment["OPENZWIFT_WINDOW_TEST"] == "1" else {
+            throw XCTSkip("Set OPENZWIFT_WINDOW_TEST=1 on a Mac with a display.")
+        }
+        _ = NSApplication.shared
+        let size = CGSize(width: 1280, height: 720)
+        let rect = CGRect(origin: .zero, size: size)
+        let view = RideSceneView(frame: rect)
+        view.world = try XCTUnwrap(RideWorld(rawValue: "gpmonza5"))
+        let game = Game(previewOnly: true)
+        game.scene = view
+        // Keep one hosting view alive, just as in a ride. No Game timer or HUD
+        // notifications are running, so only scene updates can move the label.
+        let labels = NSHostingView(rootView: RiderTags(game: game, voice: game.online.voice)
+            .frame(width: size.width, height: size.height))
+        let window = NSWindow(contentRect: rect, styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isOpaque = false
+        window.backgroundColor = .clear
+        window.contentView = labels
+        labels.frame = rect
+        defer { window.contentView = nil }
+        func opacity(at point: CGPoint) async throws -> CGFloat {
+            // SwiftUI coalesces invalidations until the next display cycle.
+            try await Task.sleep(for: .milliseconds(50))
+            labels.layoutSubtreeIfNeeded()
+            let pixels = try XCTUnwrap(labels.bitmapImageRepForCachingDisplay(in: rect))
+            labels.cacheDisplay(in: rect, to: pixels)
+            let scale = CGFloat(pixels.pixelsWide) / size.width
+            return try XCTUnwrap(pixels.colorAt(x: Int(point.x * scale), y: Int(point.y * scale))).alphaComponent
+        }
+        var pack = RiderPack()
+        let rider = bot(at: 105)
+        let changes = expectation(description: "RiderTags observes arrival, motion and removal")
+        changes.expectedFulfillmentCount = 8
+        var previous: CGPoint?
+        for frame in 0..<8 {
+            let before = withObservationTracking {
+                view.riderOverlay(in: size, workout: true, videoIDs: [])
+            } onChange: {
+                changes.fulfill()
+            }
+            XCTAssertEqual(before.tags.first?.point, previous)
+            let riders = frame == 7 ? [] : [rider]
+            let poses = pack.update(riders, distance: 100, world: view.world, now: Double(frame) / 60)
+            view.update(distance: 100, speed: 0, cadence: 0, grade: 0, pack: poses)
+            let overlay = view.riderOverlay(in: size, workout: true, videoIDs: [])
+            if riders.isEmpty {
+                XCTAssertTrue(overlay.tags.isEmpty && overlay.targets.isEmpty)
+                let old = try XCTUnwrap(previous)
+                let alpha = try await opacity(at: old)
+                XCTAssertEqual(alpha, 0)
+            } else {
+                XCTAssertEqual(overlay.targets.map(\.id), [rider.id])
+                let point = try XCTUnwrap(overlay.tags.first?.point)
+                XCTAssertNotEqual(previous, point)
+                if frame == 6 {
+                    let alpha = try await opacity(at: point)
+                    XCTAssertGreaterThan(alpha, 0.7)
+                    XCTAssertNotNil(view.snapshot().tiffRepresentation)
+                }
+                previous = point
+            }
+        }
+        await fulfillment(of: [changes], timeout: 0.1)
+    }
+
     @MainActor
     func testDemoRidersKeepPriorityAndVoiceAroundBots() throws {
         let frame = """
