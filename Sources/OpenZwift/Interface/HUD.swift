@@ -28,17 +28,6 @@ struct RideOverlay: View {
                         .scaleEffect(s)
                         .frame(width: proxy.size.width, height: proxy.size.height)
                 }
-                if !game.desktopActive && game.usesControl && game.panel == nil {
-                    VStack {
-                        Spacer()
-                        HStack {
-                            Spacer()
-                            Button { game.finish() } label: {
-                                Label("End & release  ·  Esc", systemImage: "stop.fill")
-                            }.buttonStyle(Press(accent: true, small: true))
-                        }.padding(.trailing, 16 * s)
-                    }.padding(.bottom, (game.minimal ? 32 : 94) * s)
-                }
                 if !game.desktopActive, let feedback = game.feedback {
                     Text(feedback).font(.system(size: 15, weight: .semibold))
                         .padding(.horizontal, 18).padding(.vertical, 11).glass(22)
@@ -93,6 +82,27 @@ final class RideControlsIdle {
     }
 }
 
+// Only the riding instruments let scenery through. Keep modal panels, alerts
+// and menus on their usual solid surfaces.
+private struct RidePanel: ViewModifier {
+    @Environment(\.accessibilityReduceTransparency) private var opaque
+
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 15, style: .continuous)
+        content.background(
+            shape.fill(LinearGradient(colors: [Paint.ink.opacity(opaque ? 1 : 0.72),
+                                               Color.black.opacity(opaque ? 1 : 0.55)],
+                                      startPoint: .top, endPoint: .bottom))
+                .overlay(shape.strokeBorder(.white.opacity(0.23)))
+                .shadow(color: .black.opacity(0.15), radius: 5, y: 2)
+        )
+    }
+}
+
+extension View {
+    func ridePanel() -> some View { modifier(RidePanel()) }
+}
+
 private struct HUD: View {
     @ObservedObject var game: Game
     @State private var idle = RideControlsIdle()
@@ -119,66 +129,41 @@ private struct HUD: View {
                 if game.online.riding {
                     RiderTags(game: game, voice: game.online.voice)
                 }
-                VStack {
-                    HStack(alignment: .top) {
-                        VStack(alignment:.leading,spacing:8) {
-                            PowerPanel(ride: ride, history: !game.preview)
-                            if let track = ride.world.track {
-                                EarthHUD(game:game,scenery:game.scenery,conditions:game.conditions,online:game.online,track:track)
-                            } else if !game.preview { SprintHUD(game:game) }
-                            if ride.assistance == .draft { DraftHUD(ride:ride) }
-                        }
-                        Spacer()
-                        VStack(spacing: 0) {
-                            RideStats(ride: ride)
-                            if ride.current != nil {
-                                Rectangle().fill(Paint.line).frame(height: 1)
-                                WorkoutPanel(game: game)
-                                WorkoutCueCard(game: game, alerts: game.alerts)
-                            } else if let stats = ride.workoutStats {
-                                Rectangle().fill(Paint.line).frame(height: 1)
-                                CompletedWorkoutPanel(stats: stats)
-                            }
-                        }.frame(width: 586).glass(16)
-                        Spacer()
-                        VStack(spacing: 10) {
-                            if let roam = ride.roam {
-                                RoamSteeringHUD(game: game, roam: roam)
-                            } else {
-                                ElevationCard(ride: ride, ghost: game.ghost)
-                            }
-                            if !game.preview && game.online.enabled {
-                                OnlineHUD(game:game, online:game.online)
-                            }
-                            if let previous = ride.previousLap, ride.lapElapsed < 7 {
-                                HStack {
-                                    Image(systemName: "flag.checkered").foregroundStyle(Paint.mint)
-                                    Text("Lap \(ride.lap) complete").fontWeight(.bold)
-                                    Spacer()
-                                    Text(ride.world == .glenmore ? String(format: "%.2f s", previous)
-                                         : durationText(Int(previous.rounded()))).digits(16)
-                                }.padding(13).frame(width: 262).glass(15)
-                            } else if let milestone = game.milestones.current, ride.source == .bluetooth {
-                                HStack(spacing: 10) {
-                                    Medal(badge: milestone, size: 37)
-                                    VStack(alignment: .leading, spacing: 3) {
-                                        Text(milestone.period == "Lifetime" ? "BADGE REACHED" : "MISSION REACHED").captionStyle(Paint.gold)
-                                        Text(milestone.name).fontWeight(.semibold)
-                                    }
-                                    Spacer(minLength: 0)
-                                }.padding(13).frame(width: 262).glass(15)
-                            }
-                            if ride.source == .bluetooth, let goal = game.progress.tracked(for: game.library.rider, ride: ride) {
-                                MissionHUD(goal: goal)
-                            }
-                        }
+                HStack(alignment: .top, spacing: 0) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        PowerPanel(ride: ride, history: game.hudSettings.showStats && !game.preview)
+                        if let track = ride.world.track {
+                            EarthHUD(game: game, scenery: game.scenery, conditions: game.conditions,
+                                     online: game.online, track: track)
+                        } else if !game.preview { SprintHUD(game: game) }
+                        if ride.assistance == .draft { DraftHUD(ride: ride) }
+                        Spacer(minLength: 0)
+                        GearPanel(game: game)
                     }
-                    Spacer()
-                    HStack(alignment: .bottom, spacing: 0) {
-                        GearPanel(game: game).frame(width: 280, alignment: .leading)
-                        Spacer(minLength:0)
-                        RiderHUD(game: game).frame(width: 280, alignment: .trailing)
-                    }
+                    Spacer(minLength: 0)
+                    VStack(spacing: 0) {
+                        RideStats(ride: ride, settings: game.hudSettings)
+                        if ride.current != nil {
+                            Rectangle().fill(Paint.line).frame(height: 1)
+                            WorkoutPanel(game: game)
+                            WorkoutCueCard(game: game, alerts: game.alerts)
+                        } else if let stats = ride.workoutStats {
+                            Rectangle().fill(Paint.line).frame(height: 1)
+                            CompletedWorkoutPanel(stats: stats)
+                        }
+                    }.frame(width: 586).ridePanel()
+                    Spacer(minLength: 0)
+                    VStack(alignment: .trailing, spacing: 8) {
+                        // Allow the multiplayer list to scroll on short windows.
+                        // Alerts, trainer release and the page arrows stay reachable.
+                        ViewThatFits(in: .vertical) {
+                            routeCards.fixedSize(horizontal: false, vertical: true)
+                            ScrollView { routeCards }
+                        }
+                        Spacer(minLength: 0)
+                        if !game.expandedMap { rideActions }
+                        RideComputer(game: game)
+                    }.frame(width: 262)
                 }
                 // Keep the controls in the gap between the two bottom cards.
                 // The optional voice coach can expand above them without covering the map.
@@ -203,24 +188,15 @@ private struct HUD: View {
                     }.buttonStyle(.plain)
                 }.padding(22)
             }
-            if game.active, !game.preview, game.trafficEnabled {
-                VStack(alignment:.trailing,spacing:8) {
-                    if let pass = ride.traffic.pass, pass.canReport || pass.showReceipt {
-                        TrafficPrompt(game:game,pass:pass)
-                    }
-                    if let item = ride.traffic.parked, item.canAct || item.armed {
-                        RoadsidePrompt(game:game,item:item)
-                    }
-                }
-                    .padding(.trailing,24)
-                    .padding(.bottom,game.usesControl ? (game.minimal ? 82 : 144) : (game.minimal ? 24 : 107))
-                    .frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.bottomTrailing)
-            }
             if let track = ride.world.track, game.expandedMap {
                 RideAtlas(game:game,online:game.online,scenery:game.scenery,track:track)
             } else if ride.world.track != nil && !game.minimal {
                 EarthCredits().padding(.horizontal,8).padding(.vertical,2).background(Paint.ink.opacity(0.86),in:Capsule())
                     .frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.bottom).padding(.bottom,3)
+            }
+            if game.minimal || game.expandedMap {
+                rideActions.padding(24)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
             }
             if game.paused {
                 VStack(spacing: 14) {
@@ -250,6 +226,58 @@ private struct HUD: View {
         }
     }
 
+    private var routeCards: some View {
+        VStack(spacing: 8) {
+            if let roam = ride.roam {
+                RoamSteeringHUD(game: game, roam: roam)
+            } else {
+                ElevationCard(ride: ride, ghost: game.ghost)
+            }
+            if !game.preview && game.online.enabled {
+                OnlineHUD(game:game, online:game.online)
+            }
+            if let previous = ride.previousLap, ride.lapElapsed < 7 {
+                HStack {
+                    Image(systemName: "flag.checkered").foregroundStyle(Paint.mint)
+                    Text("Lap \(ride.lap) complete").fontWeight(.bold)
+                    Spacer()
+                    Text(ride.world == .glenmore ? String(format: "%.2f s", previous)
+                         : durationText(Int(previous.rounded()))).digits(16)
+                }.padding(13).frame(width: 262).ridePanel()
+            } else if let milestone = game.milestones.current, ride.source == .bluetooth {
+                HStack(spacing: 10) {
+                    Medal(badge: milestone, size: 37)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(milestone.period == "Lifetime" ? "BADGE REACHED" : "MISSION REACHED").captionStyle(Paint.gold)
+                        Text(milestone.name).fontWeight(.semibold)
+                    }
+                    Spacer(minLength: 0)
+                }.padding(13).frame(width: 262).ridePanel()
+            }
+            if ride.source == .bluetooth, let goal = game.progress.tracked(for: game.library.rider, ride: ride) {
+                MissionHUD(goal: goal)
+            }
+        }
+    }
+
+    private var rideActions: some View {
+        VStack(alignment: .trailing, spacing: 8) {
+            if game.active, !game.preview, !game.expandedMap, game.trafficEnabled {
+                if let pass = ride.traffic.pass, pass.canReport || pass.showReceipt {
+                    TrafficPrompt(game: game, pass: pass)
+                }
+                if let item = ride.traffic.parked, item.canAct || item.armed {
+                    RoadsidePrompt(game: game, item: item)
+                }
+            }
+            if game.usesControl {
+                Button { game.finish() } label: {
+                    Label("End & release  ·  Esc", systemImage: "stop.fill")
+                }.buttonStyle(Press(accent: true))
+            }
+        }.fixedSize().frame(width: 262, alignment: .trailing)
+    }
+
     var controls: some View {
         HStack(spacing: 6) {
             Button { game.open(.setup) } label: {
@@ -272,7 +300,7 @@ private struct HUD: View {
             IconButton(icon: "camera.fill", label: "Change camera  ·  C") { game.nextCamera() }
             IconButton(icon: game.paused ? "play.fill" : "pause.fill", label: "Pause or resume  ·  Space") { game.pause() }
             IconButton(icon: "flag.checkered", label: "Finish ride  ·  F") { game.finish() }
-        }.padding(6).glass(16)
+        }.padding(6).ridePanel()
     }
 }
 
@@ -284,21 +312,23 @@ private struct PowerPanel: View {
     var body: some View {
         VStack(spacing: 6) {
             HStack(spacing: 5) {
-                Image(systemName: "bolt.fill").font(.system(size: 16)).foregroundStyle(Paint.orange)
-                Text(ride.drivingWatts > ride.watts ? "POWER +10" : "POWER").captionStyle(.white)
-                Spacer()
-                Text(String(format: "%.1f W/kg", Double(ride.drivingWatts) / ride.rider.weight))
-                    .font(.system(size: 13, weight: .bold, design: .rounded)).foregroundStyle(Paint.dim)
-            }
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Text(String(ride.drivingWatts)).digits(64).tracking(-2.2).minimumScaleFactor(0.7)
-                Text("W").digits(22).foregroundStyle(Paint.dim)
+                Image(systemName: "bolt.fill").font(.system(size: 20)).foregroundStyle(Paint.orange)
+                HStack(alignment: .firstTextBaseline, spacing: 4) {
+                    Text(String(ride.drivingWatts)).digits(56).tracking(-2)
+                    Text("W").digits(20).foregroundStyle(Paint.dim)
+                }.minimumScaleFactor(0.65)
                 Spacer(minLength: 0)
-                Text("Z\(zone + 1)").digits(16)
-                    .padding(.horizontal, 9).padding(.vertical, 4)
-                    .foregroundStyle(Paint.zones[zone])
-                    .background(Paint.zones[zone].opacity(0.17), in: Capsule())
-            }.frame(height: 57)
+                VStack(alignment: .trailing, spacing: 3) {
+                    HStack(spacing: 4) {
+                        if ride.drivingWatts > ride.watts { Text("+10").digits(13).foregroundStyle(Paint.orange) }
+                        Text("Z\(zone + 1)").digits(16)
+                            .padding(.horizontal, 8).padding(.vertical, 2)
+                            .foregroundStyle(Paint.zones[zone])
+                            .background(.black.opacity(0.32), in: Capsule())
+                    }
+                    Text(String(format: "%.1f W/kg", Double(ride.drivingWatts) / ride.rider.weight)).digits(14)
+                }.fixedSize()
+            }.lineLimit(1).frame(height: 52)
             HStack(spacing: 4) {
                 ForEach(0..<7, id: \.self) { i in
                     Capsule().fill(Paint.zones[i].opacity(i <= zone ? 1 : 0.28)).frame(height: i == zone ? 7 : 5)
@@ -315,7 +345,7 @@ private struct PowerPanel: View {
                 Rectangle().fill(Paint.line).frame(height: 1).padding(.vertical, 2)
                 RideTrends(ride:ride).equatable()
             }
-        }.padding(.horizontal,15).padding(.vertical,12).frame(width: 262).glass(16)
+        }.padding(.horizontal, 14).padding(.vertical, 10).frame(width: 262).ridePanel()
     }
     func sensor(_ icon: String, value: Int?, unit: String, color: Color) -> some View {
         HStack(spacing: 5) {
@@ -343,43 +373,83 @@ private struct DraftHUD: View {
                     Text("\(Int(ceil(TrafficPass.leadLength-pass.leadMeters))) m left")
                 }.font(.system(size:13,weight:.medium)).monospacedDigit().foregroundStyle(Paint.dim)
             }
-        }.padding(14).frame(width:262).glass(15)
+        }.padding(14).frame(width:262).ridePanel()
     }
 }
 
 private struct RideStats: View {
     let ride: Ride
+    let settings: RideHUDSettings
     @State private var showSpeed = false
+
     var body: some View {
-        HStack(spacing: 0) {
-            Button { showSpeed.toggle() } label: {
-                stat(ride.assistance == .band ? "person.2.fill" : "speedometer",
-                     ride.assistance == .band ? "Group speed" : "Speed",
-                     String(format: "%.1f", ride.speed * 3.6), "km/h")
-                    .contentShape(Rectangle())
-            }.buttonStyle(.plain).help("See the live power and road speed breakdown")
-                .popover(isPresented:$showSpeed,arrowEdge:.bottom) { SpeedBreakdown(ride:ride) }
-            line
-            stat("point.topleft.down.to.point.bottomright.curvepath", "Distance", String(format: "%.2f", ride.distance / 1000), "km")
-            line
-            stat("wind", "CdA 3s", String(format:"%.3f",ride.cda3s), "m²")
-                .help("Effective drag area averaged over the last three seconds, including drafting")
-            line
-            stat("mountain.2.fill", "Climb", String(Int(ride.ascent)), "m")
-            line
-            stat("flame.fill", "Estimated calories", String(ride.estimatedCalories), "kcal")
-            line
-            stat("stopwatch.fill", "Time", durationText(Int(ride.elapsed)), "")
-        }.padding(.horizontal, 7).frame(height: 44)
+        VStack(spacing: 0) {
+            HStack(spacing: 0) {
+                Button { showSpeed.toggle() } label: {
+                    stat(ride.assistance == .band ? "person.2.fill" : "speedometer",
+                         ride.assistance == .band ? "Group speed" : "Speed",
+                         String(format: "%.1f", ride.speed * 3.6), "km/h")
+                        .contentShape(Rectangle())
+                }.buttonStyle(.plain).help("See the live power and road speed breakdown")
+                    .popover(isPresented: $showSpeed, arrowEdge: .bottom) { SpeedBreakdown(ride: ride) }
+                line
+                stat("point.topleft.down.to.point.bottomright.curvepath", "Distance",
+                     String(format: "%.2f", ride.distance / 1000), "km")
+                line
+                stat("mountain.2.fill", "Climb", String(Int(ride.ascent)), "m")
+                line
+                stat("stopwatch.fill", "Time", durationText(Int(ride.elapsed)), "")
+                Button { settings.showStats.toggle() } label: {
+                    HStack(spacing: 5) {
+                        Text("Stats")
+                        Image(systemName: settings.showStats ? "chevron.up" : "chevron.down")
+                            .font(.system(size: 11, weight: .bold))
+                    }
+                    .font(.system(size: 14, weight: .bold))
+                    .frame(width: 73, height: 33)
+                    .foregroundStyle(settings.showStats ? Paint.ink : Color.white)
+                    .background(settings.showStats ? Paint.mint : Color.white.opacity(0.14),
+                                in: RoundedRectangle(cornerRadius: 9))
+                    .frame(height: 44).contentShape(Rectangle())
+                }.buttonStyle(.plain)
+                    .accessibilityLabel("Additional ride stats")
+                    .accessibilityValue(settings.showStats ? "Shown" : "Hidden")
+                    .help("Toggle power and heart rate history, average power, work, calories and drag area")
+            }.frame(height: 48)
+            if settings.showStats {
+                Rectangle().fill(Paint.line).frame(height: 1)
+                HStack(spacing: 0) {
+                    detail("Avg", "Average power", String(ride.meanPower), "W")
+                    line
+                    detail("Work", "Mechanical work", String(Int((ride.joules / 1000).rounded())), "kJ")
+                    line
+                    stat("flame.fill", "Estimated calories", String(ride.estimatedCalories), "kcal", size: 17)
+                    line
+                    detail("CdA 3s", "Effective drag area over the last three seconds, including drafting",
+                           String(format: "%.3f", ride.cda3s), "m²")
+                }.frame(height: 34)
+            }
+        }.padding(.horizontal, 8)
     }
 
-    var line: some View { Rectangle().fill(Paint.line).frame(width: 1, height: 20) }
-    func stat(_ icon: String, _ title: String, _ value: String, _ unit: String) -> some View {
+    private var line: some View { Rectangle().fill(Paint.line).frame(width: 1, height: 20) }
+
+    private func detail(_ name: String, _ title: String, _ value: String, _ unit: String) -> some View {
+        stat(nil, title, value, unit, size: 17, name: name)
+    }
+
+    private func stat(_ icon: String?, _ title: String, _ value: String, _ unit: String,
+                      size: Double = 23, name: String = "") -> some View {
         let suffix = Text(unit.isEmpty ? "" : " \(unit)").font(.system(size: 12, weight: .semibold)).foregroundColor(Paint.dim)
-        return HStack(spacing: 4) {
-            Image(systemName: icon).font(.system(size: 13, weight: .semibold)).foregroundStyle(Paint.mint)
-            Text("\(value)\(suffix)").digits(19).lineLimit(1).minimumScaleFactor(0.7)
+        return HStack(spacing: 5) {
+            if let icon {
+                Image(systemName: icon).font(.system(size: 14, weight: .semibold)).foregroundStyle(Paint.mint)
+            } else {
+                Text(name).digits(12).foregroundStyle(Paint.mint)
+            }
+            Text("\(value)\(suffix)").digits(size)
         }
+        .lineLimit(1).minimumScaleFactor(0.72)
         .padding(.horizontal, 4)
         .frame(maxWidth: .infinity)
         .accessibilityElement(children: .ignore)
@@ -504,7 +574,7 @@ private struct ElevationCard: View {
                         .digits(13).foregroundStyle(gap <= 0 ? Paint.mint : .white)
                 }.padding(.top, 5)
             }
-        }.padding(12).frame(width: 262).glass(16)
+        }.padding(12).frame(width: 262).ridePanel()
     }
 }
 
@@ -638,7 +708,7 @@ private struct GearPanel: View {
             }
             if ride.testInterrupted { Text("TEST INTERRUPTED").captionStyle(Paint.gold) }
             if ride.mode == .free { FreeERGSwitch(game: game) }
-        }.padding(.horizontal,14).padding(.vertical,9).frame(width: 262).glass(16)
+        }.padding(.horizontal,14).padding(.vertical,9).frame(width: 262).ridePanel()
     }
 }
 

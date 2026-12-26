@@ -70,7 +70,7 @@ struct RoamSteeringHUD: View {
                 .accessibilityLabel(String(format: "Steering %+.0f%%, braking %.0f%%", 100 * roam.steer, 100 * roam.brake))
             Text(instructions).foregroundStyle(Paint.dim).font(.system(size: 12, weight: .medium))
                 .lineLimit(1).minimumScaleFactor(0.85)
-        }.padding(14).frame(width: 262).glass()
+        }.padding(14).frame(width: 262).ridePanel()
     }
 
     private var instructions: String {

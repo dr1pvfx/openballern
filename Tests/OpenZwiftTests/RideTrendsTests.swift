@@ -62,10 +62,11 @@ final class RideTrendsTests: XCTestCase {
             ride.advance(seconds:1,sample:.init(watts:power,rpm:86,bpm:(80..<95).contains(t) ? nil : hr))
         }
         game.showPreviewRide(ride)
+        game.hudSettings.showStats = true
         let hud = RideOverlay(game:game).frame(width:1170,height:715)
         let bitmap = NSBitmapImageRep(cgImage:try XCTUnwrap(ImageRenderer(content:hud).cgImage))
         // The live history sits under power. The old full-width chart area is clear.
-        XCTAssertGreaterThan(bitmap.colorAt(x:145,y:228)?.alphaComponent ?? 0,0.8)
+        XCTAssertGreaterThan(bitmap.colorAt(x:145,y:185)?.alphaComponent ?? 0,0.5)
         XCTAssertEqual(bitmap.colorAt(x:400,y:600)?.alphaComponent,0)
         XCTAssertEqual(bitmap.colorAt(x:585,y:350)?.alphaComponent,0)
     }
@@ -85,7 +86,7 @@ final class RideTrendsTests: XCTestCase {
             let center = width/2
             // Check the interval, cue and toolbar as well as the space between them.
             for y in [Int(82*scale), Int(215*scale), height-Int(44*scale)] {
-                XCTAssertGreaterThan(pixels.colorAt(x:center,y:y)?.alphaComponent ?? 0,0.8,"\(width) at \(y)")
+                XCTAssertGreaterThan(pixels.colorAt(x:center,y:y)?.alphaComponent ?? 0,0.5,"\(width) at \(y)")
             }
             for y in stride(from:height*38/100,through:height*86/100,by:10) {
                 for x in [center-width/8, center, center+width/8] {
@@ -100,6 +101,7 @@ final class RideTrendsTests: XCTestCase {
         guard ProcessInfo.processInfo.environment["OPENZWIFT_WINDOW_TEST"] == "1" else { return }
         _ = NSApplication.shared
         let game = Game(previewOnly:true)
+        game.hudSettings.showStats = true
         game.start()
         game.advancePreview(seconds:120)
         XCTAssertTrue(game.active)
@@ -117,10 +119,10 @@ final class RideTrendsTests: XCTestCase {
             host.cacheDisplay(in:rect,to:pixels)
             let scale = pixels.pixelsWide / Int(rect.width)
             func visible(_ x:Int, _ y:Int) -> Bool {
-                (pixels.colorAt(x:x*scale,y:y*scale)?.alphaComponent ?? 0) > 0.6
+                (pixels.colorAt(x:x*scale,y:y*scale)?.alphaComponent ?? 0) > 0.5
             }
             XCTAssertEqual(visible(585,670),controls)
-            XCTAssertTrue(visible(145,228))
+            XCTAssertTrue(visible(145,185))
         }
         try await Task.sleep(for:.milliseconds(300))
         try check(controls:true)

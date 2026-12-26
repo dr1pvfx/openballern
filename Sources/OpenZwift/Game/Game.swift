@@ -178,6 +178,7 @@ final class Game: ObservableObject {
     let stravaUploads = StravaAutoUpload()
     let coach: Trainer
     let alerts: RideAlerts
+    let hudSettings: RideHUDSettings
     #if os(macOS)
     let desktopSettings: DesktopSettings
     #endif
@@ -324,6 +325,7 @@ final class Game: ObservableObject {
         online = previewOnly ? (previewOnline ?? Multiplayer()) : Multiplayer(logins: LoginKeychain(defaults: .standard))
         coach = Trainer(speechAllowed: !previewOnly)
         alerts = RideAlerts(defaults: previewOnly ? nil : .standard)
+        hudSettings = RideHUDSettings(defaults: previewOnly ? nil : .standard)
         #if os(macOS)
         desktopSettings = DesktopSettings(defaults: previewOnly ? nil : .standard)
         #endif
