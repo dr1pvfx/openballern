@@ -62,10 +62,14 @@ extension Panel {
                 ("Builder", "Create a workout or edit a saved session.")
             ]
         case .advanced:
-            return [
+            var options = [
                 ("Power", "Free rides allow shifting or holding a target power. Change the gear range to adjust resistance when shifting."),
                 ("Location", "Map, weather and steering options depend on your location.")
             ]
+            #if os(macOS)
+            options.append(("Graphics", "Auto selects UHD on capable Macs and can switch to Standard if frames slow down. Choose UHD for soft shadows and richer light, or Standard to reduce GPU load. Your choice applies to every rider on this Mac."))
+            #endif
+            return options
         case .devices:
             return [
                 ("Trainer", "Close other cycling apps, pedal to wake the trainer, then scan and connect. Pairing alone won’t change resistance."),

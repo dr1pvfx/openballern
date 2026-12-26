@@ -4,7 +4,7 @@ import AppKit
 @MainActor enum WorldPreview {
     static func render(to directory: URL) throws {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        let view = RideSceneView(frame: .init(x:0,y:0,width:1280,height:720))
+        let view = RideSceneView(frame: .init(x:0,y:0,width:1280,height:720), graphics: .saved())
         func save(_ name: String, thumbnail: Bool = false) throws {
             let frame = view.snapshot()
             let image = thumbnail ? NSImage(size:.init(width:480,height:216), flipped:false) { rect in

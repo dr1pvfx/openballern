@@ -25,6 +25,7 @@ enum RideShaders {
         uint4 jersey;
         float4 atmosphere;
         float4 underglow;
+        uint uhd;
     };
     float3 underglowAt(float3 p, constant Frame& f) {
         if (!any(f.underglow.rgb > 0) || abs(p.y) >= 0.36) return float3(0);
@@ -118,6 +119,16 @@ enum RideShaders {
             float3 veil = f.horizon.rgb * (0.63+band*0.45) + 0.082*(1.0-f.atmosphere.y);
             float weight = smoothstep(0.0,0.23,h)*(0.36+0.64*cover);
             sky = mix(sky,veil,(cloud+0.29*edge)*weight);
+        }
+        if (f.uhd != 0) {
+            // Use the shadow caster direction for both the solar disc and
+            // the broad aureole. Cloud cover softens the direct light.
+            float alignment = saturate(dot(v,f.sun.xyz));
+            float sun = (1.0 - f.horizon.w) * (1.0 - smoothstep(0.28,0.86,f.atmosphere.x));
+            float3 glow = mix(float3(1.0,0.83,0.56),float3(1.0,0.42,0.14),f.zenith.w);
+            sky += glow * sun * (0.18*pow(alignment,9.0) + 0.46*pow(alignment,110.0));
+            sky = mix(sky, float3(1.0,1.0,0.96), sun*smoothstep(0.99965,0.99978,alignment));
+            return half4(half3(sky),1);
         }
         float glare = f.atmosphere.y > 0 || f.atmosphere.x > 0.67 ? 0 : saturate(dot(v,normalize(float3(0.56,0.34,-1.0))));
         sky += float3(0.95,0.63,0.21)*pow(glare,35.0)*0.46;
@@ -214,6 +225,43 @@ enum RideShaders {
         return mix(lit,1.0,smoothstep(0.71,1.0,edge));
     }
 
+    // Two staggered rings of hardware-filtered depth comparisons. A fixed
+    // pattern in light space keeps edges stable in motion. Reversed Z means
+    // larger values are closer to the light, including the receiver bias.
+    float softSunlight(float4 p, depth2d<float> depth, float bias, float radius) {
+        float edge = max(abs(p.x),abs(p.y));
+        if (edge >= 1.0 || p.z < 0.0 || p.z > 1.0) return 1.0;
+        constexpr sampler s(coord::normalized, address::clamp_to_edge,
+                            filter::linear, compare_func::greater_equal);
+        float2 uv = p.xy * float2(0.5,-0.5) + 0.5;
+        float z = p.z + bias;
+        float scale = radius / float(depth.get_width());
+        constexpr float2 taps[] = {
+            float2(0.50,0), float2(0,0.50), float2(-0.50,0), float2(0,-0.50),
+            float2(0.924,0.383), float2(0.383,0.924), float2(-0.383,0.924), float2(-0.924,0.383),
+            float2(-0.924,-0.383), float2(-0.383,-0.924), float2(0.383,-0.924), float2(0.924,-0.383)
+        };
+        float lit = 2.0 * depth.sample_compare(s,uv,z);
+        for (int i=0; i<12; ++i) {
+            lit += (i < 4 ? 1.5 : 1.0) * depth.sample_compare(s,uv + taps[i]*scale,z);
+        }
+        return mix(lit/16.0,1.0,smoothstep(0.71,1.0,edge));
+    }
+
+    // Combine sky and ground bounce with sunlight in linear light. The
+    // palette and drawable are display-encoded, as in the original shader.
+    float3 daylight(float3 n, float lambert, float lit, constant Frame& f) {
+        float3 sky = float3(0.38,0.48,0.63) * mix(float3(1),f.horizon.rgb,0.32);
+        float3 ground = float3(0.29,0.235,0.22);
+        float3 fill = mix(ground,sky,n.y*0.5+0.5);
+        float exposure = 1.0 + 1.6*(1.0-smoothstep(0.16,0.65,f.sun.y));
+        float diffuse = smoothstep(-0.14,0.22,lambert) * (0.12 + 0.88*saturate(lambert*exposure));
+        float3 sun = mix(float3(0.99,0.83,0.55),float3(1.17,0.66,0.32),f.zenith.w);
+        float3 clear = fill + sun * (diffuse*lit);
+        float3 cloudy = float3(0.72,0.78,0.86) * (0.72 + 0.28*n.y);
+        return sqrt(mix(clear,cloudy,0.82*f.atmosphere.x));
+    }
+
     float3 ocean(float3 world, float distance, constant Frame& f) {
         float blue = smoothstep(120.0,590.0,distance);
         float3 water = mix(float3(0.05,0.78,0.79),float3(0.02,0.49,0.79),blue);
@@ -225,6 +273,12 @@ enum RideShaders {
         float roughness = 1.0 - smoothstep(0.21,2.1,fwidth(coord.y));
         float3 v = normalize(world-f.eye.xyz);
         float glint = pow(saturate(dot(v,normalize(float3(0.63,-0.27,-1)))),32.0);
+        if (f.uhd != 0) {
+            float3 normal = normalize(float3(0.035*stripe,1,0.07*stripe)*float3(roughness,1,roughness));
+            float3 reflected = reflect(v,normal);
+            glint = pow(saturate(dot(reflected,f.sun.xyz)),72.0) * (1.0-f.atmosphere.x);
+            water = mix(water,f.horizon.rgb,0.42*pow(1.0-saturate(-v.y),4.0));
+        }
         float foam = smoothstep(1.75,2.35,stripe)*roughness;
         water += (foam+glint*0.27)*float3(0.56,0.38,0.25);
         return mix(water,float3(0.70,0.88,0.96),smoothstep(230.0,1400.0,distance));
@@ -398,6 +452,7 @@ enum RideShaders {
         if (v.joint == 1) {
             float shade = lambert < -0.3 ? 0.72 : (lambert < 0.24 ? 0.84 : 1.04);
             float3 rock = albedo*shade;
+            if (f.uhd != 0) rock = albedo * daylight(n,lambert,1.0,f);
             float mist = saturate(0.26+distance*0.00027 + view.y*0.00090);
             rock *= 1.0 - f.horizon.w * 0.58;
             return half4(half3(mix(rock,mix(f.horizon.rgb,f.zenith.rgb,0.28),mist)),1);
@@ -411,7 +466,11 @@ enum RideShaders {
         // A flipped bias draws a hard shadow line across curved skin.
         bool skin = v.joint >= 4 && (v.material & 64u) != 0;
         float3 nLight = skin ? n : n*sign(lambert);
-        float lit = f.eye.w != 0 && distance < 82.0 ? sunlight(f.light*float4(v.world+nLight*0.05,1),shadow,0.00024) : 1;
+        float lit = 1.0;
+        if (f.eye.w != 0 && distance < 82.0) {
+            float4 receiver = f.light*float4(v.world+nLight*0.05,1);
+            lit = f.uhd != 0 ? softSunlight(receiver,shadow,0.00024,3.2) : sunlight(receiver,shadow,0.00024);
+        }
         float overcast = f.atmosphere.x*0.68;
         lit = mix(lit,0.87,overcast);
         light = mix(light,float3(0.86,0.90,0.96),overcast);
@@ -432,9 +491,10 @@ enum RideShaders {
             }
         }
         float3 local = (f.bike * float4(v.world,1)).xyz;
-        if (dot(local,local) < 10.0) {
+        if (dot(local,local) < (f.uhd != 0 ? 121.0 : 10.0)) {
             float4 samplePoint = f.bikeLight*float4(v.world+nLight*0.0045,1);
-            float riderLight = sunlight(samplePoint,bike,0.00054);
+            float riderLight = f.uhd != 0 ? softSunlight(samplePoint,bike,0.00019,v.joint == 0 ? 5.0 : 2.4)
+                                          : sunlight(samplePoint,bike,0.00054);
             if (f.eye.w == 0 && skin) {
                 // In the studio each shadow texel spans several pixels on
                 // the skin. Soften shadows from the brim and bent limbs.
@@ -457,9 +517,15 @@ enum RideShaders {
         }
         float bounce = smoothstep(0.06,0.65,-lambert)*0.33;
         float3 color = albedo*light*mix(float3(0.61,0.70,0.83),float3(1),max(bounce,lit));
+        if (f.uhd != 0) color = albedo * daylight(n,lambert,lit,f);
         if (wet > 0) {
             float angle = 1.0-saturate(dot(n,view/max(0.001,distance)));
             color = mix(color,f.horizon.rgb,wet*angle*angle*(0.14+0.25*lit));
+            if (f.uhd != 0) {
+                float3 reflected = reflect(-view/max(0.001,distance),n);
+                float shine = pow(saturate(dot(reflected,f.sun.xyz)),42.0);
+                color += float3(0.52,0.43,0.31)*shine*wet*lit*(1.0-f.atmosphere.x);
+            }
         }
         if (v.joint > 3) {
             color = riderSurface(v,albedo,n,view/max(0.001,distance),f.sun.xyz,lit,color);
@@ -471,6 +537,15 @@ enum RideShaders {
             color *= mix(float3(1),float3(1.13,0.85,0.79),f.zenith.w);
             color *= 1.0 - night;
             color += albedo*glow*0.55;
+            if (f.uhd != 0 && v.joint == 0 && f.horizon.w > 0.0 && n.y > 0.6 && local.z < -0.6) {
+                // A handlebar beam follows the rider's heading. Broaden the
+                // pool across the road and roll off before the next bend.
+                float ahead = -local.z;
+                float spread = local.x / (0.42 + 0.22*ahead);
+                float beam = exp(-spread*spread) * smoothstep(0.6,3.8,ahead)
+                           * (1.0-smoothstep(5.0,22.0,ahead)) * (1.0-smoothstep(0.3,1.8,abs(local.y)));
+                color += (albedo*0.49 + float3(0.05,0.08,0.12)) * (beam*f.horizon.w*f.horizon.w);
+            }
         }
         if (v.joint == 0 && n.y > 0.48) color += underglowAt(local,f);
         // Street windows share the sky palette. Grazing angles see more
