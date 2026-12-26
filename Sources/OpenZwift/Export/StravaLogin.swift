@@ -118,7 +118,8 @@ private struct StravaAccount: Codable {
     let clientID: String
     let secret: String
     let tokens: StravaTokens
-    var autoUploadID: UUID?
+    // A previous map-free opt-in must not authorize sharing GPX or steered positions.
+    var mappedAutoUploadID: UUID?
 }
 
 /// No redirects for POSTs carrying a client secret or refresh token.
@@ -184,14 +185,14 @@ final class StravaLogin {
     // A grant-specific opt-in, stored only in this rider’s Keychain entry.
     func autoUploadID(rider: UUID) throws -> UUID? {
         guard connected(rider: rider) else { return nil }
-        return try account(rider).autoUploadID
+        return try account(rider).mappedAutoUploadID
     }
 
     func setAutoUpload(_ enabled: Bool, rider: UUID) throws {
         guard login?.rider != rider, refreshes[rider] == nil else { throw StravaLoginError.busy }
         var saved = try account(rider)
         guard !enabled || saved.tokens.access.contains(.write) else { throw StravaLoginError.scope }
-        saved.autoUploadID = enabled ? UUID() : nil
+        saved.mappedAutoUploadID = enabled ? UUID() : nil
         try store.save(JSONEncoder().encode(saved), for: rider)
     }
 
@@ -288,7 +289,7 @@ final class StravaLogin {
         // The callback verified these grants. Rotation responses can omit scope.
         tokens.scope = access.scope
         let consent = refresh == nil ? nil : try autoUploadID(rider: rider)
-        let account = StravaAccount(clientID: clientID, secret: secret, tokens: tokens, autoUploadID: consent)
+        let account = StravaAccount(clientID: clientID, secret: secret, tokens: tokens, mappedAutoUploadID: consent)
         try store.save(JSONEncoder().encode(account), for: rider)
         return tokens.access_token
     }

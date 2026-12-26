@@ -241,6 +241,9 @@ export class Ride {
       this.turn=this.assist=this.assistIn=0;
       this.filteredHeight=this.climbBase=scene.elevation?.(x,z)??0;
       scene.route.set([x,scene.elevation?.(x,z)??0,z,Math.sin(angle),0,-Math.cos(angle),0]);
+      // The mutable road frame only holds the current position. Keep a
+      // separate trace for local FIT export, outside CSV and shared telemetry.
+      if (sensor) this.roamTrace = [scene.route.slice(0,3)];
     }
     this.scene = scene;
     this.physics = physics;
@@ -513,6 +516,7 @@ export class Ride {
       this.blockTime += dt;
       if (Math.abs(this.time - Math.round(this.time)) < 1e-8) {
         this.time = Math.round(this.time);
+        this.roamTrace?.push(this.scene.route.slice(0,3));
         this.points.push([this.time, Math.round(watts), Math.round(rpm), this.sensor ? effort.bpm : null, this.distance.toFixed(2),
           (this.speed * 3.6).toFixed(2), this.grade.toFixed(2), this.target || this.replay || this.sensor ? null : this.gear, this.target]);
         if (this.heartGoal) this.pulse.sample(effort?.bpm, this.heartGoal, this.ftp, watts > 0 && rpm >= 55);

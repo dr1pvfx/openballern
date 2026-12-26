@@ -6,6 +6,7 @@ import simd
 final class GrandPrix: Hashable {
     struct Layout: Decodable {
         let id, venue, name, country, seasons: String
+        let lat, lon: Double
         let mapped: Bool
         let length: Int
         let points: [[Double]]

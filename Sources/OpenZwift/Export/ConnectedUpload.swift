@@ -15,7 +15,7 @@ struct ConnectedUpload {
         let id, name, account: String
         let available, connected: Bool
         var importOnly: Bool?
-        var autoUpload: Bool?  // Absent on older servers and read-only grants.
+        var autoUploadWithMap: Bool?  // Absent on older servers and read-only grants.
         var writableStrava: Bool {
             valid && id == "strava" && available && connected && importOnly != true
         }
@@ -74,15 +74,15 @@ struct ConnectedUpload {
     }
 
     func setAutoUpload(_ enabled: Bool, for provider: Provider) async throws {
-        guard provider.writableStrava, provider.autoUpload != nil else { throw OnlineError.badResponse }
-        struct Setting: Codable { let account: String; let enabled: Bool }
-        struct Reply: Decodable { let autoUpload: Bool }
+        guard provider.writableStrava, provider.autoUploadWithMap != nil else { throw OnlineError.badResponse }
+        struct Setting: Encodable { let account: String; let enabled: Bool; let includeMap = true }
+        struct Reply: Decodable { let autoUploadWithMap: Bool }
         var request = server.request("/v1/connections/strava/auto-upload", token: identity.token)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = try JSONEncoder().encode(Setting(account: provider.account, enabled: enabled))
         let reply: Reply = try await send(request)
-        guard reply.autoUpload == enabled else { throw OnlineError.badResponse }
+        guard reply.autoUploadWithMap == enabled else { throw OnlineError.badResponse }
     }
 
     // Pending uploads survive closing the sheet or restarting the app.
@@ -108,7 +108,7 @@ struct ConnectedUpload {
     func submit(_ ride: RideSummary, provider: Provider, name: String, check: Bool,
                 automatic: Bool = false) async throws -> Receipt {
         if automatic {
-            guard provider.writableStrava, provider.autoUpload == true, ride.input == RideInput.bluetooth.rawValue else {
+            guard provider.writableStrava, provider.autoUploadWithMap == true, ride.input == RideInput.bluetooth.rawValue else {
                 throw OnlineError.badResponse
             }
         }
@@ -142,7 +142,8 @@ struct ConnectedUpload {
     private func uploadRequest(_ ride: RideSummary, provider: Provider, name: String) throws -> URLRequest {
         let title = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard Self.validText(title, limit: 200) else { throw OnlineError.message("Use an activity name of 1–200 characters.") }
-        let fit = try Data(contentsOf: files.export(ride, kind: .virtual))
+        let kind = provider.writableStrava ? ride.exportKind : .virtual
+        let fit = try files.uploadData(ride, kind: kind)
         guard !fit.isEmpty, fit.count <= 8 * 1024 * 1024 else { throw OnlineError.message("This FIT file is empty or larger than 8 MB.") }
         let boundary = "openballern-\(UUID())"
         var body = Data()

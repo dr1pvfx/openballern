@@ -100,9 +100,9 @@ func TestUploadAndResume(t *testing.T) {
 					case "intervals":
 						return 201, `{"activities":[{"id":"i42"}]}`
 					case "strava":
-						if r.FormValue("sport_type") != "VirtualRide" || r.FormValue("trainer") != "1" ||
+						if r.FormValue("sport_type") != "VirtualRide" || r.FormValue("trainer") != "" ||
 							r.FormValue("visibility") != "only_me" || r.FormValue("data_type") != "fit" {
-							t.Error("missing virtual sport, trainer or privacy fields")
+							t.Error("unexpected stationary override, sport or privacy fields")
 						}
 						return 201, `{"id_str":"888","id":888,"error":null,"activity_id":null}`
 					case "ridewithgps":

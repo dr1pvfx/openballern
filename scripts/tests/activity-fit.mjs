@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { fit } from "../../Platforms/web/activity.js";
 import { Ride } from "../../Platforms/web/session.js";
+import { buildTrack, routeVariant, district } from "../../Platforms/web/routes.js";
 
 // Read the definitions from the file so the assertions use FIT field numbers,
 // independent of field order and the writer's local message assignments.
@@ -96,6 +97,47 @@ for (const [summary, end] of [[ovalLap,5],[ovalSession,38]]) {
   assert.deepEqual([summary[3],summary[4],summary[end],summary[end+1]], [a[0],a[1],c[0],c[1]]);
 }
 assert.ok(decode(fit(oval, {includeCourseMap:false}))[20].every(r => r[0] == null && r[1] == null));
+
+// A translating road must not jump to its start when crossing the seam.
+const road = new Float32Array(32 * 7);
+for (let i=0; i<=31; i++) road[7*i+2] = -i;
+const straight = {...ride, world:{id:"neonstraight"}, scene:{route:road,length:31}, routeOffset:28};
+const degrees = n => n*180/2**31;
+const street = decode(fit(straight));
+assert.ok(Math.abs((degrees(street[20][2][0])-degrees(street[20][0][0]))*111195-25) < 0.02);
+assert.equal(street[18][0][6], 58);
+const circuit = {...ride, world:{id:"gptest",circuit:{lat:52,lon:9}}, routeOffset:0};
+const grid = decode(fit(circuit))[20][0];
+assert.ok(Math.abs(degrees(grid[0])-52)<1e-7 && Math.abs(degrees(grid[1])-9)<1e-7);
+
+// Reverse GPX with a non-zero start, ending precisely at the finish.
+const gpx = buildTrack([{lat:50,lon:9,ele:200,d:0},{lat:50,lon:9.001,ele:210,d:72}],72,"gpx-test","Test");
+gpx.ids = ["gps","reverse","return","both"];
+const reverse = routeVariant(gpx,true,false);
+const imported = {...ride, scene:reverse, world:reverse.world, routeOffset:47};
+const gps = decode(fit(imported));
+assert.ok(gps[20][0][1] > gps[20][2][1]);
+assert.ok(Math.abs(degrees(gps[20][2][1])-9) < 1e-7);
+assert.equal(gps[20][2][2], 3500);
+assert.ok(decode(fit(imported,{includeCourseMap:false}))[20].every(r => r[0] == null && r[2] == null));
+
+for (const atlas of [false,true]) {
+  const scene = district();
+  if (atlas) scene.coordinates = (x,z) => ({latitude:52-z/111195, longitude:9+x/68460});
+  const roaming = new Ride(scene,null,{sensor:true});
+  roaming.advance(3.4,{watts:240,rpm:85});
+  assert.equal(roaming.roamTrace.length,4);
+  const journey = decode(fit(roaming));
+  assert.equal(journey[18][0][6],58);
+  assert.equal(journey[20].length,4);
+  assert.equal(journey[18][0][38],journey[20].at(-1)[0]);
+  assert.ok(journey[20][0][0] < journey[20][1][0] && journey[20][1][0] < journey[20].at(-1)[0]);
+  if (atlas) assert.ok(Math.abs(degrees(journey[20][0][0])-52)<1e-7);
+  assert.ok(decode(fit(roaming,{includeCourseMap:false}))[20].every(r => r[0] == null && r[2] == null));
+  roaming.roamTrace = null;
+  assert.throws(() => fit(roaming), /Missing free-roam/);
+}
+console.log("Mapped straight, circuit, GPX, district and Atlas FIT exports passed.");
 
 const sessionRide = new Ride({...ride.scene, world: {length: 31}}, null, {sensor: true});
 sessionRide.advance(2.5, {watts: 350, rpm: 90});

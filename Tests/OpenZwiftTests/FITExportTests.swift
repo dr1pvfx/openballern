@@ -57,8 +57,8 @@ final class FITExportTests: XCTestCase {
         XCTAssertEqual(messages[2].fields[5], 0)
         for (i, record) in messages[2...5].enumerated() {
             XCTAssertEqual(record.fields[253], start + i)
-            XCTAssertNil(record.fields[0], "No latitude on a virtual ride")
-            XCTAssertNil(record.fields[1], "No longitude on a virtual ride")
+            XCTAssertNil(record.fields[0], "No latitude without a known course")
+            XCTAssertNil(record.fields[1], "No longitude without a known course")
         }
         XCTAssertEqual(messages[3].fields[9], 65536 - 230)
         XCTAssertEqual(messages[4].fields[6], 8030)
@@ -130,7 +130,7 @@ final class FITExportTests: XCTestCase {
         ride.advance(seconds: 2.25, sample: SensorSample(watts: 301, rpm: 83, bpm: 132))
         ride.advance(seconds: 3.15, sample: SensorSample(watts: 182, rpm: 73))
         let saved = try JSONDecoder().decode(RideSummary.self, from: JSONEncoder().encode(ride.summary))
-        let bytes = ActivityFIT.encode(summary: saved, points: ride.points)
+        let bytes = ActivityFIT.encode(summary: saved, points: ride.points, includeCourseMap: false)
         let messages = try decode(bytes)
         let records = messages.filter { $0.global == 20 }
         XCTAssertEqual(records.count, 6)
@@ -156,6 +156,47 @@ final class FITExportTests: XCTestCase {
             XCTAssertEqual(message.fields[lap ? 41 : 48], 1251)
         }
         XCTAssertEqual(messages.last?.fields[0], 5400)
+    }
+
+    func testEveryBuiltInCourseMapsAcrossTheLapSeam() throws {
+        XCTAssertEqual(RideWorld.allCases.count, 186)
+        for world in RideWorld.allCases {
+            var ride = summary
+            ride.course = world
+            ride.routeOffset = world.length - 10
+            XCTAssertEqual(ride.exportKind, .realLife, world.id)
+            let data = ActivityFIT.encode(summary: ride, points: points)
+            XCTAssertTrue(ActivityFIT.complete(data), world.id)
+            let messages = try decode(data)
+            let records = messages.filter { $0.global == 20 }
+            XCTAssertEqual(records.count, 4)
+            let lap = try XCTUnwrap(messages.first { $0.global == 19 })
+            let session = try XCTUnwrap(messages.first { $0.global == 18 })
+            XCTAssertEqual(lap.fields[39], 58)
+            XCTAssertEqual(session.fields[6], 58)
+            XCTAssertEqual(session.fields[5], 2)
+            let locations = try records.map { record -> GeoPoint in
+                func degrees(_ id: Int) throws -> Double {
+                    let value = Int32(truncatingIfNeeded: try XCTUnwrap(record.fields[id]))
+                    XCTAssertNotEqual(value, .max)
+                    return Double(value) * 180 / 2147483648
+                }
+                return try GeoPoint(latitude: degrees(0), longitude: degrees(1), elevation: 0)
+            }
+            let start = try XCTUnwrap(locations.first)
+            let end = try XCTUnwrap(locations.last)
+            let origin = TrackMap(latitude: start.latitude, longitude: start.longitude)
+            let delta = origin.project(end.latitude, end.longitude)
+            let span = hypot(delta.x, delta.y)
+            XCTAssertGreaterThan(span, 1, world.id)
+            XCTAssertLessThan(span, 60, world.id)
+            if let layout = world.circuit?.layout {
+                XCTAssertEqual(start.latitude, layout.lat, accuracy: 0.001, world.id)
+                XCTAssertEqual(start.longitude, layout.lon, accuracy: 0.001, world.id)
+            } else if world != .glenmore {
+                XCTAssertTrue((-31 ... -29).contains(start.latitude), world.id)
+            }
+        }
     }
 
     func testVelodromeMapFollowsTheBlackLineAcrossLapsAndOffsets() throws {

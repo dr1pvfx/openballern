@@ -228,23 +228,23 @@ function renderProviders(list) {
       button.onclick = () => p.connected ? disconnect(p) : connect(p);
       row.append(button);
     }
-    if (p.id === "strava" && p.connected && p.available && !p.importOnly && typeof p.autoUpload === "boolean") {
+    if (p.id === "strava" && p.connected && p.available && !p.importOnly && typeof p.autoUploadWithMap === "boolean") {
       const box = document.createElement("div");
       box.className = "auto-upload";
       const toggle = document.createElement("button");
       toggle.type = "button";
       toggle.setAttribute("role", "switch");
-      toggle.setAttribute("aria-checked", String(p.autoUpload));
+      toggle.setAttribute("aria-checked", String(p.autoUploadWithMap));
       toggle.textContent = "Auto-upload to Strava";
       const info = document.createElement("small");
       info.id = "auto-details";
-      info.textContent = "Send new trainer rides when you finish in the Mac app while signed in. Includes power, cadence and recorded heart rate. No route map. Requests Only Me.";
+      info.textContent = "Send new trainer rides while signed in. Includes power, cadence, recorded heart rate and the simulated map, including GPX or free-roam start and finish. Requests Only You.";
       toggle.setAttribute("aria-describedby", info.id);
       toggle.onclick = () => run(notice, async () => {
-        const enabled = !p.autoUpload;
-        const result = await request("connections/strava/auto-upload", {account: p.account, enabled});
-        if (result.autoUpload !== enabled) throw new Error("Refresh to check your Strava settings.");
-        p.autoUpload = enabled;
+        const enabled = !p.autoUploadWithMap;
+        const result = await request("connections/strava/auto-upload", {account: p.account, enabled, includeMap: true});
+        if (result.autoUploadWithMap !== enabled) throw new Error("Refresh to check your Strava settings.");
+        p.autoUploadWithMap = enabled;
         toggle.setAttribute("aria-checked", String(enabled));
         message(notice, enabled ? "Automatic uploads are on for new trainer rides." : "Automatic uploads are off.");
       });

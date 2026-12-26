@@ -115,7 +115,7 @@ struct StravaPane: View {
     private let api = StravaUpload()
 
     private var mapLabel: String {
-        if ride.hasVelodromeMap { return "Include the simulated Glenmore Velodrome map" }
+        if ride.mappedCourse != nil { return "Include the simulated course map" }
         return ride.freeRoam == true ? "Include your steered path and elevation" : "Include the ridden GPX route and elevation"
     }
 
@@ -240,7 +240,7 @@ struct StravaPane: View {
         let token = try await login.token(rider: ride.riderID)
         if receipt == nil {
             note = "Uploading FIT…"
-            let data = try Data(contentsOf: Library.exportFIT(ride,kind:kind))
+            let data = try ActivityFiles.local.uploadData(ride, kind: kind)
             let status = try await api.upload(fit: data, name: String(title.prefix(200)),
                                               externalID: ride.id.uuidString + ".fit", accessToken: token, kind: kind)
             try accept(status)

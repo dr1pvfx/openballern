@@ -48,7 +48,7 @@ final class RideRecoveryTests: XCTestCase {
         let bytes = try Data(contentsOf: fit)
         var later = summary
         later.date = summary.date.addingTimeInterval(3600)
-        XCTAssertEqual(bytes, ActivityFIT.encode(summary: later, points: finished.points))
+        XCTAssertEqual(bytes, ActivityFIT.encode(summary: later, points: finished.points, includeCourseMap: false))
         var reader = FITReader()
         reader.read(bytes)
         XCTAssertEqual(reader.recordCount, 14_401) // Zero-distance start plus 14,400 measured seconds.
