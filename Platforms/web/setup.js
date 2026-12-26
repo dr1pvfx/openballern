@@ -2,7 +2,7 @@ import { garage } from "./garage.js";
 import { shiftFields, shiftProfile, gradeTarget } from "./trainer.js";
 import { connected, account, signedIn, request, post } from "./account.js";
 import { readTrack, routeVariant, district, streetScene, saveArea, openArea, mappedTrack } from "./routes.js";
-import { recovery, storePlan, preference, remember } from "./library.js";
+import { recovery, storePlan, workoutBookmarks, preference, remember } from "./library.js";
 import { clock, targetFor, heartTarget, winterDate, winterWeek, winterWeeks, featuredWorkouts } from "./session.js";
 
 const get = id => document.getElementById(id);
@@ -12,8 +12,30 @@ const svg = (name, attrs) => {
   return shape;
 };
 
+// Rate the hardest prescribed block, before rounding or trainer adjustments.
+function workoutIntensity(plan, ftp) {
+  let level = "Easy";
+  for (const {absolute, percent} of plan.blocks) {
+    if (absolute && !ftp) return "Set FTP";
+    const power = absolute ? percent * 100 : percent;
+    const scale = absolute ? ftp : 1;
+    if (power > 95 * scale) return "Hard";
+    if (power > 75 * scale) level = "Medium";
+  }
+  return level;
+}
+
 export function setup(catalog, start, local, updatePower) {
   const {worlds, plans, bikes, fits}=catalog;
+  if (catalog.circuitLicenses) {
+    const details = document.createElement("details");
+    const summary = document.createElement("summary");
+    summary.textContent = "Course data and licenses";
+    const text = document.createElement("pre");
+    text.textContent = catalog.circuitLicenses.join("\n");
+    details.append(summary,text);
+    get("gp-credit").append(details);
+  }
   const dialog = get("setup");
   const mode = get("plan");
   const form = get("settings");
@@ -34,6 +56,36 @@ export function setup(catalog, start, local, updatePower) {
     invitation=null;
     get("invite-start").textContent="";
   }
+  function filterCircuits() {
+    const gp = !!worlds[selected].circuit;
+    get("gp-filter").hidden = get("gp-credit").hidden = !gp;
+    get("worlds").classList.toggle("circuits",gp);
+    const era = get("gp-era").value;
+    const fold = text => text.toLowerCase().normalize("NFD").replace(/\p{M}/gu,"");
+    const term = fold(get("gp-search").value.trim());
+    let matches = 0;
+    [...get("worlds").children].forEach((el,i)=>{
+      const {circuit,group,name} = worlds[i];
+      let visible = group === worlds[selected].group;
+      if (gp && circuit) {
+        const {year,country,seasons} = circuit;
+        const season = /^\d{4}$/.test(term) && seasons.split(",").some(range=>{
+          const [first, last=first] = range.split("-").map(Number);
+          return +term >= first && +term <= last;
+        });
+        visible = (era==="all" || (year>0 && (year===2026)===(era==="current"))) &&
+          (season || fold(name+" "+country+" "+seasons+" "+circuit.aliases).includes(term));
+        if (visible) matches++;
+      }
+      el.hidden = !visible;
+      el.setAttribute("aria-pressed",!extra && selected===i);
+    });
+    if (gp) get("gp-match").textContent = matches+" layouts · Selected "+worlds[selected].name;
+  }
+  get("gp-era").onchange = get("gp-search").oninput = () => {
+    filterCircuits();
+    get("worlds").scrollTop = 0;
+  };
   function use(scene) {
     clearInvite();
     if (scene?.world.id!==extra?.world.id || scene?.cells!==extra?.cells) get("weather").checked=false;
@@ -55,7 +107,11 @@ export function setup(catalog, start, local, updatePower) {
     get("return-option").hidden=!!scene?.loop;
     info.textContent=scene?.world.roam ? "Free roam · Steer with A / D, arrows, touch or gamepad. Brake with X, B or either trigger." :
       scene ? scene.world.name+" · "+(scene.length/1000).toFixed(2)+" km · "+scene.world.ascent+" m up" : "";
-    [...get("worlds").children].forEach((el,i)=>el.setAttribute("aria-pressed",!extra && selected===i));
+    const group = worlds[selected].group;
+    for (const button of get("route-groups").children) {
+      button.setAttribute("aria-pressed",button.textContent === group);
+    }
+    filterCircuits();
     mode.querySelector('[value=replay]').disabled=!!extra;
     if (extra && mode.value==="replay") {mode.value="free";preview();}
   }
@@ -286,16 +342,46 @@ export function setup(catalog, start, local, updatePower) {
 
   function select(index) {
     generation++;
+    if (worlds[index].group !== worlds[selected].group) {
+      get("gp-search").value = "";
+      get("gp-era").value = "all";
+      get("worlds").scrollTop = 0;
+    }
     selected = index;
     use(null);
+  }
+  // Keep the original catalog indices for replays, saved rides and invites.
+  for (const group of new Set(worlds.map(world => world.group))) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = group;
+    button.onclick = () => {
+      if (worlds[selected].group !== group) select(worlds.findIndex(world => world.group === group));
+    };
+    get("route-groups").append(button);
   }
   worlds.forEach((world, index) => {
     const button = document.createElement("button");
     button.type = "button";
     button.dataset.id = world.id;
+    if (world.id === "gpnordschleife") button.style.order = -1;
+    button.dataset.theme = world.theme;
     button.textContent = world.name;
     const info = document.createElement("span");
-    info.textContent = world.length / 1000 + " km · " + world.ascent + " m up";
+    const terrain = world.flat ? (world.straight ? "Straight · 0%" : "Bends · 0%") : world.ascent + " m up";
+    info.textContent = world.id === "glenmore"
+      ? "400 m · 29° banks · 0% · Flying 200 m" : world.length / 1000 + " km · " + terrain;
+    if (world.circuit) {
+      const {country,seasons,outline} = world.circuit;
+      const svg = document.createElementNS("http://www.w3.org/2000/svg","svg");
+      const path = document.createElementNS(svg.namespaceURI,"path");
+      svg.setAttribute("viewBox","0 0 360 162");
+      svg.setAttribute("aria-hidden","true");
+      path.setAttribute("d",outline);
+      svg.append(path);
+      button.prepend(svg);
+      info.textContent = country+" · "+seasons.replaceAll(",",", ")+" · "+(world.length/1000).toFixed(3)+" km · "+world.ascent+" m up";
+    }
     button.append(info);
     button.onclick = () => select(index);
     get("worlds").append(button);
@@ -381,28 +467,51 @@ export function setup(catalog, start, local, updatePower) {
     });
   }
   const focus = get("training-focus"), choice = get("training-choice"), weeks = get("winter-week");
+  const minimum = get("training-min"), maximum = get("training-max"), search = get("training-search");
+  const intensity = get("training-intensity"), mine = get("training-mine"), saveWorkout = get("training-save");
+  const filters = [focus, intensity, minimum, maximum, search];
+  const ftpField = get("ftp");
+  let saved = new Set(), linked = false, syncBusy = false;
+  let mineOnly = false;
   const featured = get("featured-rides");
   const threshold = get("threshold-hr");
   focus.add(new Option("All categories", ""));
   for (const name of new Set(catalog.training.map(p => p.focus))) focus.add(new Option(name, name));
-  function filterLibrary() {
+  for (let minutes = 15; minutes <= 180; minutes += minutes < 90 ? 5 : 15) {
+    for (const bound of [minimum, maximum]) bound.add(new Option(minutes + " min", String(minutes)));
+  }
+  function filterLibrary(event) {
+    if (maximum.value && +minimum.value > +maximum.value) {
+      const other = event?.target === minimum ? maximum : minimum;
+      other.value = "";
+    }
     const normalize = text => text.toLowerCase().replaceAll("₂","2").replace(/[\s-]/g,"");
-    const query = normalize(get("training-search").value);
-    const limit = +get("training-time").value * 60;
-    const matches = catalog.training.map((p, i) => ({p, i, seconds:duration(p)})).filter(({p, seconds}) =>
-      (!focus.value || p.focus === focus.value) && seconds <= limit &&
+    const query = normalize(search.value);
+    const from = +minimum.value * 60, to = maximum.value ? +maximum.value * 60 : Infinity;
+    const ftp = ftpField.validity.valid ? +ftpField.value : 0;
+    const savedCount = catalog.training.filter(p => saved.has(p.libraryID)).length;
+    mine.setAttribute("aria-pressed", String(mineOnly));
+    mine.textContent = "My Workouts · " + savedCount;
+    const matches = catalog.training.map((p, i) => ({
+      p, i, seconds: duration(p), level: workoutIntensity(p, ftp)
+    })).filter(({p, seconds, level}) =>
+      (!mineOnly || saved.has(p.libraryID)) && (!intensity.value || intensity.value === level) &&
+      (!focus.value || p.focus === focus.value) && seconds >= from && seconds <= to &&
       normalize(p.focus + " " + p.name + " " + p.source).includes(query));
     matches.sort((a,b) => a.seconds - b.seconds);
     const counts = preference("career")?.workoutCompletions || {};
     const picks = featuredWorkouts(matches, counts);
     get("training-featured").hidden = !picks.length;
-    featured.replaceChildren(...picks.map(({p,i,seconds}) => {
+    featured.replaceChildren(...picks.map(({p,i,seconds,level}) => {
       const card = document.createElement("button"), detail = document.createElement("span");
       const count = counts[p.libraryID];
       card.type = "button";
       card.value = String(i);
-      const info = p.name.endsWith(" · " + seconds / 60 + " min") ? p.focus : clock(seconds);
-      detail.textContent = (count ? "Ridden " + count + "×" : "Classic pick") + " · " + info;
+      const time = p.name.endsWith(" · " + seconds / 60 + " min") ? "" : " · " + clock(seconds);
+      const rating = document.createElement("strong");
+      rating.dataset.level = rating.textContent = level;
+      const label = count ? "Ridden " + count + "×" : saved.has(p.libraryID) ? "Saved" : "Classic pick";
+      detail.append(label + " · ", rating, time);
       card.append(detail, p.name);
       card.onclick = () => {
         choice.value = card.value;
@@ -411,12 +520,64 @@ export function setup(catalog, start, local, updatePower) {
       return card;
     }));
     const previous = choice.value;
-    choice.replaceChildren(...matches.map(({p,i,seconds}) => new Option(clock(seconds) + " · " + p.name, String(i))));
+    choice.replaceChildren(...matches.map(({p,i,seconds,level}) =>
+      new Option(clock(seconds) + " · " + level + " · " + p.name + (saved.has(p.libraryID) ? " · Saved" : ""), String(i))));
     if (matches.some(({i}) => String(i) === previous)) choice.value = previous;
     else if (picks.length) choice.value = String(picks[0].i);
-    get("training-count").textContent = matches.length ? "Workouts · " + matches.length : "No matches · change filters";
+    get("training-count").textContent = matches.length ? "Workouts · " + matches.length :
+      mineOnly && !savedCount ? "My Workouts is empty · reset filters to browse" : "No matches · change filters";
   }
-  for (const id of ["training-focus","training-time","training-search"]) get(id).oninput = filterLibrary;
+  for (const field of filters) field.oninput = filterLibrary;
+  ftpField.addEventListener("input", filterLibrary);
+  mine.onclick = () => {
+    mineOnly = !mineOnly;
+    filterLibrary();
+    preview();
+  };
+  get("training-reset").onclick = () => {
+    for (const field of filters) field.value = "";
+    mineOnly = false;
+    filterLibrary();
+    preview();
+  };
+  const syncList = get("training-sync"), disconnect = get("training-disconnect"), syncState = get("training-sync-status");
+  get("training-cloud").hidden = !connected;
+  const bookmarks = workoutBookmarks(catalog.training, state => {
+    linked = state.linked;
+    syncList.textContent = linked ? "Sync now" : "Sync My Workouts";
+    syncList.disabled = syncBusy = state.busy;
+    disconnect.hidden = !linked;
+    syncState.textContent = state.message;
+    if (saved.size === state.saved.size && [...saved].every(id => state.saved.has(id))) return;
+    saved = state.saved;
+    filterLibrary();
+    if (mode.value === "library") preview();
+  });
+  syncList.onclick = async () => {
+    syncList.disabled = true;
+    try {
+      // Rechecking the session also refreshes an existing link via the account listener.
+      const user = await account();
+      if (!user || linked) return;
+      const profile = get("riders").selectedOptions[0]?.textContent || "this rider";
+      const owner = user.username ? "@" + user.username : user.name;
+      if (confirm("Merge My Workouts for " + profile + " with " + owner + " on Companion and sync future changes?")) {
+        await bookmarks.connect(user);
+      }
+    } catch { syncState.textContent = "Could not reach Companion. Try again later."; }
+    finally { syncList.disabled = syncBusy; }
+  };
+  disconnect.onclick = () => {
+    if (confirm("Stop syncing My Workouts? Your saved workouts stay on this device. Pending changes will no longer be sent.")) bookmarks.disconnect();
+  };
+  saveWorkout.onclick = async () => {
+    const plan = chosen();
+    if (mode.value !== "library" || !plan?.libraryID) return;
+    saveWorkout.disabled = true;
+    const ok = await bookmarks.save(plan.libraryID, !saved.has(plan.libraryID));
+    saveWorkout.disabled = false;
+    get("training-status").textContent = ok ? "" : "Could not update My Workouts on this device. Try again.";
+  };
   filterLibrary();
 
   const today = new Date();
@@ -461,6 +622,8 @@ export function setup(catalog, start, local, updatePower) {
     const library = mode.value === "library", winter = mode.value === "winter";
     get("training-library").hidden = choice.disabled = !library;
     if (library) {
+      saveWorkout.hidden = !plan?.libraryID;
+      saveWorkout.textContent = saved.has(plan?.libraryID) ? "Remove from My Workouts" : "Add to My Workouts";
       for (const card of featured.children) card.setAttribute("aria-pressed", String(card.value === choice.value));
     }
     get("winter-plan").hidden = !winter;
@@ -548,6 +711,7 @@ export function setup(catalog, start, local, updatePower) {
   form.oninput = preview;
   mode.onchange = () => {
     preview();
+    if (mode.value === "library") bookmarks.refresh();
     if (mode.value === "library" || mode.value === "winter") {
       mode.parentElement.scrollIntoView({block:"start"});
     }
@@ -598,7 +762,8 @@ export function setup(catalog, start, local, updatePower) {
           const score=([h,w])=>Math.hypot((profile.height-h)/10,(build(profile.height,profile.weight)-build(h,w))/4);
           fit.selectedIndex=fits.reduce((best,p,i)=>score(p)<score(fits[best]) ? i : best,0);
         }
-        get("ftp").value = profile.ftp;
+        ftpField.value = profile.ftp;
+        filterLibrary();
         const index = worlds.findIndex(world => world.id === profile.preferredWorld);
         if (index >= 0) select(index);
       }
@@ -697,7 +862,13 @@ export function setup(catalog, start, local, updatePower) {
   get("cancel").onclick = () => dialog.close();
   dialog.addEventListener("close", () => { generation++; get("sync").textContent = ""; });
   preview();
-  const open=()=>{filterLibrary();preview();dialog.showModal();dialog.scrollTop=0;};
+  const open=()=>{
+    filterLibrary();
+    preview();
+    dialog.showModal();
+    dialog.scrollTop = 0;
+    if (mode.value === "library") bookmarks.refresh();
+  };
   open.loadCompanion=loadCompanion;
   // Bluetooth identifiers are scoped to the origin. A launcher may get a
   // new identifier on restart, so always retain manual profile selection.

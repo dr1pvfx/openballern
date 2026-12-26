@@ -9,14 +9,13 @@ import (
 )
 
 func TestSprintClock(t *testing.T) {
-	for _, world := range []string{"dunes", "azure", "fjord", "alpine", "blossom", "canyon", "ember", "midnight"} {
+	for world, lap := range laps {
 		t.Run(world, func(t *testing.T) {
-			lap := laps[world]
 			var s rideState
 			start := time.Now()
 			results := 0
 			for i := range 92 {
-				m := sample(lap + 239.25 + float64(i)*2.5)
+				m := sample(lap + sprintStart(lap) - 10.75 + float64(i)*2.5)
 				m.SoloSpeed = m.Speed
 				m.Ascent = 500 + float64(i)*0.1
 				if !m.valid() {
@@ -33,6 +32,40 @@ func TestSprintClock(t *testing.T) {
 				t.Fatal("wrong incremental credit", s.pending)
 			}
 		})
+	}
+}
+
+func TestGlenmoreFlying200(t *testing.T) {
+	lap := laps["glenmore"]
+	if lap != 400 {
+		t.Fatal("wrong velodrome length", lap)
+	}
+	start := time.Now()
+	p := testPeer("one", roomKey{world: "glenmore"})
+	group := peloton{count: 2, x: 2, speed: 20}
+	// Pass the gates twice, once on the exact line and once 1 m into
+	// the next lap. The second effort is quicker and should replace the PB.
+	for i := range 261 {
+		at := float64(i) * 2.5
+		m := sample(at)
+		if i > 160 {
+			m.Distance = 400 + float64(i-160)*4.01
+			m.Speed = 16.04
+		}
+		m.SoloSpeed = m.Speed
+		newBest := p.advance(m, start.Add(time.Duration(i)*broadcastInterval), lap)
+		if newBest != (i == 160 || i == 260) {
+			t.Fatalf("unexpected result at %g m", m.Distance)
+		}
+		if (group.pace(p, lap) == 0) != (math.Mod(m.Distance, 400) >= 150) {
+			t.Fatalf("wrong pace exclusion at %g m", m.Distance)
+		}
+		if i == 160 && (p.best != 20 || p.position != 0) {
+			t.Fatal("missed first finish", p.best, p.position)
+		}
+	}
+	if p.best != 12.469 || p.pending.best != p.best || p.position != 1 || p.pending.rides != 1 {
+		t.Fatal("wrong second finish", p.best, p.position, p.pending)
 	}
 }
 
@@ -225,8 +258,13 @@ func TestRoomIsolationAndLeaders(t *testing.T) {
 	other := join("separate", roomKey{"azure", "PRIVATE"}, 50, 9)
 	h.rooms[k].publish(now, 8000)
 	v := readFrame(t, a)
-	if v.Count != 4 || len(v.Riders) != 2 || v.Best != 17 || v.Leader != b.Name || v.Green {
+	if v.Count != 4 || len(v.Riders) < 2 || v.Riders[0].ID != d.ID || v.Riders[1].ID != b.ID || v.Best != 17 || v.Leader != b.Name || v.Green {
 		t.Fatal(v)
+	}
+	for _, extra := range v.Riders[2:] {
+		if !extra.Bot {
+			t.Fatal("unexpected peer in room", extra.ID)
+		}
 	}
 	if !readFrame(t, b).Green {
 		t.Fatal("best real time not green")

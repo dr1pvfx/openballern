@@ -101,7 +101,11 @@ struct CareerPanel: View {
                     }
                     Button { game.open(.history) } label: { Label("History", systemImage: "clock.arrow.circlepath") }
                     Spacer()
-                    Text("Saved on this device").font(.system(size: 12, weight: .medium)).foregroundStyle(Paint.dim)
+                    if game.preview {
+                        Text("Saved on this device").font(.system(size: 12, weight: .medium)).foregroundStyle(Paint.dim)
+                    } else {
+                        RideMenuControls(game: game)
+                    }
                     Button(game.preview ? "Ride setup" : "Back to ride") {
                         if game.preview { game.open(.setup) } else { game.close() }
                     }.buttonStyle(Press(accent: true, small: true))

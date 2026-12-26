@@ -19,8 +19,10 @@ if [[ $target != desktop ]]; then
         echo 'Export the scene on macOS, or stage dist/ride-lab/web and use desktop.' >&2
         exit 1
     fi
-    swift build -j "$OPENBALLERN_JOBS" --product openballern
-    bin=$(swift build --show-bin-path)
+    # The exporter links the native SwiftPM Modules and Objects.LinkFileList
+    # directly. Newer toolchains default to a different build directory layout.
+    swift build --build-system native -j "$OPENBALLERN_JOBS" --product openballern
+    bin=$(swift build --build-system native --show-bin-path)
     # SwiftPM renames the app entry point to OpenZwift_main. Link against the
     # same objects without SwiftPM's alias to main. The exporter owns main.
     flags=()
@@ -48,7 +50,8 @@ if [[ $target != desktop ]]; then
         tar -xzOf "$sdk" package/dist/livekit-client.umd.js
     } > "$stage/web/livekit.js"
     "$stage/export" "$stage/web"
-    gzip -n -6 "$stage"/web/{world-?,bike-??,parts-??,rider,style-??,fit-?-??,road-???}
+    # Keep argument lists short even with thousands of blocks under a long TMPDIR.
+    (cd "$stage/web" && gzip -n -6 world-{0..185} bike-?? parts-?? rider style-?? fit-?-?? road-??? road-????)
     cp Resources/RSVE/Tracks/{Nikolausfahrt,Hausrunde,Deichrundfahrt,Sonntagsrunde50,Sonntagsrunde100}.gpx Resources/Hamburg.gpx "$stage/web/"
     cp Platforms/web/{ride.css,ride.js,scene.js,session.js,setup.js,bike.js,room.js,activity.js,account.js,library.js,routes.js,media.js,trainer.js,garage.js,fitting.js,click.js,studio.js} Website/assets/mark.svg "$stage/web/"
     if [[ -n ${OPENBALLERN_PHYSICS_WASM:-} ]]; then
@@ -63,7 +66,7 @@ if [[ $target != desktop ]]; then
     if [[ -f "$out/web/physics.wasm" && ! -f "$stage/web/physics.wasm" ]]; then
         unlink "$out/web/physics.wasm"
     fi
-    cp "$stage"/web/* "$out/web/"
+    (cd "$stage/web" && cp ./* "$out/web/")
     echo "$out/web"
 fi
 if [[ $target == web ]]; then exit 0; fi

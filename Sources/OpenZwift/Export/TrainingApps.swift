@@ -10,8 +10,11 @@ struct TrainingAppsButton: View {
         }.buttonStyle(Press(small: true))
             .help("Connect Strava and manage automatic uploads")
             .sheet(isPresented: $show) {
-                TrainingApps(rider: game.library.rider, login: game.strava, online: game.online)
-                    .id(game.library.active)
+                VStack(spacing: 0) {
+                    RideMenuControls(game: game)
+                    TrainingApps(rider: game.library.rider, login: game.strava, online: game.online)
+                        .id(game.library.active)
+                }.background(Paint.panel)
             }
     }
 }
@@ -154,9 +157,9 @@ struct TrainingApps: View {
         VStack(alignment: .leading, spacing: 8) {
             Toggle("Auto-upload to Strava", isOn: Binding(get: { enabled }, set: change))
                 .toggleStyle(.switch).font(.headline).tint(Paint.orange)
-            Text(hosted ? "Send new trainer rides after saving while signed in, including solo rides. Requests Only Me."
-                 : "Send new trainer rides for this rider directly from this device. Your Strava privacy settings apply.")
-            Text("Includes power, speed, cadence and recorded heart rate. No route map or past rides.")
+            Text(hosted ? "Send new trainer rides while signed in. Requests Only You."
+                 : "Send new trainer rides directly from this device. Mapped rides request Only You.")
+            Text("Shares power, speed, cadence, heart rate and the simulated route, including start and finish. No past rides.")
                 .foregroundStyle(Paint.dim)
             if direct || !hosted {
                 Text("Personal auto-upload takes priority over the website setting on this device.").foregroundStyle(Paint.gold)

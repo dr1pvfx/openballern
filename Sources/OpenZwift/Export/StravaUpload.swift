@@ -38,7 +38,7 @@ struct StravaUpload: Sendable {
     }
 
     func upload(fit: Data, name: String, externalID: String, accessToken: String,
-                kind: RideExportKind = .virtual, freeRoam: Bool = false) async throws -> Status {
+                kind: RideExportKind = .virtual) async throws -> Status {
         guard !fit.isEmpty else { throw CocoaError(.fileReadCorruptFile) }
         var request = try StravaRequest.authorized(Self.endpoint, token: accessToken)
         request.httpMethod = "POST"
@@ -51,6 +51,9 @@ struct StravaUpload: Sendable {
             append("--\(boundary)\r\nContent-Disposition: form-data; name=\"\(key)\"\r\n\r\n\(value)\r\n")
         }
         field("data_type", "fit")
+        // The sport and the stationary flag are independent. A simulated
+        // track is still a virtual ride, including in older road-tagged FITs.
+        field("sport_type", "VirtualRide")
         switch kind {
         case .virtual:
             field("trainer", "1")
@@ -58,8 +61,7 @@ struct StravaUpload: Sendable {
             // Strava hides indoor maps. Keep the simulated route private
             // and off public segment leaderboards in the original POST.
             field("visibility", "only_me")
-            let path = freeRoam ? "free-roam" : "GPX"
-            field("description", "openballern Real Life · Indoor trainer effort. Map and elevation follow a simulated \(path) route.")
+            field("description", "openballern · Indoor trainer effort. Map and elevation follow a simulated route.")
         }
         field("name", name)
         field("external_id", externalID)

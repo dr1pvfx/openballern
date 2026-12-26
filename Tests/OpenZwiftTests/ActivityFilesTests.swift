@@ -75,17 +75,42 @@ final class ActivityFilesTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath:files.url(for:summary,kind:.realLife).path))
     }
 
-    func testStationaryAndBuiltInCoursesNeverRequestGPS() throws {
+    func testBuiltInCoursesUseTheirOwnMapAndStationaryRidesStayMapFree() throws {
         let stationary = Ride(rider:Rider(),source:.bluetooth,mode:.free,world:.real(track))
         XCTAssertEqual(stationary.summary.exportKind,.virtual)
         let files = ActivityFiles(directory:folder) { _ in XCTFail("Unexpected access to the GPX library"); return nil }
         var virtual = Ride(rider:Rider(),source:.bluetooth,mode:.free,world:.azure)
         virtual.advance(seconds:3,sample:SensorSample(watts:200,rpm:80))
         let item = virtual.summary
-        XCTAssertEqual(item.exportKind,.virtual)
+        XCTAssertEqual(item.exportKind,.realLife)
         let url = try files.write(item,points:virtual.points,track:nil,kind:item.exportKind)
-        XCTAssertEqual(url.lastPathComponent,item.id.uuidString+".fit")
-        XCTAssertThrowsError(try files.export(item,kind:.realLife))
+        XCTAssertEqual(try files.export(item,kind:.realLife), url)
+        XCTAssertNotEqual(url, files.url(for: item, kind: .virtual))
+    }
+
+    @MainActor
+    func testVelodromeShortcutRebuildsOldMapAndKeepsMapFreeChoice() throws {
+        var ride = Ride(rider: Rider(), source: .bluetooth, mode: .free, world: .glenmore)
+        XCTAssertEqual(ride.summary.exportKind, .virtual)
+        ride.advance(seconds: 3.4, sample: SensorSample(watts: 185, rpm: 78, bpm: 123))
+        let saved = ride.summary
+        let files = ActivityFiles(directory: folder) { _ in XCTFail("No GPX needed"); return nil }
+        var library = Library()
+        try library.record(saved, points: ride.points, in: folder)
+        let mapped = files.url(for: saved, kind: .realLife)
+        let plain = files.url(for: saved, kind: .virtual)
+        let original = try Data(contentsOf: plain)
+        XCTAssertEqual(original, ActivityFIT.encode(summary: saved, points: ride.points, includeCourseMap: false))
+        XCTAssertEqual(try Data(contentsOf: mapped), ActivityFIT.encode(summary: saved, points: ride.points))
+        XCTAssertNotEqual(try Data(contentsOf: mapped), original)
+        try FileManager.default.removeItem(at: mapped)
+        XCTAssertNotNil(library.archivedFiles(saved, in: folder))
+        let shortcut = ManualStravaButton(ride: saved) { XCTFail($0) }
+        XCTAssertEqual(shortcut.kind, .realLife)
+        let download = try shortcut.download(to: folder, files: files)
+        XCTAssertTrue(download.lastPathComponent.hasSuffix("-map.fit"))
+        XCTAssertTrue(try Data(contentsOf: download).count > original.count)
+        XCTAssertEqual(try Data(contentsOf: files.export(saved, kind: .virtual)), original)
     }
 
     func testLegacyAndMappedUploadReceipts() throws {

@@ -1,7 +1,7 @@
 import { ShiftTrial } from "./trainer.js";
 import { buildModel, applyLoads, printSheet } from "./garage.js";
 import { cameras, load, readScene, renderer, sample } from "./scene.js";
-import { Ride, rideTrends, gamepadInput, refreshWeather, clamp, clock, targetFor, workoutCallout } from "./session.js";
+import { Ride, rideDisplay, rideTrends, gamepadInput, refreshWeather, clamp, clock, targetFor, workoutCallout } from "./session.js";
 import { clickController } from "./click.js";
 import { Bike } from "./bike.js";
 import { fit, saveRide } from "./activity.js";
@@ -119,14 +119,24 @@ function elevation(scene) {
     };
   }
   const profile = get("profile"), showMap=courseMap(scene);
+  if (scene.world.circuit) {
+    get("course-map").removeAttribute("hidden");
+    get("course-map-toggle").setAttribute("aria-pressed","true");
+  }
   const heights = Array.from({length: 301}, (_, i) => sample(scene.route, 7, scene.length * i / 300, 1));
   const min = Math.min(...heights);
-  const scale = 38 / Math.max(1, Math.max(...heights) - min);
-  const y = value => 43 - (value-min)*scale;
+  const range = Math.max(...heights) - min;
+  const scale = 38 / Math.max(1, range);
+  const y = value => range === 0 ? 24 : 43 - (value-min)*scale;
   profile.querySelector("path").setAttribute("d", "M0 48 " + heights.map((h,i) => "L"+i+" "+y(h)).join(" ") + " V48Z");
   const line = profile.querySelector("line"), dot = profile.querySelector("circle");
   return position => {
     showMap(position);
+    const sections = scene.world.circuit?.sections;
+    if (sections) {
+      const current = sections.findLast(s => s.start <= position % scene.length);
+      update("course", "Nordschleife · "+current.name);
+    }
     const x = 300 * position / scene.length;
     line.setAttribute("x1", x);
     line.setAttribute("x2", x);
@@ -162,7 +172,7 @@ function results(ride) {
     item.append(dt,dd);
     return item;
   }));
-  update("splits", ride.laps.map((time,i) => "Lap " + (i+1) + " · " + clock(time)).join("\n"));
+  update("splits", ride.laps.map((time,i) => "Lap " + (i+1) + " · " + (ride.world.id === "glenmore" ? time.toFixed(2)+" s" : clock(time))).join("\n"));
   const ftp=ride.sensor && ride.plan?.test && ride.assessment.estimate(ride.ramp);
   update("source", !ride.sensor ? "Excluded from records and FTP" :
     ftp ? "Measured FTP estimate · "+ftp+" W" : ride.plan?.test ? "A continuous measured effort is required for FTP." : ride.ranked ? "Measured class entered" : "Measured ride · unranked");
@@ -179,8 +189,13 @@ function results(ride) {
   }
   get("csv").onclick = () => download("csv", "text/csv", ride.csv());
   get("fit").hidden = !ride.sensor || !ride.points.length;
-  const downloadFIT = () => download("fit", "application/octet-stream", fit(ride));
-  get("fit").onclick = downloadFIT;
+  get("fit-map-option").hidden = get("fit").hidden || !ride.distance;
+  get("fit-map").checked = true;
+  const downloadFIT = () => download("fit", "application/octet-stream", fit(ride, {includeCourseMap:get("fit-map").checked}));
+  get("fit").onclick = () => {
+    try { downloadFIT(); }
+    catch { update("saved", "Couldn’t export the FIT. Check the route or try without the map."); }
+  };
   get("strava-export").hidden = get("fit").hidden;
   get("strava-fit").onclick = () => {
     try {
@@ -228,6 +243,12 @@ async function start() {
   let scene, model, draw, profile, ride, options, frame, last;
   let nextHUD = 0, buffering = false, loading = false, view = 0;
   let paused = true;
+  const keepAwake = rideDisplay(navigator.wakeLock);
+  const syncDisplay = () => keepAwake(!paused && !document.hidden);
+  function setPaused(value) {
+    paused = value;
+    syncDisplay();
+  }
 
   const trial=new ShiftTrial();
   let measuredShift;
@@ -277,7 +298,7 @@ async function start() {
       bike.device ? "Waiting for power and cadence…" : "FTMS · read only");
     updatePower();
     if (ride?.sensor && !ride.done && !sample && !paused) {
-      paused = true;
+      setPaused(true);
       release();
       ride.interrupt();
       if (!settings.open) resume();
@@ -359,14 +380,18 @@ async function start() {
       update("reading", error.name === "NotFoundError" ? "No bike selected." : "Connection failed. Check the selected Bluetooth service.");
     } finally { pairing(false); }
   };
-  window.addEventListener("pagehide", () => bike.disconnect());
+  window.addEventListener("pagehide", () => {
+    keepAwake(false);
+    bike.disconnect();
+  });
+  window.addEventListener("pageshow", syncDisplay);
   const input = () => ride?.sensor ? bike.sample() : +effort.value;
 
   const group = room(() => ({ride, paused: paused || buffering || loading, input: input()}),
     async (reply,valid)=>{
       if (!await openSetup.friend(reply,valid)) return false;
       resetInput();
-      paused=true;
+      setPaused(true);
       group.mute();
       ride.interrupt();
       resume();
@@ -435,10 +460,10 @@ async function start() {
       // Recovery contains the frozen loads from the interrupted ride.
       if (!record) applyLoads(catalog,config,model.loads);
       options = config;
-      paused = !!record || (!ride && !config.sensor && matchMedia("(prefers-reduced-motion: reduce)").matches);
+      const startPaused = !!record || (!ride && !config.sensor && matchMedia("(prefers-reduced-motion: reduce)").matches);
       reset(invite?.offset);
       if (record) restore(ride,record);
-      document.body.dataset.world = world.id;
+      document.body.dataset.world = world.theme ?? world.id;
       canvas.setAttribute("aria-label", "Animated 3D ride through " + world.name);
       update("course", world.name);
       get("credit").hidden=!world.credit;
@@ -448,6 +473,7 @@ async function start() {
       update("mode", ride.sensor ? "Bike · read only" : ride.replay ? "One-lap replay" : "Simulated ride");
       update("length", scene.length);
       progress.max = scene.length;
+      setPaused(startPaused);
     } catch (error) {
       console.error(error);
       loading = menu.disabled = false;
@@ -546,10 +572,12 @@ async function start() {
       scene.turnAt && ride.courseDistance<scene.turnAt+5 ? (ride.courseDistance>=scene.turnAt ? "Turning around" :
         Math.ceil(scene.turnAt-ride.courseDistance)+" m to turn") :
       ride.world.track ? Math.ceil(scene.length-ride.courseDistance)+" m to finish" : ride.sprint !== null ? "Sprint · " + (ride.time - ride.sprint).toFixed(1) + " s"
+      : ride.world.id === "glenmore" && ride.laps.length && ride.time - ride.lapStart < 8
+        ? "Lap " + ride.laps.at(-1).toFixed(2) + " s" + (ride.lastSprint ? " · 200 m " + ride.lastSprint.toFixed(2) + " s" : "")
       : toGate > 0 ? "Sprint in " + toGate + " m"
       : ride.best ? "Best sprint · " + ride.best.toFixed(2) + " s" : "Lap time · " + clock(ride.time - ride.lapStart));
     get("power").hidden = (ride.sensor && !ride.target && !ride.control) || ride.replay || ride.done || (!!ride.target && !!ride.plan?.test);
-    get("erg").hidden = !!ride.plan;
+    get("erg").hidden = !ride.freeRide;
     get("erg").setAttribute("aria-pressed", ride.erg);
     effort.hidden = !!ride.target || ride.sensor;
     update("level", ride.erg ? ride.target + " W target" : ride.target ?
@@ -564,8 +592,14 @@ async function start() {
       update("callout-text", cue.message);
       update("callout-count", cue.countdown ? cue.countdown+"s" : "");
     }
-    get("interval").hidden = !block;
-    if (block) {
+    const stats = ride.workoutStats;
+    get("interval").hidden = !block && !stats;
+    if (stats) {
+      update("step", "Workout complete · Free ride");
+      update("next", clock(stats.time) + " · " + (stats.distance/1000).toFixed(2) + " km · " +
+        stats.average + " W avg · " + Math.round(stats.peak) + " W peak");
+      get("skip").hidden = true;
+    } else if (block) {
       const blocks = ride.plan.blocks;
       const next = blocks[ride.index+1];
       const target = targetFor(next, ride.ftp, ride.bias);
@@ -588,7 +622,7 @@ async function start() {
     sound.silence();
     get("group").close();
     group.leave();
-    paused = true;
+    setPaused(true);
     if (ride.sensor) { ride.ended = true; checkpoint(ride,true); stopBike(); }
     ride.sprint=null;
     document.body.classList.remove("quiet");
@@ -605,7 +639,7 @@ async function start() {
     const wasDone = ride.done;
     const value = input();
     if (ride.sensor && !ride.done && !value) {
-      paused = true;
+      setPaused(true);
       ride.interrupt();
     }
     if (ride.sensor) {
@@ -628,7 +662,7 @@ async function start() {
       buffering = !draw(ride.courseDistance, ride.turns, view, others, ride.weather, ride.time, ride.speed);
     } catch (error) {
       console.error(error);
-      paused = true;
+      setPaused(true);
       document.body.classList.remove("quiet");
       group.leave();
       release();
@@ -689,7 +723,7 @@ async function start() {
   window.addEventListener("gamepaddisconnected",resetInput);
   menu.onclick = () => {
     resetInput();
-    paused = true;
+    setPaused(true);
     if (ride) ride.interrupt();
     document.body.classList.remove("quiet");
     resume();
@@ -718,7 +752,7 @@ async function start() {
   play.onclick = () => {
     if (ride.done && ride.sensor) { menu.click(); return; }
     if (ride.done) { group.leave(); reset(); group.start(); }
-    paused = !paused;
+    setPaused(!paused);
     if (paused) {resetInput();group.mute();ride.interrupt();checkpoint(ride);}
     resume();
   };
@@ -737,7 +771,7 @@ async function start() {
     resume();
   };
   get("erg").onclick = () => {
-    if ((!ride.sensor || ride.control) && !ride.plan && !ride.replay) ride.erg = !ride.erg;
+    if ((!ride.sensor || ride.control) && ride.freeRide && !ride.replay) ride.erg = !ride.erg;
     resume();
   };
   function shift(step) {
@@ -785,15 +819,16 @@ async function start() {
       resetInput();
       release();
       ride.interrupt();
-      if (ride.sensor) {paused = true;checkpoint(ride);}
+      if (ride.sensor) {setPaused(true);checkpoint(ride);}
     }
+    syncDisplay();
     resume();
   });
   window.addEventListener("resize", resume);
   canvas.addEventListener("webglcontextlost", event => {
     event.preventDefault();
     cancelAnimationFrame(frame);
-    paused = true;
+    setPaused(true);
     if (ride) ride.interrupt();
     document.body.classList.remove("quiet");
     release();
@@ -868,7 +903,7 @@ function rideSound() {
     notes.forEach((hz,i)=>tone(hz,i*.12,.11,.17*alerts.value/100));
   }
   return {silence,update(ride,quiet) {
-    const next=ride.plan ? ride.target : null;
+    const next=ride.freeRide ? null : ride.target;
     if (quiet || previous!==ride) silence();
     else if (audio && button.checked && !ride.replay) {
       if (target!=null && next!=null && target!==next) chime(next>target ? [523,784] : [784,523]);

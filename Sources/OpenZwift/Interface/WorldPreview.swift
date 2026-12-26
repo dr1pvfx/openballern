@@ -17,9 +17,9 @@ import AppKit
             try data.write(to:directory.appendingPathComponent(name + (thumbnail ? ".jpg" : ".png")))
         }
         let locations: [RideWorld:Double] = [.azure:24,.dunes:540,.blossom:130,.fjord:300,.alpine:840,
-                                              .canyon:640,.ember:120,.midnight:530]
+                                              .canyon:640,.ember:120,.midnight:530,.glenmore:332]
         view.kit = .standard
-        for world in RideWorld.allCases {
+        for world in RideWorld.allCases where world.circuit == nil {
             try autoreleasepool {
                 let d = locations[world] ?? 10
                 view.world = world
@@ -27,6 +27,20 @@ import AppKit
                 view.update(distance:d,speed:9,cadence:88,grade:world.grade(at:d))
                 try save(world.rawValue)
                 try save(world.rawValue,thumbnail:true)
+                if world == .glenmore {
+                    view.update(distance:383,speed:12,cadence:95,grade:0)
+                    try save("GlenmoreFinish")
+                    view.cameraMode = 4
+                    view.update(distance:100,speed:12,cadence:95,grade:0)
+                    try save("GlenmoreBank")
+                    view.cameraMode = 1
+                    view.update(distance:55,speed:10,cadence:88,grade:0)
+                    try save("GlenmoreWide")
+                    view.cameraMode = 0
+                    view.aerialPreview = true
+                    try save("GlenmoreOval")
+                    view.aerialPreview = false
+                }
             }
         }
         view.world = .azure

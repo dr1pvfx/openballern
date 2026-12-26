@@ -126,7 +126,53 @@ enum RideShaders {
     }
     // Matching deformation in the depth and colour passes. The closed
     // position of each upper lid vertex is relative to the open pose.
-    PackedVertex animate(PackedVertex v, constant Frame& f) {
+    PackedVertex animate(PackedVertex v, constant Frame& f, constant float4x4* joints) {
+        int joint = int(v.normal.w);
+        bool thigh = joint == 9 || joint == 12;
+        bool calf = joint == 10 || joint == 13;
+        bool upper = joint == 16 || joint == 19;
+        bool forearm = joint == 17 || joint == 20;
+        if (thigh || calf || upper || forearm) {
+            // RiderMesh packs muscle weight in the length of the normal.
+            // Unit vectors quantize to at least 124. Skip these before
+            // reading rider matrices, since parked mirrors also use slot 9.
+            float3 n = float3(v.normal.xyz);
+            float len = length(n);
+            if (len < 124.0) {
+                float weight = saturate((124.0-len)/49.0);
+                n /= len;
+                // Resolve crank phase in bike space for each rider. This
+                // also works when the bike leans, or the camera orbits.
+                float3 crank = joints[8][1].xyz;
+                float side = (joint == 9 || joint == 10 || joint == 16 || joint == 17) ? 1.0 : -1.0;
+                float forward = -side*dot(crank,joints[4][2].xyz);
+                float height = side*dot(crank,joints[4][1].xyz);
+                float activation;
+                if (thigh) {
+                    // Quadriceps load early. The hamstrings take over as
+                    // the pedal passes through the bottom of its travel.
+                    float quad = 0.90*forward + 0.43*height;
+                    float ham = -0.56*forward - 0.83*height;
+                    activation = mix(ham,quad,smoothstep(-0.4,0.12,n.z));
+                } else if (calf) {
+                    activation = 0.74*forward - 0.67*height;
+                } else {
+                    // The elbows flex as the rider tucks. Bracing is
+                    // strongest on the arm opposite the driving leg.
+                    int arm = upper ? joint : joint-1;
+                    float bend = 1.0-dot(joints[arm][1].xyz,joints[arm+1][1].xyz);
+                    activation = saturate(2.0*bend) - 0.24*forward;
+                }
+                float excursion = thigh ? 0.0058 : calf ? 0.0048 : upper ? 0.0036 : 0.0026;
+                float flex = weight * smoothstep(-0.2,1.0,activation);
+                float3 radial = normalize(float3(v.p.x,0,v.p.z));
+                v.p.x += radial.x*excursion*flex;
+                v.p.z += radial.z*excursion*flex;
+                // Steepen the slopes either side of the contracting
+                // muscle so the highlight follows the changing outline.
+                v.normal.xyz = char3(normalize(n+(n-radial)*(0.55*flex))*126.0);
+            }
+        }
         if (v.normal.w == 15 && (v.tint & 0x0c000000u) == 0x0c000000u) {
             v.p.y += float(v.normal.x) * (0.016 / 126.0) * f.above.w;
             v.p.z += float(v.normal.y) * (0.016 / 126.0) * f.above.w;
@@ -138,7 +184,7 @@ enum RideShaders {
             const device PackedVertex* verts [[buffer(0)]],
             constant Frame& f [[buffer(1)]],
             constant float4x4* joints [[buffer(2)]]) {
-        PackedVertex v = animate(verts[vid],f);
+        PackedVertex v = animate(verts[vid],f,joints);
         float4 p = joints[int(v.normal.w)] * float4(v.p,1);
         return (v.normal.w > 3 ? f.bikeLight : f.light) * p;
     }
@@ -147,7 +193,7 @@ enum RideShaders {
             const device PackedVertex* verts [[buffer(0)]],
             constant Frame& f [[buffer(1)]],
             constant float4x4* joints [[buffer(2)]]) {
-        PackedVertex v = animate(verts[vid],f);
+        PackedVertex v = animate(verts[vid],f,joints);
         int joint = int(v.normal.w);
         float4x4 pose = joints[joint];
         float4 world = pose * float4(v.p,1.0);
@@ -258,24 +304,49 @@ enum RideShaders {
         float3 c = diffuse;
         float ink = 0.58;
         if ((v.material & 64u) != 0) {
-            // Soft fill from the sky under the helmet, warm bounced light
-            // under the jaw. Keep two broad cel steps over a curved base so
-            // smaller features (eye socket, lips, nose) still read in shade.
+            // A broad warm shadow with cool grazing light. The face has
+            // a softer specular response than exposed arms and legs.
             float wrap = saturate((daylight+0.52)*0.66);
-            float tone = 0.72 + 0.19*wrap + 0.085*smoothstep(-0.19,0.02,daylight)
-                              + 0.075*smoothstep(0.47,0.63,daylight);
-            float3 ambient = mix(float3(0.76,0.58,0.55),float3(0.91,0.84,0.88),0.5+0.5*n.y);
-            float3 skin = pigment * tone * mix(ambient,white,lit);
             float edge = (1.0-facing)*(1.0-facing);
-            c = skin + pigment*float3(0.105,0.055,0.032)*edge;
-            c += white*(0.05*smoothstep(0.78,0.96,sheen)*lit) + ice*rim*0.095;
-            ink = 0.29;
+            if (v.joint == 15) {
+                float tone = 0.735 + 0.31*wrap + 0.06*smoothstep(0.05,0.68,daylight);
+                lit *= 0.5 + 0.5*smoothstep(-0.2,0.25,daylight);
+                float3 ambient = mix(float3(0.96,0.73,0.70),float3(0.89,0.87,0.96),0.5+0.5*n.y);
+                c = pigment * tone * mix(ambient,white,lit);
+                c += pigment*float3(0.13,0.057,0.025)*edge;
+                c += white*(0.075*pow(sheen,12.0)*lit) + ice*rim*0.12;
+                ink = 0.20;
+            } else {
+                float tone = 0.61 + 0.34*wrap + 0.14*smoothstep(-0.16,0.45,daylight);
+                // Sky fill picks out the planes between muscle heads on
+                // the shaded side of the rider, especially at the calf.
+                tone += 0.065*n.y;
+                float3 ambient = mix(float3(0.85,0.63,0.57),float3(0.91,0.84,0.89),0.5+0.5*n.y);
+                c = pigment * tone * mix(ambient,white,lit);
+                c += pigment*float3(0.085,0.043,0.025)*edge;
+                c += white*(0.067*pow(sheen,8.0)*lit) + ice*rim*0.115;
+                c += ice*0.032*smoothstep(0.35,0.96,refl.y);
+                ink = 0.25;
+            }
+        } else if ((v.material & 3u) != 0) {
+            // A broad sheen carries the shape of the thighs and shoulder
+            // blades through the fabric, even in very dark team colours.
+            float light = smoothstep(-0.45,0.82,daylight);
+            float3 cloth = pigment*(0.68+0.38*light)*mix(float3(0.65,0.73,0.87),white,lit);
+            c = mix(c,cloth,0.73) + ice*(0.019+0.032*light)*lit;
+            c += ice*rim*0.12 + white*(0.065*pow(sheen,7.0)*lit);
+            ink = 0.41;
         } else if ((v.material & 32u) != 0) {
-            // A curved sports lens reflects a bright sky above a dark road.
-            float horizon = smoothstep(-0.055,0.04,refl.y);
-            float strip = 1.0-smoothstep(0.016,0.045,abs(refl.y-0.09+0.12*refl.x));
-            c = pigment*(0.32+0.50*horizon) + ice*(0.045+0.14*horizon+0.42*strip);
-            c += ice*key*0.29 + white*smoothstep(0.96,0.99,sheen)*0.46;
+            // A curved sports lens reflects a sky gradient, the shaded
+            // road and a pair of tall softboxes sweeping past the temple.
+            float horizon = smoothstep(-0.10,0.02,refl.y);
+            float strip = 1.0-smoothstep(0.008,0.032,abs(refl.y+0.04+0.085*refl.x));
+            float panel = abs(refl.x+0.21*refl.y+0.37);
+            float bars = 1.0-smoothstep(0.055,0.075,panel)
+                       + 0.65*(1.0-smoothstep(0.008,0.019,abs(panel-0.11)));
+            float sky = smoothstep(-0.11,0.26,refl.y);
+            c = pigment*(0.45+0.49*horizon) + ice*(0.035+0.13*sky+0.35*strip);
+            c += ice*(0.45*bars*sky+0.17*key) + white*0.52*smoothstep(0.95,0.995,sheen);
             c = mix(c,ice,0.40*pow(1.0-facing,3.0));
             ink = 0.22;
         } else if ((v.material & 16u) != 0 || (v.joint >= 27 && v.joint <= 35)) {
@@ -337,7 +408,9 @@ enum RideShaders {
                      : lambert > 0.12 ? float3(0.98,0.96,0.93)
                      : lambert > -0.42 ? float3(0.82,0.86,0.91)
                      : float3(0.59,0.70,0.82);
-        float3 nLight = n*sign(lambert);
+        // A flipped bias draws a hard shadow line across curved skin.
+        bool skin = v.joint >= 4 && (v.material & 64u) != 0;
+        float3 nLight = skin ? n : n*sign(lambert);
         float lit = f.eye.w != 0 && distance < 82.0 ? sunlight(f.light*float4(v.world+nLight*0.05,1),shadow,0.00024) : 1;
         float overcast = f.atmosphere.x*0.68;
         lit = mix(lit,0.87,overcast);
@@ -360,7 +433,17 @@ enum RideShaders {
         }
         float3 local = (f.bike * float4(v.world,1)).xyz;
         if (dot(local,local) < 10.0) {
-            float riderLight = sunlight(f.bikeLight*float4(v.world+nLight*0.0045,1),bike,0.00054);
+            float4 samplePoint = f.bikeLight*float4(v.world+nLight*0.0045,1);
+            float riderLight = sunlight(samplePoint,bike,0.00054);
+            if (f.eye.w == 0 && skin) {
+                // In the studio each shadow texel spans several pixels on
+                // the skin. Soften shadows from the brim and bent limbs.
+                float4 dx = float4(0.0016,0.0008,0,0);
+                float4 dy = float4(-dx.y,dx.x,0,0);
+                riderLight += sunlight(samplePoint+dx,bike,0.00054) + sunlight(samplePoint-dx,bike,0.00054);
+                riderLight += sunlight(samplePoint+dy,bike,0.00054) + sunlight(samplePoint-dy,bike,0.00054);
+                riderLight *= 0.2;
+            }
             float ambient = f.eye.w == 0 ? 0.45 : overcast*0.78;
             lit = min(lit, mix(ambient,1.0,riderLight));
             if (v.joint == 0) {

@@ -84,18 +84,20 @@ func TestCompanionRideSettings(t *testing.T) {
 	f.api(t, path, p, who.Token, 200, nil)
 	p.SpeedSettings, p.ShowGhost = nil, nil
 	p.FTP = 240
+	p.PreferredWorld = "desertstraight"
 	var saved riderProfile
 	f.api(t, path+"?version="+f.library(t, who).Versions["profile"], p, who.Token, 200, &saved)
-	if saved.FTP != 240 || saved.ShowGhost == nil || !*saved.ShowGhost || saved.SpeedSettings == nil ||
-		saved.SpeedSettings.CdA == nil || *saved.SpeedSettings.CdA != drag {
+	if saved.FTP != 240 || saved.PreferredWorld != p.PreferredWorld || saved.ShowGhost == nil || !*saved.ShowGhost ||
+		saved.SpeedSettings == nil || saved.SpeedSettings.CdA == nil || *saved.SpeedSettings.CdA != drag {
 		t.Fatal("legacy edit lost settings")
 	}
 	speed.CdA, ghost = nil, false
+	p.PreferredWorld = "glenmore"
 	p.SpeedSettings, p.ShowGhost = &speed, &ghost
 	f.api(t, path+"?version="+f.library(t, who).Versions["profile"], p, who.Token, 200, nil)
 	var cleared riderProfile
 	if err := json.Unmarshal(f.library(t, who).Profile, &cleared); err != nil || cleared.ShowGhost == nil || *cleared.ShowGhost ||
-		cleared.SpeedSettings == nil || cleared.SpeedSettings.CdA != nil {
+		cleared.SpeedSettings == nil || cleared.SpeedSettings.CdA != nil || cleared.PreferredWorld != p.PreferredWorld {
 		t.Fatal("explicit reset lost")
 	}
 }
@@ -222,6 +224,7 @@ func TestCompanionTrainingPlan(t *testing.T) {
 	plan := workoutPlan{planUUID, "Weekend block", []trainingSession{
 		{ts, strings.ToUpper(workoutUUID), "azure"},
 		{ts + 86400, workoutUUID, expected},
+		{ts + 172800, workoutUUID, "petalpath"},
 	}}
 	f.api(t, companionPath+"/plans", plan, b.Token, 409, nil)
 	f.api(t, create, workout, b.Token, 200, nil)

@@ -4,13 +4,13 @@
 
 [Ride in your browser](https://ballern.finn.wtf/ride/) · [Windows and Linux builds](Platforms/README.md) · [Build and install on your iPad](Platforms/iPad/README.md#install-on-your-own-ipad)
 
-Connect a bike or power meter to ride in your browser, or watch a recorded lap without hardware. The [portable clients](Platforms/README.md#ride-from-this-checkout) share eight worlds, GPX, continuous Atlas free roam, opt-in weather, offline street packs, a 3D Garage with 14 bikes, local rider profiles, workouts and optional FTMS control across Windows, Linux and WebGL. Use **Ride together** to sign in, meet friends or join a scheduled ride. Companion imports saved routes, colors and workouts and accepts measured activities. A matching server supports opt-in measured competition on built-in courses. Nearby media and Atlas require a configured server. Physical trainer control still needs device testing.
+Connect a bike or power meter to ride in your browser, or watch a recorded lap without hardware. The [portable clients](Platforms/README.md#ride-from-this-checkout) share 24 road routes, a 400 m outdoor velodrome, the full Nordschleife, 160 championship layouts, GPX, continuous Atlas free roam, opt-in weather, offline street packs, a 3D Garage with 14 bikes, local rider profiles, workouts and optional FTMS control across Windows, Linux and WebGL. Use **Ride together** to sign in, meet friends or join a scheduled ride. Companion imports saved routes, colors and workouts and accepts measured activities. A matching server supports opt-in measured competition on built-in courses. Nearby media and Atlas require a configured server. Physical trainer control still needs device testing.
 
 [Download the Mac app](https://github.com/dr1pvfx/openballern/releases/download/v0.2.3-alpha.4/openballern-macOS-arm64.zip) · [Website](https://ballern.finn.wtf) · [Ride Atlas](https://ballern.finn.wtf/atlas) · [Build from source](#build-and-verification)
 
 > Early hardware tests exposed excessive trainer resistance. The revised controls still need verification on a physical trainer. See [First ride](#first-ride) before pairing.
 
-A native macOS indoor cycling game built with Swift, MetalKit, SwiftUI and CoreBluetooth. Eight worlds span 100 km of roads, with four cameras and a cadence-driven rider. You can ride offline, join as a guest or sign in. Signed-in rides appear on the public live map and friends can join. Scheduled events are invite-only.
+A native macOS indoor cycling game built with Swift, MetalKit, SwiftUI and CoreBluetooth. Ride 300 km of roads across eight worlds or lap the 400 m outdoor velodrome, with four cameras and a cadence-driven rider. You can ride offline, join as a guest or sign in. Signed-in rides appear on the public live map and friends can join. Scheduled events are invite-only.
 
 ![Free ride on Azure Coast](Preview/Azure-Coast.png)
 
@@ -142,24 +142,32 @@ For a replayable rendering check, run `scripts/heavy -- dist/openballern-dev.app
 
 Choose **Ride setup → Worlds**. Select a route, then choose Free ride, a workout or an FTP test. Your choice is saved on your local profile. Lap ghosts and fastest lap times are specific to the route.
 
-![Worlds with elevation profiles](Preview/Worlds.png)
+Open **Grand Prix → All** for the [full 20.832 km Nordschleife](GrandPrix.md#the-full-nordschleife) and [160 World Championship layouts across 78 venues](GrandPrix.md). Search for `Green Hell` to ride from T13, through both banked concrete turns and along Döttinger Höhe, back to T13. The 22.835 km historic version has its own lap records. Pick **2026** for the current calendar or **Historic** for earlier configurations. Search for a venue, country or season. Each layout has a separate lap time, ghost and multiplayer room. Expect a low-poly interpretation of the track and its surroundings, with reconstructed scenery on historical layouts.
 
-| World | Lap | Ascent |
-| --- | ---: | ---: |
-| Suncrest Dunes | 4 km | 21 m |
-| Blossom Valley | 6 km | 52 m |
-| Azure Coast | 8 km | 116 m |
-| Midnight Circuit | 10 km | 45 m |
-| Glacier Fjord | 12 km | 184 m |
-| Copper Canyon | 16 km | 293 m |
-| Ember Ridge | 20 km | 435 m |
-| Alpine Divide | 24 km | 402 m |
+For track cycling, choose **Track → Glenmore Velodrome**. The design takes its 400 m lap, concrete surface and 29° banking from the [Calgary Bicycle Track League's description](https://cbtl.ca/about-us/). The straights, transitions and surroundings are a stylized interpretation. Ride counterclockwise on the level black line with no motor traffic. The banking lifts the outside lanes while the trainer stays at 0% grade in simulation. Each lap includes a flying 200 from the far straight to the finish. Ten laps cover 4 km.
+
+For base miles, open **Flat · 0%**. The first row has four straight roads that continue through the lap line without a turn. The second row has four winding roads at the same constant grade. All eight stay at 0% for the entire ride. Your power and speed settings still determine your pace.
+
+Find the eight familiar laps under **Original routes**. Choose **Rollers & climbs** for anything from a short sprint circuit to a long mountain pass. Distances and ascent below are per lap.
+
+![Original worlds with elevation profiles](Preview/Worlds.png)
+
+| World | Original route | Flat route · 0 m ascent | Rollers & climbs |
+| --- | --- | --- | --- |
+| Midnight Circuit | 10 km · 45 m | Neon Straight · 5 km | Neon Sprint · 2 km · 6 m |
+| Glacier Fjord | 12 km · 184 m | Polar Straight · 10 km | Glacier Rise · 11 km · 88 m |
+| Azure Coast | 8 km · 116 m | Coast Straight · 20 km | Beacon Road · 13 km · 82 m |
+| Suncrest Dunes | 4 km · 21 m | Desert Straight · 40 km | Oasis Rollers · 7 km · 45 m |
+| Blossom Valley | 6 km · 52 m | Petal Path · 3 km | Orchard Hills · 9 km · 109 m |
+| Alpine Divide | 24 km · 402 m | Snowline · 8 km | Summit Pass · 17 km · 501 m |
+| Ember Ridge | 20 km · 435 m | Lava Flow · 15 km | Cinder Kick · 5 km · 91 m |
+| Copper Canyon | 16 km · 293 m | Copper Flats · 25 km | Mesa Steps · 10 km · 170 m |
 
 ### Riding with someone
 
 1. Use the same game server. Multiplayer defaults to `https://ballern.finn.wtf`. For a self-hosted server, open **Advanced options** before signing in, enter its HTTPS address and choose **Done**.
 2. Sign in at launch or choose **Sign up** with your email, password and a public username, then verify your email. Open **Multiplayer** to choose an optional room code. To ride as a guest, choose **Continue offline → Multiplayer → Guest** for a random nickname. See [Rider companion](#rider-companion) for account setup and transfers.
-3. Pick the same world and leave the room code blank to meet on the public road. Use a matching code of up to 16 letters or digits to group riders. Signed-in riders remain on the public map and friends can join them. For a restricted event, schedule an invite-only ride. Enable **Stay together** for group pacing.
+3. Pick the same route and leave the room code blank to meet on the public road. Use a matching code of up to 16 letters or digits to group riders. Signed-in riders remain on the public map and friends can join them. For a restricted event, schedule an invite-only ride. Enable **Stay together** for group pacing.
 4. Return to **Ride setup** and start a ride. Pair your trainer in **Devices** before starting. Riders running a development build can use a separate demo classification for sprints and group pace.
 5. The nearby list shows position gaps, power and jersey colors. Click the clapping hands to cheer. Choose **Leave** or **Sign out** to disconnect. Switching riders disconnects the current session and preserves remembered logins. Choose **Continue offline** at launch or sign out to ride offline.
 
@@ -167,7 +175,7 @@ Choose **Ride setup → Worlds**. Select a route, then choose Free ride, a worko
 
 **Stay together** blends the group's moving speeds and helps close gaps. Riders must keep pedaling. When riding ungrouped, follow a moving rider in your class to draft, even with Traffic off. The effect is strongest directly behind them, weakens in crosswinds and fades out by 18 m. **CdA 3s** in the ride stats shows your effective drag area in square metres over the last three seconds. Click your speed for the power breakdown. These features adjust virtual speed only. FTP tests use solo physics. Group pace and drafting stop 50 m before the sprint and remain off to its end. Assisted rides are excluded from personal lap ghosts and lap records.
 
-**Sprint** between the green gates at 250 m and 450 m each lap. The fastest active rider in each room and class wears green. A pause forfeits the current attempt. An offline personal best also earns green during the ride. Sprint timing runs during workouts without changing ERG targets.
+**Sprint** between the green gates at 250 m and 450 m on road courses, or from 200 m to the 400 m finish line on the velodrome. The fastest active rider in each room and class wears green. A pause forfeits the current attempt. An offline personal best also earns green during the ride. Sprint timing runs during workouts without changing ERG targets.
 
 ![Synthetic riders at the sprint gate](Server/web/pack.png)
 
@@ -412,12 +420,16 @@ If the server lacks [hosted credentials](Server/README.md#connected-apps), choos
 
 ### Export individual rides
 
-**Real Life** defaults to **Road cycling**. In free roam, the mapped FIT records the path you steered, with elevation. Keep this file if you want to share the route later. The CSV and history contain no coordinates to rebuild a free-roam map. For GPX rides, the mapped FIT uses the route and elevation profile, includes the start and finish and follows only the section you rode, including reverse routes and mid-ride joins. Coordinates come from simulated progress on the course. The file identifies openballern as the source and labels the indoor trainer session. Your actual sensor samples and ride clock replace any data from the GPX creator. The eight built-in worlds and stationary efforts stay **Virtual cycling** without map coordinates.
+**All rides export as virtual cycling**, including Real Life GPX and free roam. Direct and hosted uploads request [Virtual Ride on Strava](https://developers.strava.com/docs/uploads/). The FIT lap and session both carry the virtual sport so manual imports can identify it too.
 
-- In the [Strava sheet](Preview/Real-Life-Strava.png), turn off **Include the ridden GPX route and elevation** or **Include your steered path and elevation** to export without a map. Direct mapped uploads request [Only Me visibility](https://developers.strava.com/docs/reference/#api-Uploads-createUpload) and describe the indoor trainer effort. For a manual upload, choose **Only Me** in Strava. This keeps simulated times off public road leaderboards under [Strava’s virtual trainer guidance](https://support.strava.com/en-us/articles/15401857-virtual-trainer-activities-on-strava). Check the processed activity for Strava’s final classification and privacy settings.
+**Real Life** includes a simulated map by default in the native app. The mapped FIT follows the section you rode, including reverse routes and mid-ride joins, or the path you steered in free roam. It includes elevation, start and finish. The sensor readings and ride clock come from your session. Keep the mapped FIT for free roam because history and CSV have no coordinates to rebuild it.
+
+**Ride data** includes active time to the millisecond, distance from zero to the finish, average and peak speed, work in joules and the app’s calorie estimate. Pauses stay outside the active clock. Built-in courses include simulated elevation without coordinates. Descent is included for built-in courses and mapped GPX rides.
+
+- In the [Strava sheet](Preview/Real-Life-Strava.png), turn off **Include the ridden GPX route and elevation** or **Include your steered path and elevation** to omit the map and elevation profile. The default activity name also omits the route name. If you edited the title, review it before sharing. Direct mapped uploads request [Only Me visibility](https://developers.strava.com/docs/reference/#api-Uploads-createUpload). For a manual upload, choose **Only Me** in Strava. Check the processed activity for its final sport and visibility. [Strava’s virtual trainer guidance](https://support.strava.com/en-us/articles/15401857-virtual-trainer-activities-on-strava) explains how virtual rides count toward stats and challenges.
 - On the Garmin button, the map icon indicates a mapped FIT. The adjacent menu offers **Virtual cycling without a map**. Garmin Connect applies its own privacy and activity settings.
 
-Mapped files use the suffix `-Real-Life.fit`. Older map-free FIT files and CSVs remain intact. History can rebuild a mapped file for a past GPX effort if the original route and CSV are available. If the track is missing, reimport the same GPX in the same direction or use the map-free option. Previously uploaded activities are unchanged.
+Mapped archives use the suffix `-Real-Life.fit`. For older road-tagged files, export again from History to get a virtual cycling copy. The original archive and previously uploaded activities stay unchanged. History can rebuild a missing mapped GPX file from the original route and CSV. If the track is missing, reimport the same GPX in the same direction or use the map-free option.
 
 From **History** or a ride summary, choose a destination.
 

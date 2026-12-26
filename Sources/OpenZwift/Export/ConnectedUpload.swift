@@ -75,7 +75,7 @@ struct ConnectedUpload {
 
     func setAutoUpload(_ enabled: Bool, for provider: Provider) async throws {
         guard provider.writableStrava, provider.autoUpload != nil else { throw OnlineError.badResponse }
-        struct Setting: Codable { let account: String; let enabled: Bool }
+        struct Setting: Encodable { let account: String; let enabled: Bool }
         struct Reply: Decodable { let autoUpload: Bool }
         var request = server.request("/v1/connections/strava/auto-upload", token: identity.token)
         request.httpMethod = "POST"
@@ -142,7 +142,8 @@ struct ConnectedUpload {
     private func uploadRequest(_ ride: RideSummary, provider: Provider, name: String) throws -> URLRequest {
         let title = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard Self.validText(title, limit: 200) else { throw OnlineError.message("Use an activity name of 1–200 characters.") }
-        let fit = try Data(contentsOf: files.export(ride, kind: .virtual))
+        let kind = provider.writableStrava ? ride.exportKind : .virtual
+        let fit = try files.uploadData(ride, kind: kind)
         guard !fit.isEmpty, fit.count <= 8 * 1024 * 1024 else { throw OnlineError.message("This FIT file is empty or larger than 8 MB.") }
         let boundary = "openballern-\(UUID())"
         var body = Data()

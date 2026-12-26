@@ -65,10 +65,17 @@ var rideFiles = func() map[string]string {
 			files[fmt.Sprintf("fit-%d-%02d.gz", fit, i)] = "application/gzip"
 		}
 	}
-	for i := range 8 {
+	// Grand Prix circuits carry their own sections in the scene file.
+	blocks := 0
+	for id, meters := range laps {
+		if !strings.HasPrefix(id, "gp") {
+			blocks += int(meters) / 100
+		}
+	}
+	for i := range len(laps) {
 		files[fmt.Sprintf("world-%d.gz", i)] = "application/gzip"
 	}
-	for i := range 1000 {
+	for i := range blocks {
 		files[fmt.Sprintf("road-%03d.gz", i)] = "application/gzip"
 	}
 	return files

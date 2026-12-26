@@ -54,7 +54,9 @@ extension Panel {
             ]
         case .training:
             return [
-                ("Library", "Choose a focus and time limit, review the intervals, then select your workout. Heart rate sessions use your cycling threshold and a paired heart sensor."),
+                ("Library", "Filter by focus, intensity and duration. Heart rate sessions use your cycling threshold and a paired heart sensor."),
+                ("Intensity", "The highest planned target sets the rating. Easy goes up to 75% of FTP, Medium up to 95% and Hard above 95%."),
+                ("My Workouts", "Choose Add to My Workouts in the Library to save a ride for this rider on this device."),
                 ("Winter plan", "Ride all four 45-minute sessions each week from January 1 through April 1 to earn Winter Madness."),
                 ("FTP tests", "Choose a ramp or a 20 minute test to estimate your functional threshold power. Use Bluetooth for a result."),
                 ("Builder", "Create a workout or edit a saved session.")
@@ -68,6 +70,7 @@ extension Panel {
             return [
                 ("Trainer", "Close other cycling apps, pedal to wake the trainer, then scan and connect. Pairing alone won’t change resistance."),
                 ("Optional sensors", "Connect a heart monitor for pulse or a Click for shifting. The Cog is mechanical and doesn’t pair."),
+                ("Saved devices", "At startup the app looks for your last trainer, heart monitor and shifter for 30 seconds. Disconnect keeps a device saved. Choose Forget to remove it."),
                 ("Missing readings?", "Hardware Support checks what your device reports. Rides need FTMS control and power. ERG also needs live cadence.")
             ]
         case .riders:
@@ -105,7 +108,8 @@ extension Panel {
             ]
         case .worlds:
             return [
-                ("Pick a loop", "Select a world to return to setup. Distance and ascent are for one lap. Suncrest Dunes is the shortest."),
+                ("Pick a route", "Distance and ascent are per lap. Select a route to return to setup."),
+                ("Base miles", "Choose Flat · 0% for zero climbing. The top row has straight roads of 5, 10, 20 and 40 km. The second row has bends."),
                 ("Real world", "Go back and choose Real world for GPX routes and free roam.")
             ]
         case .realLife:

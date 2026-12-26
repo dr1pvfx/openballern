@@ -10,8 +10,8 @@ extension RiderMesh {
         let frame = kit.designRGB("eyewearColor") ?? ink
         let paint = kit.designRGB("lensColor") ?? 0x1675b5
         let reflection: UInt32 = 0x20000000
-        let dark = kit.designRGB("lensColor") == nil ? 0x232e68 : mix(paint,ink,0.65)
-        let light = kit.designRGB("lensColor") == nil ? 0x37ceda : mix(paint,pearl,0.53)
+        let dark = kit.designRGB("lensColor") == nil ? 0x231e67 : mix(paint,ink,0.65)
+        let light = kit.designRGB("lensColor") == nil ? 0x2fe3ee : mix(paint,pearl,0.53)
         let glazing = style == "Shield"
         for side: Float in [-1,1] {
             func p(_ x: Float,_ y: Float,_ z: Float) -> V3 { V3(side*x,y,z)*0.001 }
@@ -55,40 +55,44 @@ extension RiderMesh {
                 m.tube(lens(11,1.07),p(0,2,-112),0.0033,frame)
                 continue
             }
-            // Lens halves meet at the nose. A cut-out clears the
-            // bridge. Broad brow, angular cheeks, narrow wrap at each hinge.
+            // The nose cutout rounds over the bridge, with a swept lower
+            // edge that clears the cheek when the rider smiles.
             func lens(_ i: Int,_ v: Float) -> V3 {
                 let t = Float(i)/14
                 let u = t*1.12
-                let top = 18.5 + 6.8*sin(t * .pi*0.88) - max(0,t-0.8)*29
-                let clearance: Float = max(0,1-t*5.3)
-                let outer: Float = max(0,t-0.51)
-                let bottom: Float = (glazing ? -40 : -31) + outer*57 + clearance*(glazing ? 32 : 24)
+                let top = 17 + 8.5*sin(t * .pi*0.91) - max(0,t-0.8)*31
+                let clearance = max(0,1-t*t*20.25)
+                let outer = max(0,t-0.51)
+                let bottom: Float = (glazing ? -40 : -32) + outer*53 + clearance*(glazing ? 33 : 25)
                 let y = bottom+(top-bottom)*v
                 let x = (91+5*v)*sin(u)
                 let z = -(118-11*(v-0.33)*(v-0.33))*cos(u)
                 return p(x,y,z)
             }
-            let colors: [UInt32] = [frame,dark | reflection,mix(paint,dark,0.38) | reflection,
-                                    paint | reflection,light | reflection,mix(light,pearl,0.75) | reflection,frame]
+            // Interpolate the mirrored coating across the curved lens.
+            // Keep the frame separate so it never reflects the sky.
+            let coating = [mix(dark,light,0.54),dark,mix(paint,dark,0.38),paint,light,mix(paint,dark,0.24)]
             func samples(_ i: Int) -> [(p: V3,n: V3)] {
                 let t = Float(i)/14
-                let horizon = 0.47+0.07*sin(5*t)-0.07*t
-                let gleam = 0.76+0.09*sin(2.4*t)
-                let stops: [Float] = [0,0.055,horizon-0.08,horizon,gleam-0.12,gleam-0.055,gleam,1]
+                let horizon = 0.41+0.08*sin(4*t)
+                let stops: [Float] = [0,0.045,horizon-0.11,horizon-0.03,horizon,0.74,0.905,1]
                 return stops.map { v in
-                    let n = V3(side*sin(1.12*t),0.91*(v-0.32),-cos(1.12*t))
-                    return (lens(i,v),normalize(n))
+                    let pos = lens(i,v)
+                    let n = V3(side*sin(1.12*t),0.015+pos.y*10,-cos(1.12*t))
+                    return (pos,normalize(n))
                 }
             }
             var prev = samples(0)
             for i in 1...14 {
                 let next = samples(i)
-                for k in colors.indices {
-                    let a = WorldVertex(prev[k].p,colors[k],prev[k].n,m.joint)
-                    let b = WorldVertex(next[k].p,colors[k],next[k].n,m.joint)
-                    let c = WorldVertex(next[k+1].p,colors[k],next[k+1].n,m.joint)
-                    let d = WorldVertex(prev[k+1].p,colors[k],prev[k+1].n,m.joint)
+                for k in 0..<7 {
+                    let isRim = k == 0 || k == 6
+                    let low = isRim ? frame : coating[k-1] | reflection
+                    let high = isRim ? frame : coating[k] | reflection
+                    let a = WorldVertex(prev[k].p,low,prev[k].n,m.joint)
+                    let b = WorldVertex(next[k].p,low,next[k].n,m.joint)
+                    let c = WorldVertex(next[k+1].p,high,next[k+1].n,m.joint)
+                    let d = WorldVertex(prev[k+1].p,high,prev[k+1].n,m.joint)
                     m.vertices += [a,b,c,a,c,d]
                 }
                 let trim = V3(0,-0.002,0.006)
@@ -96,7 +100,11 @@ extension RiderMesh {
                 prev = next
             }
             m.quad(lens(14,0),lens(14,1),hinge+up*0.008,hinge-up*0.009,frame,normal)
-            m.quad(lens(0,0),lens(2,0),p(14,-28,-105),p(0,-7,-105),frame,-up)
+            for j in 0..<3 {
+                let a = lens(j,0), b = lens(j+1,0)
+                let inset = V3(-side*0.0015,-0.002,0.009)
+                m.quad(a,b,b+inset,a+(j == 0 ? V3(0,inset.y,inset.z) : inset),frame,-up)
+            }
         }
     }
 

@@ -10,7 +10,7 @@ enum OpenballernApp {
             TrainerBridge().serve()
             return
         case "--desktop-previews", "--world-previews", "--design-previews", "--snapshots",
-             "--traffic-previews", "--real-previews", "--roam-previews", "--training-previews":
+             "--grand-prix-previews", "--nordschleife-previews", "--track-previews", "--traffic-previews", "--real-previews", "--roam-previews", "--training-previews":
             #if DEBUG
             guard CommandLine.arguments.count == 3 else {
                 FileHandle.standardError.write(Data("Usage: openballern \(command) OUTPUT_DIR\n".utf8))
@@ -87,6 +87,82 @@ enum OpenballernApp {
             guard let raw = image.tiffRepresentation, let rep = NSBitmapImageRep(data: raw),
                   let data = rep.representation(using: .png, properties: [:]) else { throw CocoaError(.fileWriteUnknown) }
             try data.write(to: directory.appendingPathComponent(name + ".png"))
+        }
+        if CommandLine.arguments[1] == "--nordschleife-previews" {
+            guard let world = RideWorld(rawValue:"gpnordschleife") else { throw RealTrackError.coordinates }
+            game.chooseWorld(world)
+            game.panel = .worlds
+            try capture("picker")
+            var ride = Ride(rider:game.library.rider,source:.bluetooth,mode:.free,world:world)
+            let power = SensorSample(watts:220,rpm:85,bpm:133)
+            let stops: [(String,Double)] = [
+                ("t13",2), ("hatzenbach",999), ("hocheichen",1872), ("flugplatz",2282),
+                ("schwedenkreuz",3498), ("aremberg",3988), ("fuchsroehre",4475), ("adenauer-forst",5314),
+                ("wehrseifen",7374), ("breidscheid",7989), ("exmuehle",8161), ("bergwerk",9018),
+                ("kesselchen",10257), ("steilstrecke",11675), ("karussell-entry",12021),
+                ("karussell",12084), ("hohe-acht",12550), ("wippermann",13500),
+                ("bruennchen",14324), ("eiskurve",14749), ("pflanzgarten",15328), ("bellof",15948),
+                ("mini-karussell",17004), ("galgenkopf",17724), ("doettinger-hoehe",18047),
+                ("diner",19254), ("antoniusbuche",19805), ("nuerburg",19869), ("tiergarten",20130),
+                ("hohenrain",20502), ("finish",20805), ("lap-two",20845)
+            ]
+            for (name,station) in stops {
+                while ride.distance < station && ride.elapsed < 7200 {
+                    ride.advance(seconds:min(1,(station-ride.distance)/30+0.01),sample:power)
+                }
+                game.camera = ["t13","diner","nuerburg","breidscheid","karussell-entry"].contains(name) ? 1 :
+                    ["hocheichen","wippermann","galgenkopf","mini-karussell"].contains(name) ? 2 : 0
+                game.showPreviewRide(ride)
+                try capture(name)
+            }
+            return
+        }
+        if CommandLine.arguments[1] == "--grand-prix-previews" {
+            let layouts = GrandPrix.circuits
+            guard let first = layouts.first(where:{ $0.year == 2026 }) else { throw RealTrackError.coordinates }
+            game.chooseWorld(.grandPrix(first))
+            game.panel = .worlds
+            try capture("GrandPrix")
+            let views: [(String,String,Double)] = [
+                ("gpmonza7","monza",-48), ("gpmonza7","chicane",588),
+                ("gpmonza2","combined",3205), ("gpmonaco6","monaco",1610),
+                ("gpmonaco6","harbour",2210), ("gpsuzuka2","suzuka",5360),
+                ("gpsuzuka2","bridge",2267), ("gpspafrancorchamps4","spa",810),
+                ("gplasvegas1","las-vegas",1750), ("gpsilverstone8","silverstone",-85),
+                ("gpnurburgring1","nordschleife",1850), ("gpyasmarina2","yas-marina",4240),
+                ("gpinterlagos2","interlagos",198), ("gpshanghai1","shanghai",137),
+                ("gpmarinabay4","singapore",4310), ("gpavus1","avus",7740),
+                ("gpmonza2","banking",6500), ("gpzandvoort5","zandvoort",893)
+            ]
+            for (id,name,at) in views {
+                guard let world = RideWorld(rawValue:id) else { throw RealTrackError.coordinates }
+                let station = at < 0 ? world.length+at : at
+                var ride = Ride(rider:game.library.rider,source:.bluetooth,mode:.free,world:world)
+                let power = SensorSample(watts:193,rpm:83,bpm:128)
+                while ride.distance < station && ride.elapsed < 7200 {
+                    ride.advance(seconds:min(2,(station-ride.distance)/24+0.02),sample:power)
+                }
+                game.showPreviewRide(ride)
+                try capture(name)
+            }
+            return
+        }
+        if CommandLine.arguments[1] == "--track-previews" {
+            game.chooseWorld(.glenmore)
+            game.panel = .worlds
+            try capture("Track")
+            var oval = Ride(rider: game.library.rider, source: .bluetooth, mode: .free, world: .glenmore)
+            let power = SensorSample(watts: 185, rpm: 85, bpm: 132)
+            oval.advance(seconds: 81, sample: power)
+            game.showPreviewRide(oval)
+            try capture("Flying200")
+            oval.advance(seconds: 14, sample: power)
+            game.showPreviewRide(oval)
+            try capture("HomeStraight")
+            oval.advance(seconds: 4, sample: power)
+            game.showPreviewRide(oval)
+            try capture("Lap")
+            return
         }
         if CommandLine.arguments[1] == "--roam-previews" {
             // Exercise the same start gate, controls and Metal scene as a ride.

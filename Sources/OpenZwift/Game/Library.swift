@@ -4,6 +4,23 @@ struct Library: Codable {
     var riders: [Rider]
     var active: UUID
     var workouts: [Workout] = []
+    // Catalog bookmarks belong to one local rider. Builder workouts stay separate.
+    private var savedWorkoutsByRider: [String: Set<UUID>]?
+    var savedWorkoutIDs: Set<UUID> {
+        get { savedWorkoutsByRider?[active.uuidString] ?? [] }
+        set {
+            if savedWorkoutsByRider == nil { savedWorkoutsByRider = [:] }
+            savedWorkoutsByRider?[active.uuidString] = newValue
+        }
+    }
+    private var workoutLinks: [String: WorkoutLink]?
+    var workoutLink: WorkoutLink? {
+        get { workoutLinks?[active.uuidString] }
+        set {
+            if workoutLinks == nil { workoutLinks = [:] }
+            workoutLinks?[active.uuidString] = newValue
+        }
+    }
     var history: [RideSummary] = []
     private var ghosts: [String: LapGhost]?
     var ghost: LapGhost? { ghost(for: .azure) }
@@ -115,8 +132,15 @@ struct Library: Codable {
         let csv = directory.appendingPathComponent(summary.id.uuidString + ".csv")
         guard let attrs = try? csv.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey]),
               attrs.isRegularFile == true, (attrs.fileSize ?? 0) > 0 else { return nil }
-        let kinds: [RideExportKind] = summary.exportKind == .virtual ? [.virtual] : [.virtual, .realLife]
-        let fits = kinds.map { files.url(for: summary, kind: $0) }
+        var fits = [files.url(for: summary, kind: .virtual)]
+        if summary.exportKind == .realLife {
+            let mapped = files.url(for: summary, kind: .realLife)
+            // Older built-in course saves have only the CSV and map-free FIT.
+            // Their map can be rebuilt, so don't reopen a completed ride.
+            if summary.mappedCourse == nil || FileManager.default.fileExists(atPath: mapped.path) {
+                fits.append(mapped)
+            }
+        }
         guard fits.allSatisfy({
             guard let bytes = try? Data(contentsOf: $0) else { return false }
             return ActivityFIT.complete(bytes)

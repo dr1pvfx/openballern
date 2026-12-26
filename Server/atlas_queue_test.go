@@ -104,6 +104,27 @@ func TestAtlasQueue(t *testing.T) {
 	}
 }
 
+func TestClassicCredits(t *testing.T) {
+	root := t.TempDir()
+	for _, tc := range []struct{ source, want, omit string }{
+		{"osrm", "FOSSGIS", "RSVE"},
+		{"osm", "OpenStreetMap", "FOSSGIS"},
+		{"rsve", "RSVE", "Mapzen"},
+	} {
+		data, err := json.Marshal([]map[string]string{{"id": "test", "name": "Ride", "country": "Test", "source": tc.source, "gpx": testGPX}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(root, "classics.json"), data, 0600); err != nil {
+			t.Fatal(err)
+		}
+		rows, err := loadClassics(root)
+		if err != nil || len(rows) != 1 || !strings.Contains(rows[0].gpx, tc.want) || strings.Contains(rows[0].gpx, tc.omit) {
+			t.Fatalf("incorrect credits for %s: %v", tc.source, err)
+		}
+	}
+}
+
 // Validate staged operator data before a rollout without checking GPX files in.
 func TestStagedClassics(t *testing.T) {
 	root := os.Getenv("OPENBALLERN_TEST_CLASSICS_DIRECTORY")
@@ -114,9 +135,18 @@ func TestStagedClassics(t *testing.T) {
 	if err != nil || len(routes) == 0 {
 		t.Fatal("empty or invalid catalog", err)
 	}
+	index, err := json.Marshal(routes)
+	if err != nil || len(index) >= 1<<20 || len(routes) > 256 {
+		t.Fatal("catalog exceeds native client limits", err)
+	}
+	seen := map[string]bool{}
 	for _, v := range routes {
+		if seen[v.TrackID] {
+			t.Fatalf("duplicate course %s", v.ID)
+		}
+		seen[v.TrackID] = true
 		route, _, err := importMappedGPX(v.Name, v.gpx, true)
-		if err != nil || len(v.Cells) == 0 || !slices.Equal(v.Cells, atlasCells(route.Atlas)) {
+		if err != nil || route.ID != v.TrackID || len(v.Cells) == 0 || !slices.Equal(v.Cells, atlasCells(route.Atlas)) {
 			t.Fatalf("invalid download %q: %v", v.ID, err)
 		}
 		t.Log(v.ID, v.Metres, len(v.Cells))

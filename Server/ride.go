@@ -6,6 +6,7 @@ import (
 	"time"
 )
 
+var pacerPattern = regexp.MustCompile(`^bot-[a-f0-9]{8}-[0-9]{4}$`)
 var designPattern = regexp.MustCompile(`^[a-zA-Z0-9+/=]*$`)
 var bikePattern = regexp.MustCompile(`^[a-zA-Z0-9]{1,24}$`)
 var trackWorld = regexp.MustCompile(`^gpx-[0-9a-f]{1,32}$`)
@@ -13,6 +14,7 @@ var trackWorld = regexp.MustCompile(`^gpx-[0-9a-f]{1,32}$`)
 type message struct {
 	Type       string   `json:"type"`
 	ID         string   `json:"id"`
+	PacerID    string   `json:"pacerID,omitempty"`
 	Distance   float64  `json:"distance"`
 	Speed      float64  `json:"speed"`
 	SoloSpeed  float64  `json:"soloSpeed,omitempty"`
@@ -40,6 +42,9 @@ type message struct {
 }
 
 func (m message) valid() bool {
+	if m.PacerID != "" && (m.Type != "tick" || !pacerPattern.MatchString(m.PacerID)) {
+		return false
+	}
 	if (m.Friends != nil || m.LiveMap || m.PublicRide) && m.Type != "tick" {
 		return false
 	}
@@ -86,6 +91,8 @@ type publicRider struct {
 	Color    int     `json:"color"`
 	Green    bool    `json:"green"`
 	Demo     bool    `json:"demo"`
+	Bot      bool    `json:"bot,omitempty"`
+	Pacer    bool    `json:"pacer,omitempty"`
 }
 
 // Only the room loop changes a rider's live state. The first cumulative
@@ -101,6 +108,17 @@ type rideState struct {
 	estimated    float64
 	counted, won bool
 	pending      credit
+}
+
+// On the 400 m velodrome the flying 200 finishes at the lap line.
+// Longer road courses keep their original 250–450 m segment.
+func sprintStart(lap float64) float64 {
+	return min(250, lap-200)
+}
+
+func inSprintZone(position, lap float64) bool {
+	start := sprintStart(lap)
+	return position >= start-50 && position <= start+200
 }
 
 func (r *rideState) advance(m message, now time.Time, lap float64) (result bool) {
@@ -138,7 +156,7 @@ func (r *rideState) advance(m message, now time.Time, lap float64) (result bool)
 	}
 	// A single valid sample cannot span the entire 200 m segment. Interpolate
 	// at the two gates in the server's monotonic clock, even on later laps.
-	gate := math.Floor(m.Distance/lap)*lap + 250
+	gate := math.Floor(m.Distance/lap)*lap + sprintStart(lap)
 	crossing := func(at float64) time.Time {
 		return before.Add(time.Duration(float64(now.Sub(before)) * (at - p.Distance) / d))
 	}
@@ -210,11 +228,14 @@ func (b *peloton) add(p *peer, lap float64) {
 }
 
 func (b peloton) pace(p *peer, lap float64) float64 {
-	if !p.moving() || b.count < 2 || (lap > 0 && p.position >= 200 && p.position <= 450) {
+	if !p.moving() || b.count < 2 {
 		return 0
 	}
 	gap := b.x/float64(b.count) - p.position
 	if lap > 0 {
+		if inSprintZone(p.position, lap) {
+			return 0
+		}
 		if math.Hypot(b.x, b.y) < 0.2*float64(b.count) {
 			return 0
 		}

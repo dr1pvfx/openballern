@@ -166,3 +166,34 @@ struct WorkoutGraph: View {
         }
     }
 }
+
+struct CompletedWorkoutPanel: View {
+    let stats: WorkoutStats
+
+    var body: some View {
+        VStack(spacing: 7) {
+            HStack {
+                Label("Workout complete", systemImage: "checkmark.circle.fill")
+                    .font(.system(size: 15, weight: .bold)).foregroundStyle(Paint.mint)
+                Spacer()
+                Text("FREE RIDE").captionStyle()
+            }
+            HStack(spacing: 6) {
+                metric("TIME", durationText(stats.duration))
+                metric("DISTANCE", String(format: "%.2f km", stats.distance / 1000))
+                metric("AVG POWER", "\(stats.average) W")
+                metric("PEAK POWER", "\(stats.peak) W")
+            }
+        }
+        .padding(.horizontal, 15).padding(.vertical, 11)
+        .accessibilityElement(children: .combine)
+    }
+
+    private func metric(_ label: String, _ value: String) -> some View {
+        VStack(spacing: 2) {
+            Text(label).captionStyle()
+            Text(value).digits(17)
+        }
+        .lineLimit(1).minimumScaleFactor(0.75).frame(maxWidth: .infinity)
+    }
+}

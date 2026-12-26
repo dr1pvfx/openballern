@@ -32,6 +32,7 @@ final class Multiplayer: ObservableObject {
     private var profileID: UUID?
     var loginNotice: ((String) -> Void)?
     var didSignIn: (() -> Void)?
+    var didSignOut: (() -> Void)?
     @Published private(set) var verificationEmail: String?
     @Published private(set) var codeResent = false
     @Published var uploadNewRides = false
@@ -44,6 +45,7 @@ final class Multiplayer: ObservableObject {
     @Published private(set) var refreshing = false
     @Published private(set) var riding = false
     @Published private(set) var state: OnlineState?
+    @Published private(set) var pacerID: String?
     @Published private(set) var riders: [OnlineRider] = []
     @Published private(set) var cheerMessage: String?
     @Published private(set) var reconnecting = false
@@ -67,7 +69,21 @@ final class Multiplayer: ObservableObject {
         return state?.publicRide == true || (!mapRoom.isEmpty && state?.mapAvailable == true && !inactive)
     }
     var green: Bool { state?.green == true }
-    var pace: Double { banded && !inactive && now - lastPacket < 2 ? state?.pace ?? 0 : 0 }
+    private var allowsPacer = false
+    var pacerOffer: OnlinePacer? {
+        guard allowsPacer, !banded, !reconnecting, now - lastPacket < 2 else { return nil }
+        return state?.pacer
+    }
+    var pace: Double {
+        state?.groupPace(banded: banded, pacerID: allowsPacer ? pacerID : nil,
+                         active: !inactive && !reconnecting, age: now - lastPacket) ?? 0
+    }
+
+    func togglePacer(_ id: String) {
+        guard pacerOffer?.id == id else { return }
+        pacerID = pacerID == id ? nil : id
+    }
+
     var validRoom: Bool {
         room.utf8.count <= 16 && room.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber) }
     }
@@ -181,6 +197,7 @@ final class Multiplayer: ObservableObject {
         guard riding, server != nil, target.session == generation, target.id != identity?.id else { return false }
         blockCandidate = nil
         blocks.block(target)
+        if pacerID == target.id { pacerID = nil }
         voice.exclude(target.id)
         riders.removeAll { $0.id == target.id }
         locations.removeAll { $0.id == target.id }
@@ -424,6 +441,9 @@ final class Multiplayer: ObservableObject {
             }
         case .state(var value):
             blocks.filter(&value)
+            if let pacerID, value.pacer?.id != pacerID || now - lastPacket >= 2 {
+                self.pacerID = nil
+            }
             lastPacket = now
             retryDelay = 1
             if reconnecting { reconnecting = false }
@@ -477,7 +497,7 @@ final class Multiplayer: ObservableObject {
         reconnecting = true
     }
 
-    func tick(ride: Ride, paused: Bool, desktop: Bool = false) {
+    func tick(ride: Ride, paused: Bool, voiceAllowed: Bool = true) {
         guard riding, enabled else { return }
         let time = now
         if cheerMessage != nil && time >= cheerUntil { cheerMessage = nil }
@@ -488,7 +508,9 @@ final class Multiplayer: ObservableObject {
         if time - lastPacket > 7 { lost(channel); return }
         let changed = inactive != paused
         inactive = paused
-        let canChat = !paused && !desktop && !roaming && voice.preferences.enabled &&
+        allowsPacer = !paused && !ride.mode.isTest && !roaming && ride.world.track == nil && mapRoom.isEmpty
+        if let pacerID, pacerOffer?.id != pacerID { self.pacerID = nil }
+        let canChat = !paused && voiceAllowed && !roaming && voice.preferences.enabled &&
             state?.voiceAvailable == true && time - lastPacket < 3
         if !canChat { voice.stop() }
         if time - lastMapPacket >= 3 || (paused && state?.liveMap != true) {
@@ -498,6 +520,7 @@ final class Multiplayer: ObservableObject {
         lastSent = time
         sending = true
         var tick = OnlineTick(ride:ride,paused:paused)
+        tick.pacerID = pacerID
         if canChat { voice.prepare(&tick, ride: ride, riders: riders, now: time) }
         tick.friends = friendAccess
         if state?.designs == true { tick.design = designSender.update(ride.rider) }
@@ -582,6 +605,8 @@ final class Multiplayer: ObservableObject {
 
     private func close(finished: Bool) {
         blockCandidate = nil
+        pacerID = nil
+        allowsPacer = false
         voice.stop()
         let channel = socket
         let reader = receiver
@@ -649,6 +674,7 @@ final class Multiplayer: ObservableObject {
         server = nil
         blocks.connect(to: nil)
         identity = nil
+        didSignOut?()
         address = OnlineServer.suggested
         guestOnline = false
         room = ""

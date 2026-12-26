@@ -9,8 +9,8 @@ extension RideWorld {
     }
 
     var materials: Materials {
-        switch self {
-        case .azure, .real:
+        switch scenery {
+        case .azure, .real, .glenmore, .grandPrix:
             return Materials(road:0x686f7b,track:0x656c77,paint:0xfff9df,center:0xffe6a3,gravel:0xdac6a0,
                 shoulder:[0x5b9768,0x80b255,0x92be4d,0xa2cc4c,0x9eca50,0xa1c953,0x84b547,0x729646,0x93867c,0x73787b])
         case .dunes:
@@ -46,8 +46,8 @@ extension RideWorld {
         let sign: Float = x < 0 ? -1 : 1
         let t = r.phase*Float(Int(length)/1000)
         let wave = sin(t*5+sign*1.6)+0.4*cos(t*13-sign*1.3)
-        switch self {
-        case .azure, .real: break
+        switch scenery {
+        case .azure, .real, .glenmore, .grandPrix: break
         case .dunes:
             let crest = sin(d*0.095 + t*8)*0.13
             p.y += min(d,60)*(0.16+wave*0.13+crest)
@@ -73,12 +73,12 @@ extension RideWorld {
 
     func populate(_ m: inout WorldMesh,_ index: Int,_ rng: inout LandscapeRandom) {
         let start = Float(index*Coast.block)
-        if self != .midnight {
+        if scenery != .midnight {
             verges(&m,start,index,&rng)
             if index%10 == 0 { m.gate(sample(start+76)) }
         }
-        switch self {
-        case .azure, .real: break
+        switch scenery {
+        case .azure, .real, .glenmore, .grandPrix: break
         case .dunes: dunesScene(&m,start,index,&rng)
         case .fjord: fjordScene(&m,start,index,&rng)
         case .alpine: alpineScene(&m,start,index,&rng)
@@ -91,7 +91,7 @@ extension RideWorld {
 
     private func verges(_ m: inout WorldMesh,_ start: Float,_ index: Int,_ rng: inout LandscapeRandom) {
         let rail: UInt32?
-        switch self {
+        switch scenery {
         case .fjord: rail = 0xb9cbd8
         case .alpine: rail = 0x956447
         case .canyon: rail = 0xc98b57
@@ -104,22 +104,22 @@ extension RideWorld {
                 let q = sample(start+Float(step*5+5))
                 m.box(r.point(4.38,0.3),V3(0.17,0.96,0.17),rail,right:r.right)
                 m.tube(r.point(4.38,0.7),q.point(4.38,0.7),0.10,rail,n:6)
-                if self == .ember || self == .fjord {
-                    let light: UInt32 = self == .ember ? 0xff6a00 : 0x95c6d3
+                if scenery == .ember || scenery == .fjord {
+                    let light: UInt32 = scenery == .ember ? 0xff6a00 : 0x95c6d3
                     m.tube(r.point(4.38,0.4),q.point(4.38,0.4),0.04,light,n:4)
                 }
                 if step.isMultiple(of:2) {
                     m.box(r.point(4.38,0.80),V3(0.17,0.14,0.18),0xff9642,right:r.right)
                 }
             }
-            if step.isMultiple(of:4) && self != .blossom {
-                let h: Float = self == .alpine ? 1.7 : 0.64
+            if step.isMultiple(of:4) && scenery != .blossom {
+                let h: Float = scenery == .alpine ? 1.7 : 0.64
                 m.tube(r.point(-4.33),r.point(-4.33,h),0.063,0xffebcc,caps:true)
                 m.tube(r.point(-4.33,h*0.63),r.point(-4.33,h*0.87),0.067,0xed4e2f)
             }
         }
         let vegetation: [UInt32]
-        switch self {
+        switch scenery {
         case .dunes: vegetation = [0x9e8d44,0xd2a54d,0xecba58]
         case .fjord: vegetation = [0x529e63,0x72a655,0x93c157]
         case .alpine: vegetation = [0xf3fcff,0xa9d0eb,0xd4e7fd]
@@ -132,7 +132,7 @@ extension RideWorld {
             let r = sample(start+rng.next()*100)
             let x = i%2 == 0 ? rng.between(-7.3,-4.29) : rng.between(4.35,5.23)
             let p = site(r,x)-up*0.04
-            if self == .alpine || self == .ember {
+            if scenery == .alpine || scenery == .ember {
                 let size = rng.between(0.09,0.44)
                 m.ball(p,V3(size,size*0.6,size*1.35),rng.pick(vegetation),n:5,rings:3)
             } else {

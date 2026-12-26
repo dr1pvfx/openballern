@@ -99,11 +99,14 @@ final class GameTests: XCTestCase {
         XCTAssertNil(ride.points.last?.gear)
         XCTAssertEqual(ride.target, 112)
         ride.advance(seconds: 10, sample: sample)
-        XCTAssertTrue(ride.finished)
+        XCTAssertFalse(ride.finished)
+        XCTAssertEqual(ride.mode, .free)
         XCTAssertNil(ride.target)
-        XCTAssertEqual(ride.elapsed, 10)
-        XCTAssertEqual(ride.points.count, 10)
-        XCTAssertEqual(ride.points.last?.erg, 112)
+        XCTAssertEqual(ride.elapsed, 15)
+        XCTAssertEqual(ride.points.count, 15)
+        XCTAssertEqual(ride.points[9].erg, 112)
+        XCTAssertNil(ride.points[10].erg)
+        XCTAssertEqual(ride.points[10].gear, 1)
     }
 
     func testSkipPreservesFractionalStartOfNextInterval() {

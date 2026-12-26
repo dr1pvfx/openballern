@@ -29,11 +29,30 @@ Signed-in clients can add a single `space` parameter to the ride URL. Use a publ
 * `space=grid` uses `world=gpx-01a71a50000000000000000000000002`. Send `gridX` east and `gridZ` south in metres. Omit geographic fields. Public grid map snapshots contain each rider’s ID, name and grid coordinates. Confirmed friends can resolve `gridX`, `gridZ` and `roamBearing` on join.
 * State carries at most 12 active riders within 400 m, ordered by physical separation. Each has `range` in metres and `heading`, plus `latitude` and `longitude` on Atlas or `x` and `z` on the grid. Proximity media requires both riders within 50 m. Group pace applies to pedaling participants of the same class heading the same way within 80 m and 6 m laterally. Older clients can still exchange Atlas markers.
 
+### Virtual courses
+
+Use the course ID as `world` for rides, leaderboards, schedules and Companion preferences. Even courses that share scenery have separate rooms and sprint standings. The distance leaderboard counts all courses together. Lap lengths are in metres.
+
+| World | Original course | Flat course | Rolling or hilly course |
+| --- | --- | --- | --- |
+| Azure Coast | `azure` 8000 | `coaststraight` 20000 | `beaconroad` 13000 |
+| Suncrest Dunes | `dunes` 4000 | `desertstraight` 40000 | `oasisrollers` 7000 |
+| Glacier Fjord | `fjord` 12000 | `polarstraight` 10000 | `glacierrise` 11000 |
+| Alpine Divide | `alpine` 24000 | `snowline` 8000 | `summitpass` 17000 |
+| Blossom Valley | `blossom` 6000 | `petalpath` 3000 | `orchardhills` 9000 |
+| Copper Canyon | `canyon` 16000 | `copperflats` 25000 | `mesasteps` 10000 |
+| Ember Ridge | `ember` 20000 | `lavaflow` 15000 | `cinderkick` 5000 |
+| Midnight Circuit | `midnight` 10000 | `neonstraight` 5000 | `neonsprint` 2000 |
+
+Glenmore Velodrome (`glenmore`) has 400 m laps. Its flying 200 m starts at 200 m and finishes at the lap line. Group pacing switches off from 150 m through the finish.
+
+The [Grand Prix collection](GrandPrix.md) has 161 additional rooms by layout ID. The full Nordschleife (`gpnordschleife`, 20,832 m) and the historical Nürburgring (`gpnurburgring1`, 22,835 m) have independent timing and rider positions. For example, `gpmonza2` uses the 10,000 m combined circuit and `gpmonza7` uses the 5,793 m layout. Every configuration has separate lap records and a 250–450 m sprint. The generated distance table is in [Server/grandprix.go](Server/grandprix.go).
+
 ### Ride messages
 
-* WS /v1/ride?world=azure&room=&band=0&demo=0 . Room optional alphanumeric up to 16 chars, uppercase, blank for public. band=1 enables stay together for opted in group. demo=1 enables demo ride with unranked results. Same public world/room shares presence for demos and regular riders. Worlds and lap lengths are azure 8000, dunes 4000, fjord 12000, alpine 24000, blossom 6000, canyon 16000, ember 20000, midnight 10000.
+* WS /v1/ride?world=azure&room=&band=0&demo=0 . Room optional alphanumeric up to 16 chars, uppercase, blank for public. band=1 enables stay together for opted in group. demo=1 enables demo ride with unranked results. Same public world/room shares presence for demos and regular riders.
 * Client -> socket text {"type":"tick","distance":5.3,"speed":6.2,"soloSpeed":6.1,"watts":165,"rpm":88,"ascent":0.0,"bike":"terraRace","color":16733000,"paused":false} 4x/sec. distance is the cumulative course position including any join offset, ascent is cumulative from the rider’s own start, speed m/s, soloSpeed optional unaided speed, color RGB integer. Send an initial tick as soon as the connection opens. Paused includes menus. {"type":"cheer","id":"peerID"} or {"type":"finish"} before close.
-* Server -> client {"type":"state","count":1,"riders":[{"id":"...","name":"...","distance":0.0,"speed":0,"watts":0,"rpm":0,"bike":"terraRace","color":0,"green":false,"demo":false}],"green":false,"pace":0.0,"leader":"","best":0.0,"last":0.0} nearby peers only, exclude self, count includes self. Green is fastest current active sprint in the room (separate demo/real competition). "pace" suggested optional target speed if banded including proportional gap correction, 0 to use local physics (no band or inactive, and 200-450 m lap to allow fair sprint). leader name, best seconds, last personal sprint seconds or 0. Server computes sprint gate crossings at 250m-450m per lap with time interpolation and validity checks. Server sends {"type":"cheer","name":"...","id":"peerID"} to recipient. Save real stats on finish or disconnect, use incremental deltas on reconnect. No HR, FTP, account secrets or private library on sockets.
+* Server -> client {"type":"state","count":1,"riders":[{"id":"...","name":"...","distance":0.0,"speed":0,"watts":0,"rpm":0,"bike":"terraRace","color":0,"green":false,"demo":false}],"green":false,"pace":0.0,"leader":"","best":0.0,"last":0.0} nearby peers only, exclude self, count includes self. Green is fastest current active sprint in the room (separate demo/real competition). "pace" suggested optional target speed if banded including proportional gap correction, 0 to use local physics (no band or inactive, and from 50 m before a sprint until its finish). leader name, best seconds, last personal sprint seconds or 0. Server computes sprint gate crossings at 250–450 m on roads or 200–400 m on the velodrome with time interpolation and validity checks. Server sends {"type":"cheer","name":"...","id":"peerID"} to recipient. Save real stats on finish or disconnect, use incremental deltas on reconnect. No HR, FTP, account secrets or private library on sockets.
 
 ### Proximity voice and video
 

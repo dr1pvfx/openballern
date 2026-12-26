@@ -267,7 +267,9 @@ func (c *connections) submit(ctx context.Context, p provider, token string, fit 
 	case "strava":
 		path = "/api/v3/uploads"
 		form.WriteField("data_type", "fit")
-		form.WriteField("trainer", "1")
+		form.WriteField("sport_type", "VirtualRide")
+		// Strava infers stationary rides from missing coordinates. Forcing
+		// trainer=1 here would suppress the map even for a VirtualRide.
 		form.WriteField("visibility", "only_me")
 		form.WriteField("external_id", external+".fit")
 	case "intervals":

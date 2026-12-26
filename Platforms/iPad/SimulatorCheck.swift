@@ -11,7 +11,7 @@ enum SimulatorCheck {
         try? await Task.sleep(for: .seconds(1))
         let tracks = RealTrack.premade()
         precondition(tracks.count == 6)
-        precondition(WorldPicker.pictures.count == 8)
+        precondition(WorldPicker.pictures.count == RideWorld.allCases.count)
         guard let scene = game.scene else { fatalError("No ride view") }
         for world in RideWorld.allCases {
             RideChoice.free.select(in: game)

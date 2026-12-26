@@ -135,6 +135,9 @@ private struct HUD: View {
                                 Rectangle().fill(Paint.line).frame(height: 1)
                                 WorkoutPanel(game: game)
                                 WorkoutCueCard(game: game, alerts: game.alerts)
+                            } else if let stats = ride.workoutStats {
+                                Rectangle().fill(Paint.line).frame(height: 1)
+                                CompletedWorkoutPanel(stats: stats)
                             }
                         }.frame(width: 586).glass(16)
                         Spacer()
@@ -152,7 +155,8 @@ private struct HUD: View {
                                     Image(systemName: "flag.checkered").foregroundStyle(Paint.mint)
                                     Text("Lap \(ride.lap) complete").fontWeight(.bold)
                                     Spacer()
-                                    Text(durationText(Int(previous.rounded()))).digits(16)
+                                    Text(ride.world == .glenmore ? String(format: "%.2f s", previous)
+                                         : durationText(Int(previous.rounded()))).digits(16)
                                 }.padding(13).frame(width: 262).glass(15)
                             } else if let milestone = game.milestones.current, ride.source == .bluetooth {
                                 HStack(spacing: 10) {
@@ -395,8 +399,10 @@ struct ProfileGraph: View {
             guard world.track?.isRoaming != true else { return }
             let w = size.width - 14, h = size.height
             let loc = (world.track == nil ? distance.truncatingRemainder(dividingBy: world.length) : min(world.length,distance)) / world.length
+            let low = world.minElevation, range = world.maxElevation - low
             func point(_ f: Double) -> CGPoint {
-                .init(x: 7 + w * f, y: h - 4 - (world.elevation(at: f * world.length) - world.minElevation) / max(1,world.maxElevation - world.minElevation) * (h - 8))
+                let fraction = range == 0 ? 0.5 : (world.elevation(at: f * world.length) - low) / max(1,range)
+                return .init(x: 7 + w * f, y: h - 4 - fraction * (h - 8))
             }
             var line = Path()
             line.move(to: point(0))
@@ -429,7 +435,7 @@ extension Ride {
         let left = remaining < 1000 ? "\(Int(ceil(remaining))) M" : String(format: "%.2f KM", remaining / 1000)
         if world.track != nil { return "\(left) TO GO" }
         if partialLap { return "LAP 1 IN \(left)" }
-        return "LAP \(lap + 1)  /  \(Int(world.length / 1000)) KM"
+        return "LAP \(lap + 1)  /  \(world.distanceLabel.uppercased())"
     }
 }
 
@@ -441,7 +447,7 @@ private struct ElevationCard: View {
             HStack {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(ride.world.name).font(.system(size: 17, weight: .bold, design: .rounded))
-                        .lineLimit(ride.world.track == nil ? 1 : 2).minimumScaleFactor(0.8)
+                        .lineLimit(ride.world.track == nil && ride.world.circuit == nil ? 1 : 2).minimumScaleFactor(0.8)
                     Text(ride.courseProgressLabel).captionStyle()
                 }
                 Spacer()
@@ -454,7 +460,40 @@ private struct ElevationCard: View {
                 .padding(.horizontal, 9).padding(.vertical, 6)
                 .background(.white.opacity(0.095), in: RoundedRectangle(cornerRadius: 9))
             }
-            ProfileGraph(distance: ride.routeDistance, world: ride.world).frame(height: 49)
+            if let circuit = ride.world.circuit, let map = WorldPicker.pictures[ride.world] {
+                let p = circuit.line.sample(Float(ride.lapDistance)).p
+                let marker = circuit.diagram.project(Double(p.x),Double(p.z))
+                Image(nsImage:map).resizable().frame(width:200,height:90)
+                    .overlay {
+                        Circle().fill(Paint.orange).overlay(Circle().strokeBorder(.white,lineWidth:2))
+                            .frame(width:12,height:12)
+                            .position(x:marker.x/1.8,y:marker.y/1.8)
+                    }
+                    .accessibilityLabel("Circuit map, \(Int(ride.lapDistance)) metres into the lap")
+                ProfileGraph(distance:ride.routeDistance,world:ride.world).frame(height:24)
+                if let ring = circuit.ring {
+                    HStack {
+                        Text(ring.section(at:Int(ride.lapDistance)).name)
+                            .font(.system(size:14,weight:.bold,design:.rounded))
+                            .foregroundStyle(Paint.mint).lineLimit(1).minimumScaleFactor(0.7)
+                        Spacer()
+                        Text(String(format:"%.2f km",ride.lapDistance/1000))
+                            .font(.caption.monospacedDigit())
+                    }
+                }
+                Text(circuit.credit.replacingOccurrences(of:" · ©",with:"\n©"))
+                    .font(.system(size:9)).foregroundStyle(Paint.dim)
+                    .multilineTextAlignment(.center).lineLimit(2).minimumScaleFactor(0.82)
+            } else if ride.world == .glenmore {
+                HStack {
+                    Text("\(Int(ride.lapDistance)) m").digits(15)
+                    Spacer()
+                    Text(String(format: "%.2f s", ride.lapElapsed)).digits(17)
+                }
+                ProfileGraph(distance: ride.routeDistance, world: ride.world).frame(height: 24)
+            } else {
+                ProfileGraph(distance: ride.routeDistance, world: ride.world).frame(height: 49)
+            }
             if let ghost {
                 let gap = ghost.delta(distance: ride.lapDistance, elapsed: ride.lapElapsed)
                 HStack {

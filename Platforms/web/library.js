@@ -1,10 +1,10 @@
-import { desktop, request } from "./account.js";
+import { accountEvents, desktop, request, signedIn } from "./account.js";
 import { clock, recordCareer, awardsFor } from "./session.js";
 
 const get = id=>document.getElementById(id);
 const key = "openballern.rides.v1";
 const fields = ["time","started","distance","routeOffset","ascent","speed","turns","points","joules","peak","index","blockTime","bias",
-  "best","gear","lapStart","laps","reports","lastSprint","skipped","id","saved","erg","setpoint","heading","lastDrinkBreak"];
+  "best","gear","lapStart","laps","reports","lastSprint","skipped","id","saved","erg","setpoint","heading","lastDrinkBreak","workoutStats"];
 let goal, book, awards=[], unlocks=[], data = {}, saving = Promise.resolve();
 const warning = () => { get("storage").textContent="Device storage unavailable. Export your ride before leaving."; };
 
@@ -35,6 +35,144 @@ export function preference(key) {return data[key];}
 export function remember(key,value) {
   data[key]=value;
   return write();
+}
+
+const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
+const validID = id => typeof id === "string" && uuid.test(id);
+
+// Each local rider can link one Companion account. Only explicit changes
+// since the last acknowledgement travel back, never an old offline snapshot.
+export function workoutBookmarks(training, changed) {
+  const rider = data;
+  // Use catalogue casing on device. Never upload custom workouts, winter
+  // slots or IDs this client doesn't recognize.
+  const catalogue = new Map();
+  for (const {libraryID} of training) if (validID(libraryID)) catalogue.set(libraryID.toLowerCase(), libraryID);
+  const known = id => validID(id) && catalogue.get(id.toLowerCase());
+  const bookmarks = ids => new Set(Array.isArray(ids) ? ids.map(known).filter(Boolean) : []);
+  // The launcher uses a fresh loopback port each run and a fixed upstream.
+  const server = desktop ? "https://ballern.finn.wtf" : location.origin;
+  let editing = Promise.resolve(), generation = 0, running = false, again = false;
+  const matches = () => rider === data && signedIn && rider.workoutSync?.accountID === signedIn.id &&
+    rider.workoutSync.server === server;
+  function report(message = "") {
+    if (rider !== data) return;
+    const linked = !!rider.workoutSync;
+    if (!linked && running) message = "";
+    else if (linked && !matches()) message = "Sync paused. Sign in to this rider’s linked Companion account.";
+    changed({saved:bookmarks(rider.savedWorkoutIDs), linked, busy:running && !!matches(), message});
+  }
+
+  // Serialize only device writes. An edit never waits for a network request.
+  function edit(update) {
+    editing = editing.then(async () => {
+      if (rider !== data) return false;
+      const previous = {savedWorkoutIDs:rider.savedWorkoutIDs, workoutSync:rider.workoutSync};
+      const saved = bookmarks(rider.savedWorkoutIDs);
+      if (!update(saved, rider.workoutSync)) return false;
+      rider.savedWorkoutIDs = [...saved];
+      if (await write()) return rider === data;
+      Object.assign(rider, previous);
+      report("Could not update My Workouts on this device. Try again.");
+      return false;
+    });
+    return editing;
+  }
+  async function save(id, wanted) {
+    id = known(id);
+    if (!id) return false;
+    const ok = await edit((saved, link) => {
+      if (wanted) saved.add(id);
+      else saved.delete(id);
+      if (link) rider.workoutSync = {...link, pending:{...link.pending, [id]:wanted}};
+      return true;
+    });
+    if (ok) refresh();
+    return ok;
+  }
+  async function connect(user) {
+    const ok = await edit((saved, link) => {
+      if (link || !user?.id || user !== signedIn) return false;
+      generation++;
+      const pending = Object.fromEntries([...saved].map(id => [id, true]));
+      rider.workoutSync = {server, accountID:user.id, pending};
+      return true;
+    });
+    if (ok) await refresh();
+    return ok;
+  }
+  async function disconnect() {
+    const ok = await edit(() => {
+      generation++;
+      delete rider.workoutSync;
+      return true;
+    });
+    if (ok) report();
+    return ok;
+  }
+
+  async function exchange() {
+    const user = signedIn, version = generation;
+    const current = () => matches() && version === generation && user === signedIn;
+    const {accountID, pending} = rider.workoutSync;
+    const sent = Object.fromEntries(Object.entries(pending).filter(([id]) => known(id)));
+    const add = [], remove = [];
+    for (const [id, wanted] of Object.entries(sent)) (wanted ? add : remove).push(id.toLowerCase());
+    const options = {headers:{"X-Rider-ID":accountID}, signal:AbortSignal.timeout(10000)};
+    if (add.length || remove.length) {
+      options.method = "POST";
+      options.headers["Content-Type"] = "application/json";
+      options.body = JSON.stringify({accountID, add, remove});
+    }
+    const response = await request("/v1/companion/bookmarks", options);
+    if (!response.ok) throw Error();
+    const result = await response.json();
+    if (!current()) return;
+    if (result.accountID !== accountID || !Array.isArray(result.ids) || !result.ids.every(validID)) throw Error();
+    const remote = bookmarks(result.ids);
+    if (Object.entries(sent).some(([id, wanted]) => remote.has(id) !== wanted)) throw Error();
+
+    if (Object.keys(sent).length === 0 && !Object.keys(rider.workoutSync.pending).length) {
+      const saved = bookmarks(rider.savedWorkoutIDs);
+      if (saved.size === remote.size && [...saved].every(id => remote.has(id))) return true;
+    }
+    return edit((saved, link) => {
+      if (!current()) return false;
+      const pending = {...link.pending};
+      // Reapply edits made while awaiting Companion, including reversals.
+      for (const [id, wanted] of Object.entries(pending)) {
+        if (sent[id] === wanted) delete pending[id];
+        else if (wanted && known(id)) remote.add(id);
+        else remote.delete(id);
+      }
+      saved.clear();
+      for (const id of remote) saved.add(id);
+      rider.workoutSync = {...link, pending};
+      return true;
+    });
+  }
+  async function refresh() {
+    if (running) { again = true; report("Syncing My Workouts…"); return; }
+    running = true;
+    let message;
+    do {
+      again = false;
+      await editing;
+      if (!matches()) break;
+      report("Syncing My Workouts…");
+      try {
+        message = await exchange() ? "My Workouts synced with Companion." : "Could not update My Workouts on this device.";
+      } catch {
+        message = "Saved on this device. Could not sync with Companion. Try again later.";
+      }
+    } while (again);
+    running = false;
+    report(rider.workoutSync ? message : "");
+  }
+  accountEvents.addEventListener("change", refresh);
+  window.addEventListener("online", refresh);
+  report();
+  return {save, connect, disconnect, refresh};
 }
 
 export function mission(ride) {

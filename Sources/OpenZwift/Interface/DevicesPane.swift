@@ -18,6 +18,7 @@ struct DevicesPane: View {
 
     @State private var sheet: DeviceSheet?
     var body: some View {
+        let rows = devices.rows
         VStack(spacing: 12) {
             HStack {
                 Text(guided ? "Pair your trainer" : "Bluetooth devices").font(.system(size: 20, weight: .bold))
@@ -42,7 +43,7 @@ struct DevicesPane: View {
                         .help("The trainer must support Bluetooth FTMS control to start a ride.")
                 }
             }
-            if guided && devices.found.isEmpty {
+            if guided && rows.isEmpty {
                 VStack(spacing: 9) {
                     Image(systemName: "antenna.radiowaves.left.and.right")
                         .font(.system(size: 30, weight: .semibold)).foregroundStyle(Paint.mint)
@@ -50,7 +51,7 @@ struct DevicesPane: View {
                     Text("Close other trainer apps, then choose Scan Bluetooth and connect your trainer.")
                         .foregroundStyle(Paint.dim)
                 }.frame(maxWidth: .infinity, maxHeight: .infinity).tile()
-            } else if devices.found.isEmpty {
+            } else if rows.isEmpty {
                 VStack(spacing: 8) {
                     Image(systemName: "antenna.radiowaves.left.and.right")
                         .font(.system(size: 32, weight: .semibold)).foregroundStyle(Paint.mint)
@@ -60,30 +61,17 @@ struct DevicesPane: View {
             } else {
                 ScrollView {
                     VStack(spacing: 6) {
-                        ForEach(devices.found) { device in
-                            let paired = devices.isSelected(device)
-                            HStack {
-                                Text(device.role.rawValue.uppercased()).captionStyle().frame(width: 92, alignment: .leading)
-                                Text(device.name).fontWeight(.bold).lineLimit(1)
-                                Spacer()
-                                if device.rssi != 0 { Text("\(device.rssi) dBm").foregroundStyle(Paint.dim) }
-                                Button(devices.connecting.contains(device.id) ? "Cancel" : paired ? "Disconnect" : "Connect") {
-                                    if paired { devices.disconnect(device.role) }
-                                    else {
-                                        if device.role == .trainer {
-                                            game.source = .bluetooth
-                                        }
-                                        devices.connect(device)
-                                    }
-                                }.buttonStyle(Press(accent: !paired, small: true))
-                            }.padding(.horizontal, 12).frame(height: 46).tile()
+                        ForEach(rows) { device in
+                            deviceRow(device)
                         }
                     }
                 }
             }
             if !guided {
                 HStack(spacing: 12) {
-                    Text("Pairing reads sensors only. Close other trainer apps before riding or testing.")
+                    Text(game.usesControl && !game.paused
+                         ? "Pair sensors as you ride. Disconnecting the trainer pauses the ride."
+                         : "Pairing reads sensors only. Close other trainer apps before riding or testing.")
                         .foregroundStyle(Paint.dim).font(.system(size: 13))
                     Spacer()
                     Button("Hardware Support") {
@@ -110,6 +98,36 @@ struct DevicesPane: View {
                     ShiftingCalibrationPane(session: session, devices: devices).preferredColorScheme(.dark)
                 }
             }
+    }
+
+    private func deviceRow(_ device: BikeDevice) -> some View {
+        let paired = devices.isSelected(device)
+        let saved = devices.remembered.contains(device)
+        let searching = devices.remembered.shouldReconnect(device)
+        let busy = searching || devices.connecting.contains(device.id)
+        let action = busy ? "Cancel" : paired ? "Disconnect" : saved ? "Reconnect" : "Connect"
+        return HStack {
+            Text(device.role.rawValue.uppercased()).captionStyle().frame(width: 92, alignment: .leading)
+            Text(device.name).fontWeight(.bold).lineLimit(1)
+            if saved {
+                Text(searching ? "Searching…" : "Saved").foregroundStyle(Paint.mint)
+            }
+            Spacer()
+            if device.rssi != 0 { Text("\(device.rssi) dBm").foregroundStyle(Paint.dim) }
+            if saved && !paired {
+                Button("Forget") { devices.forget(device) }
+                    .buttonStyle(Press(small: true))
+                    .help("Remove this device from automatic startup connections.")
+            }
+            Button(action) {
+                if searching { devices.cancelReconnect(device) }
+                else if paired { devices.disconnect(device.role) }
+                else {
+                    if device.role == .trainer { game.source = .bluetooth }
+                    devices.connect(device)
+                }
+            }.buttonStyle(Press(accent: !paired && !searching, small: true))
+        }.padding(.horizontal, 12).frame(height: 46).tile()
     }
 
     private func metric(_ value: Int?, _ unit: String) -> String { value.map { String($0) + unit } ?? "–" }

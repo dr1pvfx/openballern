@@ -1,8 +1,26 @@
 # Workouts and winter training
 
-On Mac or iPad, open **ERG workout → Library**. In the browser or a Windows or Linux ride, open **Ride mode → Workout library**. Choose a focus, set the time available and search by name or interval pattern. The preview shows the full duration, including recovery. Set FTP for the active rider before choosing an effort.
+On Mac or iPad, open **ERG workout → Library**. In the browser or a Windows or Linux ride, open **Ride mode → Workout library**. Choose a focus or search by name or interval pattern. Set FTP for the active rider before choosing an effort.
+
+Set a minimum and maximum duration to find rides in a time range. For example, **60–90 min** includes rides of exactly 60 or 90 minutes. Leave either limit open for shorter or longer rides, or set both to the same value for an exact length. The time includes warm-up, recovery and cool-down.
+
+**Intensity** uses the highest planned power target relative to your FTP. **Easy** goes up to 75%, **Medium** is above 75% through 95%, and **Hard** is above 95%. A short sprint can make a ride Hard even with long recoveries. Fixed-watt rides can change category when you change your FTP. Heart-rate rides use the planned power before any automatic adjustments.
+
+Select a ride to preview it, then choose **Add to My Workouts**. On Mac and iPad, open the **My Workouts** tab. In the browser or desktop launcher, turn on **My Workouts** in the library. You can combine the same filters to narrow your saved list. **Remove from My Workouts** removes the bookmark and keeps the original workout and ride history.
 
 **Featured** shows up to three rides that match all your filters. The rides you’ve completed most often on the active local rider profile come first. The count includes saved, measured workouts completed without skipping. Ties favor classic sessions, then rides close to 45 minutes. A **Classic pick** fills an open spot when you have fewer than three matching rides in your history. On portable clients, per-workout counts start with this update and require local history to be enabled. Select a card to preview the ride.
+
+## Sync My Workouts with Companion
+
+Bookmarks stay with the local rider by default. To share them across devices, sign in to the same Companion account on the same server on each device. Select the local rider you want to link, then choose **Sync My Workouts**.
+
+- On Mac or iPad, open **My Workouts → Sync with Companion** or **Online → Companion → Workouts**.
+- In the browser or Windows and Linux launchers, open the workout library.
+- On the Companion website, open **Workouts** to see and edit the account’s bookmarks.
+
+The first sync combines your local and online bookmarks. After that, saves and removals sync in both directions. You can keep editing offline. Sign back in and reopen My Workouts to catch up. If two devices change the same bookmark, the last change received by Companion wins.
+
+Turning off sync keeps the bookmarks on this device and in Companion. Switching to another local rider keeps their list separate. Signing in to a different account pauses sync until you return to the linked account or disconnect it. Only library workout IDs are shared through this feature. Custom workouts, ride history and profile settings have separate controls.
 
 ## Choose a ride
 
@@ -15,6 +33,12 @@ On Mac or iPad, open **ERG workout → Library**. In the browser or a Windows or
 For automatic resistance, pair a heart sensor and an ERG-capable trainer. On portable clients, trainer control requires a separate opt-in. Read-only rides display the changing target. The warm-up and cool-down follow power. During the steady interval the goal is 73%, 79% or 87% of cycling threshold HR. Allow one minute for the signal to settle. After that, every 30 seconds the average and latest reading must both be outside the same side of a ±3 bpm band for a change. Each adjustment is about 2% of FTP, capped at 5 W, with a total adjustment limit of ±10% of FTP. The regular 30–800 W trainer limits and manual intensity controls still apply.
 
 Loss of usable heart rate cancels increases and keeps any reduction. A fresh minute is required before further adjustment. The controller does not diagnose exertion or enforce a medical heart-rate limit. Reduce the load or stop if the effort feels wrong.
+
+## Keep riding after a workout
+
+Finish all intervals without skipping and the ride switches to free shifting automatically. The workout time, distance, average power and peak power stay on screen while the live totals keep updating. Use **Finish** when you’re done. For measured rides, one FIT file includes both the workout and the free ride. You keep credit for completed winter sessions even if you ride longer than 45 minutes.
+
+FTP tests and workouts with skipped intervals still end at the last interval. A route with a finish line still ends there.
 
 ## On-screen workout callouts
 

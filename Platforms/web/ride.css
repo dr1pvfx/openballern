@@ -132,17 +132,29 @@ h1 { margin: 0; font-size: 26px; letter-spacing: -.05em }
 .row { justify-content: space-between; gap: 8px; margin-bottom: 12px }
 .row small { margin: 0 }
 #companion { font-size: 12px; height: 30px }
+#route-groups { display: flex; gap: 5px; margin-bottom: 10px }
+#route-groups button { flex: 1; padding: 3px; font-size: 13px; line-height: 1.1 }
 #worlds, .pair, dl { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px }
 #worlds button { display: block; height: auto; text-align: left; padding: 9px 12px; border-left: 4px solid #70d7ff }
 #worlds button[aria-pressed=true] { box-shadow: 0 0 0 2px var(--orange); background: #392b27; color: #fff }
 #worlds span { display: block; margin-top: 3px; font-size: 12px; color: #c4cfdf }
-#worlds [data-id="dunes"] { border-color: #ffc257 }
-#worlds [data-id="alpine"] { border-color: #b9ccff }
-#worlds [data-id="fjord"] { border-color: #73f2e7 }
-#worlds [data-id="blossom"] { border-color: #ff92bd }
-#worlds [data-id="canyon"] { border-color: #ff8754 }
-#worlds [data-id="ember"] { border-color: #ff5441 }
-#worlds [data-id="midnight"] { border-color: #b88bff }
+#gp-filter .pair > * { min-width: 0; width: 100% }
+#gp-match, #gp-credit { display: block; margin: 8px 0; font-size: 12px; color: #b6cadd }
+#gp-credit a { color: inherit }
+#gp-credit pre { max-height: 12em; white-space: pre-wrap; overflow: auto; overflow-wrap: anywhere }
+#gp-credit summary { cursor: pointer }
+#worlds.circuits { max-height: min(45vh,430px); overflow-y: auto; padding: 3px; overscroll-behavior: contain }
+#worlds [data-theme="grandPrix"] { border-color: #64deac; overflow-wrap: anywhere }
+#worlds svg { display: block; width: 100%; height: 66px; margin-bottom: 5px; fill: none; stroke: #64deac; stroke-linejoin: round; stroke-width: 7 }
+@media (max-width: 530px) { #route-groups { flex-wrap: wrap } #route-groups button { flex-basis: 27% } }
+#worlds [data-theme="glenmore"] { grid-column: 1 / -1; border-color: #55d6ff }
+#worlds [data-theme="dunes"] { border-color: #ffc257 }
+#worlds [data-theme="alpine"] { border-color: #b9ccff }
+#worlds [data-theme="fjord"] { border-color: #73f2e7 }
+#worlds [data-theme="blossom"] { border-color: #ff92bd }
+#worlds [data-theme="canyon"] { border-color: #ff8754 }
+#worlds [data-theme="ember"] { border-color: #ff5441 }
+#worlds [data-theme="midnight"] { border-color: #b88bff }
 dialog label { margin-top: 15px; color: #c4cfdf; min-width: 0 }
 dialog input, select {
   display: block; width: 100%; min-width: 0; border: 1px solid #455572; border-radius: 7px;
@@ -347,6 +359,16 @@ body:not([data-world]) > canvas {
 #training-detail, #winter-plan, #training-library {
   border-radius: 12px; background: #101d34; padding: 1px 14px 14px; margin-top: 10px;
 }
+#training-tools { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 7px; margin-top: 12px }
+#training-tools input { margin: 0 }
+#training-tools button, #training-save { min-height: 40px; height: auto }
+#training-key { margin-top: 8px; color: #bfd1e7; font-size: 12px; line-height: 1.4 }
+#training-save { margin-top: 10px; width: 100%; color: #86e4e0 }
+#training-status:not(:empty) { display: block; margin-top: 8px }
+#training-cloud:not([hidden]) { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; margin-top: 8px }
+#training-cloud button { flex: 1 0 auto; font-size: 13px }
+#training-sync-status:empty { display: none }
+#training-sync-status:not(:empty) { flex-basis: 100%; line-height: 1.4 }
 #training-source { color: #86e4e0; font-size: 13px }
 #featured-title { font-size: 14px; margin: 12px 0 6px; color: #86e4e0 }
 #featured-rides { display: grid; grid-auto-columns: minmax(0, 1fr); grid-auto-flow: column; gap: 6px }
@@ -355,8 +377,13 @@ body:not([data-world]) > canvas {
   overflow-wrap: anywhere;
 }
 #featured-rides span { display: block; color: #bfd1e7; font-size: 12px; font-weight: 500; margin-bottom: 4px }
+#featured-rides [data-level="Easy"] { color: #86e4e0 }
+#featured-rides [data-level="Medium"] { color: #ffc257 }
+#featured-rides [data-level="Hard"] { color: #ff9959 }
 #featured-rides button[aria-pressed=true] { box-shadow: inset 0 0 0 2px #70d7ff; background: #173c53 }
 @media (max-width: 560px) {
+  #training-tools { grid-template-columns: 1fr 1fr }
+  #training-tools input { grid-column: 1 / -1 }
   #featured-rides { grid-auto-flow: row }
   #featured-rides button { display: flex; justify-content: space-between; min-height: 44px }
   #featured-rides span { order: 1; margin: 0; max-width: 43%; text-align: right }

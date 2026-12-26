@@ -1,6 +1,7 @@
 import {
   $,
   all,
+  api,
   bind,
   dateText,
   deletes,
@@ -18,14 +19,14 @@ import {
   title,
   uuid
 } from "./common.js";
-import { worlds } from "./worlds.js";
+import { courseLabel, virtualCourses } from "./worlds.js";
 
 function courses() {
-  return [...worlds, ...state.data.routes.map((route) => ["gpx-" + route.id, route.name])];
+  return [...virtualCourses, ...state.data.routes.map((route) => ["gpx-" + route.id, route.name])];
 }
 export const courseOptions = (selected) =>
   courses()
-    .map(([id, name]) => option(id, name, selected || state.data.profile?.preferredWorld || "azure"))
+    .map((course) => option(course[0], courseLabel(course), selected || state.data.profile?.preferredWorld || "azure"))
     .join("");
 export const courseName = (key) => courses().find(([id]) => same(id, key))?.[1];
 export const workoutName = (key) => state.data.workouts.find((w) => same(w.id, key))?.name;
@@ -63,15 +64,113 @@ function chart(blocks) {
   $("#baseline").textContent = "FTP " + ftp + " W" + (state.data.profile ? "" : " (preview value)");
 }
 
+// The builder presets have their own IDs. Use the same library as the ride
+// clients so a bookmark always points to the original session.
+async function rideLibrary() {
+  if (!state.training) {
+    const response = await fetch("/ride/rides.json");
+    const catalog = response.ok && (await response.json()).training?.filter((w) => w.libraryID);
+    if (!catalog?.length) throw new Error("The ride library is unavailable. Your saved workouts are unchanged.");
+    state.training = catalog;
+  }
+  const ftp = state.data.profile?.ftp;
+  return state.training.map(({ libraryID, name, focus, blocks }) => {
+    const peak = Math.max(...blocks.map((b) => (b.absolute ? (b.percent * 100) / ftp : b.percent)));
+    const intensity = !Number.isFinite(peak) ? "Set FTP" : peak > 95 ? "Hard" : peak > 75 ? "Medium" : "Easy";
+    const length = total(blocks);
+    const time = name.endsWith(" · " + length / 60 + " min") ? "" : " · " + duration(length);
+    return { id: libraryID.toLowerCase(), name, detail: focus + " · " + intensity + time };
+  });
+}
+
+async function bookmarks(container) {
+  const accountID = state.user.id;
+  function savedIDs(result) {
+    if (result.accountID !== accountID) throw new Error("Your account changed. Reload this page.");
+    return new Set(result.ids);
+  }
+  let library, saved;
+  try {
+    const [result, rides] = await Promise.all([api("companion/bookmarks"), rideLibrary()]);
+    saved = savedIDs(result);
+    library = rides;
+  } catch (error) {
+    container.innerHTML = `<div class="row"><p>${esc(error.message)}</p><button class="chip">Try again</button></div>`;
+    bind("button", () => bookmarks(container), "click", container);
+    return;
+  }
+
+  container.innerHTML = `<label>Search the workout library<input type="search" placeholder="Name, focus or intensity"></label>
+    <button class="chip" data-saved hidden></button>
+    <div class="stack" aria-live="polite"></div>`;
+  const search = $("input", container), list = $(".stack", container), back = $("[data-saved]", container);
+  const normalize = (text) => text.toLowerCase().replaceAll("₂", "2").replace(/[\s-]/g, "");
+  let limit = 4;
+  function display() {
+    const query = normalize(search.value);
+    back.hidden = !query;
+    back.textContent = "Show saved workouts · " + saved.size;
+    const matches = library.filter((w) => query ? normalize(w.name + w.detail).includes(query) : saved.has(w.id));
+    const unavailable = !query && saved.size > matches.length;
+    const cards = matches.slice(0, limit).map(({ id, name, detail }) => `
+      <article class="item"><div><strong>${esc(name)}</strong><p>${esc(detail)}</p></div>
+        <button class="chip" data-bookmark="${esc(id)}" aria-description="${esc(name)}">
+          ${saved.has(id) ? "Remove from" : "Add to"} My Workouts
+        </button>
+      </article>`);
+    if (matches.length > limit) cards.push(`<button class="chip" data-more>Show more · ${limit} of ${matches.length}</button>`);
+    if (unavailable) cards.push("<small>Some saved workouts aren’t available in this library.</small>");
+    if (!cards.length) {
+      const empty = "Search to save your first workout.";
+      cards.push(`<small>${query ? "No matching workouts." : empty}</small>`);
+    }
+    list.innerHTML = cards.join("");
+    bind("[data-more]", () => {
+      limit += 10;
+      display();
+    }, "click", list);
+    bind("[data-bookmark]", toggle, "click", list);
+  }
+  async function toggle(button) {
+    const id = button.dataset.bookmark;
+    const change = saved.has(id) ? { remove: [id] } : { add: [id] };
+    for (const control of all("button,input", container)) control.disabled = true;
+    try {
+      saved = savedIDs(await api("companion/bookmarks", { accountID, ...change }));
+      if (!container.isConnected) return;
+      display();
+      notice(saved.has(id) ? "Added to My Workouts." : "Removed from My Workouts.");
+    } finally {
+      for (const control of all("button,input", container)) control.disabled = false;
+    }
+  }
+  back.onclick = () => {
+    search.value = "";
+    limit = 4;
+    display();
+    search.focus();
+  };
+  search.oninput = (event) => {
+    event.stopPropagation(); // Searching doesn't change the builder draft.
+    limit = 4;
+    display();
+  };
+  display();
+}
+
 export function workouts() {
   const library = state.data.workouts;
   const presets = state.catalog.workouts;
   page.innerHTML =
-    title(
-      "Workouts",
-      "Build power intervals in seconds. Use watts for a fixed target, or % FTP to scale with your profile."
-    ) +
-    `<form id="workout" class="stack panel">
+    title("Workouts") +
+    `<section class="stack panel">
+      <h2>My Workouts</h2>
+      <small>To sync this list, sign in to this account and choose <strong>Sync My Workouts</strong> once in the workout library on each device.</small>
+      <div id="bookmarks" class="stack">Loading saved workouts…</div>
+    </section>
+    <form id="workout" class="stack panel shelf">
+      <h2>Workout builder</h2>
+      <small>Build power intervals in seconds. Use watts for a fixed target, or % FTP to scale with your profile.</small>
       <div class="pair">
         <label>Workout name<input id="work-name" maxlength="40" placeholder="Tuesday intervals" required></label>
         <label>Start from<select id="template"><option value="">Custom workout</option>${presets.map((w, i) => option(String(i), w.name)).join("")}</select></label>
@@ -85,7 +184,7 @@ export function workouts() {
         <button class="chip" type="button" id="new-workout">New workout</button></div>
         <button class="btn hot" id="save-workout">Save workout</button></div>
     </form>
-    <div class="stack shelf"><div class="row"><h2>Saved workouts</h2><a href="#plans">Training plans →</a></div>
+    <div class="stack shelf"><div class="row"><h2>Custom workouts</h2><a href="#plans">Training plans →</a></div>
       ${
         library
           .map(
@@ -97,6 +196,7 @@ export function workouts() {
           .join("") || '<p class="empty">Save your first workout to add it to a plan or ride it on your Mac.</p>'
       }
     </div>`;
+  bookmarks($("#bookmarks"));
   let id, blocks;
   const name = $("#work-name"),
     editor = $("#blocks");
@@ -177,7 +277,7 @@ export function workouts() {
     $("#template").value = "";
     edit(library[button.dataset.edit ?? button.dataset.copy], button.hasAttribute("data-copy"));
     name.focus();
-    page.scrollIntoView();
+    $("#workout").scrollIntoView();
   });
   submit("#workout", async () => {
     await save("workouts", { name: name.value.trim(), id, blocks });

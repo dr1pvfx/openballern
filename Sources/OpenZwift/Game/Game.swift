@@ -39,11 +39,13 @@ enum Panel: String, CaseIterable {
 
 @MainActor
 final class Game: ObservableObject {
-    let devices = BikeDevices()
+    let devices: BikeDevices
     let online: Multiplayer
+    @Published var workoutSyncStatus = WorkoutSyncStatus.idle
+    var workoutSyncTask: Task<Void, Never>?
     let roamControls = RoamControls()
     @Published var world: RideWorld = .azure
-    private var trafficVisible: Bool { !desktopActive && !preview }
+    private var trafficVisible: Bool { panel == nil && !desktopActive && !preview }
     let scenery = RealScenery()
     let conditions = LocalWeather()
     @Published var expandedMap = false
@@ -225,7 +227,23 @@ final class Game: ObservableObject {
     private let recoveryStore = RideRecovery.Store.local
     private var rideBackup: RideBackup?
     private var autosaveProblem: String?
+    #if os(macOS)
     private var sleepObserver: NSObjectProtocol?
+    private(set) var displayActivity: NSObjectProtocol?
+
+    // Trainer input doesn't reset the Mac's idle timer. Keep the display on
+    // across window and desktop HUD changes, only for a running ride.
+    private func updateDisplayActivity() {
+        if timer?.isValid == true && keepsDisplayAwake {
+            guard displayActivity == nil else { return }
+            displayActivity = ProcessInfo.processInfo.beginActivity(
+                options: .idleDisplaySleepDisabled, reason: "Display live ride data")
+        } else if let displayActivity {
+            ProcessInfo.processInfo.endActivity(displayActivity)
+            self.displayActivity = nil
+        }
+    }
+    #endif
     private(set) var library: Library
     private(set) var ride: Ride
     var trainingPlans: [Workout] { library.workouts + Workout.presets }
@@ -266,7 +284,12 @@ final class Game: ObservableObject {
     private(set) var pedalClock = PedalClock()
     @Published var strength = 1.0
     @Published var paused = false {
-        didSet { if paused { online.voice.stop() } }
+        didSet {
+            if paused { online.voice.stop() }
+            #if os(macOS)
+            updateDisplayActivity()
+            #endif
+        }
     }
     @Published var camera = 0
     @Published var minimal = false
@@ -280,7 +303,6 @@ final class Game: ObservableObject {
     private var lastTick = 0.0, lastHUD = 0.0, lastControl = 0.0
     private var clearFeedback = 0.0
     private var requestedAt: Double?
-    private var wasPaused = false
     private var timer: Timer?
     private var canWrite = true
     weak var scene: RideSceneView? {
@@ -289,6 +311,7 @@ final class Game: ObservableObject {
 
     init(previewOnly: Bool = false, previewLibrary: Library? = nil, previewDemo: Bool = true, previewOnline: Multiplayer? = nil) {
         self.previewOnly = previewOnly
+        devices = BikeDevices(defaults: previewOnly ? nil : .standard)
         #if DEBUG
         let allowsDemoRides = !previewOnly || previewDemo
         #else
@@ -323,7 +346,9 @@ final class Game: ObservableObject {
         #endif
         online.selectProfile(library.active, defaults: previewOnly ? nil : .standard)
         online.loginNotice = { [weak self] in self?.problem = $0 }
+        online.didSignOut = { [weak self] in self?.cancelWorkoutSync() }
         online.didSignIn = { [weak self] in
+            self?.syncWorkouts()
             guard let self, !self.previewOnly, !self.preview, self.result == nil else { return }
             self.online.start(ride: self.ride)
         }
@@ -348,12 +373,16 @@ final class Game: ObservableObject {
         }
     }
 
-    var active: Bool { panel == nil && result == nil && !paused && (!preview || allowsDemoRides) }
+    // Menus cover the controls, but a started ride still needs its clock,
+    // trainer updates and interruption checks. Pre-ride setup stays idle.
+    var active: Bool { result == nil && !paused && (!preview || (panel == nil && allowsDemoRides)) }
+    var keepsDisplayAwake: Bool { !preview && active }
+    private var controlsActive: Bool { active && panel == nil }
     var canTalk: Bool {
-        active && !preview && !desktopActive && exportRide == nil && roamControls.focused &&
+        controlsActive && !preview && !desktopActive && exportRide == nil && roamControls.focused &&
         online.riding && online.blockCandidate == nil && online.voice.phase == .ready
     }
-    var canSteer: Bool { active && !preview && ride.roam?.ready == true && !ride.finished }
+    var canSteer: Bool { controlsActive && !preview && ride.roam?.ready == true && !ride.finished }
     private func resetSteering() {
         roamControls.reset()
         ride.resetSteering()
@@ -393,6 +422,8 @@ final class Game: ObservableObject {
     func startClock() {
         guard timer == nil else { return }
         if !previewOnly {
+            devices.reconnectSaved()
+            if devices.remembered.pending.contains(.trainer) { source = .bluetooth }
             findRecoveredRides(onLaunch: true)
             #if os(macOS)
             sleepObserver = NSWorkspace.shared.notificationCenter.addObserver(
@@ -412,6 +443,9 @@ final class Game: ObservableObject {
         }
         self.timer = timer
         RunLoop.main.add(timer, forMode: .common)
+        #if os(macOS)
+        updateDisplayActivity()
+        #endif
     }
 
     func openCareer(_ tab: CareerTab = .overview, showBikes: Bool = false) {
@@ -429,9 +463,6 @@ final class Game: ObservableObject {
         if panel == nil {
             horn.stop()
             coach.suspend()
-            if usesControl { devices.pause(); lastControl = 0 }
-            wasPaused = paused
-            if !preview { ride.invalidateInterruptedTest() }
         }
         panel = destination
         checkpointRide(flush: true)
@@ -469,11 +500,10 @@ final class Game: ObservableObject {
             panel = nil
             return
         }
-        paused = wasPaused || rideBackup?.needsPause(ride) == true
         // Closing a pre-ride page returns to the ride card. Only the home
         // screen itself can dismiss setup to show a development demo.
         panel = preview && (!allowsDemoRides || (panel != nil && panel != .setup)) ? .setup : nil
-        lastTick = 0
+        if preview { lastTick = 0 }
     }
 
     private func previewRide() {
@@ -487,7 +517,7 @@ final class Game: ObservableObject {
         }
         preview = true
         rewards = nil
-        wasPaused = false
+        paused = false
         result = nil
         usesControl = false
         world = course
@@ -566,7 +596,6 @@ final class Game: ObservableObject {
         result = nil
         panel = nil
         paused = recovered != nil
-        wasPaused = paused
         minimal = false
         if usesControl {
             ride.gear = 1
@@ -581,7 +610,7 @@ final class Game: ObservableObject {
     }
 
     func pause() {
-        guard panel == nil, result == nil else { return }
+        guard result == nil, !preview || panel == nil else { return }
         if paused && rideBackup?.needsPause(ride) == true {
             flash("Waiting for the local ride backup")
             return
@@ -606,7 +635,7 @@ final class Game: ObservableObject {
     }
 
     var canToggleFreeERG: Bool {
-        !preview && active && ride.mode == .free && !ride.finished &&
+        !preview && controlsActive && ride.mode == .free && !ride.finished &&
             (!usesControl || devices.controlling)
     }
 
@@ -621,7 +650,7 @@ final class Game: ObservableObject {
     }
 
     func shift(_ direction: Int) {
-        guard active else { return }
+        guard controlsActive else { return }
         let previous = ride.gear
         let before = RideCue.Before(ride)
         ride.shift(direction)
@@ -635,7 +664,7 @@ final class Game: ObservableObject {
     }
 
     func adjustDemo(_ amount: Int) {
-        guard active, ride.source == .demo, ride.target == nil else { return }
+        guard controlsActive, ride.source == .demo, ride.target == nil else { return }
         ride.effort = min(600, max(-600, ride.effort + amount))
     }
 
@@ -653,7 +682,7 @@ final class Game: ObservableObject {
     }
 
     private func notifyRideChange(_ before: RideCue.Before) {
-        guard active, !preview, !previewOnly, let cue = before.cue(after: ride) else { return }
+        guard controlsActive, !preview, !previewOnly, let cue = before.cue(after: ride) else { return }
         alerts.play(cue, desktop: desktopActive)
     }
 
@@ -672,6 +701,7 @@ final class Game: ObservableObject {
         scene?.traffic = nil
         scene?.parked = nil
         expandedMap = false
+        devices.stopScan()
         if usesControl { devices.stop() }
         coach.enabled = false
         usesControl = false
@@ -730,7 +760,6 @@ final class Game: ObservableObject {
     func changeRide() {
         previewRide()
         open(.setup)
-        wasPaused = false
     }
 
     // Exercise the real scoring and finish paths with a synthetic ride, in memory only.
@@ -851,6 +880,33 @@ final class Game: ObservableObject {
         return true
     }
 
+    @discardableResult
+    func setWorkoutSaved(_ id: UUID, saved: Bool) -> Bool {
+        guard WorkoutLink.canSave(id) else { return false }
+        if library.savedWorkoutIDs.contains(id) == saved { return true }
+        var next = library
+        if saved { next.savedWorkoutIDs.insert(id) }
+        else { next.savedWorkoutIDs.remove(id) }
+        next.workoutLink?.pending.insert(id)
+        guard commitBookmarks(next) else { return false }
+        syncWorkouts()
+        return true
+    }
+
+    func commitBookmarks(_ next: Library) -> Bool {
+        guard canWrite || previewOnly else {
+            problem = "Local storage unavailable. My Workouts couldn’t be updated."
+            return false
+        }
+        if !previewOnly {
+            do { try next.save() }
+            catch { problem = "Couldn’t update My Workouts. " + error.localizedDescription; return false }
+        }
+        objectWillChange.send()
+        library = next
+        return true
+    }
+
     func saveWorkout(_ workout: Workout) {
         guard workout.valid else { return }
         if let i = library.workouts.firstIndex(where: { $0.id == workout.id }) { library.workouts[i] = workout }
@@ -912,7 +968,6 @@ final class Game: ObservableObject {
         online.voice.stop()
         coach.stopPreview()
         if active && !preview { pause() }
-        if panel != nil && !preview { wasPaused = true }
         checkpointRide(flush: true)
         devices.interruptControl()
         alerts.stop()
@@ -921,8 +976,9 @@ final class Game: ObservableObject {
     #endif
 
     private func prepareForSleep() {
+        // Control can already be live before the first backup sample.
+        if active && usesControl { pause() }
         guard let backup = backupForRide() else { return }
-        if active { pause() }
         do {
             try backup.flush(ride)
             clearAutosaveProblem()
@@ -1044,6 +1100,7 @@ final class Game: ObservableObject {
     }
 
     func shutdown() {
+        cancelWorkoutSync()
         #if os(macOS)
         if let sleepObserver { NSWorkspace.shared.notificationCenter.removeObserver(sleepObserver) }
         #endif
@@ -1054,18 +1111,20 @@ final class Game: ObservableObject {
         online.finish()
         coach.stop()
         timer?.invalidate()
+        #if os(macOS)
+        updateDisplayActivity()
+        #endif
         devices.disconnectAll()
     }
 
-    private func tick() {
-        let now = ProcessInfo.processInfo.systemUptime
+    func tick(now: TimeInterval = ProcessInfo.processInfo.systemUptime) {
         defer { checkpointRide(now: now) }
         let gap = lastTick == 0 ? 0 : now - lastTick
         lastTick = now
         if feedback != nil && now > clearFeedback { feedback = nil }
         if !preview && result == nil && online.enabled {
             let waitingForControl = usesControl && !devices.controlling
-            online.tick(ride: ride, paused: !active || waitingForControl, desktop: desktopActive)
+            online.tick(ride: ride, paused: !active || waitingForControl, voiceAllowed: !desktopActive && panel == nil)
         }
         updateEarth()
         if !active || (preview && ride.roam != nil) {
@@ -1122,7 +1181,7 @@ final class Game: ObservableObject {
             let peers = nearbyRiders(now:now)
             let reduction = together && !online.banded
                 ? peers.reduce(0.0) { max($0, $1.draftReduction(demo:ride.source == .demo)) } : 0
-            let pace = together && online.banded ? online.pace : 0
+            let pace = together ? online.pace : 0
             let before = RideCue.Before(ride)
             let honks = ride.traffic.honks
             ride.advance(seconds: dt, sample: sample, groupPace: pace, draftReduction: reduction,
@@ -1134,7 +1193,7 @@ final class Game: ObservableObject {
                 return
             }
             if usesControl { updateTrainer(now: now) }
-            if !preview && coach.enabled { coach.tick(ride: ride, now: now) }
+            if panel == nil && !preview && coach.enabled { coach.tick(ride: ride, now: now) }
             updateScene(moving: true, peers:peers)
         }
 

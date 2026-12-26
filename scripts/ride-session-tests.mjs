@@ -5,7 +5,10 @@ import { gunzipSync } from "node:zlib";
 import { Ride, rideTrends, gamepadInput, roadStep, targetFor, workoutCallout } from "../Platforms/web/session.js";
 import { Bike, indoorBike } from "../Platforms/web/bike.js";
 import { fit } from "../Platforms/web/activity.js";
-import { readScene, readBike } from "../Platforms/web/scene.js";
+import "./tests/activity-fit.mjs";
+import "./tests/ride-display.mjs";
+import { readScene, readBike, trackBank, circuitLift } from "../Platforms/web/scene.js";
+import { virtualCourses } from "../Website/assets/worlds.js";
 
 const padFixture={buttons:[],axes:[.1]};
 assert.deepEqual(gamepadInput(padFixture),{steer:0,brake:0});
@@ -17,7 +20,19 @@ assert.deepEqual(gamepadInput(padFixture),{steer:1,brake:.65});
 
 const asset = name => readFileSync("dist/ride-lab/web/" + name);
 const { worlds, plans, bikes, training, winter, phases } = JSON.parse(asset("rides.json"));
-assert.equal(worlds.length, 8);
+assert.equal(worlds.length, 186);
+// Companion keeps its gallery order. Match by ID so an index change cannot
+// silently select a different course for a saved profile or a scheduled ride.
+assert.equal(virtualCourses.length,worlds.length);
+for (const {id,name,length,ascent,theme} of worlds) {
+  const course = virtualCourses.find(course=>course[0]===id);
+  if (theme === "grandPrix") {
+    assert.deepEqual(course.slice(0,5),[id,name,length/1000,null,theme]);
+    assert.match(course[5],/^M[0-9 ,]+Z$/);
+  } else assert.deepEqual(course,[id,name,length/1000,ascent,theme]);
+}
+assert.equal(worlds.filter(w=>!w.circuit && w.flat).length,9);
+assert.deepEqual(worlds.filter(w=>w.straight).map(w=>w.length),[5000,10000,20000,40000]);
 assert.equal(plans.length, 9);
 assert.equal(bikes.length,14);
 import { solvePose, proportions, fitRider } from "../Platforms/web/fitting.js";
@@ -83,16 +98,91 @@ for (const [i,bike] of bikes.entries()) {
 let offset = 0;
 const scenes = worlds.map((world, i) => {
   assert.equal(world.first, offset);
-  offset += world.length / 100;
+  if (!world.circuit) offset += world.length / 100;
   const bytes = gunzipSync(asset("world-" + i + ".gz"));
   const scene = readScene(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset+bytes.byteLength),world);
+  if (world.id === "gpnordschleife") {
+    assert.equal(i,185);
+    assert.equal(world.length,20832);
+    assert.equal(world.circuit.banks.length,2);
+    for(const d of [12120,17045]) {
+      assert.equal(circuitLift(world.circuit,d,0,world.length),0);
+      assert.ok(circuitLift(world.circuit,d,-4,world.length)<-.82);
+      assert.ok(circuitLift(world.circuit,d,4,world.length)>.49);
+    }
+    assert.equal(world.circuit.sections[0].start,0);
+    assert.ok(world.circuit.sections.some(s=>s.name==="Döttinger Höhe"));
+    assert.ok(world.ascent>400 && world.ascent<650);
+  }
+  if (world.flat) {
+    assert.equal(world.ascent,0);
+    const steady = new Ride(scene,null,{sensor:true},world.length - 5);
+    steady.advance(120,{watts:185,rpm:85});
+    assert.ok(steady.position < steady.distance && steady.speed > 0);
+    assert.equal(steady.ascent,0);
+    for (let d=0; d<=world.length; d++) {
+      const row = 7*d;
+      assert.equal(scene.route[row+1],scene.route[1],world.name);
+      assert.equal(scene.route[row+6],0,world.name);
+      if (world.straight) {
+        assert.equal(scene.route[row],scene.route[0],world.name);
+        assert.equal(scene.route[row+2],scene.route[2]-d,world.name);
+      }
+    }
+  }
   const replay = new Ride(scene,null,{replay:true});
   replay.time = (scene.samples - 2) / 10;
   replay.advance(.2,0);
   assert.ok(replay.done, world.name);
+  if (world.circuit) {
+    assert.deepEqual(scene.route.slice(0,7),scene.route.slice(-7),world.name);
+    const ride = new Ride(scene,null,{sensor:true,traffic:true},world.length - 2);
+    ride.advance(15,{watts:240,rpm:85});
+    assert.ok(ride.position < ride.distance && ride.lapStart > 0,world.name);
+    assert.equal(ride.laps.length,0); // Joined just before the line.
+    assert.ok(!ride.car);
+    return null; // Release the resident circuit geometry before the next download.
+  }
   return scene;
 });
-assert.equal(offset,1000);
+assert.equal(offset,3004);
+{
+  const oval = scenes[24], {world,route} = oval;
+  assert.equal(world.id,"glenmore");
+  assert.equal(world.group,"Track");
+  assert.deepEqual([world.length,world.sprintStart,world.sprintEnd],[400,200,400]);
+  assert.deepEqual(route.slice(0,7),route.slice(-7));
+  assert.ok(route[200*7] < route[0]-60);
+  for (let meter=1; meter<=400; meter++) {
+    const i=meter*7;
+    const chord=Math.hypot(route[i]-route[i-7],route[i+2]-route[i-5]);
+    assert.ok(Math.abs(chord-1)<.00002);
+  }
+  for (const meter of [0,100,200,300,400]) {
+    assert.ok(Math.abs(trackBank(meter)*180/Math.PI-(meter%200 ? 29 : 3))<1e-6);
+  }
+  const timed=new Ride(oval,null,{sensor:true,traffic:true});
+  const effort={watts:185,rpm:85};
+  for (let second=0;second<180;second++) {
+    timed.advance(1,effort);
+    assert.deepEqual(timed.traffic([]),[]);
+    assert.equal(timed.laps.length,Math.floor(timed.distance/400));
+    assert.equal(timed.sprint !== null,timed.position >= 200);
+  }
+  assert.ok(timed.laps.length>=3 && timed.best>0 && timed.best<Math.min(...timed.laps));
+  assert.equal(timed.ascent,0);
+  assert.equal(timed.done,false);
+  const partial=new Ride(oval,null,{sensor:true},151);
+  partial.pace=20;
+  partial.advance(3,effort);
+  assert.equal(partial.banded,false);
+  partial.advance(38,effort);
+  assert.equal(partial.laps.length,0);
+  assert.ok(partial.courseDistance>=400);
+  const replay=new Ride(oval,null,{replay:true});
+  replay.advance(100,0);
+  assert.ok(replay.done && replay.best>0 && replay.laps.length===1);
+}
 const scene = scenes[0];
 const calories = new Ride(scene, null, {sensor:true});
 assert.equal(calories.estimatedCalories, 0);
@@ -255,7 +345,7 @@ for (let i=0; i<file.length; i++) {
   if (i === 13) assert.equal(crc,0);
 }
 assert.equal(crc,0);
-console.log("Eight world replays, interval boundaries, controls, timing, physics, telemetry, CSV and FIT passed.");
+console.log("All 186 course replays, interval boundaries, controls, timing, physics, telemetry, CSV and FIT passed.");
 
 import { buildTrack, routeVariant, district, districtTile } from "../Platforms/web/routes.js";
 import { Assessment, wake } from "../Platforms/web/session.js";

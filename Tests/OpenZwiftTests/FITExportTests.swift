@@ -33,45 +33,48 @@ final class FITExportTests: XCTestCase {
         var reader = FITReader()
         for length in 1...data.count {
             reader.read(data.prefix(length))
-            if reader.recordCount > 0 {
-                let point = points[reader.recordCount - 1]
+            if reader.recordCount == 1 {
+                XCTAssertEqual(reader.latest, SensorSample())
+            } else if reader.recordCount > 1 {
+                let point = points[reader.recordCount - 2]
                 XCTAssertEqual(reader.latest, SensorSample(watts: point.watts, rpm: point.cadence, bpm: point.heart))
             }
         }
-        XCTAssertEqual(reader.recordCount, 3)
+        XCTAssertEqual(reader.recordCount, 4)
         XCTAssertEqual(reader.offset, data.count - 2)
     }
 
     func testSummaryLastOrderingAndProfileFields() throws {
         let messages = try decode(ActivityFIT.encode(summary: summary, points: points))
-        XCTAssertEqual(messages.map(\.global), [0, 21, 20, 20, 20, 21, 19, 18, 34])
-        guard messages.count == 9 else { return }
+        XCTAssertEqual(messages.map(\.global), [0, 21, 20, 20, 20, 20, 21, 19, 18, 34])
+        guard messages.count == 10 else { return }
         let start = 1_068_934_400 // 2023-11-14 22:13:20 UTC in FIT epoch seconds
         XCTAssertEqual(messages[0].fields[0], 4)
         XCTAssertEqual(messages[0].fields[1], 255)
         XCTAssertEqual(messages[0].fields[4], start)
         XCTAssertEqual(messages[1].fields[1], 0)
-        XCTAssertEqual(messages[5].fields[1], 4)
-        for (i, record) in messages[2...4].enumerated() {
-            XCTAssertEqual(record.fields[253], start + i + 1)
-            XCTAssertNil(record.fields[0], "No latitude on a virtual ride")
-            XCTAssertNil(record.fields[1], "No longitude on a virtual ride")
+        XCTAssertEqual(messages[6].fields[1], 4)
+        XCTAssertEqual(messages[2].fields[5], 0)
+        for (i, record) in messages[2...5].enumerated() {
+            XCTAssertEqual(record.fields[253], start + i)
+            XCTAssertNil(record.fields[0], "No latitude without a known course")
+            XCTAssertNil(record.fields[1], "No longitude without a known course")
         }
-        XCTAssertEqual(messages[2].fields[9], 65536 - 230)
-        XCTAssertEqual(messages[3].fields[6], 8030)
-        XCTAssertEqual(messages[4].fields[5], 2264)
-        for summary in messages[6...7] {
+        XCTAssertEqual(messages[3].fields[9], 65536 - 230)
+        XCTAssertEqual(messages[4].fields[6], 8030)
+        XCTAssertEqual(messages[5].fields[5], 2264)
+        for summary in messages[7...8] {
             XCTAssertEqual(summary.fields[253], start + 3)
             XCTAssertEqual(summary.fields[2], start)
             XCTAssertEqual(summary.fields[7], 3000)
             XCTAssertEqual(summary.fields[8], 3000)
             XCTAssertEqual(summary.fields[9], 2264)
         }
-        let lap = messages[6].fields
+        let lap = messages[7].fields
         XCTAssertEqual(lap[21], 3)
         XCTAssertEqual(lap[25], 2)
         XCTAssertEqual(lap[39], 58)
-        let session = messages[7].fields
+        let session = messages[8].fields
         XCTAssertEqual(session[5], 2)
         XCTAssertEqual(session[6], 58)
         XCTAssertEqual(session[16], 124)
@@ -81,8 +84,172 @@ final class FITExportTests: XCTestCase {
         XCTAssertEqual(session[22], 3)
         XCTAssertEqual(session[26], 1)
         XCTAssertEqual(session[48], 630)
-        XCTAssertEqual(messages[8].fields[253], start + 3)
-        XCTAssertEqual(messages[8].fields[1], 1)
+        XCTAssertEqual(messages[9].fields[253], start + 3)
+        XCTAssertEqual(messages[9].fields[1], 1)
+    }
+
+    func testWorkoutAndFreeRideShareOneFITTimerAndRecording() throws {
+        let workout = Workout(name: "Spin", blocks: [.init("Steady", 5, 70)])
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = RideRecovery.Store(directory: directory.appendingPathComponent("Recovery"))
+        let writer = RideAutosave(store: store, startedAt: Date(timeIntervalSince1970: 1_700_000_000))
+        var library = Library()
+        var ride = Ride(rider: library.rider, source: .bluetooth, mode: .workout, workout: workout)
+        ride.advance(seconds: 4, sample: .init(watts: 180, rpm: 85))
+        try writer.checkpoint(ride)
+        ride.advance(seconds: 1, sample: .init(watts: 180, rpm: 85))
+        XCTAssertFalse(ride.finished)
+        ride.advance(seconds: 3.25, sample: .init(watts: 240, rpm: 95))
+        try writer.checkpoint(ride)
+        let saved = try store.load(writer.id)
+        XCTAssertNil(saved.state.finished)
+        let (continued, summary) = try saved.restore()
+        XCTAssertFalse(continued.finished)
+        XCTAssertEqual(summary.workoutStats?.duration, 5)
+        try library.record(summary, points: continued.points, in: directory)
+        XCTAssertEqual(library.history.map(\.id), [writer.id])
+        let files = ActivityFiles(directory: directory, loadTrack: { _ in nil })
+        let url = try files.export(summary, kind: .virtual)
+        let messages = try decode(Data(contentsOf: url))
+        let records = messages.filter { $0.global == 20 }
+        XCTAssertEqual(records.count, 9) // Start, five workout seconds, three free ride seconds.
+        XCTAssertEqual(records.dropFirst().compactMap { $0.fields[7] }, [180, 180, 180, 180, 180, 240, 240, 240])
+        XCTAssertEqual(messages.filter { $0.global == 21 }.compactMap { $0.fields[1] }, [0, 4])
+        let sessions = messages.filter { $0.global == 18 }
+        XCTAssertEqual(sessions.count, 1)
+        let session = try XCTUnwrap(sessions.first)
+        XCTAssertEqual(session.fields[2], 1_068_934_400)
+        XCTAssertEqual(session.fields[8], 8250)
+        XCTAssertEqual(session.fields[9], Int((ride.distance * 100).rounded()))
+        XCTAssertEqual(session.fields[48], 1680)
+    }
+
+    func testBuiltInCoursePreservesFractionalTimeWorkAndElevationWithoutCoordinates() throws {
+        var ride = Ride(rider: Rider(), source: .bluetooth, mode: .free, world: .fjord, routeOffset: 300)
+        ride.advance(seconds: 2.25, sample: SensorSample(watts: 301, rpm: 83, bpm: 132))
+        ride.advance(seconds: 3.15, sample: SensorSample(watts: 182, rpm: 73))
+        let saved = try JSONDecoder().decode(RideSummary.self, from: JSONEncoder().encode(ride.summary))
+        let bytes = ActivityFIT.encode(summary: saved, points: ride.points, includeCourseMap: false)
+        let messages = try decode(bytes)
+        let records = messages.filter { $0.global == 20 }
+        XCTAssertEqual(records.count, 6)
+        let distances = [0] + ride.points.dropLast().map(\.distance) + [ride.distance]
+        for (record, distance) in zip(records, distances) {
+            XCTAssertNil(record.fields[0])
+            XCTAssertNil(record.fields[1])
+            XCTAssertEqual(record.fields[5], Int((distance * 100).rounded()))
+            let height = ride.world.elevation(at: ride.routeOffset + distance)
+            XCTAssertEqual(record.fields[2], Int(((height + 500) * 5).rounded()))
+        }
+        let descent = ride.ascent + ride.world.elevation(at: ride.routeOffset) - ride.world.elevation(at: ride.routeDistance)
+        XCTAssertGreaterThan(ride.peakSpeed, try XCTUnwrap(ride.points.map(\.speed).max()))
+        for message in messages where message.global == 19 || message.global == 18 {
+            let lap = message.global == 19
+            XCTAssertEqual(message.fields[7], 5400)
+            XCTAssertEqual(message.fields[8], 5400)
+            XCTAssertEqual(message.fields[9], records.last?.fields[5])
+            XCTAssertEqual(message.fields[11], ride.estimatedCalories)
+            XCTAssertEqual(message.fields[lap ? 13 : 14], Int((ride.distance / 5.4 * 1000).rounded()))
+            XCTAssertEqual(message.fields[lap ? 14 : 15], Int((ride.peakSpeed * 1000).rounded()))
+            XCTAssertEqual(message.fields[lap ? 22 : 23], Int(descent.rounded()))
+            XCTAssertEqual(message.fields[lap ? 41 : 48], 1251)
+        }
+        XCTAssertEqual(messages.last?.fields[0], 5400)
+    }
+
+    func testEveryBuiltInCourseMapsAcrossTheLapSeam() throws {
+        XCTAssertEqual(RideWorld.allCases.count, 186)
+        for world in RideWorld.allCases {
+            var ride = summary
+            ride.course = world
+            ride.routeOffset = world.length - 10
+            XCTAssertEqual(ride.exportKind, .realLife, world.id)
+            let data = ActivityFIT.encode(summary: ride, points: points)
+            XCTAssertTrue(ActivityFIT.complete(data), world.id)
+            let messages = try decode(data)
+            let records = messages.filter { $0.global == 20 }
+            XCTAssertEqual(records.count, 4)
+            let lap = try XCTUnwrap(messages.first { $0.global == 19 })
+            let session = try XCTUnwrap(messages.first { $0.global == 18 })
+            XCTAssertEqual(lap.fields[39], 58)
+            XCTAssertEqual(session.fields[6], 58)
+            XCTAssertEqual(session.fields[5], 2)
+            let locations = try records.map { record -> GeoPoint in
+                func degrees(_ id: Int) throws -> Double {
+                    let value = Int32(truncatingIfNeeded: try XCTUnwrap(record.fields[id]))
+                    XCTAssertNotEqual(value, .max)
+                    return Double(value) * 180 / 2147483648
+                }
+                return try GeoPoint(latitude: degrees(0), longitude: degrees(1), elevation: 0)
+            }
+            let start = try XCTUnwrap(locations.first)
+            let end = try XCTUnwrap(locations.last)
+            let origin = TrackMap(latitude: start.latitude, longitude: start.longitude)
+            let delta = origin.project(end.latitude, end.longitude)
+            let span = hypot(delta.x, delta.y)
+            XCTAssertGreaterThan(span, 1, world.id)
+            XCTAssertLessThan(span, 60, world.id)
+            if let layout = world.circuit?.layout {
+                XCTAssertEqual(start.latitude, layout.lat, accuracy: 0.001, world.id)
+                XCTAssertEqual(start.longitude, layout.lon, accuracy: 0.001, world.id)
+            } else if world != .glenmore {
+                XCTAssertTrue((-31 ... -29).contains(start.latitude), world.id)
+            }
+        }
+    }
+
+    func testVelodromeMapFollowsTheBlackLineAcrossLapsAndOffsets() throws {
+        var summary = RideSummary(riderID: UUID(), title: "Track", duration: 55, distance: 440,
+                                  ascent: 0, average: 180, peak: 180, kilojoules: 1,
+                                  ftp: nil, input: "Synthetic", routeOffset: 300, course: .glenmore)
+        let samples = [100.0, 200, 300, 400, 440].map { distance in
+            RidePoint(second: Int((distance / 8).rounded()), watts: 180, cadence: 80, heart: 120, distance: distance,
+                      speed: 8, grade: 0, gear: nil, erg: nil)
+        }
+        let bytes = ActivityFIT.encode(summary: summary, points: samples)
+        XCTAssertTrue(ActivityFIT.complete(bytes))
+        let messages = try decode(bytes)
+        let records = messages.filter { $0.global == 20 }
+        XCTAssertEqual(records.count, 6)
+        guard records.count == 6 else { return }
+        let plain = try decode(ActivityFIT.encode(summary: summary, points: samples, includeCourseMap: false))
+        XCTAssertTrue(plain.filter { $0.global == 20 }.allSatisfy { $0.fields[0] == nil && $0.fields[1] == nil })
+        let lap = try XCTUnwrap(messages.first { $0.global == 19 })
+        let session = try XCTUnwrap(messages.first { $0.global == 18 })
+        XCTAssertEqual(lap.fields[25], 2)
+        XCTAssertEqual(lap.fields[39], 58)
+        XCTAssertEqual(session.fields[5], 2)
+        XCTAssertEqual(session.fields[6], 58)
+        for id in 0...1 {
+            XCTAssertTrue(records.allSatisfy { $0.fields[id] != nil })
+            XCTAssertEqual(records[0].fields[id], records[4].fields[id])
+            XCTAssertEqual(records[0].fields[id], lap.fields[3 + id])
+            XCTAssertEqual(records[0].fields[id], session.fields[3 + id])
+            XCTAssertEqual(records[5].fields[id], lap.fields[5 + id])
+            XCTAssertEqual(records[5].fields[id], session.fields[38 + id])
+        }
+        // West bend, home straight, east bend, back straight.
+        let lon = Int32(truncatingIfNeeded: try XCTUnwrap(records[0].fields[1]))
+        XCTAssertEqual(Double(lon) * 180 / 2147483648, -114.104305, accuracy: 0.00001)
+        XCTAssertEqual(Double(try XCTUnwrap(records[0].fields[0])) * 180 / 2147483648, 51.00569, accuracy: 0.00001)
+        XCTAssertLessThan(try XCTUnwrap(records[0].fields[1]), try XCTUnwrap(records[2].fields[1]))
+        XCTAssertLessThan(try XCTUnwrap(records[1].fields[0]), try XCTUnwrap(records[3].fields[0]))
+        XCTAssertEqual(records[5].fields[5], 44000)
+        XCTAssertEqual(records[5].fields[7], 180)
+        summary.routeOffset = .nan
+        XCTAssertTrue(ActivityFIT.encode(summary: summary, points: samples).isEmpty)
+    }
+
+    func testSparseVirtualRecordingHasNoInventedFinishSensors() throws {
+        let bytes = ActivityFIT.encode(summary: summary, points: Array(points.prefix(2)))
+        let records = try decode(bytes).filter { $0.global == 20 }
+        XCTAssertEqual(records.compactMap { $0.fields[5] }, [0, 723, 1510, 2264])
+        XCTAssertEqual(records.last?.fields[7], 65535)
+        XCTAssertEqual(records.last?.fields[3], 255)
+        var invalid = summary
+        invalid.fitDuration = 4.1
+        XCTAssertTrue(ActivityFIT.encode(summary: invalid, points: points).isEmpty)
     }
 
     func testRejectsMissingOrOutOfOrderSamples() {
@@ -110,6 +277,8 @@ final class FITExportTests: XCTestCase {
     func testGPXMetadataAloneCannotChangeVirtualFile() throws {
         let track = try syntheticRoute()
         let ride = mapped(track, distance: summary.distance)
+        XCTAssertEqual(ride.stravaTitle(for: .virtual), "openballern · Synthetic ride")
+        XCTAssertEqual(ride.stravaTitle(for: .realLife), track.name + " · Synthetic ride")
         let original = ActivityFIT.encode(summary: summary, points: points)
         XCTAssertEqual(ActivityFIT.encode(summary: ride, points: points), original)
         XCTAssertEqual(ActivityFIT.encode(summary: ride, points: points, track: nil), original)
@@ -119,7 +288,7 @@ final class FITExportTests: XCTestCase {
     }
 
     @MainActor
-    func testStravaShortcutUsesArchivedRoadFITWithWeatherAndHonorsMapOptOut() throws {
+    func testStravaShortcutUsesArchivedVirtualFITWithWeatherAndHonorsMapOptOut() throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
         let track = try syntheticRoute()
@@ -138,7 +307,8 @@ final class FITExportTests: XCTestCase {
         let file = try shortcut.download(to: directory, files: files)
         XCTAssertTrue(file.lastPathComponent.hasSuffix("-map.fit"))
         let messages = try decode(Data(contentsOf: file))
-        XCTAssertEqual(messages.first { $0.global == 18 }?.fields[6], 7)
+        XCTAssertEqual(messages.first { $0.global == 18 }?.fields[6], 58)
+        XCTAssertEqual(messages.first { $0.global == 18 }?.fields[48], 999)
         let records = messages.filter { $0.global == 20 }
         XCTAssertEqual(records.count, ride.points.count + 1)
         try check(XCTUnwrap(records.first), against: track.coordinate(at: 0))
@@ -185,6 +355,37 @@ final class FITExportTests: XCTestCase {
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: downloads.path).count, 3)
     }
 
+    func testLegacyRoadArchiveExportsVirtualCopyWithoutRouteOrCSV() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let files = ActivityFiles(directory: directory) { _ in XCTFail("No source GPX"); return nil }
+        let track = try syntheticRoute()
+        let ride = mapped(track)
+        let archive = files.url(for: ride, kind: .realLife)
+        let current = ActivityFIT.encode(summary: ride, points: points, track: track)
+        let messages = try decode(current)
+        let lap = try XCTUnwrap(messages.first { $0.global == 19 }?.offsets[39])
+        let session = try XCTUnwrap(messages.first { $0.global == 18 }?.offsets[6])
+        var old = current.dropLast(2)
+        old[lap] = 7
+        old[session] = 7
+        let crc = checksum(old)
+        old.append(contentsOf: [UInt8(crc & 255), UInt8(crc >> 8)])
+        try old.write(to: archive)
+        let download = try files.downloadFIT(ride, to: directory, kind: .realLife)
+        XCTAssertEqual(try Data(contentsOf: download), current)
+        XCTAssertEqual(try Data(contentsOf: archive), old)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: files.url(for: ride, kind: .virtual).path))
+        old[session] ^= 1
+        try old.write(to: archive)
+        XCTAssertThrowsError(try files.export(ride, kind: .realLife))
+        old.removeLast(2)
+        let mismatched = checksum(old)
+        old.append(contentsOf: [UInt8(mismatched & 255), UInt8(mismatched >> 8)])
+        XCTAssertThrowsError(try ActivityFIT.virtualMapCopy(old))
+    }
+
     func testMappedSectionAndSubsecondFinishRetainTelemetry() throws {
         let track = try syntheticRoute()
         let ride = mapped(track)
@@ -202,8 +403,8 @@ final class FITExportTests: XCTestCase {
         let offset = try XCTUnwrap(ride.routeOffset)
         let virtual = try decode(ActivityFIT.encode(summary: ride, points: points))
         let original = virtual.filter { $0.global == 20 }
-        guard records.count == distances.count, original.count == points.count else {
-            return XCTFail("Expected three sensor samples and one extra mapped start")
+        guard records.count == distances.count, original.count == records.count else {
+            return XCTFail("Expected three sensor samples and a zero-distance start")
         }
         for (second, record) in records.enumerated() {
             let d = distances[second]
@@ -215,8 +416,8 @@ final class FITExportTests: XCTestCase {
                 XCTAssertEqual(record.fields[4], 255)
                 XCTAssertEqual(record.fields[7], 65535)
             } else {
-                for id in [3, 4, 6, 7, 9] {
-                    XCTAssertEqual(record.fields[id], original[second - 1].fields[id])
+                for id in [3, 4, 5, 6, 7, 9] {
+                    XCTAssertEqual(record.fields[id], original[second].fields[id])
                 }
             }
         }
@@ -225,9 +426,9 @@ final class FITExportTests: XCTestCase {
         let lap = try XCTUnwrap(messages.first { $0.global == 19 })
         let session = try XCTUnwrap(messages.first { $0.global == 18 })
         XCTAssertEqual(lap.fields[25], 2)
-        XCTAssertEqual(lap.fields[39], 7)
+        XCTAssertEqual(lap.fields[39], 58)
         XCTAssertEqual(session.fields[5], 2)
-        XCTAssertEqual(session.fields[6], 7)
+        XCTAssertEqual(session.fields[6], 58)
         XCTAssertEqual(session.strings[110], "openballern GPX trainer")
         for (message, endID, firstStat) in [(lap, 5, 13), (session, 38, 14)] {
             XCTAssertEqual(message.fields[3], first.fields[0])
@@ -301,6 +502,7 @@ final class FITExportTests: XCTestCase {
             let bad = RidePoint(second: 2, watts: 210, cadence: 93, heart: nil, distance: d,
                                 speed: 8.03, grade: 0, gear: 13, erg: nil)
             rejected(valid, [points[0], bad])
+            XCTAssertTrue(ActivityFIT.encode(summary: valid, points: [points[0], bad]).isEmpty)
         }
         rejected(valid, [points[0], points[0]])
         rejected(valid, [])
@@ -321,6 +523,7 @@ final class FITExportTests: XCTestCase {
         ride.resetSteering()
         ride.advance(seconds: 4.3, sample: SensorSample())
         let summary = ride.summary, trace = try XCTUnwrap(ride.roamTrace)
+        XCTAssertEqual(summary.stravaTitle(for: .virtual), "openballern · " + summary.title)
         XCTAssertGreaterThan(trace.end.longitude, trace.start.longitude)
         XCTAssertEqual(summary.exportKind, .realLife)
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -329,6 +532,9 @@ final class FITExportTests: XCTestCase {
         let files = ActivityFiles(directory: directory) { _ in XCTFail("No GPX lookup for free roam"); return nil }
         let mapped = try files.write(summary, points: ride.points, track: track, kind: .realLife, roam: trace)
         let messages = try decode(Data(contentsOf: mapped))
+        XCTAssertEqual(messages.first { $0.global == 18 }?.fields[6], 58)
+        XCTAssertEqual(messages.first { $0.global == 19 }?.fields[39], 58)
+        XCTAssertNil(messages.first { $0.global == 18 }?.fields[23])
         let records = messages.filter { $0.global == 20 }
         XCTAssertEqual(records.count, ride.points.count + 1)
         try check(XCTUnwrap(records.first), against: trace.start)
@@ -371,7 +577,7 @@ final class FITExportTests: XCTestCase {
 
     // Inspect generated little-endian FIT data by field number. Deliberately
     // independent of the app's field declarations and local message numbers.
-    private typealias Message = (global: Int, fields: [Int: Int], types: [Int: Int], strings: [Int: String])
+    private typealias Message = (global: Int, fields: [Int: Int], types: [Int: Int], strings: [Int: String], offsets: [Int: Int])
 
     private func decode(_ file: Data) throws -> [Message] {
         var bytes = file.dropFirst(14).dropLast(2)
@@ -396,14 +602,16 @@ final class FITExportTests: XCTestCase {
             } else {
                 let (global, fields) = try XCTUnwrap(layouts[local])
                 var values = [Int: Int](), types = [Int: Int](), strings = [Int: String]()
+                var offsets = [Int: Int]()
                 for (id, length, type) in fields {
+                    offsets[id] = bytes.startIndex
                     if type == 7 {
                         strings[id] = String(decoding: bytes.prefix(length).prefix { $0 != 0 }, as: UTF8.self)
                     }
                     types[id] = type
                     values[id] = try read(length)
                 }
-                messages.append((global, values, types, strings))
+                messages.append((global, values, types, strings, offsets))
             }
         }
         return messages

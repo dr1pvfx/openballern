@@ -59,9 +59,61 @@ async function smoke(browser, url) {
   assert.equal(await page.locator("#simulate, #demo-choice").count(), 0);
   assert.doesNotMatch(await page.innerText("#setup"), /demo|simulated power/i);
   assert.ok(await page.isDisabled("#start"));
-  assert.equal(await page.locator("#worlds button").count(), 8);
+  assert.equal(await page.locator("#worlds button:visible").count(), 8);
   assert.equal(await page.evaluate(()=>performance.getEntriesByType("resource").some(r=>
     /\/(?:world-|road-|bike-|rider\.gz|v1\/)/.test(new URL(r.name).pathname))),false);
+  assert.equal(await page.locator("#worlds button").count(), 186);
+  const routes = page.locator("#route-groups button");
+  await routes.filter({hasText:"Rollers & climbs"}).click();
+  assert.equal(await page.locator("#worlds button:visible").count(), 8);
+  assert.match(await page.innerText('[data-id="summitpass"]'), /501 m up/);
+  await page.setViewportSize({width:375,height:720});
+  await routes.filter({hasText:"Grand Prix"}).click();
+  assert.equal(await page.locator("#worlds button:visible").count(), 161);
+  await page.fill("#gp-search","Nordschleife");
+  assert.equal(await page.locator("#worlds button:visible").count(), 2);
+  assert.match(await page.innerText('[data-id="gpnordschleife"]'),/20\.832 km/);
+  assert.match(await page.innerText('[data-id="gpnurburgring1"]'),/22\.835 km/);
+  await page.fill("#gp-search","Green Hell");
+  await page.click('[data-id="gpnordschleife"]');
+  await page.selectOption("#plan","replay");
+  await page.click("#start");
+  await page.locator("#course").filter({hasText:"Nordschleife · T13"}).waitFor();
+  assert.equal(await page.textContent("#length"),"20832");
+  await page.click("#menu");
+  await page.fill("#gp-search","");
+  await page.selectOption("#gp-era","current");
+  assert.equal(await page.locator("#worlds button:visible").count(), 23);
+  await page.fill("#gp-search","Suzuka");
+  assert.equal(await page.locator("#worlds button:visible").count(), 1);
+  await page.click('[data-id="gpsuzuka2"]');
+  assert.ok(await page.locator("#setup").evaluate(el=>el.scrollWidth<=el.clientWidth));
+  await page.selectOption("#plan","replay");
+  await page.click("#start");
+  await page.locator("#course").filter({hasText:"Suzuka"}).waitFor();
+  await page.locator("#mode").filter({hasText:"One-lap replay"}).waitFor();
+  assert.equal(await page.getAttribute("body","data-world"),"grandPrix");
+  assert.match(await page.textContent("#course"),/Suzuka/);
+  await page.click("#menu");
+  await routes.filter({hasText:"Track"}).click();
+  assert.equal(await page.locator("#worlds button:visible").count(), 1);
+  assert.match(await page.innerText('[data-id="glenmore"]'), /400 m · 29° banks · 0% · Flying 200 m/);
+  assert.ok(await page.locator("#setup").evaluate(el=>el.scrollWidth<=el.clientWidth));
+  await page.selectOption("#plan", "replay");
+  await page.click("#start");
+  await page.locator("#mode").filter({hasText:"One-lap replay"}).waitFor();
+  await page.locator('body[data-world="glenmore"] #length').filter({hasText:"400"}).waitFor();
+  assert.equal(await page.textContent("#length"),"400");
+  assert.equal(await page.getAttribute("body","data-world"),"glenmore");
+  await page.click("#menu");
+  await page.selectOption("#plan", "free");
+  await routes.filter({hasText:"Flat"}).click();
+  assert.equal(await page.locator("#worlds button:visible").count(), 8);
+  assert.equal(await page.locator("#worlds button:visible span").filter({hasText:"Straight · 0%"}).count(),4);
+  assert.equal(await page.locator("#worlds button:visible span").filter({hasText:"Bends · 0%"}).count(),4);
+  assert.ok(await page.locator("#setup").evaluate(el=>el.scrollWidth<=el.clientWidth));
+  await page.click('[data-id="desertstraight"]');
+  await page.setViewportSize({width:1280,height:720});
   // Check the shipped client before substituting the test power source.
   for (const mode of ["free", "0"]) {
     await page.selectOption("#plan", mode);
@@ -72,8 +124,13 @@ async function smoke(browser, url) {
   }
   await page.selectOption("#plan", "replay");
   await page.click("#start");
+  // Both courses use the same replay label. Wait for the new scene.
+  await page.locator("#course").filter({hasText:"Desert Straight"}).waitFor();
   await page.locator("#mode").filter({hasText:"One-lap replay"}).waitFor();
   assert.equal(await page.isVisible("#power"), false);
+  assert.equal(await page.textContent("#length"),"40000");
+  assert.equal(await page.getAttribute("body","data-world"),"dunes");
+  assert.doesNotMatch(await page.getAttribute("#profile path","d"),/NaN|Infinity/);
   await page.click("#menu");
   await page.selectOption("#plan", "free");
   assert.ok(await page.isDisabled("#start"));
@@ -188,7 +245,7 @@ async function smoke(browser, url) {
   assert.equal(await page.textContent("#watts"), "210");
 
   await page.click("#menu");
-  assert.equal(await page.locator("#worlds button").count(), 8);
+  assert.equal(await page.locator("#worlds button:visible").count(), 8);
   await page.click('[data-id="alpine"]');
   await page.fill("#ftp", "240");
   await page.locator("#settings summary").filter({hasText:"Garage"}).click();
@@ -262,7 +319,9 @@ async function smoke(browser, url) {
   assert.ok(await page.isChecked("#sound"));
   await page.getByText("Road, traffic and drafting").click();
   await page.selectOption("#plan", "library");
-  assert.ok(await page.locator("#training-choice option").count() >= 500);
+  const rides = page.locator("#training-choice option");
+  const allRides = await rides.count();
+  assert.ok(allRides >= 500);
   const featured = page.locator("#featured-rides button");
   assert.equal(await featured.count(),3);
   assert.match(await featured.first().textContent(),/Classic pick.*Base miles/);
@@ -271,17 +330,51 @@ async function smoke(browser, url) {
     assert.ok(await page.evaluate(() => {
       const bounds = selector => document.querySelector(selector).getBoundingClientRect();
       const list = bounds("#featured-rides");
-      return bounds("#training-search").bottom <= list.top && list.bottom <= bounds("#training-choice").top &&
+      const minimum = bounds("#training-min"), maximum = bounds("#training-max");
+      return bounds("#training-search").bottom <= bounds("#training-intensity").top &&
+        bounds("#training-intensity").bottom <= maximum.top && minimum.right <= maximum.left &&
+        document.querySelector("#training-library").scrollWidth <= document.querySelector("#training-library").clientWidth &&
+        maximum.bottom <= list.top && list.bottom <= bounds("#training-choice").top &&
         [...document.querySelectorAll("#featured-rides button")].every(button => {
           const box = button.getBoundingClientRect();
           return box.left >= 0 && box.right <= innerWidth && button.scrollWidth <= button.clientWidth;
         });
     }));
   }
+  await page.selectOption("#training-min", "60");
+  await page.selectOption("#training-max", "90");
+  await page.fill("#ftp", "220");
+  const inRange = await rides.count();
+  const counts = [];
+  for (const level of ["Easy", "Medium", "Hard"]) {
+    await page.selectOption("#training-intensity", level);
+    const results = await rides.allTextContents();
+    assert.ok(results.length && results.every(label => label.includes(" · " + level + " · ")));
+    assert.ok((await featured.allTextContents()).every(label => label.includes(level)));
+    counts.push(results.length);
+  }
+  assert.equal(counts.reduce((sum,n) => sum+n), inRange);
+  console.log("60–90 minutes at 220 W FTP (easy, medium, hard)", counts);
+  await page.selectOption("#training-focus", "Fixed watts");
+  await page.fill("#training-search", "Steady 180 W");
+  await page.selectOption("#training-intensity", "Easy");
+  await page.fill("#ftp", "240"); // Exactly 75%.
+  assert.equal(await rides.count(), 3);
+  await page.fill("#ftp", "239");
+  assert.equal(await rides.count(), 0);
+  await page.selectOption("#training-intensity", "Medium");
+  assert.equal(await rides.count(), 3);
+  await page.fill("#ftp", "189");
+  assert.equal(await rides.count(), 0);
+  await page.selectOption("#training-intensity", "Hard");
+  assert.equal(await rides.count(), 3);
+  await page.fill("#ftp", "240");
+  await page.click("#training-reset");
+  assert.equal(await rides.count(), allRides);
   await page.selectOption("#training-focus", "Heart rate");
-  await page.selectOption("#training-time", "45");
+  await page.selectOption("#training-max", "45");
   await page.fill("#training-search","Aerobic pulse");
-  assert.equal(await page.locator("#training-choice option").count(),3);
+  assert.equal(await rides.count(),3);
   assert.equal(await featured.count(),3);
   for (const name of await featured.allTextContents()) assert.match(name,/Aerobic pulse · (30|40|45) min/);
   await featured.last().click();
@@ -291,12 +384,41 @@ async function smoke(browser, url) {
   await page.fill("#threshold-hr","170");
   assert.match(await page.textContent("#pulse-goal"),/134 bpm/);
   assert.match(await page.getAttribute("#training-source","href"),/trainingpeaks/);
+  await page.selectOption("#training-min", "60");
+  assert.equal(await page.inputValue("#training-max"), "");
+  assert.equal(await rides.count(), 5);
+  await page.selectOption("#training-max", "90");
+  assert.deepEqual(await rides.allTextContents(), [
+    "1:00:00 · Easy · Aerobic pulse · 60 min", "1:15:00 · Easy · Aerobic pulse · 75 min", "1:30:00 · Easy · Aerobic pulse · 90 min"
+  ]);
+  assert.equal(await featured.count(), 3);
+  for (const name of await featured.allTextContents()) assert.match(name, /Aerobic pulse · (60|75|90) min/);
+  const savedRide = await page.inputValue("#training-choice");
+  if (!process.env.RIDE_URL) {
+    await page.selectOption("#training-intensity", "Easy");
+    await page.getByRole("button", {name:"Add to My Workouts"}).click();
+    await page.getByRole("button", {name:"Remove from My Workouts"}).waitFor();
+    await page.click("#training-mine");
+    assert.equal(await rides.count(), 1);
+    assert.match(await rides.first().textContent(), / · Saved$/);
+    assert.equal(await featured.count(), 1);
+    await page.selectOption("#training-intensity", "Hard");
+    assert.equal(await rides.count(), 0);
+    assert.ok(await page.isHidden("#training-save"));
+    await page.selectOption("#training-intensity", "Easy");
+    assert.equal(await page.inputValue("#training-choice"), savedRide);
+    await page.click("#training-mine");
+  }
   if (process.env.RIDE_FEATURED_CAPTURE) await page.locator("#training-library").screenshot({path:process.env.RIDE_FEATURED_CAPTURE});
-  await page.selectOption("#training-time", "30");
+  await page.selectOption("#training-min", "90");
+  assert.equal(await rides.count(), 1);
+  assert.match(await page.textContent("#preview"), /1:30:00/);
+  await page.selectOption("#training-max", "30");
+  assert.equal(await page.inputValue("#training-min"), "");
   assert.equal(await featured.count(),1);
   assert.match(await page.textContent("#preview"),/30:00/);
   await page.fill("#training-search","no such ride");
-  assert.equal(await page.locator("#training-choice option").count(),0);
+  assert.equal(await rides.count(),0);
   assert.ok(await page.isHidden("#training-featured"));
   assert.equal(await featured.count(),0);
   await page.selectOption("#plan", "winter");
@@ -507,7 +629,9 @@ async function smoke(browser, url) {
       let sections = 0;
       for (const [index,world] of worlds.entries()) {
         const draw = renderer(gl, readScene(await load("world-" + index + ".gz"), world), model);
-        for (let d = 0; d <= world.length + 100; d += 100) {
+        const blocks = Math.ceil(world.length/100);
+        for (let i=0; i<=blocks+1; i++) {
+          const d = i < blocks ? i*100 : world.length+(i-blocks)*100;
           const deadline = performance.now() + 10000;
           while (!draw(d, d / 500, 0, [{gap:5, distance:d+5, turns:.5}])) {
             if (performance.now() > deadline) throw Error("Road unavailable at " + d);
@@ -523,13 +647,13 @@ async function smoke(browser, url) {
         }
         draw.dispose();
       }
-      return {buffers, samples, sections};
+      return {buffers, samples, sections, expected: worlds.reduce((n,w)=>n+Math.ceil(w.length/100),0)};
     });
-    assert.equal(metrics.buffers, 6*8);
-    assert.equal(metrics.sections, 1000);
-    assert.equal(metrics.samples.length, 16);
+    assert.equal(metrics.buffers, 6*24 + 5 + 161);
+    assert.equal(metrics.sections, metrics.expected);
+    assert.equal(metrics.samples.length, 372);
     assert.ok(metrics.samples.every(n => n > 4));
-    console.log("All 1000 blocks and eight lap seams passed with six GPU buffers per world.");
+    console.log("All "+metrics.sections+" blocks and 186 lap seams passed.");
   }
   if (!process.env.RIDE_URL) {
     await page.click("#menu");
@@ -545,9 +669,22 @@ async function smoke(browser, url) {
     };
     await switchRider("1");
     assert.equal(await page.locator("#looks option").count(),0);
+    await page.selectOption("#plan", "library");
+    await page.click("#training-mine");
+    assert.equal(await rides.count(), 0);
+    assert.match(await page.textContent("#training-count"), /My Workouts is empty/);
     await switchRider("0");
     assert.equal(await page.locator("#looks option").count(),1);
-    console.log("Local rider and saved look isolation passed.");
+    await page.selectOption("#plan", "library");
+    await page.click("#training-mine");
+    assert.equal(await rides.count(), 1);
+    assert.equal(await page.inputValue("#training-choice"), savedRide);
+    await page.getByRole("button", {name:"Remove from My Workouts"}).click();
+    await page.locator("#training-count").filter({hasText:"My Workouts is empty"}).waitFor();
+    assert.equal(await rides.count(), 0);
+    await page.click("#training-reset");
+    assert.equal(await rides.count(), allRides);
+    console.log("Local rider, saved workout and saved look isolation passed.");
   }
   assert.deepEqual(errors, []);
   await page.close();

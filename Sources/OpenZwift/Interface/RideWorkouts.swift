@@ -65,11 +65,15 @@ enum RideSession: Identifiable {
 
 struct RideWorkouts: View {
     @ObservedObject var game: Game
+    @Environment(\.scenePhase) private var phase
     let inputEnabled: Bool
-    private enum Page: String, CaseIterable {
-        case quick = "Quick picks", library = "Library", winter = "Winter plan", tests = "FTP tests"
+    enum Page: String, CaseIterable {
+        case quick = "Quick picks", library = "Library", saved = "My Workouts", winter = "Winter plan", tests = "FTP tests"
+
+        var usesBrowser: Bool { self == .library || self == .saved || self == .winter }
     }
     @State private var page = Page.quick
+    @State private var showSync = false
     @State private var filter = WorkoutFilter()
     private var tests: Bool { page == .tests }
     @State private var cursor: String?
@@ -79,18 +83,47 @@ struct RideWorkouts: View {
         return game.trainingPlans.map(RideSession.workout)
     }
 
+    private var browserItems: [TrainingSession] {
+        filter.choices(winter: page == .winter, ftp: game.library.rider.ftp,
+                       completions: game.progress.workoutCompletions,
+                       savedIDs: page == .saved ? game.library.savedWorkoutIDs : nil)
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack {
-                Text("Choose a workout").font(.system(size: 24, weight: .heavy, design: .rounded))
+                if page == .saved {
+                    Button { showSync.toggle() } label: {
+                        Label(syncLabel, systemImage: "arrow.triangle.2.circlepath")
+                            .lineLimit(1).minimumScaleFactor(0.85)
+                    }
+                    .buttonStyle(Press(small: true))
+                    .popover(isPresented: $showSync) {
+                        WorkoutSyncControls(game: game, online: game.online)
+                            .padding(18).frame(width: 336)
+                            .foregroundStyle(.white).background(Paint.ink).environment(\.colorScheme, .dark)
+                    }
+                } else {
+                    Text("Choose a workout").font(.system(size: 24, weight: .heavy, design: .rounded))
+                        .lineLimit(1).minimumScaleFactor(0.7)
+                }
                 Spacer()
                 Text("\(game.library.rider.ftp) W FTP").digits(14).foregroundStyle(Paint.mint)
                 Picker("Category", selection: $page) {
                     ForEach(Page.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-                }.labelsHidden().pickerStyle(.segmented).frame(width: 414)
+                }.labelsHidden().pickerStyle(.segmented).frame(width: 535)
             }
-            if page == .library || page == .winter {
-                WorkoutBrowser(game: game, filter: $filter, winter: page == .winter)
+            if page == .saved && game.library.savedWorkoutIDs.isEmpty {
+                ContentUnavailableView {
+                    Label("No saved workouts yet", systemImage: "bookmark")
+                } description: {
+                    Text("Choose a workout in the Library and select Add to My Workouts to save it here.")
+                } actions: {
+                    Button("Browse library") { page = .library }.buttonStyle(Press(accent: true))
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if page.usesBrowser {
+                WorkoutBrowser(game: game, filter: $filter, page: page, items: browserItems)
             } else {
                 quickPicks
             }
@@ -106,13 +139,30 @@ struct RideWorkouts: View {
                     filter.week = slot / 4
                     page = .winter
                 } else {
-                    filter.focus = session.focus
                     page = .library
                 }
             }
         }
-        .onChange(of: page) { _, _ in cursor = nil }
-        .modifier(RideMenuInput(game: game, panel: .training, enabled: inputEnabled, handle: navigate))
+        .onChange(of: page) { _, page in
+            cursor = nil
+            showSync = false
+            if page == .saved || page == .library { game.syncWorkouts() }
+        }
+        .onChange(of: phase) { _, phase in
+            if phase == .active, page == .saved || page == .library { game.syncWorkouts() }
+        }
+        .modifier(RideMenuInput(game: game, panel: .training, enabled: inputEnabled && !showSync, handle: navigate))
+    }
+
+    private var syncLabel: String {
+        guard game.library.workoutLink != nil else { return "Sync with Companion" }
+        guard game.workoutAccountMatches else { return "Sync paused" }
+        switch game.workoutSyncStatus {
+        case .idle: return "Sync settings"
+        case .syncing: return "Syncing…"
+        case .synced: return "Synced"
+        case .failed: return "Sync failed"
+        }
     }
 
     @ViewBuilder private var quickPicks: some View {
@@ -150,8 +200,8 @@ struct RideWorkouts: View {
             return
         default: break
         }
-        if page == .library || page == .winter {
-            let items = filter.choices(winter: page == .winter, completions: game.progress.workoutCompletions)
+        if page.usesBrowser {
+            let items = browserItems
             guard let item = filter.selected(in: items),
                   let index = items.firstIndex(where: { $0.id == item.id }) else { return }
             if action == .confirm { filter.apply(item, to: game) }

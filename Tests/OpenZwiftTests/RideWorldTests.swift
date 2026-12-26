@@ -5,7 +5,11 @@ import simd
 final class RideWorldTests: XCTestCase {
     func testProfilesMatchRoadAndRepeatAtLapBoundary() throws {
         let worlds = RideWorld.allCases
-        XCTAssertEqual(worlds.map(\.length),[8000,4000,12000,24000,6000,16000,20000,10000])
+        XCTAssertEqual(worlds.prefix(8).map(\.length),[8000,4000,12000,24000,6000,16000,20000,10000])
+        XCTAssertEqual(worlds.prefix(8).map(\.id),["azure","dunes","fjord","alpine","blossom","canyon","ember","midnight"])
+        XCTAssertEqual(worlds.count,186)
+        XCTAssertEqual(worlds.prefix(25).reduce(0) { $0 + $1.length },300_400)
+        XCTAssertEqual(Set(worlds.map(\.id)).count,worlds.count)
         XCTAssertEqual(Set(worlds.map(\.name)).count,worlds.count)
         XCTAssertEqual(Set(worlds.map(\.accent)).count,worlds.count)
         for world in worlds {
@@ -42,13 +46,71 @@ final class RideWorldTests: XCTestCase {
         }
     }
 
+    func testFlatCoursesStayLevelAcrossLaps() {
+        let flats = RideWorld.allCases.prefix(25).filter(\.isFlat)
+        XCTAssertEqual(flats.count, 9)
+        XCTAssertEqual(Set(flats.map(\.scenery)).count, 9)
+        XCTAssertEqual(flats.filter(\.isStraight).map(\.length), [5000,10_000,20_000,40_000])
+        for world in flats {
+            XCTAssertEqual(world.ascent, 0)
+            XCTAssertEqual(world.minElevation, world.maxElevation)
+            var seenTurn = false
+            for d in stride(from: -4.5, through: world.length + 5, by: 3.25) {
+                let profile = world.roadProfile(at: d)
+                XCTAssertEqual(profile.grade, 0)
+                XCTAssertEqual(profile.elevation, world.minElevation)
+                let road = world.sample(Float(d))
+                XCTAssertEqual(road.forward.y, 0)
+                seenTurn = seenTurn || abs(road.forward.x) > 0.01
+                if world.isStraight {
+                    XCTAssertEqual(road.p, V3(0, Float(world.minElevation), -Float(d)))
+                    XCTAssertEqual(road.forward, V3(0, 0, -1))
+                }
+            }
+            XCTAssertEqual(seenTurn, !world.isStraight)
+            if world.isStraight {
+                XCTAssertEqual(world.riderTurn(at: Float(world.length * 3)).bend, 0)
+            }
+
+            var ride = Ride(rider: Rider(), source: .bluetooth, mode: .free, world: world,
+                            routeOffset: world.length - 5)
+            ride.advance(seconds: 12, sample: SensorSample(watts: 185, rpm: 85), trafficVisible: false)
+            XCTAssertEqual(ride.routeLap, 1)
+            XCTAssertGreaterThan(ride.speed, 0)
+            XCTAssertEqual(ride.ascent, 0)
+            XCTAssertTrue(ride.points.allSatisfy { $0.grade == 0 })
+        }
+    }
+
+    @MainActor
+    func testPickerReachesEveryCourseAndGroupsTheStraights() {
+        XCTAssertEqual(Set(WorldGrid.courses), Set(RideWorld.allCases))
+        for group in RideWorld.RouteGroup.allCases {
+            XCTAssertEqual(group.routes.count, group == .track ? 1 : group == .grandPrix ? 161 : 8)
+            XCTAssertTrue(group.routes.allSatisfy { $0.routeGroup == group })
+        }
+        let flat = RideWorld.RouteGroup.flat.routes
+        XCTAssertTrue(flat.allSatisfy(\.isFlat))
+        XCTAssertEqual(Array(flat.prefix(4)), [.neonStraight, .polarStraight, .coastStraight, .desertStraight])
+        XCTAssertEqual(RideWorld.RouteGroup.originals.routes.first, .dunes)
+        XCTAssertEqual(RideWorld.RouteGroup.hills.routes.first, .neonSprint)
+    }
+
+    func testLongCoastalSceneryPastOriginalLap() {
+        for world in [RideWorld.beaconRoad, .coastStraight] {
+            let (mesh, _) = Coast.segment(Int(world.length) / Coast.block - 1, world: world)
+            XCTAssertFalse(mesh.vertices.isEmpty)
+            XCTAssertTrue(mesh.vertices.allSatisfy { $0.x.isFinite && $0.y.isFinite && $0.z.isFinite })
+        }
+    }
+
     func testAllWorldsHaveSceneryAndRepeatBothSprintGates() {
-        for world in RideWorld.allCases {
+        for world in RideWorld.allCases where world.circuit == nil {
             let backdrop = Coast.horizon(world:world)
             XCTAssertFalse(backdrop.vertices.isEmpty)
             XCTAssertTrue(backdrop.vertices.allSatisfy { (1...3).contains($0.normal.w) })
-            XCTAssertEqual(world.sprintStart,250)
-            XCTAssertEqual(world.sprintEnd,450)
+            XCTAssertEqual(world.sprintStart,world == .glenmore ? 200 : 250)
+            XCTAssertEqual(world.sprintEnd,world == .glenmore ? 400 : 450)
             for s in [world.sprintStart,world.sprintEnd] {
                 for lap in [0,1] {
                     let distance = Double(lap)*world.length+s
