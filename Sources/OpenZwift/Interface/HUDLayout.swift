@@ -2,6 +2,7 @@ import SwiftUI
 
 enum EditorSection: String, CaseIterable {
     case pages = "Pages", topLeft = "Top left", topCenter = "Top center", stats = "Stats", controls = "Controls"
+    case transparency = "Transparency"
 
     var panel: HUDPanel? {
         switch self {
@@ -87,6 +88,14 @@ struct HUDConfiguration: Codable, Equatable {
     var stats = HUDPanel.stats.preset
     var bindings: [String: RideAction] = [:]
 
+    // Keep layouts and mappings saved before this preference was introduced.
+    static let defaultTransparency = 36
+    private var transparencyPercent: Int?
+    var transparency: Int {
+        get { transparencyPercent ?? Self.defaultTransparency }
+        set { transparencyPercent = newValue == Self.defaultTransparency ? nil : newValue }
+    }
+
     subscript(panel: HUDPanel) -> HUDFields {
         get {
             switch panel {
@@ -105,7 +114,8 @@ struct HUDConfiguration: Codable, Equatable {
     }
 
     var valid: Bool {
-        HUDPanel.allCases.allSatisfy { self[$0].valid(for: $0) } &&
+        (0...100).contains(transparency) &&
+            HUDPanel.allCases.allSatisfy { self[$0].valid(for: $0) } &&
             bindings.keys.allSatisfy { RideControl.inputs[$0] != nil }
     }
 }
@@ -250,6 +260,7 @@ struct HUDReadout: View {
     @ViewBuilder private func options(_ game: Game, _ index: Int) -> some View {
         Button("Change reading…") { game.editComputer(panel.section, slot: index) }
         Button("Edit \(panel.section.rawValue.lowercased()) layout…") { game.editComputer(panel.section) }
+        Button("HUD transparency…") { game.editComputer(.transparency) }
         Button("Map ride controls…") { game.editComputer(.controls) }
         Divider()
         Button("Reset \(panel.section.rawValue.lowercased())") {

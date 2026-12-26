@@ -51,6 +51,7 @@ Choose **Graph** or press **Shift+G** for a wide history graph along the bottom 
 
 Choose **Settings → Bike computer** before riding, or click the pencil in the lower-right card header. The arrows cycle between your rider and four data pages.
 
+- Choose **Transparency** or right-click an upper reading and select **HUD transparency**. Drag the slider to preview ride panel backgrounds from 0% (solid) to 100% (clear). **Default** restores 36%. Choose **Save changes** to keep it on this device or **Cancel** to discard the preview. Readings stay visible. The system’s **Reduce Transparency** setting keeps panels opaque.
 - In **Top left**, **Top center** or **Stats**, choose a layout, then select any field in the preview or list to change its reading. **Classic** keeps the power zone bar. **Strip** puts four readings side by side. **Stats** configures the optional second row under the center panel. Save changes to keep your selections on this device.
 - During a ride, right-click a reading on Mac or hold it on iPad to change that field, edit the panel layout, restore the original panel or map controls. Selecting speed still opens the power breakdown. The **Bike** category includes driving power, driving W/kg, zone and three-second drag area. **Power** uses measured watts before any game bonus.
 
@@ -58,7 +59,7 @@ To edit the lower-right panel, select **Pages**.
 
 1. Select a numbered page, name it and pick a layout. **Focus** places one large field on the left and two smaller ones on the right. **Rows** includes power bars. The preview follows your edits.
 2. Select each position and choose a reading from Power, Heart rate, Cadence, Road, Ride or Bike. **Reset page** restores the original layout, name and fields for just that page.
-3. Edit any other pages, then choose **Save pages** to keep them on this device and display the selected page. Saving applies edits from all tabs. If you also changed upper fields or bindings, the button reads **Save changes**. **Cancel** discards unsaved edits.
+3. Edit any other pages, then choose **Save pages** to keep them on this device and display the selected page. Saving applies edits from all tabs. If you also changed upper fields, transparency or bindings, the button reads **Save changes**. **Cancel** discards unsaved edits.
 
 A dash means the reading is unavailable or the interval is still filling. The three-column five-minute page shows progress and uses available samples until five minutes have elapsed. Heart rate change compares readings a minute apart. A negative number means your heart rate fell.
 
@@ -70,10 +71,11 @@ On Mac, leave this editor open for [local MCP access](#optional-ai-trainer). Coa
 
 Include the full list of fields for each changed page. Page numbers run from 1 to 4. Omitting `name` keeps the draft name. An MCP save takes effect immediately, even if you later cancel local edits. Other pages keep their unsaved drafts. Read again if the editor changed.
 
-Use `hud_read` and `hud_save` for the top panels and [ride controls](#ride-controls). The reader lists the draft, saved values, valid layouts, positions, metric IDs, inputs, defaults and actions. Send the latest `session_id` and `revision` together with `panels`, `bindings` or both. For example, the following changes set the upper left to five-minute power beside heart rate and cadence, and assign three controls. Add the two current guard values before calling `hud_save`.
+Use `hud_read` and `hud_save` for the top panels, transparency and [ride controls](#ride-controls). The reader lists the draft, saved values, valid layouts, positions, metric IDs, inputs, defaults and actions. Send the latest `session_id` and `revision` together with any combination of `panels`, `bindings` and `transparency` (a whole percentage from 0 to 100). The example below sets 65% transparency, changes two panels and assigns three controls. Add the two current guard values before calling `hud_save`.
 
 ```json
 {
+  "transparency": 65,
   "panels": {
     "topLeft": {"layout": "focus", "fields": ["power5min", "heart", "cadence"]},
     "topCenter": {"layout": "strip", "fields": ["speed", "distance", "averagePower", "elapsed"]}
@@ -82,7 +84,7 @@ Use `hud_read` and `hud_save` for the top panels and [ride controls](#ride-contr
 }
 ```
 
-The save updates only the supplied panels and inputs together. Use `default` for an input to remove its override. These tools change local preferences without triggering ride actions. The page and HUD tools share a revision, so read again after edits.
+Only the supplied settings change. Use `default` for an input to remove its override. These tools change local preferences without triggering ride actions. The page and HUD tools share a revision, so read again after edits.
 
 The default flame under **Stats** shows **estimated calories (kcal)** for the ride. The estimate uses your power over time and assumes 22% cycling efficiency. It stops increasing at zero watts. **Work (kJ)** shows the mechanical energy you delivered to the bike.
 
@@ -268,6 +270,8 @@ The native game and Go server run independently. A server hosts the [landing pag
 ## Ride controls
 
 In **Settings → Bike computer → Controls**, choose **Zwift Click**, **Gamepad** or **Keyboard**. Select the input, then its ride action. On a keyboard you can also turn on **Shift** to map a second action to a key. Pick **Default** to restore a single input, or **Disable input** to suppress its ride command. Select **Save changes**. The bindings stay local to the device.
+
+Assign **More transparent** or **More opaque** to change and save transparency in steps of 10 percentage points during a ride. **HUD transparency** opens the slider.
 
 Custom mappings take priority during a ride. A button can turn a page, select a graph range, adjust a gear or target, open an editor and more. Each input has one action, and multiple inputs can share it. The original two-button Click supports + and −. Extra buttons depend on the v2 pod. The Click v1 voice chord, calibration tests, analog steering and braking, menu navigation, system shortcuts and Escape keep their dedicated behavior. Replacing a button used for steering or push-to-talk removes its normal ride function until you restore it.
 

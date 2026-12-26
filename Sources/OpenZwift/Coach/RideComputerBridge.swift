@@ -46,6 +46,8 @@ struct RideComputerBridge {
         let hud: Object = [
             "session_id": ["type": "string"], "revision": ["type": "integer", "minimum": 0] as Object,
             "panels": ["type": "object", "minProperties": 1, "properties": panels, "additionalProperties": false] as Object,
+            "transparency": ["type": "integer", "minimum": 0, "maximum": 100,
+                             "description": "HUD background transparency in percent. 0 is opaque and 100 is clear."] as Object,
             "bindings": bindings
         ]
         func tool(_ name: String, _ detail: String, _ args: Object = [:], required: [String]? = nil) -> Object {
@@ -57,8 +59,8 @@ struct RideComputerBridge {
         return [
             tool("bike_computer_read", "Read the four draft and saved pages, layout positions, metric IDs, session_id and revision. No live values."),
             tool("bike_computer_save", "Save one or more complete pages together, only when requested. Use the latest bike_computer_read guards. Supply one metric per position in layout order. Omit name to keep the draft name.", changes),
-            tool("hud_read", "Read the top left, top center and Stats layouts, metric catalog, controller and keyboard inputs, supported actions, saved values and current draft. No live ride data."),
-            tool("hud_save", "Save requested HUD panels and/or ride control bindings. Use latest hud_read guards. Each supplied panel needs a layout and one field per position. Map input IDs to action IDs or default to restore. Changes apply together and do not execute actions.", hud, required: ["session_id", "revision"])
+            tool("hud_read", "Read the top left, top center and Stats layouts, background transparency, metric catalog, controller and keyboard inputs, supported actions, saved values and current draft. No live ride data."),
+            tool("hud_save", "Save HUD panels, transparency (0–100 percent) or ride control bindings. Use latest hud_read guards. Each supplied panel needs a layout and one field per position. Map input IDs to action IDs or default to restore. Changes apply together and do not execute actions.", hud, required: ["session_id", "revision"])
         ]
     }
 }
@@ -159,16 +161,17 @@ final class ComputerSession: ObservableObject, Identifiable {
                                       "metrics": metrics, "pages": describe(pages), "saved_pages": describe(settings.pages)])
     }
 
+    private func integer(_ value: Any?) -> Int? {
+        guard let number = value as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID() else { return nil }
+        return Int(exactly: number.doubleValue)
+    }
+
     private func run(_ name: String, _ args: Object) -> Object {
         let fail = LocalToolPort.failure
         if name == "bike_computer_read", args.isEmpty { return snapshot() }
         if name == "hud_read", args.isEmpty { return hudSnapshot() }
         guard name == "hud_save" || (name == "bike_computer_save" && Set(args.keys) == ["session_id", "revision", "pages"]) else {
             return fail("Unknown bike computer tool or arguments.")
-        }
-        func integer(_ value: Any?) -> Int? {
-            guard let number = value as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID() else { return nil }
-            return Int(exactly: number.doubleValue)
         }
         guard args["session_id"] as? String == nonce.uuidString, integer(args["revision"]) == revision else {
             return fail("The editor changed. Read the current settings again before saving.")
@@ -216,6 +219,8 @@ final class ComputerSession: ObservableObject, Identifiable {
         return LocalToolPort.success([
             "session_id": nonce.uuidString, "revision": revision, "layout_positions": layouts,
             "panel_layouts": options, "metrics": metrics, "panels": describe(hud), "saved_panels": describe(settings.hud),
+            "transparency": hud.transparency, "saved_transparency": settings.hud.transparency,
+            "default_transparency": HUDConfiguration.defaultTransparency,
             "inputs": RideControl.inputs, "defaults": standard, "actions": actions,
             "bindings": hud.bindings.mapValues(\.rawValue), "saved_bindings": settings.hud.bindings.mapValues(\.rawValue)
         ])
@@ -223,10 +228,17 @@ final class ComputerSession: ObservableObject, Identifiable {
 
     private func saveHUD(_ args: Object) -> Object {
         let fail = LocalToolPort.failure
-        guard Set(args.keys).isSubset(of: ["session_id", "revision", "panels", "bindings"]),
-              args["panels"] != nil || args["bindings"] != nil else { return fail("Supply panels or bindings.") }
+        guard Set(args.keys).isSubset(of: ["session_id", "revision", "panels", "bindings", "transparency"]),
+              args.count > 2 else { return fail("Supply panels, bindings or transparency.") }
         var saved = settings.hud
         var edited = hud
+        if let raw = args["transparency"] {
+            guard let value = integer(raw), (0...100).contains(value) else {
+                return fail("Transparency must be a whole percentage from 0 to 100.")
+            }
+            saved.transparency = value
+            edited.transparency = value
+        }
         if let raw = args["panels"] {
             guard let panels = raw as? [String: Object], !panels.isEmpty else { return fail("Supply one or more HUD panels.") }
             for (key, value) in panels {

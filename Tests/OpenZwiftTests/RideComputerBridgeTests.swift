@@ -36,6 +36,49 @@ final class RideComputerBridgeTests: XCTestCase {
     }
 
     @MainActor
+    func testTransparencyIsGuardedAndAtomicWithOtherHUDSettings() async throws {
+        let settings = RideHUDSettings(defaults: nil)
+        let editor = ComputerSession(settings: settings, bridge: bridge)
+        editor.start()
+        defer { editor.stop() }
+        let initial = try await call("hud_read")
+        XCTAssertEqual(initial["default_transparency"] as? Int, 36)
+        editor.hud.transparency = 69
+        editor.hud.topLeft = HUDFields(layout: .single, fields: [.averagePower])
+        editor.hud.bindings["padX"] = .camera
+        let draft = try await call("hud_read")
+        XCTAssertEqual(draft["transparency"] as? Int, 69)
+        XCTAssertEqual(draft["saved_transparency"] as? Int, 36)
+        var patch: Object = ["session_id": try XCTUnwrap(draft["session_id"]),
+                             "revision": try XCTUnwrap(draft["revision"]),
+                             "bindings": ["key.t": "increaseTransparency"]]
+        for bad: Any in [true, -1, 101, 42.5, "12", NSNull()] {
+            patch["transparency"] = bad
+            try await call("hud_save", patch, error: true)
+        }
+        XCTAssertEqual(settings.hud, HUDConfiguration())
+        patch.removeValue(forKey: "transparency")
+        var result = try await call("hud_save", patch)
+        XCTAssertEqual(result["transparency"] as? Int, 69)
+        XCTAssertEqual(result["saved_transparency"] as? Int, 36)
+        patch.removeValue(forKey: "bindings")
+        for value in [0, 100, 54] {
+            patch["transparency"] = value
+            try await call("hud_save", patch, error: true) // Stale revision
+            patch["revision"] = try XCTUnwrap(result["revision"])
+            result = try await call("hud_save", patch)
+            XCTAssertEqual(result["transparency"] as? Int, value)
+            XCTAssertEqual(result["saved_transparency"] as? Int, value)
+            XCTAssertEqual(settings.hud.transparency, value)
+            XCTAssertEqual(settings.hud.bindings["key.t"], .increaseTransparency)
+            XCTAssertNil(settings.hud.bindings["padX"])
+            XCTAssertEqual(settings.hud.topLeft, HUDPanel.topLeft.preset)
+            XCTAssertEqual(editor.hud.bindings["padX"], .camera)
+            XCTAssertEqual(editor.hud.topLeft.fields, [.averagePower])
+        }
+    }
+
+    @MainActor
     func testHUDToolsShareRevisionAndSaveOnlyRequestedPanelsAndInputs() async throws {
         let suite = "HUDTools-\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
