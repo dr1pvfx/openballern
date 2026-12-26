@@ -2,6 +2,7 @@ import SwiftUI
 
 struct RideOverlay: View {
     @ObservedObject var game: Game
+    @State private var previewTransparency: Int?
     var body: some View {
         GeometryReader { proxy in
             let s = min(1.3, min(proxy.size.width / 1170, proxy.size.height / 715))
@@ -24,6 +25,7 @@ struct RideOverlay: View {
                             .frame(width:proxy.size.width,height:proxy.size.height)
                     }
                     HUD(game: game)
+                        .environment(\.rideTransparency, previewTransparency ?? game.hudSettings.hud.transparency)
                         .frame(width: proxy.size.width / s, height: proxy.size.height / s)
                         .scaleEffect(s)
                         .frame(width: proxy.size.width, height: proxy.size.height)
@@ -45,7 +47,10 @@ struct RideOverlay: View {
                 }
             }.frame(width: proxy.size.width, height: proxy.size.height)
         }.foregroundStyle(.white).preferredColorScheme(.dark).tint(Paint.orange)
-        .rideSheet(item: $game.computerEditor) { ComputerEditor(game: game, session: $0, picking: $0.startSlot) }
+        .rideSheet(item: $game.computerEditor, onDismiss: { previewTransparency = nil }) { session in
+            ComputerEditor(game: game, session: session, picking: session.startSlot)
+                .onReceive(session.$hud) { previewTransparency = $0.transparency }
+        }
         .sheet(item: $game.exportRide) { StravaPane(ride: $0, login: game.strava) }
     }
 }
@@ -85,18 +90,42 @@ final class RideControlsIdle {
 
 // Only the riding instruments let scenery through. Keep modal panels, alerts
 // and menus on their usual solid surfaces.
+private enum RideTransparencyKey: EnvironmentKey {
+    static let defaultValue = HUDConfiguration.defaultTransparency
+}
+
+extension EnvironmentValues {
+    var rideTransparency: Int {
+        get { self[RideTransparencyKey.self] }
+        set { self[RideTransparencyKey.self] = newValue }
+    }
+
+    /// Keep the original gradient at the default, fading the entire backdrop
+    /// (including trim, shadows and inset tiles) together above that point.
+    var ridePanelStrength: Double {
+        if accessibilityReduceTransparency { return 1 }
+        return min(1, Double(100 - rideTransparency) / Double(100 - HUDConfiguration.defaultTransparency))
+    }
+}
+
 private struct RidePanel: ViewModifier {
     @Environment(\.accessibilityReduceTransparency) private var opaque
+    @Environment(\.rideTransparency) private var transparency
+    @Environment(\.ridePanelStrength) private var strength
 
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: 15, style: .continuous)
-        content.background(
-            shape.fill(LinearGradient(colors: [Paint.ink.opacity(opaque ? 1 : 0.72),
-                                               Color.black.opacity(opaque ? 1 : 0.55)],
-                                      startPoint: .top, endPoint: .bottom))
-                .overlay(shape.strokeBorder(.white.opacity(0.23)))
-                .shadow(color: .black.opacity(0.15), radius: 5, y: 2)
-        )
+        let tint = opaque ? 0 : min(1, Double(transparency) / Double(HUDConfiguration.defaultTransparency))
+        content
+            .shadow(color: .black.opacity((1 - strength) * 0.9), radius: 1.6, y: 1)
+            .background {
+                shape.fill(LinearGradient(colors: [Paint.ink.opacity(1 - 0.28 * tint),
+                                                   Color.black.opacity(1 - 0.45 * tint)],
+                                          startPoint: .top, endPoint: .bottom))
+                    .overlay(shape.strokeBorder(.white.opacity(0.23)))
+                    .shadow(color: .black.opacity(0.15), radius: 5, y: 2)
+                    .opacity(strength)
+            }
     }
 }
 
@@ -429,6 +458,7 @@ private struct RideStats: View {
                         .padding(.trailing, 5)
                         .contextMenu {
                             Button("Compact graph") { settings.dockGraph() }
+                            Button("HUD transparency…") { game.editComputer(.transparency) }
                             Button("Map ride controls…") { game.editComputer(.controls) }
                         }
                 }
@@ -450,6 +480,7 @@ private struct RideStats: View {
                     .help("Toggle the extra stats row")
                     .contextMenu {
                         Button("Edit stats row…") { game.editComputer(.stats) }
+                        Button("HUD transparency…") { game.editComputer(.transparency) }
                         Button("Map ride controls…") { game.editComputer(.controls) }
                     }
             }

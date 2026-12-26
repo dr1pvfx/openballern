@@ -26,7 +26,7 @@ struct ComputerEditor: View {
                 if session.available {
                     Label("MCP ready", systemImage: "circle.fill")
                         .font(.system(size: 12, weight: .semibold)).foregroundStyle(Paint.mint)
-                        .help("MCP can read and save pages, HUD fields and bindings while this editor is open.")
+                        .help("MCP can read and save pages, HUD fields, transparency and bindings while this editor is open.")
                 }
                 #endif
             }
@@ -36,6 +36,8 @@ struct ComputerEditor: View {
                                 config: Binding(get: { session.hud[panel] }, set: { session.hud[panel] = $0 }),
                                 picking: $picking)
                         .id(panel)
+                } else if session.section == .transparency {
+                    TransparencyEditor(game: game, config: $session.hud)
                 } else if session.section == .controls {
                     HUDControlsEditor(bindings: $session.hud.bindings)
                 } else {
@@ -60,6 +62,7 @@ struct ComputerEditor: View {
                 }.buttonStyle(Press(accent: true)).disabled(!session.pages.allSatisfy(\.valid))
             }.font(.system(size: 13, weight: .medium))
         }
+        .environment(\.rideTransparency, session.hud.transparency)
         .frame(width: 630).padding(24).background(Paint.ink).foregroundStyle(.white)
         .tint(Paint.mint).preferredColorScheme(.dark)
         .onChange(of: session.section) { _, _ in picking = nil }
@@ -263,5 +266,85 @@ struct MetricPicker: View {
                 }
             }
         }
+    }
+}
+
+private struct TransparencyEditor: View {
+    @ObservedObject var game: Game
+    @Binding var config: HUDConfiguration
+    @Environment(\.accessibilityReduceTransparency) private var opaque
+    @State private var scenery: Image?
+
+    var body: some View {
+        VStack(spacing: 12) {
+            preview
+            HStack(spacing: 10) {
+                Text("Panel transparency").font(.system(size: 17, weight: .bold))
+                Spacer()
+                Text("\(config.transparency)%").digits(20).foregroundStyle(Paint.mint)
+            }.frame(height: 27)
+            HStack(spacing: 14) {
+                Text("Opaque")
+                Slider(value: Binding(get: { Double(config.transparency) },
+                                      set: { config.transparency = Int($0.rounded()) }),
+                       in: 0...100)
+                    .tint(Paint.mint)
+                    .accessibilityLabel("HUD background transparency")
+                    .accessibilityValue("\(config.transparency) percent")
+                Text("Clear")
+            }.font(.system(size: 13, weight: .semibold)).foregroundStyle(Paint.dim)
+            HStack(spacing: 8) {
+                preset("Solid", 0)
+                preset("Default", HUDConfiguration.defaultTransparency)
+                preset("Light", 65)
+                preset("Clear", 100)
+            }
+            Text(opaque ? "Reduce Transparency is on. Panels stay opaque until you turn it off." :
+                 "Applies to ride panels, controls and graphs. Readings stay fully visible.")
+                .font(.system(size: 13, weight: .medium)).foregroundStyle(opaque ? .yellow : Paint.dim)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    private var preview: some View {
+        LinearGradient(colors: [.cyan, .blue, .green], startPoint: .top, endPoint: .bottom)
+            .overlay {
+                if let scenery { scenery.resizable().scaledToFill() }
+            }
+            .overlay(alignment: .topLeading) {
+                HUDReadout(ride: game.ride, panel: .topLeft, config: config.topLeft)
+                    .frame(width: 234).padding(.horizontal, 14).padding(.vertical, 10)
+                    .ridePanel().padding(12)
+            }
+            .overlay(alignment: .bottomTrailing) {
+                HUDReadout(ride: game.ride, panel: .topCenter, config: config.topCenter)
+                    .frame(width: 413).padding(.horizontal, 8).ridePanel().padding(12)
+            }
+            .frame(height: 232)
+            .clipShape(RoundedRectangle(cornerRadius: 16))
+            .allowsHitTesting(false).accessibilityHidden(true)
+            .onAppear {
+                // Capture once, so dragging the slider never requests another Metal render.
+                guard scenery == nil, let scene = game.scene else { return }
+                #if os(macOS)
+                scenery = Image(nsImage: scene.snapshot())
+                #else
+                scenery = Image(uiImage: scene.snapshot())
+                #endif
+            }
+    }
+
+    private func preset(_ name: String, _ amount: Int) -> some View {
+        let active = config.transparency == amount
+        return Button { config.transparency = amount } label: {
+            HStack(spacing: 6) {
+                Text(name).font(.system(size: 14, weight: .bold))
+                Text("\(amount)%").digits(12).opacity(0.8)
+            }
+            .frame(maxWidth: .infinity, minHeight: 40)
+            .foregroundStyle(active ? Paint.ink : .white)
+            .background(active ? Paint.mint : Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 9))
+        }.buttonStyle(.plain)
+            .accessibilityAddTraits(active ? .isSelected : [])
     }
 }

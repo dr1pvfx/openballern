@@ -377,6 +377,13 @@ enum OpenballernApp {
             editor.save()
             game.hudSettings.showStats = true
             try capture("HUD-Custom")
+            editor.section = .transparency
+            for value in [0, 65, 100] {
+                editor.hud.transparency = value
+                editor.save()
+                if value == 65 { try capture("HUD-Transparency", editor: editor) }
+                try capture("HUD-Transparency-\(value)")
+            }
             game.hudSettings.saveHUD(HUDConfiguration())
             game.hudSettings.save(ComputerPage.presets)
             game.hudSettings.page = .fiveMinutes

@@ -163,6 +163,7 @@ struct RideComputer: View {
         }.frame(width: 262).ridePanel()
             .contextMenu {
                 Button("Edit bike computer pages…") { game.editComputer(.pages) }
+                Button("HUD transparency…") { game.editComputer(.transparency) }
                 Button("Map ride controls…") { game.editComputer(.controls) }
             }
     }
@@ -188,6 +189,7 @@ struct RideComputer: View {
 }
 
 struct ComputerReadout: View {
+    @Environment(\.ridePanelStrength) private var strength
     let ride: Ride
     let config: ComputerPage
 
@@ -252,7 +254,7 @@ struct ComputerReadout: View {
                     }
                 }
                 .padding(.horizontal, 3).frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(Color.black.opacity(0.13), in: RoundedRectangle(cornerRadius: 7))
+                .background(Color.black.opacity(0.13 * strength), in: RoundedRectangle(cornerRadius: 7))
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)

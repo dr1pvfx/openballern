@@ -111,6 +111,27 @@ final class RideActionsTests: XCTestCase {
     }
 
     @MainActor
+    func testTransparencyRideActionsClampAndKeepBindings() async {
+        let game = configured(["padB": .increaseTransparency, "clickMinus": .decreaseTransparency,
+                               "key.t": .editTransparency])
+        let settings = game.hudSettings
+        let original = settings.hud
+        XCTAssertTrue(game.handleRideButton(.padB))
+        XCTAssertEqual(settings.hud.transparency, 46)
+        XCTAssertTrue(game.handleRideButton(.clickMinus))
+        XCTAssertEqual(settings.hud, original)
+        for _ in 0..<12 { XCTAssertTrue(game.handleRideButton(.clickMinus)) }
+        XCTAssertEqual(settings.hud.transparency, 0)
+        for _ in 0..<12 { XCTAssertTrue(game.handleRideButton(.padB)) }
+        XCTAssertEqual(settings.hud.transparency, 100)
+        XCTAssertEqual(settings.hud.bindings, original.bindings)
+        XCTAssertTrue(game.handleRideKey("t", shift: false, repeating: false))
+        XCTAssertEqual(game.computerEditor?.section, .transparency)
+        XCTAssertTrue(game.handleRideButton(.clickMinus))
+        XCTAssertEqual(settings.hud.transparency, 100)
+    }
+
+    @MainActor
     func testGraphControlsPreservePanelPreferencesAndTurnOnHUD() async {
         let game = configured(["padB": .compactGraph, "padX": .expandGraph, "padUp": .nextRange,
                                "clickRight": .stats, "key.t": .cadenceTrace, "key.h": .hideGraph])

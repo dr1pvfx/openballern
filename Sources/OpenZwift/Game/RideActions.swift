@@ -6,6 +6,7 @@ enum RideAction: String, Codable, CaseIterable {
     case previousPage, nextPage, rider, page1, page2, page3, page4
     case stats, graph, expandGraph, compactGraph, hideGraph, nextRange, five, fifteen, thirty, fullRide
     case heartTrace, cadenceTrace, speedDetails, minimal
+    case increaseTransparency, decreaseTransparency, editTransparency
     case editPages, editLeft, editCenter, editStats, editControls
     case easier, harder, erg, pause, camera, map, skip, finish, alerts, workoutRange, demoUp, demoDown
     case menu, devices, garage, bikes, career, friends, online, desktop
@@ -13,7 +14,8 @@ enum RideAction: String, Codable, CaseIterable {
 
     static let groups: [(name: String, items: [(RideAction, String)])] = [
         ("HUD", [(.stats, "Extra stats"), (.graph, "Toggle graph"), (.minimal, "Hide / show HUD"),
-                 (.speedDetails, "Speed breakdown")]),
+                 (.speedDetails, "Speed breakdown"), (.increaseTransparency, "More transparent"),
+                 (.decreaseTransparency, "More opaque")]),
         ("Bike computer", [(.previousPage, "Previous page"), (.nextPage, "Next page"), (.rider, "Rider card"),
                            (.page1, "Page 1"), (.page2, "Page 2"), (.page3, "Page 3"), (.page4, "Page 4")]),
         ("Ride history", [(.expandGraph, "Expand graph"), (.compactGraph, "Compact graph"),
@@ -25,7 +27,7 @@ enum RideAction: String, Codable, CaseIterable {
                   (.skip, "Next interval"), (.workoutRange, "Workout graph range"), (.alerts, "Ride alerts"),
                   (.finish, "Finish ride")]),
         ("Edit", [(.editPages, "Edit pages"), (.editLeft, "Edit top left"), (.editCenter, "Edit top center"),
-                  (.editStats, "Edit stats row"), (.editControls, "Map controls")]),
+                  (.editStats, "Edit stats row"), (.editControls, "Map controls"), (.editTransparency, "HUD transparency")]),
         ("Menus", [(.menu, "Ride menu"), (.devices, "Devices"), (.garage, "Garage"), (.bikes, "Bike picker"),
                    (.career, "Career"), (.friends, "Friends"), (.online, "Multiplayer"), (.desktop, "Desktop HUD")]),
         ("Traffic", [(.traffic, "Toggle traffic"), (.horn, "Mute / unmute horn"),
@@ -264,6 +266,14 @@ extension Game {
         case .report: if let id = ride.traffic.pass?.id { reportCar(id) }
         case .demoUp: adjustDemo(10)
         case .demoDown: adjustDemo(-10)
+        case .increaseTransparency, .decreaseTransparency:
+            reveal()
+            var updated = hud.hud
+            let change = action == .increaseTransparency ? 10 : -10
+            updated.transparency = min(100, max(0, updated.transparency + change))
+            if updated != hud.hud { hud.saveHUD(updated) }
+            flash("HUD transparency \(updated.transparency)%")
+        case .editTransparency: editComputer(.transparency)
         case .editLeft: editComputer(.topLeft)
         case .editCenter: editComputer(.topCenter)
         case .editStats: editComputer(.stats)
