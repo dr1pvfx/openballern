@@ -31,7 +31,7 @@ struct SprintHUD: View {
                     Spacer()
                     Text(ride.target != nil ? "Keep ERG target" : "To the line").foregroundStyle(Paint.dim)
                 }
-            }.padding(.horizontal,14).padding(.vertical,10).frame(width:262).glass(15)
+            }.padding(.horizontal,14).padding(.vertical,10).frame(width:262).ridePanel()
         } else if let last = ride.sprint.last, since < 9 {
             row(game.green ? "Green jersey" : "Sprint time", "tshirt.fill", String(format:"%.2f s",last))
         } else if until <= 150 {
@@ -46,6 +46,6 @@ struct SprintHUD: View {
             Label(title, systemImage: symbol).font(.system(size: 14,weight:.bold)).foregroundStyle(green)
             Spacer()
             Text(value).digits(15)
-        }.padding(.horizontal,14).padding(.vertical,10).frame(width:262).glass(15)
+        }.padding(.horizontal,14).padding(.vertical,10).frame(width:262).ridePanel()
     }
 }

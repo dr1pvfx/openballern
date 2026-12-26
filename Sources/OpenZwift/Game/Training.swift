@@ -305,6 +305,7 @@ struct Ride {
     var blockElapsed = 0.0
     var lastDrinkBreak: Double?
     var points = [RidePoint]()
+    private(set) var metrics = RideMetrics()
     private var assessment = FTPAssessment()
     private var customWorkout = false
     private var workoutID: UUID?
@@ -432,6 +433,7 @@ struct Ride {
         sprint.interrupt()
         traffic = TrafficFlow(reports: state.trafficReports)
         points = recovery.points
+        for point in points { metrics.record(point) }
         if let location = state.roam { roam?.restore(location, fixes: recovery.fixes) }
         if mode.isTest { assessment.interrupt() }
         // The next control handshake starts from rest and minimum load.
@@ -493,8 +495,10 @@ struct Ride {
 
     private mutating func record() {
         if roam != nil, let location { roam?.record(location) }
-        points.append(RidePoint(second: Int(elapsed.rounded()), watts: watts, cadence: rpm, heart: heart, distance: distance,
-                                speed: speed, grade: grade, gear: target == nil ? gear : nil, erg: target))
+        let point = RidePoint(second: Int(elapsed.rounded()), watts: watts, cadence: rpm, heart: heart, distance: distance,
+                              speed: speed, grade: grade, gear: target == nil ? gear : nil, erg: target)
+        points.append(point)
+        metrics.record(point)
     }
 
     var windbreakWatts: Double? {

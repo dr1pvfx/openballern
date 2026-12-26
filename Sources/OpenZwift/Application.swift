@@ -315,6 +315,18 @@ enum OpenballernApp {
                 scene.setFrameSize(size)
                 try capture(name)
             }
+            size = CGSize(width: 1440, height: 850)
+            scene.setFrameSize(size)
+            var steady = Ride(rider: game.library.rider, source: .bluetooth, mode: .free)
+            steady.advance(seconds: 300, sample: .init(watts: 275, rpm: 94, bpm: 164))
+            steady.advance(seconds: 45, sample: .init(watts: 158, rpm: 80, bpm: 143))
+            game.showPreviewRide(steady)
+            for page in RideComputerPage.allCases {
+                game.hudSettings.page = page
+                game.hudSettings.showStats = page == .averages
+                try capture("Computer-" + page.rawValue)
+            }
+            game.hudSettings.showStats = true
             // Exercise the busiest corner without a network or connected trainer.
             size = CGSize(width:1170, height:715)
             scene.setFrameSize(size)
