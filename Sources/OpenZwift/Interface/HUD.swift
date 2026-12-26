@@ -132,10 +132,8 @@ private struct HUD: View {
                 VStack(spacing: 8) {
                     instruments
                     if graphVisible {
-                        let range = game.hudSettings.graphRange
-                        RideHistoryGraph(points: ride.points, ftp: ride.rider.ftp,
-                                         rideMean: range == .ride && !ride.points.isEmpty ? ride.meanPower : nil,
-                                         range: range, settings: game.hudSettings).equatable()
+                        RideHistoryGraph(ride: ride, settings: game.hudSettings, compact: false)
+                            .equatable().ridePanel()
                     }
                 }
                 .padding(.horizontal,16).padding(.top,16)
@@ -194,7 +192,7 @@ private struct HUD: View {
     private var instruments: some View {
         HStack(alignment: .top, spacing: 0) {
             VStack(alignment: .leading, spacing: 8) {
-                PowerPanel(ride: ride, history: game.hudSettings.showStats && !graphVisible && !game.preview)
+                PowerPanel(ride: ride, history: graphVisible || game.preview ? nil : game.hudSettings)
                 if let track = ride.world.track {
                     EarthHUD(game: game, scenery: game.scenery, conditions: game.conditions,
                              online: game.online, track: track)
@@ -351,7 +349,7 @@ private struct HUD: View {
 
 private struct PowerPanel: View {
     let ride: Ride
-    let history: Bool
+    let history: RideHUDSettings?
     var zone: Int { Paint.zone(Double(ride.drivingWatts) / Double(ride.rider.ftp)) }
 
     var body: some View {
@@ -386,9 +384,13 @@ private struct PowerPanel: View {
                 Spacer()
                 sensor("metronome.fill", value: ride.rpm, unit: "rpm", color: Paint.mint)
             }
-            if history {
+            if let history, history.compactGraph || history.showStats {
                 Rectangle().fill(Paint.line).frame(height: 1).padding(.vertical, 2)
-                RideTrends(ride:ride).equatable()
+                if history.compactGraph {
+                    RideHistoryGraph(ride: ride, settings: history, compact: true).equatable()
+                } else {
+                    RideTrends(ride: ride).equatable()
+                }
             }
         }.padding(.horizontal, 14).padding(.vertical, 10).frame(width: 262).ridePanel()
     }

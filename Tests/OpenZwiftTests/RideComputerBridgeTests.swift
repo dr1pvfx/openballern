@@ -1,0 +1,122 @@
+import XCTest
+@testable import OpenZwift
+
+final class RideComputerBridgeTests: XCTestCase {
+    private typealias Object = [String: Any]
+    private let cache = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    private var bridge: RideComputerBridge { RideComputerBridge(directory: cache) }
+
+    override func tearDown() {
+        try? FileManager.default.removeItem(at: cache)
+        super.tearDown()
+    }
+
+    @MainActor @discardableResult
+    private func call(_ name: String, _ arguments: Any = Object(), error: Bool = false) async throws -> Object {
+        let server = TrainerBridge(directory: cache.appendingPathComponent("Trainer"), computer: bridge)
+        let request: Object = ["jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                               "params": ["name": name, "arguments": arguments] as Object]
+        let input = try JSONSerialization.data(withJSONObject: request)
+        let output = await Task.detached { server.handle(input) }.value
+        let reply = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(output)) as? Object)
+        let result = try XCTUnwrap(reply["result"] as? Object)
+        XCTAssertEqual(result["isError"] as? Bool, error, String(describing: result["content"]))
+        if error { return [:] }
+        let value = try XCTUnwrap(result["structuredContent"] as? Object)
+        let content = try XCTUnwrap(result["content"] as? [[String: String]])
+        let message = try XCTUnwrap(content.first?["text"])
+        let decoded = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(message.utf8)) as? Object)
+        XCTAssertEqual(value as NSDictionary, decoded as NSDictionary)
+        return value
+    }
+
+    private func edit(_ snapshot: Object, _ pages: [Object]) throws -> Object {
+        ["session_id": try XCTUnwrap(snapshot["session_id"] as? String),
+         "revision": try XCTUnwrap(snapshot["revision"] as? Int), "pages": pages]
+    }
+
+    @MainActor
+    func testReadAndAtomicSaveAcrossLocalPortWithoutCoaching() async throws {
+        let suite = "ComputerBridge-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let settings = RideHUDSettings(defaults: defaults)
+        let editor = ComputerSession(settings: settings, bridge: bridge)
+        defer { editor.stop() }
+        try await call("bike_computer_read", error: true)
+        editor.start()
+        XCTAssertTrue(editor.available)
+        let initial = try await call("bike_computer_read")
+        XCTAssertEqual((initial["pages"] as? [Object])?.count, 4)
+        XCTAssertEqual((initial["metrics"] as? [String: String])?.count, ComputerMetric.allCases.count)
+        XCTAssertEqual((initial["layouts"] as? [String: [String]])?["focus"], ["Left", "Top right", "Bottom right"])
+        XCTAssertEqual(Set(initial.keys), ["pages", "saved_pages", "metrics", "layouts", "session_id", "revision"])
+        let items: [Object] = [
+            ["page": 2, "layout": "focus", "fields": ["power5min", "cadence5min", "heartChange"], "name": "Intervals"],
+            ["page": 4, "layout": "split", "fields": ["averagePower", "averageHeart"]]
+        ]
+        let stale = try edit(initial, items)
+        editor.current.name = "My draft"
+        try await call("bike_computer_save", stale, error: true)
+        let fresh = try await call("bike_computer_read")
+        let patch = try edit(fresh, items)
+        let result = try await call("bike_computer_save", patch)
+        XCTAssertEqual((result["revision"] as? Int), 2)
+        XCTAssertEqual(settings.pages[1], ComputerPage(name: "Intervals", layout: .focus,
+                                                       fields: [.power5min, .cadence5min, .heartChange]))
+        XCTAssertEqual(settings.pages[3].layout, .split)
+        XCTAssertEqual(settings.pages[3].name, "Power")
+        XCTAssertEqual(settings.pages[0], ComputerPage.presets[0])
+        XCTAssertEqual(editor.pages[0].name, "My draft")
+        XCTAssertEqual(editor.pages[1], settings.pages[1])
+        XCTAssertEqual(RideHUDSettings(defaults: defaults).pages, settings.pages)
+        try await call("bike_computer_save", patch, error: true)
+        let drafts = try XCTUnwrap(result["pages"] as? [Object])
+        let applyDraft = try edit(result, [drafts[0]])
+        let applied = try await call("bike_computer_save", applyDraft)
+        XCTAssertEqual(applied["revision"] as? Int, 3)
+        XCTAssertEqual(settings.pages[0].name, "My draft")
+        try await call("bike_computer_save", applyDraft, error: true)
+        let beforeClose = try edit(applied, items)
+        editor.stop()
+        try await call("bike_computer_read", error: true)
+        editor.start()
+        try await call("bike_computer_save", beforeClose, error: true)
+        let reopened = try await call("bike_computer_read")
+        XCTAssertNotEqual(reopened["session_id"] as? String, result["session_id"] as? String)
+    }
+
+    @MainActor
+    func testRejectsInvalidOrDuplicatePagesWithoutPartialWrites() async throws {
+        let settings = RideHUDSettings(defaults: nil)
+        let editor = ComputerSession(settings: settings, bridge: bridge)
+        editor.start()
+        defer { editor.stop() }
+        try await call("bike_computer_read", ["unexpected": "field"], error: true)
+        try await call("bike_computer_read", [1], error: true)
+        let initial = try await call("bike_computer_read")
+        let first: Object = ["page": 4, "layout": "single", "fields": ["work"]]
+        let invalid: [Object] = [
+            first, ["page": true, "layout": "single", "fields": ["power"]],
+            ["page": 0, "layout": "single", "fields": ["power"]],
+            ["page": 5, "layout": "single", "fields": ["power"]],
+            ["page": 2, "layout": "unknown", "fields": ["power"]],
+            ["page": 2, "layout": "single", "fields": ["unknown"]],
+            ["page": 2, "layout": "grid", "fields": ["power"]],
+            ["page": 2, "layout": "single", "fields": ["power"], "extra": 1],
+            ["page": 2, "layout": "single", "fields": ["power"], "name": "  "],
+            ["page": 2, "layout": "single", "fields": ["power"], "name": "Page\nTwo"]
+        ]
+        for item in invalid {
+            try await call("bike_computer_save", edit(initial, [first, item]), error: true)
+        }
+        try await call("bike_computer_save", edit(initial, []), error: true)
+        var args = try edit(initial, [first])
+        args["revision"] = false
+        try await call("bike_computer_save", args, error: true)
+        XCTAssertEqual(settings.pages, ComputerPage.presets)
+        XCTAssertEqual(editor.pages, ComputerPage.presets)
+        let current = try await call("bike_computer_read")
+        XCTAssertEqual(current["revision"] as? Int, 0)
+    }
+}

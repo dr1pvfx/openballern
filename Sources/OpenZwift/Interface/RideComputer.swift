@@ -3,15 +3,8 @@ import SwiftUI
 enum RideComputerPage: String, CaseIterable {
     case rider, averages, fiveMinutes, heart, power
 
-    var title: String {
-        switch self {
-        case .rider: "Rider"
-        case .averages: "Ride averages"
-        case .fiveMinutes: "5 min averages"
-        case .heart: "Heart rate"
-        case .power: "Power"
-        }
-    }
+    static let editable = Array(allCases.dropFirst())
+    var index: Int? { Self.editable.firstIndex(of: self) }
 
     func neighbor(forward: Bool) -> Self {
         let pages = Self.allCases
@@ -28,6 +21,18 @@ final class RideHUDSettings {
     private static let pageKey = "RideHUD.page"
     private static let statsKey = "RideHUD.stats"
 
+    private static let pagesKey = "RideHUD.computerPages.v1"
+    private(set) var pages: [ComputerPage]
+
+    @discardableResult
+    func save(_ newPages: [ComputerPage]) -> Bool {
+        guard newPages.count == RideComputerPage.editable.count, newPages.allSatisfy(\.valid),
+              let data = try? JSONEncoder().encode(newPages) else { return false }
+        defaults?.set(data, forKey: Self.pagesKey)
+        pages = newPages
+        return true
+    }
+
     var page: RideComputerPage {
         didSet { defaults?.set(page.rawValue, forKey: Self.pageKey) }
     }
@@ -38,6 +43,22 @@ final class RideHUDSettings {
     var showGraph: Bool {
         didSet { defaults?.set(showGraph, forKey: "RideHUD.graph") }
     }
+    // With no explicit placement, the original Stats shortcut still shows
+    // the recent three-minute plot. Docking a graph leaves Stats alone.
+    var compactGraph: Bool {
+        didSet { defaults?.set(compactGraph, forKey: "RideHUD.compactGraph") }
+    }
+
+    func dockGraph() {
+        compactGraph = true
+        showGraph = false
+    }
+
+    func closeGraph() {
+        compactGraph = false
+        showGraph = false
+    }
+
     var graphRange: RideHistoryRange {
         didSet { defaults?.set(graphRange.rawValue, forKey: "RideHUD.graphRange") }
     }
@@ -50,6 +71,14 @@ final class RideHUDSettings {
 
     init(defaults: UserDefaults?) {
         self.defaults = defaults
+        if let data = defaults?.data(forKey: Self.pagesKey),
+           let stored = try? JSONDecoder().decode([ComputerPage].self, from: data),
+           stored.count == RideComputerPage.editable.count, stored.allSatisfy(\.valid) {
+            pages = stored
+        } else {
+            pages = ComputerPage.presets
+        }
+        compactGraph = defaults?.bool(forKey: "RideHUD.compactGraph") ?? false
         page = defaults?.string(forKey: Self.pageKey).flatMap(RideComputerPage.init) ?? .rider
         showStats = defaults?.bool(forKey: Self.statsKey) ?? false
         showGraph = defaults?.bool(forKey: "RideHUD.graph") ?? false
@@ -61,26 +90,40 @@ final class RideHUDSettings {
 
 struct RideComputer: View {
     @ObservedObject var game: Game
-    private var ride: Ride { game.ride }
+    @State private var editor: ComputerSession?
+    private func title(_ item: RideComputerPage) -> String {
+        item.index.map { game.hudSettings.pages[$0].name } ?? "Rider"
+    }
+
     private var page: RideComputerPage { game.hudSettings.page }
 
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 0) {
                 arrow(forward: false)
-                VStack(spacing: 5) {
-                    Text(page.title.uppercased()).captionStyle(.white)
-                    HStack(spacing: 4) {
-                        ForEach(RideComputerPage.allCases, id: \.self) { item in
-                            Capsule().fill(item == page ? Paint.mint : .white.opacity(0.36))
-                                .frame(width: item == page ? 15 : 5, height: 4)
+                Button {
+                    editor = ComputerSession(settings: game.hudSettings)
+                } label: {
+                    VStack(spacing: 5) {
+                        HStack(spacing: 5) {
+                            Text(title(page).uppercased()).captionStyle(.white)
+                                .lineLimit(1).minimumScaleFactor(0.7)
+                            Image(systemName: "pencil").font(.system(size: 13, weight: .bold))
+                                .foregroundStyle(Paint.mint)
+                        }
+                        HStack(spacing: 4) {
+                            ForEach(RideComputerPage.allCases, id: \.self) { item in
+                                Capsule().fill(item == page ? Paint.mint : .white.opacity(0.36))
+                                    .frame(width: item == page ? 15 : 5, height: 4)
+                            }
                         }
                     }
+                    .frame(maxWidth: .infinity, minHeight: 44).contentShape(Rectangle())
                 }
-                .frame(maxWidth: .infinity)
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel("Bike computer")
-                .accessibilityValue(page.title)
+                .buttonStyle(.plain)
+                .help("Edit bike computer pages")
+                .accessibilityLabel("Edit bike computer pages")
+                .accessibilityValue(title(page))
                 .accessibilityAdjustableAction { direction in
                     switch direction {
                     case .increment: turn(forward: true)
@@ -92,15 +135,14 @@ struct RideComputer: View {
             }
             Rectangle().fill(Paint.line).frame(height: 1).padding(.horizontal, 12)
             Group {
-                switch page {
-                case .rider: RiderHUD(game: game)
-                case .averages: averages
-                case .fiveMinutes: fiveMinutes
-                case .heart: heart
-                case .power: power
+                if let index = page.index {
+                    ComputerReadout(ride: game.ride, config: game.hudSettings.pages[index])
+                } else {
+                    RiderHUD(game: game)
                 }
             }.frame(height: 92)
         }.frame(width: 262).ridePanel()
+            .rideSheet(item: $editor) { ComputerEditor(game: game, session: $0) }
     }
 
     private func turn(forward: Bool) {
@@ -109,7 +151,7 @@ struct RideComputer: View {
 
     private func arrow(forward: Bool) -> some View {
         let destination = page.neighbor(forward: forward)
-        let label = (forward ? "Next page" : "Previous page") + ", " + destination.title
+        let label = (forward ? "Next page" : "Previous page") + ", " + title(destination)
         return Button { turn(forward: forward) } label: {
             Image(systemName: forward ? "chevron.right" : "chevron.left")
                 .font(.system(size: 16, weight: .bold))
@@ -121,120 +163,80 @@ struct RideComputer: View {
                 .contentShape(Rectangle())
         }.buttonStyle(.plain).help(label).accessibilityLabel(label)
     }
+}
 
-    private var averages: some View {
-        let speed = ride.elapsed > 0 ? String(format: "%.1f", 3.6 * ride.distance / ride.elapsed) : "–"
-        return Grid(horizontalSpacing: 0, verticalSpacing: 9) {
-            GridRow {
-                number("bolt.fill", "Average power", ride.elapsed > 0 ? String(ride.meanPower) : "–", "W", Paint.orange)
-                number("heart.fill", "Average heart rate", reading(ride.metrics.averageHeart), "bpm", Paint.pink)
-            }
-            GridRow {
-                number("metronome.fill", "Average cadence", reading(ride.metrics.averageCadence), "rpm", Paint.mint)
-                number("speedometer", "Average speed", speed, "km/h", .cyan)
-            }
-        }.padding(.horizontal, 6)
+struct ComputerReadout: View {
+    let ride: Ride
+    let config: ComputerPage
+
+    private var fiveMinutes: Bool {
+        config.layout == .triple && config.fields.allSatisfy { [.power5min, .heart5min, .cadence5min].contains($0) }
     }
 
-    private func reading(_ value: Int?) -> String { value.map(String.init) ?? "–" }
-
-    private func number(_ icon: String, _ label: String, _ value: String, _ unit: String, _ tint: Color) -> some View {
-        HStack(spacing: 4) {
-            Image(systemName: icon).foregroundStyle(tint).font(.system(size: 14, weight: .bold))
-            Text(value).digits(23)
-            Text(unit).digits(12).foregroundStyle(Paint.dim)
+    var body: some View {
+        VStack(spacing: 0) {
+            ComputerGrid(layout: config.layout) { index in
+                field(config.fields[index], index)
+            }
+            if fiveMinutes {
+                let seconds = min(300, ride.points.count)
+                HStack(spacing: 9) {
+                    GeometryReader { proxy in
+                        Capsule().fill(Paint.line)
+                        Capsule().fill(Paint.mint).frame(width: proxy.size.width * CGFloat(seconds) / 300)
+                    }.frame(height: 3).accessibilityHidden(true)
+                    Text(seconds < 300 ? "\(durationText(seconds)) of 05:00" : "Last 5 min").digits(12)
+                }.padding(.horizontal, 10).padding(.bottom, 9)
+            }
         }
-        .lineLimit(1).minimumScaleFactor(0.78).frame(maxWidth: .infinity)
-        .accessibilityElement(children: .ignore).accessibilityLabel(label).accessibilityValue("\(value) \(unit)")
-        .help(label)
+        .padding(.horizontal, 6).padding(.vertical, 3)
     }
 
-    private var fiveMinutes: some View {
-        let window = ride.lastFiveMinutes
-        let seconds = min(300, ride.points.count)
-        return VStack(spacing: 8) {
-            HStack(spacing: 0) {
-                column("Power", ride.recentPower(seconds: 300, allowPartial: true), "W", Paint.orange)
-                column("Cadence", window.averageCadence, "rpm", Paint.mint)
-                column("Heart rate", window.averageHeart, "bpm", Paint.pink)
-            }
-            HStack(spacing: 9) {
-                GeometryReader { proxy in
-                    Capsule().fill(Paint.line)
-                    Capsule().fill(Paint.mint).frame(width: proxy.size.width * CGFloat(seconds) / 300)
-                }.frame(height: 3).accessibilityHidden(true)
-                Text(seconds < 300 ? "\(durationText(seconds)) of 05:00" : "Last 5 min").digits(12)
-            }.padding(.horizontal, 16)
-        }
-        .help("Averages use the available readings from the last five minutes of riding, including coasting.")
-    }
-
-    private func column(_ title: String, _ value: Int?, _ unit: String, _ tint: Color) -> some View {
-        VStack(spacing: 2) {
-            Text(title).font(.system(size: 12, weight: .bold)).foregroundStyle(tint)
-            HStack(alignment: .firstTextBaseline, spacing: 2) {
-                Text(reading(value)).digits(24)
-                Text(unit).digits(11).foregroundStyle(Paint.dim)
-            }.lineLimit(1).minimumScaleFactor(0.78)
-        }.frame(maxWidth: .infinity).accessibilityElement(children: .combine)
-    }
-
-    private var heart: some View {
-        let change = ride.heartChangePerMinute
-        let rate = change?.formatted(.number.sign(strategy: .always(includingZero: false))) ?? "–"
-        return HStack(spacing: 8) {
-            VStack(spacing: 3) {
-                Label("60 s change", systemImage: "waveform.path.ecg")
-                    .font(.system(size: 12, weight: .bold)).foregroundStyle(Paint.pink)
-                HStack(alignment: .firstTextBaseline, spacing: 3) {
-                    Text(rate).digits(30)
-                    Text("bpm/min").digits(12).foregroundStyle(Paint.dim)
+    private func field(_ metric: ComputerMetric, _ index: Int) -> some View {
+        let info = metric.info
+        let value = metric.reading(ride, partial: fiveMinutes)
+        let layout = config.layout
+        let small = layout == .grid || (layout == .focus && index != 0)
+        let size: Double = small ? 19 : layout == .single ? 42 : layout == .triple ? 23 : 29
+        return Group {
+            if layout == .rows {
+                HStack(spacing: 7) {
+                    Text(info.title).digits(12)
+                        .foregroundStyle(info.unit == "W" ? .white : info.group.tint)
+                        .frame(width: 102, alignment: .leading)
+                    if info.unit == "W" {
+                        let watts = Double(value) ?? 0
+                        let zone = Paint.zone(watts / Double(max(1, ride.rider.ftp)))
+                        GeometryReader { proxy in
+                            Capsule().fill(Paint.line)
+                            Capsule().fill(Paint.zones[zone])
+                                .frame(width: proxy.size.width * min(1, watts / Double(max(1, ride.peak))))
+                        }.frame(height: 5)
+                    } else {
+                        Spacer(minLength: 0)
+                    }
+                    Text(value).digits(16).frame(minWidth: 42, alignment: .trailing)
+                    if !info.unit.isEmpty { Text(info.unit).digits(12).foregroundStyle(Paint.dim) }
+                }.padding(.horizontal, 8)
+            } else {
+                VStack(spacing: 1) {
+                    Text(layout == .single ? info.title : info.short)
+                        .font(.system(size: small ? 11 : 12, weight: .bold)).foregroundStyle(info.group.tint)
+                    HStack(alignment: .firstTextBaseline, spacing: 3) {
+                        Text(value).digits(size)
+                        if !info.unit.isEmpty {
+                            Text(info.unit).digits(small || layout == .triple ? 11 : 13).foregroundStyle(Paint.dim)
+                        }
+                    }
                 }
-            }.frame(maxWidth: .infinity).lineLimit(1).minimumScaleFactor(0.74)
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel("Heart rate change over the last minute")
-            .accessibilityValue(change == nil ? "Waiting for a minute of heart rate data" : "\(rate) beats per minute")
-            .help("Change over 60 seconds of continuous readings. A negative value means your heart rate is falling.")
-            Rectangle().fill(Paint.line).frame(width: 1, height: 54)
-            VStack(spacing: 7) {
-                pulse("Avg", ride.metrics.averageHeart)
-                pulse("Max", ride.metrics.peakHeart)
+                .padding(.horizontal, 3).frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(Color.black.opacity(0.13), in: RoundedRectangle(cornerRadius: 7))
             }
-        }.padding(.horizontal, 13)
-    }
-
-    private func pulse(_ label: String, _ value: Int?) -> some View {
-        HStack(spacing: 4) {
-            Text(label).digits(12).foregroundStyle(Paint.dim)
-            Spacer(minLength: 0)
-            Text(reading(value)).digits(19)
-            Text("bpm").digits(11).foregroundStyle(Paint.dim)
-        }.frame(width: 106).lineLimit(1).minimumScaleFactor(0.84)
-            .accessibilityElement(children: .combine)
-    }
-
-    private var power: some View {
-        VStack(spacing: 2) {
-            powerBar("Peak", ride.elapsed > 0 ? ride.peak : nil)
-            powerBar("5 sec", ride.recentPower(seconds: 5))
-            powerBar("1 min", ride.recentPower(seconds: 60))
-            powerBar("5 min", ride.recentPower(seconds: 300))
-        }.padding(.horizontal, 15)
-        .help("Peak power this ride and rolling averages over each full interval. Bar colors indicate power zones.")
-    }
-
-    private func powerBar(_ label: String, _ value: Int?) -> some View {
-        let watts = Double(value ?? 0)
-        let zone = Paint.zone(watts / Double(max(1, ride.rider.ftp)))
-        return HStack(spacing: 7) {
-            Text(label).digits(12).frame(width: 38, alignment: .leading)
-            GeometryReader { proxy in
-                Capsule().fill(Paint.line)
-                Capsule().fill(Paint.zones[zone])
-                    .frame(width: proxy.size.width * min(1, watts / Double(max(1, ride.peak))))
-            }.frame(height: 5)
-            Text(reading(value)).digits(15).frame(width: 43, alignment: .trailing)
-            Text("W").digits(12).foregroundStyle(Paint.dim)
-        }.accessibilityElement(children: .combine)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .lineLimit(1).minimumScaleFactor(0.62)
+        .accessibilityElement(children: .ignore).accessibilityLabel(info.title)
+        .accessibilityValue(value == "–" ? "No reading" : "\(value) \(info.unit)")
+        .help(metric == .heartChange ? "Change over 60 seconds of continuous readings. Negative means falling." : info.title)
     }
 }
