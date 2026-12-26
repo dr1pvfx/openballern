@@ -2,7 +2,7 @@ import Combine
 import CoreFoundation
 import Foundation
 
-/// A separate local endpoint for page configuration. No ride or sensor data
+/// A separate local endpoint for page, HUD and control configuration. No ride or sensor data
 /// is passed to the stdio process.
 struct RideComputerBridge {
     typealias Object = [String: Any]
@@ -12,7 +12,7 @@ struct RideComputerBridge {
         .appendingPathComponent("OpenZwift/Computer")) {
         port = LocalToolPort(directory: directory, channelPrefix: "org.openzwift.computer",
                              inactive: "Open Settings → Bike computer in openballern first.",
-                             timeout: "Bike computer did not answer. Check bike_computer_read before retrying.")
+                             timeout: "Bike computer did not answer. Read the current settings before retrying.")
     }
 
     static var tools: [Object] {
@@ -30,15 +30,35 @@ struct RideComputerBridge {
             "session_id": ["type": "string"], "revision": ["type": "integer", "minimum": 0] as Object,
             "pages": ["type": "array", "minItems": 1, "maxItems": 4, "items": page] as Object
         ]
-        func tool(_ name: String, _ detail: String, _ args: Object = [:]) -> Object {
+        let panels = Dictionary(uniqueKeysWithValues: HUDPanel.allCases.map { panel in
+            let layouts = panel.layouts.map(\.rawValue)
+            let fields: Object = ["type": "array", "minItems": 1, "maxItems": 5,
+                                  "items": ["type": "string", "enum": ComputerMetric.allCases.map(\.rawValue)] as Object]
+            let schema: Object = ["layout": ["type": "string", "enum": layouts] as Object, "fields": fields]
+            return (panel.rawValue, ["type": "object", "properties": schema, "required": ["layout", "fields"],
+                                     "additionalProperties": false] as Object)
+        })
+        let bindings: Object = [
+            "type": "object", "minProperties": 1,
+            "propertyNames": ["enum": RideControl.inputs.keys.sorted()],
+            "additionalProperties": ["type": "string", "enum": RideAction.allCases.filter(\.supported).map(\.rawValue) + ["default"]] as Object
+        ]
+        let hud: Object = [
+            "session_id": ["type": "string"], "revision": ["type": "integer", "minimum": 0] as Object,
+            "panels": ["type": "object", "minProperties": 1, "properties": panels, "additionalProperties": false] as Object,
+            "bindings": bindings
+        ]
+        func tool(_ name: String, _ detail: String, _ args: Object = [:], required: [String]? = nil) -> Object {
             ["name": name, "description": detail + " Requires the open Bike computer editor on Mac.",
-             "inputSchema": ["type": "object", "properties": args, "required": args.keys.sorted(),
+             "inputSchema": ["type": "object", "properties": args, "required": required ?? args.keys.sorted(),
                              "additionalProperties": false] as Object,
              "annotations": ["readOnlyHint": args.isEmpty, "destructiveHint": !args.isEmpty, "openWorldHint": false]]
         }
         return [
             tool("bike_computer_read", "Read the four draft and saved pages, layout positions, metric IDs, session_id and revision. No live values."),
-            tool("bike_computer_save", "Save one or more complete pages together, only when requested. Use the latest bike_computer_read guards. Supply one metric per position in layout order. Omit name to keep the draft name.", changes)
+            tool("bike_computer_save", "Save one or more complete pages together, only when requested. Use the latest bike_computer_read guards. Supply one metric per position in layout order. Omit name to keep the draft name.", changes),
+            tool("hud_read", "Read the top left, top center and Stats layouts, metric catalog, controller and keyboard inputs, supported actions, saved values and current draft. No live ride data."),
+            tool("hud_save", "Save requested HUD panels and/or ride control bindings. Use latest hud_read guards. Each supplied panel needs a layout and one field per position. Map input IDs to action IDs or default to restore. Changes apply together and do not execute actions.", hud, required: ["session_id", "revision"])
         ]
     }
 }
@@ -50,6 +70,11 @@ final class ComputerSession: ObservableObject, Identifiable {
     @Published private(set) var pages: [ComputerPage] {
         didSet { if oldValue != pages { revision += 1 } }
     }
+    @Published var section: EditorSection
+    @Published var hud: HUDConfiguration {
+        didSet { if oldValue != hud { revision += 1 } }
+    }
+    let startSlot: Int?
     @Published var index: Int
     @Published private(set) var available = false
     private let settings: RideHUDSettings
@@ -58,8 +83,12 @@ final class ComputerSession: ObservableObject, Identifiable {
     private var nonce = UUID()
     private var revision = 0
 
-    init(settings: RideHUDSettings, bridge: RideComputerBridge = .init()) {
+    init(settings: RideHUDSettings, bridge: RideComputerBridge = .init(),
+         section: EditorSection = .pages, slot: Int? = nil) {
         self.settings = settings
+        self.section = section
+        startSlot = slot
+        hud = settings.hud
         self.bridge = bridge
         pages = settings.pages
         index = settings.page.index ?? 0
@@ -74,8 +103,8 @@ final class ComputerSession: ObservableObject, Identifiable {
 
     @discardableResult
     func save() -> Bool {
-        guard settings.save(pages) else { return false }
-        settings.page = RideComputerPage.editable[index]
+        guard hud.valid, settings.save(pages), settings.saveHUD(hud) else { return false }
+        if section == .pages { settings.page = RideComputerPage.editable[index] }
         revision += 1
         return true
     }
@@ -133,7 +162,8 @@ final class ComputerSession: ObservableObject, Identifiable {
     private func run(_ name: String, _ args: Object) -> Object {
         let fail = LocalToolPort.failure
         if name == "bike_computer_read", args.isEmpty { return snapshot() }
-        guard name == "bike_computer_save", Set(args.keys) == ["session_id", "revision", "pages"] else {
+        if name == "hud_read", args.isEmpty { return hudSnapshot() }
+        guard name == "hud_save" || (name == "bike_computer_save" && Set(args.keys) == ["session_id", "revision", "pages"]) else {
             return fail("Unknown bike computer tool or arguments.")
         }
         func integer(_ value: Any?) -> Int? {
@@ -141,8 +171,9 @@ final class ComputerSession: ObservableObject, Identifiable {
             return Int(exactly: number.doubleValue)
         }
         guard args["session_id"] as? String == nonce.uuidString, integer(args["revision"]) == revision else {
-            return fail("The editor changed. Read bike_computer_read again before saving.")
+            return fail("The editor changed. Read the current settings again before saving.")
         }
+        if name == "hud_save" { return saveHUD(args) }
         guard let changes = args["pages"] as? [Object], (1...pages.count).contains(changes.count) else {
             return fail("Supply one to four pages.")
         }
@@ -166,5 +197,64 @@ final class ComputerSession: ObservableObject, Identifiable {
         if edited == pages { revision += 1 }
         pages = edited
         return snapshot()
+    }
+
+    private func hudSnapshot() -> Object {
+        func describe(_ config: HUDConfiguration) -> Object {
+            var result: Object = [:]
+            for panel in HUDPanel.allCases {
+                result[panel.rawValue] = ["layout": config[panel].layout.rawValue,
+                                          "fields": config[panel].fields.map(\.rawValue)] as Object
+            }
+            return result
+        }
+        let layouts = Dictionary(uniqueKeysWithValues: HUDLayout.allCases.map { ($0.rawValue, $0.positions) })
+        let options = Dictionary(uniqueKeysWithValues: HUDPanel.allCases.map { ($0.rawValue, $0.layouts.map(\.rawValue)) })
+        let metrics = Dictionary(uniqueKeysWithValues: ComputerMetric.allCases.map { ($0.rawValue, $0.info.title) })
+        let actions = Dictionary(uniqueKeysWithValues: RideAction.allCases.filter(\.supported).map { ($0.rawValue, $0.title) })
+        let standard = Dictionary(uniqueKeysWithValues: RideControl.inputs.keys.map { ($0, RideControl.standard($0)) })
+        return LocalToolPort.success([
+            "session_id": nonce.uuidString, "revision": revision, "layout_positions": layouts,
+            "panel_layouts": options, "metrics": metrics, "panels": describe(hud), "saved_panels": describe(settings.hud),
+            "inputs": RideControl.inputs, "defaults": standard, "actions": actions,
+            "bindings": hud.bindings.mapValues(\.rawValue), "saved_bindings": settings.hud.bindings.mapValues(\.rawValue)
+        ])
+    }
+
+    private func saveHUD(_ args: Object) -> Object {
+        let fail = LocalToolPort.failure
+        guard Set(args.keys).isSubset(of: ["session_id", "revision", "panels", "bindings"]),
+              args["panels"] != nil || args["bindings"] != nil else { return fail("Supply panels or bindings.") }
+        var saved = settings.hud
+        var edited = hud
+        if let raw = args["panels"] {
+            guard let panels = raw as? [String: Object], !panels.isEmpty else { return fail("Supply one or more HUD panels.") }
+            for (key, value) in panels {
+                guard let panel = HUDPanel(rawValue: key), Set(value.keys) == ["layout", "fields"],
+                      let layout = (value["layout"] as? String).flatMap(HUDLayout.init(rawValue:)),
+                      let ids = value["fields"] as? [String], ids.count == layout.positions.count else {
+                    return fail("Check the panel, layout and number of fields in hud_read.")
+                }
+                let config = HUDFields(layout: layout, fields: ids.compactMap(ComputerMetric.init(rawValue:)))
+                guard config.valid(for: panel) else { return fail("Invalid metric ID or unsupported layout for \(key).") }
+                saved[panel] = config
+                edited[panel] = config
+            }
+        }
+        if let raw = args["bindings"] {
+            guard let bindings = raw as? [String: String], !bindings.isEmpty else { return fail("Supply input and action IDs.") }
+            for (key, value) in bindings {
+                let action = RideAction(rawValue: value)
+                guard RideControl.inputs[key] != nil, value == "default" || action?.supported == true else {
+                    return fail("Unknown input or action. Check hud_read.")
+                }
+                saved.bindings[key] = action
+                edited.bindings[key] = action
+            }
+        }
+        guard settings.saveHUD(saved) else { return fail("Could not save HUD settings.") }
+        if edited == hud { revision += 1 }
+        hud = edited
+        return hudSnapshot()
     }
 }

@@ -138,7 +138,7 @@ struct TicketDraft: View {
 private struct RideKeys: ViewModifier {
     @ObservedObject var game: Game
     @FocusState private var focused: Bool
-    private var riding: Bool { game.panel == nil && game.result == nil && game.exportRide == nil }
+    private var riding: Bool { game.panel == nil && game.result == nil && game.exportRide == nil && game.computerEditor == nil }
 
     func body(content: Content) -> some View {
         content
@@ -153,21 +153,31 @@ private struct RideKeys: ViewModifier {
                 }
             }
             .onKeyPress(phases: [.down, .up, .repeat]) { press in
-                guard riding, press.modifiers.intersection([.command, .option, .control]).isEmpty else { return .ignored }
-                let down = press.phase == .down
                 let key = press.key
+                let character = String(key.character).lowercased()
+                if press.phase == .up {
+                    // A modifier can change while a key is held.
+                    if character == "k" {
+                        game.online.voice.input(.keyboard(0), down: false)
+                        return .handled
+                    }
+                    if let id = RideControl.key(character), let code = Self.steering[id],
+                       game.roamControls.keyUp(code: code) { return .handled }
+                    return .ignored
+                }
+                guard riding, press.modifiers.intersection([.command, .option, .control]).isEmpty else { return .ignored }
+                if game.handleRideKey(character, shift: press.modifiers.contains(.shift),
+                                      repeating: press.phase == .repeat) { return .handled }
+                guard press.phase == .down else { return .ignored }
                 if key == "k", game.canTalk {
-                    if press.phase != .repeat { game.online.voice.input(.keyboard(0), down: down) }
+                    game.online.voice.input(.keyboard(0), down: true)
                     return .handled
                 }
-                if game.canSteer, let code = Self.steering[key] {
-                    if down {
-                        _ = game.roamControls.keyDown(code: code, characters: press.characters,
-                            repeating: false, shift: false, canSteer: true)
-                    } else if press.phase == .up { _ = game.roamControls.keyUp(code: code) }
+                if game.canSteer, let id = RideControl.key(character), let code = Self.steering[id] {
+                    _ = game.roamControls.keyDown(code: code, characters: character,
+                        repeating: false, shift: press.modifiers.contains(.shift), canSteer: true)
                     return .handled
                 }
-                guard down else { return .ignored }
                 switch key {
                 case .space: game.pause()
                 case .upArrow: game.shift(1)
@@ -191,5 +201,5 @@ private struct RideKeys: ViewModifier {
             }
     }
 
-    private static let steering: [KeyEquivalent: UInt16] = [.leftArrow: 123, .rightArrow: 124, "a": 0, "d": 2, "x": 7]
+    private static let steering: [String: UInt16] = ["left": 123, "right": 124, "a": 0, "d": 2, "x": 7]
 }

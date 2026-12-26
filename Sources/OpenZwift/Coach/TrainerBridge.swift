@@ -164,7 +164,7 @@ struct TrainerBridge {
         ] + DesignerBridge.tools + ShiftingBridge.tools + HardwareSupportBridge.tools + RideComputerBridge.tools])
         case "tools/call":
             let args = params["arguments"] as? Obj ?? [:]
-            if let name = params["name"] as? String, name.hasPrefix("bike_computer_") {
+            if let name = params["name"] as? String, name.hasPrefix("bike_computer_") || name.hasPrefix("hud_") {
                 guard RideComputerBridge.tools.contains(where: { $0["name"] as? String == name })
                 else { return invalid(-32602, "Unknown tool") }
                 guard params["arguments"] == nil || params["arguments"] is Obj

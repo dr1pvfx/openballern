@@ -21,7 +21,6 @@ struct SetupPanel: View {
     @ObservedObject var devices: BikeDevices
     @State private var guide = false
     @State private var popup: Popup?
-    @State private var computer: ComputerSession?
     private enum Popup { case profile, settings, ftp, help }
 
     private var page: Panel { game.panel ?? .setup }
@@ -40,7 +39,7 @@ struct SetupPanel: View {
                             .background(Paint.ink.opacity(0.94))
                             .overlay(alignment: .bottom) { Rectangle().fill(Paint.line).frame(height: 1) }
                         if home {
-                            RideHome(game: game, devices: devices, online: game.online, inputEnabled: popup == nil && computer == nil) {
+                            RideHome(game: game, devices: devices, online: game.online, inputEnabled: popup == nil && game.computerEditor == nil) {
                                 guide = true
                             }.frame(maxWidth: 1180).padding(.horizontal, inset)
                         } else {
@@ -54,7 +53,6 @@ struct SetupPanel: View {
                 .frame(minWidth: 828, minHeight: 610)
             }
         }
-        .rideSheet(item: $computer) { ComputerEditor(game: game, session: $0) }
         .onChange(of: game.panel) { _, panel in
             popup = nil
             if panel != .setup { guide = false }
@@ -133,7 +131,7 @@ struct SetupPanel: View {
                 GraphicsPicker(game: game).padding(5)
                 #endif
                 menuLink("Bike computer", icon: "rectangle.split.2x2") {
-                    computer = ComputerSession(settings: game.hudSettings)
+                    game.editComputer(.pages)
                 }
                 RideAlertButton(alerts: game.alerts, compact: true).padding(5)
                 if home && game.mode == .free && game.world.track == nil {
@@ -166,7 +164,7 @@ struct SetupPanel: View {
                         Label(game.preview ? "Ride setup" : "Ride menu", systemImage: "chevron.left")
                     }.buttonStyle(Press(small: true))
                         .modifier(RideMenuInput(game: game, panel: page,
-                                                enabled: popup == nil && computer == nil && [.advanced, .devices].contains(page),
+                                                enabled: popup == nil && game.computerEditor == nil && [.advanced, .devices].contains(page),
                                                 backOnly: true) { _ in returnToSetup() })
                 }
                 Spacer()
@@ -203,12 +201,12 @@ struct SetupPanel: View {
         switch page {
         case .friends: FriendsPane(game: game, online: game.online).id(game.library.active)
         case .online: OnlinePane(game: game, online: game.online)
-        case .worlds: WorldPicker(game: game, inputEnabled: popup == nil && computer == nil)
-        case .realLife: RealLifePane(game: game, inputEnabled: popup == nil && computer == nil)
+        case .worlds: WorldPicker(game: game, inputEnabled: popup == nil && game.computerEditor == nil)
+        case .realLife: RealLifePane(game: game, inputEnabled: popup == nil && game.computerEditor == nil)
         case .speed: SpeedSetup(game: game).id(game.library.active)
         case .devices: DevicesPane(game: game, devices: devices)
         case .workouts: Builder(game: game)
-        case .training: RideWorkouts(game: game, inputEnabled: popup == nil && computer == nil)
+        case .training: RideWorkouts(game: game, inputEnabled: popup == nil && game.computerEditor == nil)
         case .advanced: AdvancedOptions(game: game)
         case .riders: Profiles(game: game)
         case .history: History(game: game)

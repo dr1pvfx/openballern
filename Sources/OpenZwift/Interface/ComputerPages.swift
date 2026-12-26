@@ -58,9 +58,10 @@ enum ComputerMetric: String, Codable, CaseIterable {
     case cadence, averageCadence, cadence5min
     case speed, averageSpeed, peakSpeed, distance, ascent, grade
     case elapsed, work, calories, gear, draft
+    case drivePower, driveRatio, zone, cda
 
     enum Group: String, CaseIterable {
-        case power = "Power", heart = "Heart rate", cadence = "Cadence", road = "Road", ride = "Ride"
+        case power = "Power", heart = "Heart rate", cadence = "Cadence", road = "Road", ride = "Ride", bike = "Bike"
 
         var tint: Color {
             switch self {
@@ -69,6 +70,7 @@ enum ComputerMetric: String, Codable, CaseIterable {
             case .cadence: Paint.mint
             case .road: .cyan
             case .ride: .yellow
+            case .bike: Paint.orange
             }
         }
 
@@ -79,6 +81,7 @@ enum ComputerMetric: String, Codable, CaseIterable {
             case .cadence: "metronome.fill"
             case .road: "speedometer"
             case .ride: "bicycle"
+            case .bike: "bolt.circle.fill"
             }
         }
     }
@@ -112,6 +115,10 @@ enum ComputerMetric: String, Codable, CaseIterable {
         case .calories: (.ride, "Est. calories", "Calories", "kcal")
         case .gear: (.ride, "Gear", "Gear", "")
         case .draft: (.ride, "Draft reduction", "Draft", "%")
+        case .drivePower: (.bike, "Driving power", "Drive", "W")
+        case .driveRatio: (.bike, "Driving W/kg", "Drive/kg", "W/kg")
+        case .zone: (.bike, "Power zone", "Zone", "")
+        case .cda: (.bike, "Drag area · 3 sec", "CdA 3s", "m²")
         }
     }
 
@@ -146,6 +153,10 @@ enum ComputerMetric: String, Codable, CaseIterable {
         case .calories: return String(ride.estimatedCalories)
         case .gear: return String(ride.gear)
         case .draft: return String(ride.draftPercent)
+        case .drivePower: return String(ride.drivingWatts)
+        case .driveRatio: return String(format: "%.1f", Double(ride.drivingWatts) / ride.rider.weight)
+        case .zone: return "Z\(1 + Paint.zone(Double(ride.drivingWatts) / Double(max(1, ride.rider.ftp))))"
+        case .cda: return String(format: "%.3f", ride.cda3s)
         }
     }
 }

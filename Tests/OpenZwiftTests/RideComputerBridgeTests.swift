@@ -36,6 +36,66 @@ final class RideComputerBridgeTests: XCTestCase {
     }
 
     @MainActor
+    func testHUDToolsShareRevisionAndSaveOnlyRequestedPanelsAndInputs() async throws {
+        let suite = "HUDTools-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let settings = RideHUDSettings(defaults: defaults)
+        let editor = ComputerSession(settings: settings, bridge: bridge)
+        defer { editor.stop() }
+        try await call("hud_read", error: true)
+        editor.start()
+        let initial = try await call("hud_read")
+        let pageSnapshot = try await call("bike_computer_read")
+        XCTAssertEqual((initial["inputs"] as? [String: String])?["padA"], RideButton.padA.label)
+        XCTAssertEqual((initial["actions"] as? [String: String])?["nextPage"], "Next page")
+        XCTAssertEqual((initial["panels"] as? Object)?.count, 3)
+        XCTAssertNil(initial["watts"])
+        var patch: Object = [
+            "session_id": try XCTUnwrap(initial["session_id"]), "revision": 0,
+            "panels": ["topLeft": ["layout": "focus", "fields": ["averagePower", "heart", "cadence"]] as Object,
+                       "topCenter": ["layout": "split", "fields": ["speed", "heartChange"]] as Object],
+            "bindings": ["clickPlus": "nextPage", "key.1": "page1", "padY": "expandGraph"]
+        ]
+        editor.hud.stats = HUDFields(layout: .single, fields: [.distance])
+        editor.hud.bindings["padX"] = .camera
+        try await call("hud_save", patch, error: true)
+        let fresh = try await call("hud_read")
+        patch["revision"] = try XCTUnwrap(fresh["revision"])
+        for bad in [["padY": "unrecognized"], ["key.escape": "camera"], ["notAButton": "pause"]] {
+            var broken = patch
+            broken["bindings"] = bad
+            try await call("hud_save", broken, error: true)
+        }
+        for bad: Object in [["layout": "classic", "fields": ["speed", "grade", "cadence", "elapsed", "work"]],
+                            ["layout": "single", "fields": ["bogus"]], ["layout": "focus", "fields": ["heart"]]] {
+            var broken = patch
+            broken["panels"] = ["topCenter": bad]
+            try await call("hud_save", broken, error: true)
+        }
+        XCTAssertEqual(settings.hud, HUDConfiguration())
+        let result = try await call("hud_save", patch)
+        let stored = RideHUDSettings(defaults: defaults)
+        XCTAssertEqual(stored.hud.topLeft.fields, [.averagePower, .heart, .cadence])
+        XCTAssertEqual(stored.hud.topCenter.layout, .split)
+        XCTAssertEqual(stored.hud.stats, HUDPanel.stats.preset)
+        XCTAssertEqual(stored.mappedButtons, [.padY, .clickPlus])
+        XCTAssertEqual(stored.hud.bindings["key.1"], .page1)
+        XCTAssertEqual(editor.hud.stats.fields, [.distance])
+        XCTAssertEqual(editor.hud.bindings["padX"], .camera)
+        XCTAssertEqual(settings.page, .rider)
+        try await call("hud_save", patch, error: true)
+        try await call("bike_computer_save", edit(pageSnapshot, [["page": 1, "layout": "single", "fields": ["speed"]]]), error: true)
+        patch["revision"] = try XCTUnwrap(result["revision"])
+        patch.removeValue(forKey: "panels")
+        patch["bindings"] = ["clickPlus": "default"]
+        try await call("hud_save", patch)
+        XCTAssertNil(settings.hud.bindings["clickPlus"])
+        XCTAssertEqual(settings.mappedButtons, [.padY])
+        XCTAssertNil(editor.hud.bindings["clickPlus"])
+    }
+
+    @MainActor
     func testReadAndAtomicSaveAcrossLocalPortWithoutCoaching() async throws {
         let suite = "ComputerBridge-\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))

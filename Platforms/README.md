@@ -2,6 +2,8 @@
 
 The hosted ride and both desktop launchers share [one WebGL 2 client](web/ride.js). The Swift and Metal apps on Mac and [iPad](iPad/README.md) supply the world geometry, bikes and training definitions at export time.
 
+We don’t build or test the iPad app. To compile it yourself, follow the [iPad self-build guide](iPad/README.md#install-on-your-own-ipad).
+
 ## Ride from this checkout
 
 Choose **Sign in** to load your Companion profile, bike and workouts, or **Continue offline** to open setup without checking your account. Signed-in live rides appear on the public map automatically. Replays stay offline. In **Ride setup**, connect a bike or power meter with fresh power and cadence readings to start riding. Without hardware, choose **One-lap replay** on a built-in world to watch a recorded lap.

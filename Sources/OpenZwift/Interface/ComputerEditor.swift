@@ -8,19 +8,69 @@ struct ComputerEditor: View {
     private var page: ComputerPage { session.current }
 
     var body: some View {
-        VStack(spacing: 17) {
-            HStack(spacing: 11) {
-                Image(systemName: "rectangle.split.2x2").foregroundStyle(Paint.mint)
-                Text("Bike computer")
-                Spacer()
+        VStack(spacing: 14) {
+            HStack(spacing: 5) {
+                ForEach(EditorSection.allCases, id: \.self) { section in
+                    let selected = session.section == section
+                    Button { session.section = section } label: {
+                        Text(section.rawValue).font(.system(size: 14, weight: .bold))
+                            .padding(.horizontal, 12).frame(height: 37)
+                            .foregroundStyle(selected ? Paint.ink : Paint.dim)
+                            .background(selected ? Paint.mint : Color.white.opacity(0.055),
+                                        in: RoundedRectangle(cornerRadius: 9))
+                    }.buttonStyle(.plain)
+                        .accessibilityAddTraits(selected ? .isSelected : [])
+                }
+                Spacer(minLength: 0)
                 #if os(macOS)
                 if session.available {
                     Label("MCP ready", systemImage: "circle.fill")
                         .font(.system(size: 12, weight: .semibold)).foregroundStyle(Paint.mint)
-                        .help("MCP can read and save page layouts while this editor is open.")
+                        .help("MCP can read and save pages, HUD fields and bindings while this editor is open.")
                 }
                 #endif
-            }.font(.system(size: 23, weight: .bold, design: .rounded))
+            }
+            Group {
+                if let panel = session.section.panel {
+                    PanelEditor(ride: game.ride, panel: panel,
+                                config: Binding(get: { session.hud[panel] }, set: { session.hud[panel] = $0 }),
+                                picking: $picking)
+                        .id(panel)
+                } else if session.section == .controls {
+                    HUDControlsEditor(bindings: $session.hud.bindings)
+                } else {
+                    pageEditor
+                }
+            }.frame(height: 407, alignment: .top)
+            Divider()
+            HStack(spacing: 10) {
+                if let invalid = session.pages.firstIndex(where: { !$0.valid }) {
+                    Text("Enter a name for page \(invalid + 1).").foregroundStyle(.yellow)
+                } else if session.section == .controls {
+                    Text("Ride controls only. Escape stays reserved.").foregroundStyle(Paint.dim)
+                } else if session.section != .pages {
+                    Text("Save applies edits from all tabs on this device.").foregroundStyle(Paint.dim)
+                } else {
+                    Text("Save all edits and show page \(session.index + 1) on the HUD.").foregroundStyle(Paint.dim)
+                }
+                Spacer()
+                Button("Cancel") { dismiss() }.buttonStyle(Press()).keyboardShortcut(.cancelAction)
+                Button(session.section == .pages && session.hud == game.hudSettings.hud ? "Save pages" : "Save changes") {
+                    if session.save() { dismiss() }
+                }.buttonStyle(Press(accent: true)).disabled(!session.pages.allSatisfy(\.valid))
+            }.font(.system(size: 13, weight: .medium))
+        }
+        .frame(width: 630).padding(24).background(Paint.ink).foregroundStyle(.white)
+        .tint(Paint.mint).preferredColorScheme(.dark)
+        .onChange(of: session.section) { _, _ in picking = nil }
+        .onChange(of: session.index) { _, _ in picking = nil }
+        .onChange(of: session.pages) { _, _ in picking = nil }
+        .onAppear { if !game.previewOnly { session.start() } }
+        .onDisappear { session.stop() }
+    }
+
+    private var pageEditor: some View {
+        VStack(spacing: 17) {
             HStack(spacing: 5) {
                 ForEach(session.pages.indices, id: \.self) { i in
                     let selected = session.index == i
@@ -89,26 +139,7 @@ struct ComputerEditor: View {
                     }
                 }.frame(width: 320)
             }
-            Divider()
-            HStack(spacing: 10) {
-                if let invalid = session.pages.firstIndex(where: { !$0.valid }) {
-                    Text("Enter a name for page \(invalid + 1).").foregroundStyle(.yellow)
-                } else {
-                    Text("Save to show page \(session.index + 1) on the HUD.").foregroundStyle(Paint.dim)
-                }
-                Spacer()
-                Button("Cancel") { dismiss() }.buttonStyle(Press()).keyboardShortcut(.cancelAction)
-                Button("Save pages") {
-                    if session.save() { dismiss() }
-                }.buttonStyle(Press(accent: true)).disabled(!session.pages.allSatisfy(\.valid))
-            }.font(.system(size: 13, weight: .medium))
         }
-        .frame(width: 630).padding(24).background(Paint.ink).foregroundStyle(.white)
-        .tint(Paint.mint).preferredColorScheme(.dark)
-        .onChange(of: session.index) { _, _ in picking = nil }
-        .onChange(of: session.pages) { _, _ in picking = nil }
-        .onAppear { if !game.previewOnly { session.start() } }
-        .onDisappear { session.stop() }
     }
 
     private func layout(_ item: ComputerLayout) -> some View {
@@ -184,7 +215,8 @@ struct ComputerEditor: View {
     }
 }
 
-private struct MetricPicker: View {
+struct MetricPicker: View {
+    var wide = false
     let position: String
     let current: ComputerMetric
     let select: (ComputerMetric?) -> Void
@@ -205,7 +237,7 @@ private struct MetricPicker: View {
                         VStack(spacing: 4) {
                             Image(systemName: item.icon).font(.system(size: 16, weight: .bold))
                             Text(item == .heart ? "Heart" : item.rawValue)
-                                .font(.system(size: 11, weight: .semibold)).lineLimit(1)
+                                .font(.system(size: 11, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.78)
                         }
                         .frame(maxWidth: .infinity, minHeight: 52)
                         .foregroundStyle(group == item ? Paint.ink : item.tint)
@@ -215,7 +247,7 @@ private struct MetricPicker: View {
                         .accessibilityAddTraits(group == item ? .isSelected : [])
                 }
             }
-            LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 8) {
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: wide ? 4 : 2), spacing: 8) {
                 ForEach(ComputerMetric.allCases.filter { $0.info.group == group }, id: \.self) { metric in
                     Button { select(metric) } label: {
                         HStack(spacing: 3) {

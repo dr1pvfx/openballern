@@ -1,6 +1,10 @@
 # openballern for iPad
 
-The landscape iPad app runs on iPadOS 17 or later. It shares the Swift ride simulation, Metal renderer, SwiftUI editors, account and multiplayer clients, LiveKit media, and Bluetooth trainer controls with the Mac app. Choose **Continue offline** to browse rides without an account. In production, choose **Pair trainer** and connect a compatible trainer to start riding. For a guided start on a built-in free ride, open **Settings → First ride**. **Start demo** is available only in Debug builds. Demo rides do not update history or FTP.
+**Source only · Untested**
+
+We don’t build or test the iPad app. To try it, [compile and install your own copy](#install-on-your-own-ipad) using Xcode on a Mac. The current source may need changes to compile or run.
+
+The landscape iPad app targets iPadOS 17 or later. It shares the Swift ride simulation, Metal renderer, SwiftUI editors, account and multiplayer clients, LiveKit media, and Bluetooth trainer controls with the Mac app. Choose **Continue offline** to browse rides without an account. In production, choose **Pair trainer** and connect a compatible trainer to start riding. For a guided start on a built-in free ride, open **Settings → First ride**. **Start demo** is available only in Debug builds. Demo rides do not update history or FTP.
 
 - Choose **Worlds** for 24 road routes, a 400 m outdoor velodrome under **Track** and [the full Nordschleife and 160 championship layouts](../../GrandPrix.md) under **Grand Prix**. **Flat · 0%** includes straight roads of 5, 10, 20 and 40 km. **Real world** includes Atlas and RSVE routes, **Use own GPX** for Files, GPS free roam and [route preloading](../../MapStudio.md). Choose **ERG workout** for workouts, FTP tests and the Builder. Open **Advanced options** for weather and ride controls. Tap the gear in the header for settings and help.
 - Use **−** and **+** for gears or ERG adjustments. Hold the arrows to steer in free roam and the hand button to brake. With proximity chat enabled on a fixed course, hold the microphone to talk. Bluetooth Click controls, gamepads and keyboard shortcuts are also available.
@@ -12,7 +16,7 @@ The landscape iPad app runs on iPadOS 17 or later. It shares the Swift ride simu
 
 This is a local development install from a Mac. A free Apple Account with a [Personal Team](https://developer.apple.com/help/account/basics/about-your-developer-account) works. Its provisioning profile lasts seven days. To renew, rebuild and reinstall with the same team and bundle ID. Leave the existing app in place to preserve local rides.
 
-**For coding agents** — Work from the repository root in the requested checkout. Read [AGENTS.md](../../AGENTS.md). Use the native iOS project below. The Mac build script and simulator products cannot be installed on an iPad. Keep credentials, device IDs and signing settings local. The owner handles passwords, verification codes, trust prompts and passcodes directly on their devices. This procedure does not authorize distribution signing, TestFlight or an upload.
+Run the commands below from the repository root. Keep credentials, device IDs and signing settings local.
 
 ### 1. Prepare the Mac
 
@@ -30,14 +34,18 @@ Adjust `DEVELOPER_DIR` if Xcode lives elsewhere. The generated project is ignore
 
 ### 2. Pair and configure signing
 
-1. **Owner** — Sign in under **Xcode → Settings → Apple Accounts**. Connect the unlocked iPad with a USB data cable. Allow the connection on the Mac and tap **Trust** on the iPad when prompted.
-2. **Owner** — Once pairing starts, enable [Developer Mode](https://developer.apple.com/documentation/xcode/enabling-developer-mode-on-a-device) under **Settings → Privacy & Security** on the iPad. Restart, confirm and unlock it. If the switch is missing, start pairing in Xcode first.
-3. **Agent or owner** — In the project navigator select **openballern → Targets → openballern → Signing & Capabilities**. Enable **Automatically manage signing** and select the owner's team. For a personal copy use a unique bundle identifier such as `com.yourhandle.openballern`, replacing `yourhandle`. Use the default `wtf.finn.openballern` only with its owning team. Change only the generated app target. Keep [project.yml](project.yml) unchanged.
+1. Sign in under **Xcode → Settings → Apple Accounts**. Connect the unlocked iPad with a USB data cable. Allow the connection on the Mac and tap **Trust** on the iPad when prompted.
+2. Once pairing starts, enable [Developer Mode](https://developer.apple.com/documentation/xcode/enabling-developer-mode-on-a-device) under **Settings → Privacy & Security** on the iPad. Restart, confirm and unlock it. If the switch is missing, start pairing in Xcode first.
+3. In the project navigator select **openballern → Targets → openballern → Signing & Capabilities**. Enable **Automatically manage signing** and select your team. For a personal copy use a unique bundle identifier such as `com.yourhandle.openballern`, replacing `yourhandle`. Use the default `wtf.finn.openballern` only with its owning team. Change only the generated app target. Keep [project.yml](project.yml) unchanged.
 4. Choose the **openballern** scheme and the physical iPad as the [run destination](https://developer.apple.com/documentation/xcode/running-your-app-on-simulated-or-physical-devices). Wait for device preparation and package resolution. Resolve any signing warning before continuing. Register the iPad if prompted for this team.
 
 ### 3. Build, install and launch
 
-Find the physical iPad in the destinations below. Copy its hardware UDID from the `platform:iOS` row into `IPAD_UDID`. Skip simulators and generic destinations. If several iPads are available, confirm the intended device with the owner.
+With your iPad selected in Xcode, choose **Product → Run** to build, install and launch your copy. For a demo ride without a trainer, use the Debug configuration.
+
+#### Optional command-line installation
+
+Find the physical iPad in the destinations below. Copy its hardware UDID from the `platform:iOS` row into `IPAD_UDID`. Skip simulators and generic destinations. If several iPads are available, check that you selected your own device.
 
 ```sh
 scripts/heavy -- xcodebuild -project Platforms/iPad/openballern.xcodeproj \
@@ -51,7 +59,7 @@ IPAD_UDID='your-physical-ipad-udid'
 BUNDLE_ID='com.yourhandle.openballern'
 ```
 
-If supplying the team from the command line, add `DEVELOPMENT_TEAM="$TEAM_ID"` before `build` with the owner's local team ID. The provisioning flags let Xcode register that device and manage development signing with Apple. Run the block as a unit so a failed build cannot install stale output.
+If supplying the team from the command line, add `DEVELOPMENT_TEAM="$TEAM_ID"` before `build` with your local team ID. The provisioning flags let Xcode register that device and manage development signing with Apple. Run the block as a unit so a failed build cannot install stale output.
 
 ```sh
 (
@@ -73,36 +81,10 @@ If supplying the team from the command line, add `DEVELOPMENT_TEAM="$TEAM_ID"` b
 )
 ```
 
-If the iPad is unavailable, unlock it, reconnect and check the destination again. For a signing failure, recheck the selected team and bundle ID in Xcode. If iPadOS reports **Untrusted Developer**, verify the owner's developer identity under **Settings → General → VPN & Device Management** before trusting it and reopening the app. Avoid deleting the app during troubleshooting.
+If the iPad is unavailable, unlock it, reconnect and check the destination again. For a signing failure, recheck the selected team and bundle ID in Xcode. If iPadOS reports **Untrusted Developer**, verify your developer identity under **Settings → General → VPN & Device Management** before trusting it and reopening the app. Avoid deleting the app during troubleshooting.
 
-### 4. Verify on the iPad
+### 4. Try a demo ride
 
-For the Debug install above, have the owner open **openballern** in landscape, choose **Start demo**, check that the road moves, pause, resume and tap the checkered flag to finish. Confirm **New ride** appears. No trainer or game account is needed. Report build, install, launch and the on-screen check separately. If no iPad is connected, report device verification as pending.
+Open **openballern** in landscape, choose **Start demo**, check that the road moves, pause, resume and tap the checkered flag to finish. You should see **New ride**. You can try the demo without a trainer or a game account.
 
-For maintainers, keep TestFlight build numbers independent from the Mac update feed. Only sign for distribution or upload with explicit approval.
-
-## Simulator checks
-
-Use an installed iOS simulator runtime. From the repository root, generate the local project after adding or removing files.
-
-```sh
-xcodegen generate --spec Platforms/iPad/project.yml
-scripts/heavy -- xcodebuild -project Platforms/iPad/openballern.xcodeproj \
-    -scheme openballern -derivedDataPath .build/ipad -jobs 2 \
-    -destination 'generic/platform=iOS Simulator' build
-```
-
-Run `Platforms/iPad/check.sh "$SIMULATOR_ID"` with a dedicated iPad simulator UUID for a debug-only, in-memory check of all 186 virtual routes, six bundled GPX files, Metal readback, gear and ERG changes, interruption, resume, finish, and training modes. This installs the app, terminates any previous instance on that simulator and leaves the simulator booted.
-
-Use a dedicated iPad simulator for UI tests. They change the selected rider's course and exercise demo rides without connecting to a physical sensor. Replace the destination with its simulator ID.
-
-```sh
-scripts/heavy -- xcodebuild -project Platforms/iPad/openballern.xcodeproj \
-    -scheme openballern -derivedDataPath .build/ipad -jobs 2 \
-    -destination "platform=iOS Simulator,id=$SIMULATOR_ID" \
-    -parallel-testing-enabled NO -only-testing:RideTests test
-```
-
-To test production ride availability in the simulator, add `-configuration Debug 'SWIFT_ACTIVE_COMPILATION_CONDITIONS='` to the UI test command. This runs the trainer-only setup check without packaging a release.
-
-The app targets 30 frames per second, renders the Metal scene at up to 1600 pixels on its longest edge, and keeps text at the display resolution. Simulator profiles test layout and behavior. They cannot establish sustained frame rate, thermal behavior, Bluetooth reliability or memory pressure on an M1 or earlier chip.
+The app targets 30 frames per second, renders the Metal scene at up to 1600 pixels on its longest edge, and keeps text at display resolution. Check performance and Bluetooth behavior on your own iPad before using it with your trainer.

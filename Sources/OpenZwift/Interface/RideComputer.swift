@@ -33,6 +33,20 @@ final class RideHUDSettings {
         return true
     }
 
+    private static let hudKey = "RideHUD.configuration.v1"
+    private(set) var hud: HUDConfiguration
+    private(set) var mappedButtons: Set<RideButton>
+    var workoutScale = WorkoutGraph.Scale.all
+
+    @discardableResult
+    func saveHUD(_ updated: HUDConfiguration) -> Bool {
+        guard updated.valid, let data = try? JSONEncoder().encode(updated) else { return false }
+        defaults?.set(data, forKey: Self.hudKey)
+        hud = updated
+        mappedButtons = Set(updated.bindings.keys.compactMap(RideButton.init(rawValue:)))
+        return true
+    }
+
     var page: RideComputerPage {
         didSet { defaults?.set(page.rawValue, forKey: Self.pageKey) }
     }
@@ -71,6 +85,12 @@ final class RideHUDSettings {
 
     init(defaults: UserDefaults?) {
         self.defaults = defaults
+        let config = defaults?.data(forKey: Self.hudKey).flatMap {
+            try? JSONDecoder().decode(HUDConfiguration.self, from: $0)
+        }
+        let current = config.flatMap { $0.valid ? $0 : nil } ?? HUDConfiguration()
+        hud = current
+        mappedButtons = Set(current.bindings.keys.compactMap(RideButton.init(rawValue:)))
         if let data = defaults?.data(forKey: Self.pagesKey),
            let stored = try? JSONDecoder().decode([ComputerPage].self, from: data),
            stored.count == RideComputerPage.editable.count, stored.allSatisfy(\.valid) {
@@ -90,7 +110,6 @@ final class RideHUDSettings {
 
 struct RideComputer: View {
     @ObservedObject var game: Game
-    @State private var editor: ComputerSession?
     private func title(_ item: RideComputerPage) -> String {
         item.index.map { game.hudSettings.pages[$0].name } ?? "Rider"
     }
@@ -102,7 +121,7 @@ struct RideComputer: View {
             HStack(spacing: 0) {
                 arrow(forward: false)
                 Button {
-                    editor = ComputerSession(settings: game.hudSettings)
+                    game.editComputer(.pages)
                 } label: {
                     VStack(spacing: 5) {
                         HStack(spacing: 5) {
@@ -142,7 +161,10 @@ struct RideComputer: View {
                 }
             }.frame(height: 92)
         }.frame(width: 262).ridePanel()
-            .rideSheet(item: $editor) { ComputerEditor(game: game, session: $0) }
+            .contextMenu {
+                Button("Edit bike computer pages…") { game.editComputer(.pages) }
+                Button("Map ride controls…") { game.editComputer(.controls) }
+            }
     }
 
     private func turn(forward: Bool) {
