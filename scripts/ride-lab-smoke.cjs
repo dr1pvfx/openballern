@@ -56,6 +56,9 @@ async function smoke(browser, url) {
   assert.equal(await page.isVisible("main"), false);
   await page.click("#offline");
   await page.locator("#setup").waitFor();
+  assert.equal(await page.inputValue("#graphics"),"auto");
+  assert.match(await page.textContent("#graphics option:checked"),/Auto · (Standard|UHD)/);
+  await page.selectOption("#graphics","standard");
   assert.equal(await page.locator("#simulate, #demo-choice").count(), 0);
   assert.doesNotMatch(await page.innerText("#setup"), /demo|simulated power/i);
   assert.ok(await page.isDisabled("#start"));
@@ -140,12 +143,14 @@ async function smoke(browser, url) {
   await page.reload();
   await page.click("#offline");
   await page.locator("#setup").waitFor();
+  assert.equal(await page.inputValue("#graphics"),"standard");
+  await page.selectOption("#graphics","auto");
   await page.click("#start");
   await page.waitForFunction(() => !document.querySelector("main").hidden ||
     document.querySelector("[role=status]").textContent.startsWith("Could not"));
   assert.deepEqual(errors, []);
   assert.ok(await page.isVisible("main section"), await page.textContent("[role=status]"));
-  assert.equal(await page.locator("#quality, #photos").count(), 0);
+  assert.equal(await page.locator("#photos").count(), 0);
   assert.equal(await page.textContent("#play"), "Play");
   assert.equal(await page.textContent("#distance"), "0");
   assert.equal(await page.textContent("#speed"), "28.8");

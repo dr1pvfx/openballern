@@ -1,6 +1,6 @@
 import { ShiftTrial } from "./trainer.js";
 import { buildModel, applyLoads, printSheet } from "./garage.js";
-import { cameras, load, readScene, renderer, sample } from "./scene.js";
+import { automaticUHD, cameras, load, readScene, renderer, ridePowerPreference, rideQuality, sample } from "./scene.js";
 import { Ride, rideDisplay, rideTrends, gamepadInput, refreshWeather, clamp, clock, targetFor, workoutCallout } from "./session.js";
 import { clickController } from "./click.js";
 import { Bike } from "./bike.js";
@@ -227,8 +227,8 @@ function results(ride) {
 }
 
 async function start() {
-  const gl = canvas.getContext("webgl2", { alpha: true, antialias: true });
-  if (!gl) return message("WebGL 2 is unavailable. Try a browser with hardware acceleration enabled.");
+  const unavailable = "WebGL 2 is unavailable. Try a browser with hardware acceleration enabled.";
+  if (!globalThis.WebGL2RenderingContext) return message(unavailable);
   if (!globalThis.DecompressionStream) return message("This ride needs gzip support. Try a newer browser.");
   const [catalog, wasm] = await Promise.all([
     load("rides.json").then(data => JSON.parse(new TextDecoder().decode(data))),
@@ -236,11 +236,35 @@ async function start() {
   ]);
   const physics = wasm?.instance?.exports;
   const local = await library(catalog,()=>canDiscard());
+  const savedGraphics = preference("graphics");
+  const context = {alpha:true,antialias:true};
+  const gl = canvas.getContext("webgl2", {...context,powerPreference:ridePowerPreference(savedGraphics)})
+    || canvas.getContext("webgl2", context);
+  if (!gl) return message(unavailable);
   const callouts = get("show-callouts"), banner = get("workout-callout");
   callouts.checked = preference("workoutCallouts") !== false;
   callouts.onchange = () => remember("workoutCallouts", callouts.checked);
   const sound=rideSound();
   let scene, model, draw, profile, ride, options, frame, last;
+  const graphics = get("graphics");
+  const quality = rideQuality(automaticUHD(gl),savedGraphics);
+  function applyGraphics(target) {
+    if (target && target.setUHD(quality.uhd) !== quality.uhd) quality.downgrade();
+    graphics.options[0].text = quality.mode === "auto" ? "Auto · " + (quality.uhd ? "UHD" : "Standard") : "Auto";
+    update("graphics-note", quality.fallback ? (quality.mode === "uhd"
+      ? "Using Standard. Switch to Standard and back to UHD to retry."
+      : "Auto switched to Standard for this session. Select UHD to retry.")
+      : quality.uhd ? "Soft shadows and richer lighting at up to 3840 × 2160."
+      : "Standard reduces GPU load. Choose UHD for soft shadows and richer lighting.");
+  }
+  graphics.value = quality.mode;
+  applyGraphics();
+  graphics.onchange = () => {
+    quality.select(graphics.value);
+    remember("graphics",quality.mode);
+    applyGraphics(draw);
+    if (ride) resume();
+  };
   let nextHUD = 0, buffering = false, loading = false, view = 0;
   let paused = true;
   const keepAwake = rideDisplay(navigator.wakeLock);
@@ -410,7 +434,9 @@ async function start() {
 
   function makeRenderer(config) {
     const hex=catalog.bikes[config.model].paint;
-    return renderer(gl,scene,model,config.jersey,hex ? parseInt(hex.slice(1),16) : null,config.paint,printSheet(config.print,config.art),catalog.bikes);
+    const target = renderer(gl,scene,model,config.jersey,hex ? parseInt(hex.slice(1),16) : null,config.paint,printSheet(config.print,config.art),catalog.bikes);
+    applyGraphics(target);
+    return target;
   }
   function reset(offset=0) {
     trial.reset();
@@ -634,7 +660,8 @@ async function start() {
   function animate(now) {
     cancelAnimationFrame(frame);
     if (loading || document.hidden || gl.isContextLost() || !ride) { sound.silence();return; }
-    const dt = last === undefined || paused || buffering ? 0 : clamp((now-last)/1000, 0, .1);
+    const interval = last === undefined || paused || buffering ? 0 : (now-last)/1000;
+    const dt = clamp(interval,0,.1);
     last = now;
     const wasDone = ride.done;
     const value = input();
@@ -660,6 +687,10 @@ async function start() {
     if (!ride.done && previous!==Math.floor(ride.time/15)) checkpoint(ride);
     try {
       buffering = !draw(ride.courseDistance, ride.turns, view, others, ride.weather, ride.time, ride.speed);
+      if (quality.slow(buffering ? 0 : interval)) {
+        quality.downgrade();
+        applyGraphics(draw);
+      }
     } catch (error) {
       console.error(error);
       setPaused(true);
@@ -834,6 +865,10 @@ async function start() {
     release();
     group.mute();
     sound.silence();
+    if (quality.uhd) {
+      quality.downgrade();
+      applyGraphics();
+    }
     draw?.dispose();
     message("Graphics interrupted. Waiting for WebGL to reconnect…");
   });

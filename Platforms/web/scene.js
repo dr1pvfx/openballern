@@ -46,6 +46,72 @@ export function readBike(bytes) {
   return { phases, radius, poses: file.floats(phases*32*16), vertices: file.mesh() };
 }
 
+function desktopCandidate(device) {
+  const platform = device.userAgentData?.platform || device.platform;
+  return /^(Win|Mac)/.test(platform) && !(/^Mac/.test(platform) && device.maxTouchPoints > 1)
+    && (device.hardwareConcurrency ?? 6) >= 6 && (device.deviceMemory ?? 8) >= 8;
+}
+
+// Dual-GPU laptops can otherwise expose only the integrated adapter. This
+// is a context creation hint. The driver still chooses the actual device.
+export function ridePowerPreference(saved, device = navigator) {
+  return saved === "uhd" || (saved !== "standard" && desktopCandidate(device)) ? "high-performance" : "default";
+}
+
+// Keep device information in the browser. Unknown adapters, software WebGL
+// and iPads using the desktop user agent stay on Standard unless requested.
+export function automaticUHD(gl, device = navigator) {
+  if (!desktopCandidate(device)) return false;
+  const info = gl.getExtension("WEBGL_debug_renderer_info");
+  if (!info) return false;
+  const gpu = gl.getParameter(info.UNMASKED_RENDERER_WEBGL);
+  if (/software|swiftshader|llvmpipe|basic render/i.test(gpu) || gl.getParameter(gl.MAX_TEXTURE_SIZE) < 8192) return false;
+  // Match families too. Some browsers omit model numbers even when the
+  // adapter is identifiable. Avoid inferring a discrete GPU from CPU alone.
+  return /Apple (?:M\d|GPU)|\bRTX\b|GeForce GTX 1[06]|Radeon(?:\(TM\))? (?:RX|Pro)|Intel.*\bArc\b/i.test(gpu);
+}
+
+// Drop back only after a sustained slow window, not a single allocation
+// hitch. Pauses and buffering restart the measurement. Retry on explicit
+// selection or a fresh launch, never on every frame or every ride.
+export function rideQuality(recommended, saved) {
+  let mode, fallback, frames, elapsed;
+  function select(value) {
+    mode = value === "standard" || value === "uhd" ? value : "auto";
+    fallback = false;
+    frames = elapsed = 0;
+  }
+  select(saved);
+  return {
+    select,
+    get mode() { return mode; },
+    get uhd() { return !fallback && (mode === "uhd" || (mode === "auto" && recommended)); },
+    get fallback() { return fallback; },
+    downgrade() { fallback = true; },
+    slow(dt) {
+      if (mode !== "auto" || fallback || !recommended) return false;
+      if (dt <= 0) { frames = elapsed = 0; return false; }
+      frames++;
+      elapsed += Math.min(.5,dt);
+      if (elapsed < 3) return false;
+      const slow = frames / elapsed < 26;
+      frames = elapsed = 0;
+      return slow;
+    }
+  };
+}
+
+export function rideResolution(width, height, density, uhd) {
+  // Supersample low-DPI windows. Limit both the longest side and total
+  // pixels so ultra-wide and portrait layouts retain their aspect ratio.
+  const scale = uhd
+    ? Math.min(Math.max(2,density),3840/Math.max(width,height),Math.sqrt(3840*2160/(width*height)))
+    : Math.min(density, 2, 1920 / width, 1200 / height);
+  return [Math.max(1, Math.round(width * scale)), Math.max(1, Math.round(height * scale))];
+}
+
+const shadowSize = 3072;
+
 // The native mesh reserves 0 for the road, 1–3 for the horizon and 4–35
 // for the rider. The camera and lighting below are a small GLSL port.
 const vertex = `#version 300 es
@@ -64,6 +130,21 @@ uniform vec2 lens, wheel;
 out vec3 local, lightingNormal, color;
 out vec3 torso;
 flat out int joint;
+#ifdef UHD
+out vec3 lightSpace;
+// A 48 m window around the rider, snapped to world-space texels. The
+// shadow doesn't crawl across static objects as the road turns or tilts.
+vec3 projectSun(vec3 world) {
+  vec3 sun = normalize(vec3(-.69,1.,-.53));
+  vec3 right = normalize(cross(vec3(0.,1.,0.),sun));
+  mat3 basis = mat3(right,cross(sun,right),-sun);
+  vec3 p = world*basis;
+  const float stepSize = 48./${shadowSize}.;
+  vec2 center = (origin*basis).xy;
+  p.xy += center-round(center/stepSize)*stepSize;
+  return p/vec3(24.,24.,80.);
+}
+#endif
 void main() {
   // Camera-relative volume of falling rain and snow. Offset the field
   // with world movement and wind so drops never follow a camera turn.
@@ -111,10 +192,17 @@ void main() {
     } else if (joint > 0) p.xz += origin.xz;
     local = transpose(road) * (p + offset - origin);
   }
+#ifdef UHD
+  lightSpace = projectSun(road*local);
+#endif
+#ifdef DEPTH
+  gl_Position = vec4(lightSpace,1.);
+#else
   lightingNormal = normalize(n);
   vec3 v = camera * (local - eye);
   // Infinite far plane, near 5 cm. OpenGL clip depth spans -w to +w.
   gl_Position = vec4(v.xy * lens, -v.z - .1, -v.z);
+#endif
 }`;
 
 const fragment = `#version 300 es
@@ -128,6 +216,59 @@ uniform vec3 eye;
 uniform bool night;
 uniform float fogEnd;
 out vec4 pixel;
+#ifdef UHD
+in vec3 lightSpace;
+uniform mat3 road;
+uniform vec3 origin;
+uniform highp sampler2DShadow shadowMap;
+uniform float cloud, seconds;
+
+// Nine hardware-filtered depth comparisons soften silhouettes. Fade the
+// edges into unshadowed distance lighting before leaving the map.
+float visibility() {
+  vec3 edge = abs(lightSpace);
+  float fade = smoothstep(.74,1.,max(max(edge.x,edge.y),edge.z));
+  if (fade >= 1.) return 1.;
+  vec3 uv = lightSpace*.5+.5;
+  float light = 0.;
+  for (int y=-1;y<=1;y++) for (int x=-1;x<=1;x++) {
+    light += texture(shadowMap,uv+vec3(vec2(x,y)/${shadowSize}.,-.00002));
+  }
+  return mix(light/9.,1.,fade);
+}
+
+vec3 illuminate(vec3 albedo, vec3 sun) {
+  vec3 n = normalize(lightingNormal);
+  float incidence = max(0.,dot(n,sun));
+  float sunlit = incidence > 0. ? visibility() : 0.;
+  // Cool skylight, warm reflected ground light and a directional key.
+  vec3 sky = night ? vec3(.57,.61,.8) : vec3(.68,.76,.87);
+  vec3 key = night ? vec3(.4,.42,.49) : vec3(.55,.41,.26);
+  vec3 fill = mix(vec3(.48,.44,.43),sky,.5+.5*n.y);
+  float direct = sunlit*(1.-.7*cloud);
+  vec3 lit = albedo*(fill+direct*key*incidence+cloud*.09);
+  if (joint >= 4) {
+    vec3 view = normalize(road*(eye-local));
+    bool enamel = joint == 4 || joint == 8 || joint >= 27;
+    float rim = pow(1.-min(abs(dot(n,view)),1.),3.);
+    float gloss = pow(max(dot(n,normalize(sun+view)),0.),enamel ? 56. : 17.);
+    lit += sky*.12*rim + key*(enamel ? .64 : .14)*gloss*direct;
+  }
+  return lit;
+}
+
+vec3 water(vec3 base, vec3 sun) {
+  // World-anchored ripples, fading before their crests become subpixel.
+  vec3 delta = road*(local-eye);
+  vec2 p = (road*local + origin).xz * vec2(.23,2.4);
+  float phase = p.y + sin(p.x + seconds*.3) + seconds;
+  float ripples = sin(phase) + sin(p.y*.63-p.x*.7-seconds*.52);
+  float foam = smoothstep(1.61,1.98,ripples)*(1.-smoothstep(.3,2.,fwidth(phase)));
+  float reflection = pow(max(0.,dot(normalize(delta.xz),normalize(sun.xz))),18.);
+  vec3 ocean = base * (night ? vec3(.36,.43,.65) : vec3(1.));
+  return ocean + vec3(1.,.91,.73)*(.13*reflection+foam*.36)*(1.-.7*cloud);
+}
+#endif
 void main() {
   if (joint==-2) {
     pixel=vec4(color,.45);
@@ -148,40 +289,66 @@ void main() {
   }
   if (joint == 3) {
     c = mix(vec3(.05,.78,.79), vec3(.02,.49,.79), smoothstep(120.,590.,d));
+#ifdef UHD
+    c = water(c,sun);
+#endif
     c = mix(c, haze, smoothstep(230.,1400.,d));
   } else if (joint == 2) {
     c = mix(vec3(.79,.89,.97), vec3(1.,1.,.96), smoothstep(-.74,.24,light));
+#ifdef UHD
+    c = mix(c,haze,night ? .8 : .4*cloud);
+#endif
   } else if (joint == 1) {
     c = mix(c * (.8 + .24 * light), haze, clamp(.36 + d * .00014 - local.y * .0007, 0., 1.));
   } else {
+#ifdef UHD
+    c = illuminate(c,sun);
+#else
     c *= light > .61 ? vec3(1.06,1.04,.99) : light > .12 ? vec3(.98,.96,.93)
        : light > -.42 ? vec3(.82,.86,.91) : vec3(.63,.70,.78);
+#endif
     if (joint == 0) {
       // Soft contact shadow on the road directly below the wheels.
       vec2 s = local.xz * vec2(3.2,1.3);
       c *= 1. - .43 * exp(-dot(s,s));
       c = mix(c, haze, smoothstep(55.,fogEnd,d));
-    } else {
+    }
+#ifndef UHD
+    else {
       c += .10 * smoothstep(.83,1.,light);
     }
+#endif
   }
   pixel = vec4(c,1.);
 }`;
 
-function program(gl) {
+function program(gl, mode) {
   const result = gl.createProgram();
-  for (const [type, source] of [[gl.VERTEX_SHADER, vertex], [gl.FRAGMENT_SHADER, fragment]]) {
-    const shader = gl.createShader(type);
-    gl.shaderSource(shader, source);
-    gl.compileShader(shader);
-    if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) throw Error(gl.getShaderInfoLog(shader));
-    gl.attachShader(result, shader);
-    gl.deleteShader(shader);
+  const flags = mode === "depth" ? "#define UHD\n#define DEPTH" : mode === "uhd" ? "#define UHD" : "";
+  const pixel = mode === "depth" ? "#version 300 es\nvoid main() {}" : fragment;
+  try {
+    for (const [type, source] of [[gl.VERTEX_SHADER, vertex], [gl.FRAGMENT_SHADER, pixel]]) {
+      const shader = gl.createShader(type);
+      try {
+        gl.shaderSource(shader, source.replace("#version 300 es","#version 300 es\n"+flags));
+        gl.compileShader(shader);
+        if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) throw Error(gl.getShaderInfoLog(shader));
+        gl.attachShader(result, shader);
+      } finally {
+        gl.deleteShader(shader);
+      }
+    }
+    gl.linkProgram(result);
+    if (!gl.getProgramParameter(result, gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(result));
+    const locations = {};
+    for (const name of ["peerPaint","palette","storm","printed","decal","bones","road","origin","camera",
+      "lens","eye","wheel","offset","peer","riderFrame","riderPosition","night","fogEnd","jersey","stock",
+      "enamel","cloud","seconds","shadowMap"]) locations[name] = gl.getUniformLocation(result,name);
+    return {shader:result, locations};
+  } catch (error) {
+    gl.deleteProgram(result);
+    throw error;
   }
-  gl.linkProgram(result);
-  if (!gl.getProgramParameter(result, gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(result));
-  gl.useProgram(result);
-  return result;
 }
 
 const unit = v => {
@@ -266,10 +433,11 @@ export function renderer(gl, scene, model, jersey = 0xff5322, stock, enamel, pri
   const { vertices, route } = scene;
   const peerBikes=new Map(),plain=new Float32Array(48*4);
   let disposed=false;
-  const shader = program(gl);
-  const locations = {};
-  for (const name of ["peerPaint","palette","storm","printed","decal","bones", "road", "origin", "camera", "lens", "eye", "wheel", "offset", "peer", "riderFrame", "riderPosition", "night", "fogEnd", "jersey", "stock", "enamel"]) {
-    locations[name] = gl.getUniformLocation(shader, name);
+  const standard = program(gl,"standard");
+  let locations, depth, lit, target, shadowMap;
+  function use(pass) {
+    gl.useProgram(pass.shader);
+    locations = pass.locations;
   }
   function mesh() {
     const vao = gl.createVertexArray();
@@ -314,7 +482,6 @@ export function renderer(gl, scene, model, jersey = 0xff5322, stock, enamel, pri
     gl.bindTexture(gl.TEXTURE_2D,decal);
     gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,print);
     gl.generateMipmap(gl.TEXTURE_2D);
-    gl.uniform1i(locations.decal,1);
     gl.activeTexture(gl.TEXTURE0);
   }
   const horizon = vertices.length / 20;
@@ -323,15 +490,22 @@ export function renderer(gl, scene, model, jersey = 0xff5322, stock, enamel, pri
   function paint(rgb) {
     gl.uniform3f(locations.jersey, (rgb >> 16 & 255)/255, (rgb >> 8 & 255)/255, (rgb & 255)/255);
   }
-  paint(jersey);
   function colorAt(name,rgb) {
     if (rgb==null) gl.uniform3f(locations[name],-1,-1,-1);
     else gl.uniform3f(locations[name],(rgb>>16&255)/255,(rgb>>8&255)/255,(rgb&255)/255);
   }
-  colorAt("stock",stock);
-  colorAt("enamel",enamel??stock);
-  gl.uniform1f(locations.fogEnd,scene.world.id === "gpnordschleife" ? 445 : 220);
-  gl.uniform1i(locations.night, !!scene.world.circuit?.night || (scene.world.theme ?? scene.world.id) === "midnight");
+  const night = !!scene.world.circuit?.night || (scene.world.theme ?? scene.world.id) === "midnight";
+  function setup(pass) {
+    use(pass);
+    paint(jersey);
+    colorAt("stock",stock);
+    colorAt("enamel",enamel??stock);
+    gl.uniform1i(locations.decal,1);
+    gl.uniform1i(locations.shadowMap,0);
+    gl.uniform1f(locations.fogEnd,scene.world.id === "gpnordschleife" ? 445 : 220);
+    gl.uniform1i(locations.night,night);
+  }
+  setup(standard);
   const rider = mesh();
   gl.bufferData(gl.ARRAY_BUFFER, count*20+car.length+damaged.length+scooter.length, gl.STATIC_DRAW);
   gl.bufferSubData(gl.ARRAY_BUFFER, 0, vertices);
@@ -415,6 +589,60 @@ export function renderer(gl, scene, model, jersey = 0xff5322, stock, enamel, pri
 
   const bones = new Float32Array(32 * 16);
   let activeView;
+  function releaseUHD() {
+    if (depth) gl.deleteProgram(depth.shader);
+    if (lit) gl.deleteProgram(lit.shader);
+    if (target) gl.deleteFramebuffer(target);
+    if (shadowMap) gl.deleteTexture(shadowMap);
+    depth = lit = target = shadowMap = null;
+  }
+  // Compile and allocate only on demand. A driver may expose WebGL 2 yet
+  // reject the depth attachment or the larger shaders. Retain the original
+  // pass so even a mid-ride quality change needs no geometry re-upload.
+  draw.setUHD = enabled => {
+    if (disposed || gl.isContextLost()) return false;
+    if (!!lit === enabled) return enabled;
+    activeView = undefined;
+    if (enabled) {
+      try {
+        const [width,height] = gl.getParameter(gl.MAX_VIEWPORT_DIMS);
+        if (Math.min(width,height,gl.getParameter(gl.MAX_RENDERBUFFER_SIZE)) < 3840 ||
+            gl.getParameter(gl.MAX_TEXTURE_SIZE) < shadowSize) throw Error("Insufficient WebGL limits");
+        depth = program(gl,"depth");
+        lit = program(gl,"uhd");
+        setup(lit);
+        target = gl.createFramebuffer();
+        shadowMap = gl.createTexture();
+        if (!target || !shadowMap) throw Error("No shadow storage");
+        gl.activeTexture(gl.TEXTURE0);
+        gl.bindTexture(gl.TEXTURE_2D,shadowMap);
+        gl.texStorage2D(gl.TEXTURE_2D,1,gl.DEPTH_COMPONENT24,shadowSize,shadowSize);
+        gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_COMPARE_MODE,gl.COMPARE_REF_TO_TEXTURE);
+        gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_COMPARE_FUNC,gl.LEQUAL);
+        gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
+        gl.bindFramebuffer(gl.FRAMEBUFFER,target);
+        gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.DEPTH_ATTACHMENT,gl.TEXTURE_2D,shadowMap,0);
+        gl.drawBuffers([gl.NONE]);
+        gl.readBuffer(gl.NONE);
+        const complete = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
+        if (gl.getError() !== gl.NO_ERROR || !complete) throw Error("Incomplete shadow map");
+        return true;
+      } catch (error) {
+        // Consume an optional allocation error before the road upload
+        // checks its own result. Context loss has a separate recovery path.
+        gl.getError();
+        console.warn("UHD unavailable, using Standard.",error);
+      } finally {
+        gl.bindFramebuffer(gl.FRAMEBUFFER,null);
+      }
+    }
+    releaseUHD();
+    use(standard);
+    return false;
+  };
   function pose(distance, turns, bike=model, bank=0) {
     const {radius,poses,phases}=bike;
     const t = (turns % 1) * phases;
@@ -457,16 +685,35 @@ export function renderer(gl, scene, model, jersey = 0xff5322, stock, enamel, pri
       if (!scene.world.roam && !slot.count && slot.index !== first + 4) return false;
     }
     const canvas = gl.canvas;
-    const scale = Math.min(devicePixelRatio, 2, 1920 / canvas.clientWidth, 1200 / canvas.clientHeight);
-    const w = Math.max(1, Math.round(canvas.clientWidth * scale));
-    const h = Math.max(1, Math.round(canvas.clientHeight * scale));
+    const [w,h] = rideResolution(canvas.clientWidth,canvas.clientHeight,devicePixelRatio,!!lit);
     if (canvas.width !== w || canvas.height !== h) {
       canvas.width = w;
       canvas.height = h;
       gl.viewport(0, 0, w, h);
       activeView = undefined;
     }
-    const bend=frame(local, locations.road, locations.origin, 0, 0);
+    if (peerBikes.size || riders.length) nearbyModels(riders);
+    if (lit) {
+      use(depth);
+      gl.bindTexture(gl.TEXTURE_2D,null);
+      gl.bindFramebuffer(gl.FRAMEBUFFER,target);
+      gl.viewport(0,0,shadowSize,shadowSize);
+      gl.clear(gl.DEPTH_BUFFER_BIT);
+      gl.enable(gl.POLYGON_OFFSET_FILL);
+      gl.polygonOffset(1.7,2);
+      try {
+        opaque(local, lap, distance, turns, riders, speed, true);
+      } finally {
+        gl.disable(gl.POLYGON_OFFSET_FILL);
+        gl.bindFramebuffer(gl.FRAMEBUFFER,null);
+        gl.viewport(0,0,w,h);
+      }
+      use(lit);
+      gl.bindTexture(gl.TEXTURE_2D,shadowMap);
+      gl.uniform1i(locations.night,night || weather?.sky === "night");
+      gl.uniform1f(locations.cloud,weather?.sky === "cloudy" ? 1 : 0);
+      gl.uniform1f(locations.seconds,time);
+    }
     if (view !== activeView || (oval && view === 3)) {
       activeView = view;
       const { eye, look, tangent } = scene.studio ? view : cameras[view];
@@ -479,9 +726,24 @@ export function renderer(gl, scene, model, jersey = 0xff5322, stock, enamel, pri
       const zoom = Math.min(1, (w/h) / (view === 3 ? 1 : .6)) / tangent;
       gl.uniform2f(locations.lens, zoom*h/w, zoom);
     }
-    if (peerBikes.size || riders.length) nearbyModels(riders);
-    const ownVAO=rider.vao;
     gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
+    opaque(local, lap, distance, turns, riders, speed, false);
+    if (weather?.intensity) {
+      gl.uniform4f(locations.storm,weather.east,time,weather.south,weather.snow?-1.5:-10);
+      gl.enable(gl.BLEND);
+      gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);
+      gl.depthMask(false);
+      gl.bindVertexArray(rider.vao);
+      gl.drawArrays(gl.LINES,0,2*Math.floor(7000*weather.intensity));
+      gl.depthMask(true);
+      gl.disable(gl.BLEND);
+      gl.uniform4f(locations.storm,0,0,0,0);
+    }
+    return true;
+  }
+  function opaque(local, lap, distance, turns, riders, speed, shadow) {
+    const bend=frame(local,locations.road,locations.origin,0,0);
+    const ownVAO=rider.vao;
     pose(distance, turns,model,(oval || circuit) ? trackLean(bend,speed) : lean(bend,speed));
     gl.uniform3f(locations.offset, 0, 0, 0);
     gl.bindVertexArray(rider.vao);
@@ -490,18 +752,21 @@ export function renderer(gl, scene, model, jersey = 0xff5322, stock, enamel, pri
       const {ranges} = circuit;
       const center = i => 7*Math.min(scene.length-1, i*100+50);
       const here = center(Math.floor((local % scene.length)/100));
-      gl.drawArrays(gl.TRIANGLES, 0, ranges[0]);
+      if (!shadow) gl.drawArrays(gl.TRIANGLES, 0, ranges[0]);
+      const range = shadow ? 175 : 500;
       for (let i=0; i<blocks; i++) {
         const p = center(i);
         const dx = route[p]-route[here], dz = route[p+2]-route[here+2];
-        if (dx*dx + dz*dz <= 500*500) gl.drawArrays(gl.TRIANGLES, ranges[i], ranges[i+1]-ranges[i]);
+        if (dx*dx + dz*dz <= range*range) gl.drawArrays(gl.TRIANGLES, ranges[i], ranges[i+1]-ranges[i]);
       }
       gl.drawArrays(gl.TRIANGLES, horizon, count-horizon);
-    } else gl.drawArrays(gl.TRIANGLES, 0, count);
+    } else if (shadow) gl.drawArrays(gl.TRIANGLES,horizon,count-horizon);
+    else gl.drawArrays(gl.TRIANGLES, 0, count);
     if (print) gl.uniform1i(locations.printed,false);
     if (riders.length) {
       gl.uniform1i(locations.peer, true);
       for (const [i, rider] of riders.entries()) {
+        if (shadow && !rider.position && Math.abs(rider.gap) > 65) continue;
         const d = local + rider.gap;
         const shift = Math.floor(d / scene.length);
         if (scene.block && (d<0 || d>scene.length)) continue;
@@ -541,18 +806,6 @@ export function renderer(gl, scene, model, jersey = 0xff5322, stock, enamel, pri
       gl.bindVertexArray(slot.vao);
       gl.drawArrays(gl.TRIANGLES, 0, slot.count);
     }
-    if (weather?.intensity) {
-      gl.uniform4f(locations.storm,weather.east,time,weather.south,weather.snow?-1.5:-10);
-      gl.enable(gl.BLEND);
-      gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);
-      gl.depthMask(false);
-      gl.bindVertexArray(ownVAO);
-      gl.drawArrays(gl.LINES,0,2*Math.floor(7000*weather.intensity));
-      gl.depthMask(true);
-      gl.disable(gl.BLEND);
-      gl.uniform4f(locations.storm,0,0,0,0);
-    }
-    return true;
   }
   draw.dispose = () => {
     disposed=true;
@@ -562,7 +815,8 @@ export function renderer(gl, scene, model, jersey = 0xff5322, stock, enamel, pri
       gl.deleteVertexArray(slot.vao);
       gl.deleteBuffer(slot.buffer);
     }
-    gl.deleteProgram(shader);
+    releaseUHD();
+    gl.deleteProgram(standard.shader);
   };
   return draw;
 }
