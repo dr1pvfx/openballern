@@ -10,7 +10,7 @@ Use an Apple silicon Mac with the project's Developer ID Application signing ide
 export OPENBALLERN_SIGN_IDENTITY='Developer ID Application: NAME (TEAM_ID)'
 export OPENBALLERN_NOTARY_PROFILE='YOUR_KEYCHAIN_PROFILE'
 export SPARKLE_BIN='/path/to/Sparkle/bin'
-scripts/release-macos.sh 0.2.4 17 v0.2.4-alpha.5 /path/to/empty-parent/openballern-0.2.4
+scripts/release-macos.sh 0.2.4 18 v0.2.4-alpha.5 /path/to/empty-parent/openballern-0.2.4
 ```
 
 Use a new output directory and a build number greater than all previously distributed builds. The script signs the app and nested code, submits to Apple, staples its accepted ticket, and verifies the app extracted from the final ZIP with Gatekeeper. Output includes the macOS ZIP, its SHA-256 checksum, and a signed appcast that points to the supplied tag. Treat these as release candidates until publication is authorized.

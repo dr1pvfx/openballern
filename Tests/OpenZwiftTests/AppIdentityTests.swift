@@ -15,7 +15,7 @@ final class AppIdentityTests: XCTestCase {
             XCTAssertEqual(info[key] as? String, AppIdentity.name)
         }
         XCTAssertEqual(info["CFBundleShortVersionString"] as? String, AppIdentity.version)
-        XCTAssertEqual(info["CFBundleVersion"] as? String, "17")
+        XCTAssertEqual(info["CFBundleVersion"] as? String, "18")
         // The bundle ID and local paths anchor pre-rename preferences and data.
         XCTAssertEqual(info["CFBundleIdentifier"] as? String, "local.openzwift.ride")
         XCTAssertEqual(Library.folder.lastPathComponent, "OpenZwift")
