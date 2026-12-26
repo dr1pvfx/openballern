@@ -1,7 +1,7 @@
 import Foundation
 
 /// A single cycling session. The ride clock excludes pauses, so the FIT timer
-/// is continuous. Mapped exports use the built-in velodrome or
+/// is continuous. Mapped exports use the recorded course or
 /// explicitly supplied route geometry. Never look up the current rider's track.
 /// https://developer.garmin.com/fit/file-types/activity/
 enum ActivityFIT {
@@ -34,12 +34,12 @@ enum ActivityFIT {
               (0..<(Int(UInt32.max) - seconds)).contains(start) else { return Data() }
         let end = start + seconds
         let offset = summary.routeOffset ?? 0
-        let velodrome = includeCourseMap && summary.hasVelodromeMap
+        let mappedCourse = includeCourseMap ? summary.mappedCourse : nil
         let endpoints: (start: Position, end: Position)?
-        if velodrome {
-            guard track == nil, roam == nil, (0..<RideWorld.glenmore.length).contains(offset),
-                  let a = Position.velodrome(at: offset),
-                  let b = Position.velodrome(at: offset + summary.distance) else { return Data() }
+        if let mappedCourse {
+            guard track == nil, roam == nil, (0..<mappedCourse.length).contains(offset),
+                  let a = Position.course(mappedCourse, at: offset),
+                  let b = Position.course(mappedCourse, at: offset + summary.distance) else { return Data() }
             endpoints = (a, b)
         } else if let roam {
             guard track == nil, summary.freeRoam == true, summary.routeID == roam.trackID,
@@ -123,8 +123,8 @@ enum ActivityFIT {
             if let roam {
                 guard last == index + 1 else { return Data() }
                 fix = last == seconds ? endpoints?.end : Position(roam.points[index])
-            } else if velodrome {
-                fix = Position.velodrome(at: offset + d)
+            } else if let mappedCourse {
+                fix = Position.course(mappedCourse, at: offset + d)
             } else {
                 fix = track.flatMap { Position($0.coordinate(at: offset + d)) }
             }
@@ -172,7 +172,7 @@ enum ActivityFIT {
             let first = endpoints.start.coordinates(from: 3)
             lap += first + endpoints.end.coordinates(from: 5)
             session += first + endpoints.end.coordinates(from: 38)
-            let label = velodrome ? RideWorld.glenmore.name : (roam == nil ? "GPX trainer" : "Free roam trainer")
+            let label = mappedCourse?.name ?? (roam == nil ? "GPX trainer" : "Free roam trainer")
             session.append((110, .text("\(AppIdentity.name) \(label)")))
         }
         file.message(.lap, lap)
@@ -254,6 +254,26 @@ enum ActivityFIT {
         // Centre and orientation © OpenStreetMap contributors, https://www.openstreetmap.org/relation/2195250
         private static let ovalCentre = (RideWorld.glenmore.sample(0).p +
             RideWorld.glenmore.sample(Float(RideWorld.glenmore.length / 2)).p) / 2
+
+        // Closed layouts repeat on the same line. Open roads keep advancing
+        // by the renderer's per-lap translation, including mid-course starts.
+        static func course(_ world: RideWorld, at distance: Double) -> Position? {
+            if world == .glenmore { return velodrome(at: distance) }
+            let station = world.circuit == nil ? distance : distance.truncatingRemainder(dividingBy: world.length)
+            let point = world.sample(Float(station)).p
+            let layout = world.circuit?.layout
+            // Fictional roads occupy separate longitudes in the South Pacific.
+            // Keep the ID calculation in sync with Platforms/web/activity.js.
+            let lat = layout?.lat ?? -30
+            let lon = layout?.lon ?? (-140 + Double(world.id.utf8.reduce(0) { ($0 * 31 + Int($1)) % 10000 }) / 1000)
+            // Invert the local projection used by the circuit asset generators.
+            let ring = layout?.id == "gpnordschleife"
+            let north = ring ? 111235.58 : Double.pi * 6371008.8 / 180
+            let east = ring ? 71192.1 : north * cos(lat * .pi / 180)
+            return Position(GeoPoint(latitude: lat - Double(point.z) / north,
+                                     longitude: lon + Double(point.x) / east,
+                                     elevation: world.elevation(at: distance)))
+        }
 
         // Reduce in Double before sampling so later laps close at the same point.
         static func velodrome(at distance: Double) -> Position? {

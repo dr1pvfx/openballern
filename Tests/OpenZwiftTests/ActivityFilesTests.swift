@@ -75,17 +75,17 @@ final class ActivityFilesTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath:files.url(for:summary,kind:.realLife).path))
     }
 
-    func testStationaryAndBuiltInCoursesNeverRequestGPS() throws {
+    func testBuiltInCoursesUseTheirOwnMapAndStationaryRidesStayMapFree() throws {
         let stationary = Ride(rider:Rider(),source:.bluetooth,mode:.free,world:.real(track))
         XCTAssertEqual(stationary.summary.exportKind,.virtual)
         let files = ActivityFiles(directory:folder) { _ in XCTFail("Unexpected access to the GPX library"); return nil }
         var virtual = Ride(rider:Rider(),source:.bluetooth,mode:.free,world:.azure)
         virtual.advance(seconds:3,sample:SensorSample(watts:200,rpm:80))
         let item = virtual.summary
-        XCTAssertEqual(item.exportKind,.virtual)
+        XCTAssertEqual(item.exportKind,.realLife)
         let url = try files.write(item,points:virtual.points,track:nil,kind:item.exportKind)
-        XCTAssertEqual(url.lastPathComponent,item.id.uuidString+".fit")
-        XCTAssertThrowsError(try files.export(item,kind:.realLife))
+        XCTAssertEqual(try files.export(item,kind:.realLife), url)
+        XCTAssertNotEqual(url, files.url(for: item, kind: .virtual))
     }
 
     @MainActor

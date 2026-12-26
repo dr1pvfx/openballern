@@ -56,7 +56,7 @@ struct ConnectionsPane: View {
             Text("\(durationText(ride.duration))  ·  \(String(format: "%.2f km", ride.distance / 1000))  ·  \(ride.average) W average")
                 .font(.system(size: 15, weight: .semibold)).foregroundStyle(Paint.mint)
             TextField("Activity name", text: $title).fieldStyle()
-            Text("Uploads send the name and a map-free FIT through this server to the selected app. It includes time, distance, speed, power, cadence and recorded heart rate. Strava uploads request “Virtual Ride” and “Only Me”. Other apps use their own privacy settings.")
+            Text("Uploads include ride stats and recorded heart rate. Strava also receives the simulated route, including GPX or free-roam start and finish, as a Virtual Ride with “Only You” requested. Other apps receive no map.")
                 .fixedSize(horizontal: false, vertical: true).foregroundStyle(Paint.dim)
             if !providers.isEmpty {
                 ScrollView {
@@ -67,13 +67,13 @@ struct ConnectionsPane: View {
                     }
                 }.frame(height: min(230, CGFloat(providers.count) * 74 - 8))
             }
-            if let p = providers.first(where: { $0.writableStrava }), let enabled = p.autoUpload {
-                Toggle("Auto-upload future trainer rides to Strava while signed in", isOn: Binding(
+            if let p = providers.first(where: { $0.writableStrava }), let enabled = p.autoUploadWithMap {
+                Toggle("Auto-upload new rides with maps to Strava while signed in", isOn: Binding(
                     get: { enabled },
                     set: { value in
                         run(client) {
                             try await client.setAutoUpload(value, for: p)
-                            if let index = providers.firstIndex(where: { $0.id == p.id }) { providers[index].autoUpload = value }
+                            if let index = providers.firstIndex(where: { $0.id == p.id }) { providers[index].autoUploadWithMap = value }
                         }
                     }
                 )).toggleStyle(.switch).controlSize(.small)

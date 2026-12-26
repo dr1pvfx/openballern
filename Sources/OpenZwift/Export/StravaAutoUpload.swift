@@ -60,7 +60,7 @@ final class StravaAutoUpload: ObservableObject {
                 try await personal(ride, login: login, consent: consent)
             } else if let client, signedIn() {
                 let providers = try await client.fetch()
-                guard signedIn(), let provider = providers.first(where: { $0.writableStrava && $0.autoUpload == true })
+                guard signedIn(), let provider = providers.first(where: { $0.writableStrava && $0.autoUploadWithMap == true })
                     else { return }
                 updates[ride.id] = .sending
                 var receipt = try await client.submit(ride, provider: provider, name: "openballern · Virtual ride",
@@ -92,10 +92,11 @@ final class StravaAutoUpload: ObservableObject {
             }
             receipt = saved
         } else {
-            let fit = try Data(contentsOf: files.export(ride, kind: .virtual))
+            let kind = ride.exportKind
+            let fit = try files.uploadData(ride, kind: kind)
             let status = try await api.upload(fit: fit, name: "openballern · Virtual ride",
-                                              externalID: ride.id.uuidString + ".fit", accessToken: token, kind: .virtual)
-            receipt = UploadReceipt(upload: status.uploadID, activity: status.activityID, kind: .virtual)
+                                              externalID: ride.id.uuidString + ".fit", accessToken: token, kind: kind)
+            receipt = UploadReceipt(upload: status.uploadID, activity: status.activityID, kind: kind)
             try receipt.save(ride.id, directory: files.directory)
             if status.error != nil { throw StravaUpload.Failure.invalidResponse }
         }

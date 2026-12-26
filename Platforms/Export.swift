@@ -16,6 +16,7 @@ enum RideAssets {
 
     struct Circuit: Encodable {
         let country, seasons, outline, aliases: String
+        let lat, lon: Double
         let year: Int
         let night: Bool
         let ranges: [Int]
@@ -24,6 +25,8 @@ enum RideAssets {
         let crossfall: [Float]?
 
         init(_ circuit: GrandPrix, _ ranges: [Int]) {
+            lat = circuit.layout.lat
+            lon = circuit.layout.lon
             country = circuit.layout.country
             aliases = circuit.venue+" "+circuit.aliases
             seasons = circuit.subtitle

@@ -113,7 +113,7 @@ type linkStatus struct {
 	Account    string `json:"account"`
 	ReadRides  bool   `json:"readRides,omitempty"`
 	ImportOnly bool   `json:"importOnly,omitempty"`
-	AutoUpload *bool  `json:"autoUpload,omitempty"`
+	AutoUpload *bool  `json:"autoUploadWithMap,omitempty"`
 }
 
 func (a *app) listConnections(w http.ResponseWriter, _ *http.Request, s session) {
@@ -149,13 +149,14 @@ func (a *app) listConnections(w http.ResponseWriter, _ *http.Request, s session)
 // this update with token rotation, disconnects and upload submissions.
 func (a *app) setAutoUpload(w http.ResponseWriter, r *http.Request, s session, p provider) {
 	var input struct {
-		Account string `json:"account"`
-		Enabled *bool  `json:"enabled"`
+		Account    string `json:"account"`
+		Enabled    *bool  `json:"enabled"`
+		IncludeMap bool   `json:"includeMap"`
 	}
 	if !decode(w, r, &input) {
 		return
 	}
-	if input.Enabled == nil || p.id != "strava" {
+	if input.Enabled == nil || p.id != "strava" || (*input.Enabled && !input.IncludeMap) {
 		fail(w, 400, "Choose a Strava upload setting.")
 		return
 	}
@@ -183,7 +184,7 @@ func (a *app) setAutoUpload(w http.ResponseWriter, r *http.Request, s session, p
 		unavailable(w)
 		return
 	}
-	reply(w, 200, map[string]bool{"autoUpload": t.AutoUpload})
+	reply(w, 200, map[string]bool{"autoUploadWithMap": t.AutoUpload})
 }
 
 func (c *connections) find(id string) (provider, bool) {
@@ -420,9 +421,10 @@ type providerToken struct {
 	Access     string
 	Refresh    string
 	Expires    int64
-	ReadRides  bool   `json:",omitempty"`
-	ImportOnly bool   `json:",omitempty"`
-	AutoUpload bool   `json:",omitempty"`
+	ReadRides  bool `json:",omitempty"`
+	ImportOnly bool `json:",omitempty"`
+	// The previous AutoUpload grant covered coordinate-free files only.
+	AutoUpload bool   `json:"MappedAutoUpload,omitempty"`
 	Scope      string `json:"-"` // Only used to check the exchange response.
 }
 
