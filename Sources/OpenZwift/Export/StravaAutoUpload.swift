@@ -60,7 +60,7 @@ final class StravaAutoUpload: ObservableObject {
                 try await personal(ride, login: login, consent: consent)
             } else if let client, signedIn() {
                 let providers = try await client.fetch()
-                guard signedIn(), let provider = providers.first(where: { $0.writableStrava && $0.autoUploadWithMap == true })
+                guard signedIn(), let provider = providers.first(where: { $0.writableStrava && $0.autoUpload == true })
                     else { return }
                 updates[ride.id] = .sending
                 var receipt = try await client.submit(ride, provider: provider, name: "openballern · Virtual ride",

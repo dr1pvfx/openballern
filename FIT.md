@@ -1,6 +1,6 @@
 # Virtual rides and Strava maps
 
-Open **Training apps → Strava** and turn on **Auto-upload to Strava**. If you enabled an older version that promised map-free uploads, turn it on again once after updating. Your linked account stays connected. Automatic uploads cover new Bluetooth rides, including solo rides. They leave past activities alone.
+Open **Training apps → Strava** and turn on **Auto-upload to Strava**. Your existing setting carries over when you update. If it’s already on, new rides include a map whenever the course has coordinates. Automatic uploads cover new Bluetooth rides, including solo rides. They leave past activities alone.
 
 Personal Strava sends directly from the device and takes priority over a hosted connection. For hosted uploads, stay signed in through the end of the ride. Mapped uploads request **Virtual Ride** and **Only You**. Check visibility on Strava after processing. An imported GPX or steered path can reveal a sensitive start or finish even on a virtual ride.
 
@@ -17,10 +17,10 @@ For an individual map-free ride, turn off automatic uploads before riding and us
 
 The FIT session and lap identify cycling (2) and virtual activity (58). Mapped records carry signed latitude and longitude in FIT semicircles. Strava uploads set `sport_type=VirtualRide` and omit the stationary override for mapped rides.
 
-Update both the app and hosted API for mapped auto-upload. A writable Strava entry in `GET /v1/connections` advertises `autoUploadWithMap`. Enable it with `POST /v1/connections/strava/auto-upload` and the linked account's ID.
+Update both the app and hosted API for mapped auto-upload. A writable Strava entry in `GET /v1/connections` advertises `autoUpload`. Enable it with `POST /v1/connections/strava/auto-upload` and the linked account's ID.
 
 ```json
-{"account":"123","enabled":true,"includeMap":true}
+{"account":"123","enabled":true}
 ```
 
-The response contains `autoUploadWithMap`. To disable it, set `enabled` to false. The server checks consent again when the client sends the automatic upload. Reconnecting resets consent. Rebuild the portable course catalog with the web client so circuits include their geographic origins.
+The response contains `autoUpload`. To disable it, set `enabled` to false. The server checks consent again when the client sends the automatic upload. Reconnecting resets consent. Rebuild the portable course catalog with the web client so circuits include their geographic origins.

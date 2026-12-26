@@ -233,10 +233,16 @@ func TestProviderOAuth(t *testing.T) {
 	}
 }
 
-func TestMapFreeGrantDoesNotEnableMappedUploads(t *testing.T) {
-	var old providerToken
-	if err := json.Unmarshal([]byte(`{"AutoUpload":true,"Athlete":"123"}`), &old); err != nil || old.AutoUpload || old.Athlete != "123" {
-		t.Fatal("old map-free connection must remain linked without granting access to maps")
+func TestSavedStravaAutoUploadSetting(t *testing.T) {
+	for saved, want := range map[string]bool{
+		`{"AutoUpload":true,"Athlete":"123"}`:  true,
+		`{"AutoUpload":false,"Athlete":"123"}`: false,
+		`{"Athlete":"123"}`:                    false,
+	} {
+		var token providerToken
+		if err := json.Unmarshal([]byte(saved), &token); err != nil || token.AutoUpload != want || token.Athlete != "123" {
+			t.Fatalf("did not preserve the saved Strava connection %s", saved)
+		}
 	}
 }
 
@@ -266,12 +272,11 @@ func TestStravaAutoUploadConsent(t *testing.T) {
 		}
 	}
 	const path = "/v1/connections/strava/auto-upload"
-	on := map[string]any{"account": "123", "enabled": true, "includeMap": true}
+	on := map[string]any{"account": "123", "enabled": true}
 	check(false)
 	postFIT(t, f, m, "strava", "123", sampleFIT(), 403, true)
-	f.api(t, path, map[string]any{"account": "123", "enabled": true}, m.Token, 400, nil)
 	f.api(t, path, on, other.Token, 409, nil)
-	f.api(t, path, map[string]any{"account": "456", "enabled": true, "includeMap": true}, m.Token, 409, nil)
+	f.api(t, path, map[string]any{"account": "456", "enabled": true}, m.Token, 409, nil)
 	f.api(t, path, map[string]string{"account": "123"}, m.Token, 400, nil)
 	f.api(t, path, on, m.Token, 200, nil)
 	check(true)
