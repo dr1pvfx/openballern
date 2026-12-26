@@ -127,6 +127,9 @@ struct SetupPanel: View {
                 menuLink("Edit FTP · \(game.library.rider.ftp) W", icon: "pencil") { popup = .ftp }
                     .disabled(page == .riders)
             } else {
+                #if os(macOS)
+                GraphicsPicker(game: game).padding(5)
+                #endif
                 RideAlertButton(alerts: game.alerts, compact: true).padding(5)
                 if home && game.mode == .free && game.world.track == nil {
                     menuLink("First ride", icon: "flag.fill") { guide = true }
@@ -227,6 +230,32 @@ struct SetupPanel: View {
     }
 }
 
+#if os(macOS)
+private struct GraphicsPicker: View {
+    @ObservedObject var game: Game
+    @AppStorage(RideGraphics.key) private var mode = RideGraphics.auto
+
+    var body: some View {
+        Picker("Graphics", selection: Binding(get: { mode }, set: { choice in
+            mode = choice
+            game.scene?.graphics = choice
+        })) {
+            ForEach(RideGraphics.allCases, id: \.self) { choice in
+                if choice == .auto, mode == .auto, let scene = game.scene {
+                    Text(scene.usingUHD ? "Auto · UHD" : "Auto · Standard").tag(choice)
+                } else if choice == .uhd, mode == .uhd, game.scene?.usingUHD == false {
+                    Text("UHD unavailable").tag(choice)
+                } else {
+                    Text(choice.rawValue).tag(choice)
+                }
+            }
+        }
+        .pickerStyle(.menu)
+        .help("UHD adds soft shadows, richer lighting and up to 4K supersampling. Auto switches to Standard if the GPU can’t keep up.")
+    }
+}
+#endif
+
 private struct AdvancedOptions: View {
     @ObservedObject var game: Game
 
@@ -254,6 +283,7 @@ private struct AdvancedOptions: View {
                     }
                     if game.ride.roam == nil { TrafficControls(game: game) }
                     #if os(macOS)
+                    GraphicsPicker(game: game)
                     Toggle("Start over my desktop", isOn: $game.startOnDesktop).toggleStyle(.switch)
                         .help("Show ride data over your desktop. Use the bike in the menu bar for controls.")
                     #endif
