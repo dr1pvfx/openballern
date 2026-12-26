@@ -79,9 +79,10 @@ final class RiderBlockTests: XCTestCase {
         }
         var pack = RiderPack()
         let poses = pack.update(peers, distance: 0, world: .azure, now: 1)
+        let riders = poses.map { RenderedRider($0, world: .azure, meters: 0, time: 0) }
         func overlay(w: Float) -> RiderOverlay {
             // Superimpose all joints at the same pixel to force label collision.
-            RiderOverlay(pack: poses, world: .azure, meters: 0,
+            RiderOverlay(riders: riders,
                          projection: simd_float4x4(diagonal: SIMD4<Float>(0, 0, 0, w)),
                          size: CGSize(width: 1280, height: 720), workout: false,
                          showNames: true, videoIDs: ["two"])

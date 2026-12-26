@@ -91,13 +91,27 @@ struct VoiceStatus: View {
 }
 
 struct RiderTags: View {
-    @ObservedObject var game: Game
-    @ObservedObject var voice: VoiceChat
+    let game: Game
+    let voice: VoiceChat
 
     var body: some View {
         GeometryReader { geo in
-            let overlay = game.scene?.riderOverlay(in: geo.size, workout: game.ride.current != nil,
-                                                    videoIDs: Set(voice.videos.keys))
+            RiderTagButtons(game: game, voice: voice, size: geo.size)
+        }
+        .transaction { $0.animation = nil }
+    }
+}
+
+private struct RiderTagButtons: View {
+    @ObservedObject var game: Game
+    @ObservedObject var voice: VoiceChat
+    let size: CGSize
+
+    var body: some View {
+        // Observe the scene frame independently of Game's throttled stats.
+        let overlay = game.scene?.riderOverlay(in: size, workout: game.ride.current != nil,
+                                               videoIDs: Set(voice.videos.keys))
+        ZStack(alignment: .topLeading) {
             // Farther cyclists come first. The nearest button wins when they overlap.
             ForEach(overlay?.targets ?? []) { target in
                 Button { game.online.requestBlock(target.id) } label: {

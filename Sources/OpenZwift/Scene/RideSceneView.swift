@@ -1,5 +1,13 @@
 import MetalKit
+import Observation
 import simd
+
+/// Only RiderTags observes this frame. The rest of the HUD stays on its
+/// slower stats clock, even when the nearby riders change every tick.
+@Observable
+private final class RiderFrames {
+    var riders = [RenderedRider]()
+}
 
 /// Metal is driven from the same clock as the ride. Pausing the ride stops
 /// rendering as soon as the last changed frame reaches the display.
@@ -16,6 +24,7 @@ final class RideSceneView: MTKView, MTKViewDelegate {
             if oldValue.track?.isRoaming == true { frameState.roam = nil }
             frameState.world = world
             frameState.slope = Float(world.grade(at:frameState.distance)/100)
+            if !pack.isEmpty { refreshRiders() }
             needsDisplay = true
         }
     }
@@ -67,11 +76,21 @@ final class RideSceneView: MTKView, MTKViewDelegate {
             needsDisplay = true
         }
     }
-    var pack: [PackPose] = [] {
-        didSet {
-            guard oldValue != pack else { return }
-            frameState.pack = pack
+    private var poses = [PackPose]()
+    var pack: [PackPose] {
+        get { poses }
+        set {
+            guard newValue != poses else { return }
+            poses = newValue
+            refreshRiders()
             needsDisplay = true
+        }
+    }
+
+    private func refreshRiders() {
+        let meters = frameState.meters
+        frameState.pack.riders = poses.map {
+            RenderedRider($0, world: world, meters: meters, time: frameState.time)
         }
     }
 
@@ -80,12 +99,13 @@ final class RideSceneView: MTKView, MTKViewDelegate {
     }
 
     func riderOverlay(in size: CGSize, workout: Bool, videoIDs: Set<String>) -> RiderOverlay {
-        guard !frameState.isRoaming, !pack.isEmpty, size.width >= 620, size.height >= 400 else {
+        let riders = frameState.pack.riders
+        guard !frameState.isRoaming, !riders.isEmpty, size.width >= 620, size.height >= 400 else {
             return RiderOverlay()
         }
         let projection = rideProjection(aspect: Float(size.width / size.height))
-        return RiderOverlay(pack: pack, world: world, meters: frameState.meters, projection: projection,
-                            size: size, workout: workout, showNames: cameraMode != 4, videoIDs: videoIDs)
+        return RiderOverlay(riders: riders, projection: projection, size: size,
+                            workout: workout, showNames: cameraMode != 4, videoIDs: videoIDs)
     }
 
     var ghost: LapGhostPose? {
@@ -229,10 +249,14 @@ final class RideSceneView: MTKView, MTKViewDelegate {
     }
 
     func update(distance: Double, speed: Double, cadence: Double, grade: Double,
-                phase: Double = 0.92, effort: Double = 0.5) {
+                phase: Double = 0.92, effort: Double = 0.5, pack: [PackPose]? = nil) {
         let now = CACurrentMediaTime()
         defer { lastTime = now }
-        if frameState.distance == distance, speed == 0, frameState.speed == 0, cadence == 0, frameState.cadence == 0 { return }
+        if frameState.distance == distance, speed == 0, frameState.speed == 0, cadence == 0, frameState.cadence == 0 {
+            // Remote riders continue to move while the local bike is stopped.
+            if let pack { self.pack = pack }
+            return
+        }
         let dt = min(now - (lastTime ?? now), 0.1)
         frameState.phase = Float(phase)
         frameState.effort = Float(min(2, max(0, effort)))
@@ -241,6 +265,8 @@ final class RideSceneView: MTKView, MTKViewDelegate {
         frameState.cadence = Float(cadence)
         frameState.time += Float(dt)
         frameState.slope = Float(grade / 100)
+        if let pack { poses = pack }
+        if !poses.isEmpty || !frameState.pack.riders.isEmpty { refreshRiders() }
         needsDisplay = true
     }
 
@@ -302,7 +328,7 @@ private struct RideCamera {
     var roam: RoamPose?
     var weather: RideWeather?
     var world: RideWorld = .azure
-    var pack = [PackPose]()
+    let pack = RiderFrames()
     var traffic: TrafficPass?
     var parked: ParkedTraffic?
     var green = false
@@ -819,14 +845,16 @@ private final class RideRenderer {
             // Bound draw calls independently of the number of online users.
             // Discard departed riders and spread new custom mesh work across
             // frames. The first sight of a large pack still has a bounded cost.
+            let riders = state.pack.riders
             if !designs.isEmpty {
                 var visibleDesigns = [String:RiderKit]()
-                for rider in state.pack { visibleDesigns[rider.id] = rider.kit }
+                for rider in riders { visibleDesigns[rider.pose.id] = rider.pose.kit }
                 designs = designs.filter { visibleDesigns[$0.key] == $0.value.0 }
             }
             var builtDesign = false
             var peerFrame = frame
-            for rider in state.pack where !state.isRoaming {
+            for rendered in riders where !state.isRoaming {
+                let rider = rendered.pose
                 if let kit = rider.kit, designs[rider.id] == nil, !builtDesign {
                     builtDesign = true
                     if let batch = Batch(gpu,Cyclist.mesh(kit:kit)) { designs[rider.id] = (kit,batch) }
@@ -837,7 +865,7 @@ private final class RideRenderer {
                     stock.select(rider.model)
                     clubMeshes[rider.model] = Batch(gpu,Cyclist.mesh(kit:stock))
                 }
-                let bones = rider.joints(world:world, meters:state.meters, time:state.time)
+                let bones = rendered.joints
                 if custom != nil && rider.kit?.hasCigarette == true {
                     smokeSources.append(.init(joints: bones, speed: rider.speed))
                 }
@@ -848,7 +876,7 @@ private final class RideRenderer {
                 }
                 (custom ?? clubMeshes[rider.model])?.draw(draw)
             }
-            if !state.pack.isEmpty { bind(draw) }
+            if !riders.isEmpty { bind(draw) }
         }
         if drawWorld, let ghost = state.ghostJoints() {
             ghost.withUnsafeBytes { bytes in

@@ -9,7 +9,8 @@ struct PackPose: Equatable {
     let color: UInt32
     let kit: RiderKit?
     let green, demo, isBot: Bool
-    let gap, lane, phase, roll, activity, effort, speed: Float
+    var gap: Float
+    let lane, phase, roll, activity, effort, speed: Float
 
     func draftReduction(demo localDemo: Bool) -> Double {
         guard !isBot, demo == localDemo, speed > 1 else { return 0 }
@@ -27,11 +28,47 @@ struct PackPose: Equatable {
     }
 }
 
+/// The Metal pass and the HUD share a single articulated pose per rider.
+struct RenderedRider {
+    let pose: PackPose
+    let joints: [simd_float4x4]
+
+    init(_ pose: PackPose, world: RideWorld, meters: Float, time: Float) {
+        self.pose = pose
+        joints = pose.joints(world: world, meters: meters, time: time)
+    }
+}
+
 struct RiderPack {
     static let jersey: UInt32 = 0x11df63
     private struct Track {
         var stamp, reading, position, phase: Double
         var lane: Float
+
+        mutating func advance(_ rider: OnlineRider, now: Double, dt: Double) {
+            // Bots broadcast every 250 ms. Bridge one missed update plus jitter
+            // without extending the prediction window for real riders.
+            let horizon = rider.isBot ? 0.65 : 0.33
+            let age = max(0, now - stamp)
+            let movingTime = min(age, horizon) - min(max(0, age - dt), horizon)
+            position += movingTime * rider.speed
+            if rider.distance != reading {
+                reading = rider.distance
+                stamp = now
+            }
+            let target = reading + rider.speed * min(horizon, max(0, now - stamp))
+            let error = target - position
+            if abs(error) > 5 {
+                position = target
+            } else if rider.isBot {
+                // Packet arrival time varies. Ease out timing error without a
+                // burst of acceleration (or backwards wheel roll) on receipt.
+                let limit = min(1.2, rider.speed * 0.15) * movingTime
+                position += min(limit, max(-limit, error * (1 - exp(-dt * 1.6))))
+            } else {
+                position += error * (1 - exp(-dt * 9))
+            }
+        }
     }
     private var tracks = [String:Track]()
     private var lastTime: Double?
@@ -44,28 +81,20 @@ struct RiderPack {
         var poses = [PackPose]()
         let lanes: [Float] = world == .glenmore ? [2.53,3.58,4.63,5.68,6.73] : [0.42,-0.65,2.52,-1.7,-2.68]
         for rider in riders where rider.valid {
-            let gap = rider.gap(from:distance,world:world)
-            guard (-8...120).contains(gap), active[rider.id] == nil else { continue }
+            guard active[rider.id] == nil else { continue }
             let model = ClubBike(rawValue:rider.bike) ?? .terraRace
             var t = tracks[rider.id] ?? Track(stamp:now,reading:rider.distance,position:rider.distance,
                                                phase:Double(poses.count)*1.76,lane:lanes[poses.count % lanes.count])
-            if rider.distance != t.reading {
-                t.reading = rider.distance
-                t.stamp = now
-            }
-            let target = rider.distance + rider.speed * min(0.33,now-t.stamp)
-            if abs(target - t.position) > 5 { t.position = target }
-            else {
-                t.position += dt * (now-t.stamp < 0.33 ? rider.speed : 0)
-                t.position += (target-t.position) * (1-exp(-dt*9))
-            }
+            t.advance(rider, now: now, dt: dt)
+            let relative = Float(rider.gap(from: distance, world: world) + (t.position - rider.distance))
+            guard (-8...120).contains(relative) else { continue }
             t.phase = (t.phase+dt*Double(rider.rpm)*Double.pi/30).truncatingRemainder(dividingBy: 2 * .pi)
-            let relative = Float(gap+t.position-rider.distance)
             // Prefer a stable lane. Avoid overlap when entering in a bunch.
-            let occupied = poses.filter { abs($0.gap-relative) < 1.94 }.map(\.lane)
             // Line up behind the first moving rider in each group. Peel
             // sideways before wheels overlap. Keep the others side by side.
-            func available(_ lane: Float) -> Bool { !occupied.contains { abs($0 - lane) < 0.9 } }
+            func available(_ lane: Float) -> Bool {
+                !poses.contains { abs($0.gap - relative) < 1.94 && abs($0.lane - lane) < 0.9 }
+            }
             // Bots hold a side lane so they can be passed without offering a tow.
             let blend = !rider.isBot && rider.speed > 1 ? min(1,max(0,(relative-1.4)/0.6)) : 0
             var lane = t.lane + (Float(Drafting.lane) - t.lane) * blend
