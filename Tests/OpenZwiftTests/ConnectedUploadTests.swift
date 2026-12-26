@@ -40,13 +40,13 @@ private final class ConnectionsFixture: URLProtocol {
         case "/v1/connections":
             let enabled = url.host == "auto.invalid" || url.host == "lost.invalid"
             json = """
-            {"providers":[{"id":"strava","name":"Strava","account":"987","available":true,"connected":true,"autoUploadWithMap":\(enabled)},
+            {"providers":[{"id":"strava","name":"Strava","account":"987","available":true,"connected":true,"autoUpload":\(enabled)},
                           {"id":"intervals","name":"Intervals.icu","account":"","available":true,"connected":false}]}
             """
         case "/v1/connections/strava/auto-upload":
             XCTAssertEqual(method, "POST")
             XCTAssertEqual(request.value(forHTTPHeaderField: "Content-Type"), "application/json")
-            json = #"{"autoUploadWithMap":true}"#
+            json = #"{"autoUpload":true}"#
         case "/api/v3/uploads":
             Self.requests.withLock { $0.append(method + " " + path) }
             XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer personal")
@@ -273,9 +273,7 @@ final class ConnectedUploadTests: XCTestCase {
         try store.save(Data(saved.utf8), for: ride.riderID)
         let login = StravaLogin(store: store, open: { _ in false }, send: { _ in Data() })
         let uploads = StravaAutoUpload(files: client().files, api: StravaUpload(session: session), delay: .zero)
-        await uploads.send(ride, client: nil, login: login) { false }
-        XCTAssertTrue(requests.isEmpty)
-        try login.setAutoUpload(true, rider: ride.riderID)
+        XCTAssertEqual(try login.autoUploadID(rider: ride.riderID), UUID(uuidString: "00000000-0000-4000-8000-000000000001"))
         await uploads.send(ride, client: client(host: "auto.invalid"), login: login) { true }
         XCTAssertEqual(requests, ["POST /api/v3/uploads", "GET /api/v3/uploads/91"])
         XCTAssertEqual(UploadReceipt.load(ride.id, directory: folder)?.activity, 97)

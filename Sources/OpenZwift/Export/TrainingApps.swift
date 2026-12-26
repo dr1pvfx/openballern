@@ -107,12 +107,12 @@ struct TrainingApps: View {
                         Link("Connect Strava ↗", destination: client.website).buttonStyle(Press(accent: true))
                     } else if p.importOnly == true {
                         Text("Ride import only. Disconnect and reconnect on the website to allow uploads.")
-                    } else if let enabled = p.autoUploadWithMap {
+                    } else if let enabled = p.autoUpload {
                         autoToggle(enabled, hosted: true) { value in
                             run {
                                 try await client.setAutoUpload(value, for: p)
                                 guard online.identity?.token == client.identity.token else { return }
-                                provider?.autoUploadWithMap = value
+                                provider?.autoUpload = value
                             }
                         }
                     } else {

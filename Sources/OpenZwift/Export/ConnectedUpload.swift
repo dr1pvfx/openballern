@@ -15,7 +15,7 @@ struct ConnectedUpload {
         let id, name, account: String
         let available, connected: Bool
         var importOnly: Bool?
-        var autoUploadWithMap: Bool?  // Absent on older servers and read-only grants.
+        var autoUpload: Bool?  // Absent on older servers and read-only grants.
         var writableStrava: Bool {
             valid && id == "strava" && available && connected && importOnly != true
         }
@@ -74,15 +74,15 @@ struct ConnectedUpload {
     }
 
     func setAutoUpload(_ enabled: Bool, for provider: Provider) async throws {
-        guard provider.writableStrava, provider.autoUploadWithMap != nil else { throw OnlineError.badResponse }
-        struct Setting: Encodable { let account: String; let enabled: Bool; let includeMap = true }
-        struct Reply: Decodable { let autoUploadWithMap: Bool }
+        guard provider.writableStrava, provider.autoUpload != nil else { throw OnlineError.badResponse }
+        struct Setting: Encodable { let account: String; let enabled: Bool }
+        struct Reply: Decodable { let autoUpload: Bool }
         var request = server.request("/v1/connections/strava/auto-upload", token: identity.token)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = try JSONEncoder().encode(Setting(account: provider.account, enabled: enabled))
         let reply: Reply = try await send(request)
-        guard reply.autoUploadWithMap == enabled else { throw OnlineError.badResponse }
+        guard reply.autoUpload == enabled else { throw OnlineError.badResponse }
     }
 
     // Pending uploads survive closing the sheet or restarting the app.
@@ -108,7 +108,7 @@ struct ConnectedUpload {
     func submit(_ ride: RideSummary, provider: Provider, name: String, check: Bool,
                 automatic: Bool = false) async throws -> Receipt {
         if automatic {
-            guard provider.writableStrava, provider.autoUploadWithMap == true, ride.input == RideInput.bluetooth.rawValue else {
+            guard provider.writableStrava, provider.autoUpload == true, ride.input == RideInput.bluetooth.rawValue else {
                 throw OnlineError.badResponse
             }
         }

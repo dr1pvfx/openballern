@@ -67,13 +67,13 @@ struct ConnectionsPane: View {
                     }
                 }.frame(height: min(230, CGFloat(providers.count) * 74 - 8))
             }
-            if let p = providers.first(where: { $0.writableStrava }), let enabled = p.autoUploadWithMap {
+            if let p = providers.first(where: { $0.writableStrava }), let enabled = p.autoUpload {
                 Toggle("Auto-upload new rides with maps to Strava while signed in", isOn: Binding(
                     get: { enabled },
                     set: { value in
                         run(client) {
                             try await client.setAutoUpload(value, for: p)
-                            if let index = providers.firstIndex(where: { $0.id == p.id }) { providers[index].autoUploadWithMap = value }
+                            if let index = providers.firstIndex(where: { $0.id == p.id }) { providers[index].autoUpload = value }
                         }
                     }
                 )).toggleStyle(.switch).controlSize(.small)
