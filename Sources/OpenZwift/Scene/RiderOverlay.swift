@@ -19,8 +19,8 @@ struct RiderOverlay {
 
     init() {}
 
-    init(pack: [PackPose], world: RideWorld, meters: Float, projection: simd_float4x4,
-         size: CGSize, workout: Bool, showNames: Bool, videoIDs: Set<String>) {
+    init(riders: [RenderedRider], projection: simd_float4x4, size: CGSize,
+         workout: Bool, showNames: Bool, videoIDs: Set<String>) {
         let viewport = CGRect(origin: .zero, size: size)
         func screen(_ p: SIMD4<Float>) -> CGPoint? {
             guard p.w > 0.1 else { return nil }
@@ -31,13 +31,15 @@ struct RiderOverlay {
 
         // Reserve label space for cameras first. Hit testing uses depth instead.
         var frames = [CGRect]()
-        let ordered = pack.sorted {
-            let a = videoIDs.contains($0.id), b = videoIDs.contains($1.id)
-            return a == b ? $0.gap < $1.gap : a
+        let ordered = riders.indices.sorted {
+            let lhs = riders[$0].pose, rhs = riders[$1].pose
+            let a = videoIDs.contains(lhs.id), b = videoIDs.contains(rhs.id)
+            return a == b ? lhs.gap < rhs.gap : a
         }
-        for rider in ordered {
+        for i in ordered {
+            let rider = riders[i].pose
             // Four scenery slots precede the cyclist's joints in PackPose.
-            let joints = rider.joints(world: world, meters: meters)
+            let joints = riders[i].joints
             let head = joints[4 + 11].columns.3
             let clip = projection * head
             guard let helmet = screen(clip) else { continue }
