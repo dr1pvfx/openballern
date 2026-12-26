@@ -233,6 +233,19 @@ func TestProviderOAuth(t *testing.T) {
 	}
 }
 
+func TestSavedStravaAutoUploadSetting(t *testing.T) {
+	for saved, want := range map[string]bool{
+		`{"AutoUpload":true,"Athlete":"123"}`:  true,
+		`{"AutoUpload":false,"Athlete":"123"}`: false,
+		`{"Athlete":"123"}`:                    false,
+	} {
+		var token providerToken
+		if err := json.Unmarshal([]byte(saved), &token); err != nil || token.AutoUpload != want || token.Athlete != "123" {
+			t.Fatalf("did not preserve the saved Strava connection %s", saved)
+		}
+	}
+}
+
 func TestStravaAutoUploadConsent(t *testing.T) {
 	f := withConnections(t, func(r *http.Request) (int, string) {
 		switch r.URL.Path {

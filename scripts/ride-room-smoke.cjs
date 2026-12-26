@@ -196,6 +196,7 @@ async function bikeRide(page) {
   assert.equal(await page.isVisible("#power"),false);
   await page.click("#finish");
   await page.locator("#results").getByText("First spin").waitFor();
+  assert.ok(await page.isChecked("#fit-map"));
   const download = page.waitForEvent("download");
   await page.click("#fit");
   const file = await require("node:fs/promises").readFile(await (await download).path());
@@ -210,6 +211,15 @@ async function bikeRide(page) {
   await tab.waitForURL(uploadURL);
   assert.equal(await tab.evaluate(() => window.opener === null && !document.referrer), true);
   await tab.close();
+
+  // Companion always stores the coordinate-free FIT, even with mapped downloads on.
+  await page.uncheck("#fit-map");
+  const plainDownload = page.waitForEvent("download");
+  await page.click("#fit");
+  const plain = await require("node:fs/promises").readFile(await (await plainDownload).path());
+  assert.equal(plain.subarray(8,12).toString(), ".FIT");
+  assert.notDeepEqual(plain, file);
+  await page.check("#fit-map");
   page.once("dialog", dialog => dialog.accept());
   await page.click("#save");
   await page.getByText("Saved to Companion.").waitFor();
@@ -220,7 +230,7 @@ async function bikeRide(page) {
   assert.ok(ride.hasFit && ride.hasCsv);
   assert.equal(ride.average,191);
   const saved = await page.request.get(target.origin+"/v1/companion/rides/"+ride.id+"/fit",{headers:{"X-Companion":"web"}});
-  assert.deepEqual(await saved.body(),file);
+  assert.deepEqual(await saved.body(), plain);
   await page.click("#again");
   await page.evaluate(()=>{
     navigator.bluetooth.requestDevice=async ({filters})=>{

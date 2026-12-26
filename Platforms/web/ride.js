@@ -189,8 +189,13 @@ function results(ride) {
   }
   get("csv").onclick = () => download("csv", "text/csv", ride.csv());
   get("fit").hidden = !ride.sensor || !ride.points.length;
-  const downloadFIT = () => download("fit", "application/octet-stream", fit(ride));
-  get("fit").onclick = downloadFIT;
+  get("fit-map-option").hidden = get("fit").hidden || !ride.distance;
+  get("fit-map").checked = true;
+  const downloadFIT = () => download("fit", "application/octet-stream", fit(ride, {includeCourseMap:get("fit-map").checked}));
+  get("fit").onclick = () => {
+    try { downloadFIT(); }
+    catch { update("saved", "Couldn’t export the FIT. Check the route or try without the map."); }
+  };
   get("strava-export").hidden = get("fit").hidden;
   get("strava-fit").onclick = () => {
     try {

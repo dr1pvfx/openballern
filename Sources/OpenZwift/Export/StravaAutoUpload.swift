@@ -92,10 +92,11 @@ final class StravaAutoUpload: ObservableObject {
             }
             receipt = saved
         } else {
-            let fit = try Data(contentsOf: files.export(ride, kind: .virtual))
+            let kind = ride.exportKind
+            let fit = try files.uploadData(ride, kind: kind)
             let status = try await api.upload(fit: fit, name: "openballern · Virtual ride",
-                                              externalID: ride.id.uuidString + ".fit", accessToken: token, kind: .virtual)
-            receipt = UploadReceipt(upload: status.uploadID, activity: status.activityID, kind: .virtual)
+                                              externalID: ride.id.uuidString + ".fit", accessToken: token, kind: kind)
+            receipt = UploadReceipt(upload: status.uploadID, activity: status.activityID, kind: kind)
             try receipt.save(ride.id, directory: files.directory)
             if status.error != nil { throw StravaUpload.Failure.invalidResponse }
         }

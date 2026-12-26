@@ -135,9 +135,9 @@ struct Library: Codable {
         var fits = [files.url(for: summary, kind: .virtual)]
         if summary.exportKind == .realLife {
             let mapped = files.url(for: summary, kind: .realLife)
-            // Older velodrome saves have only the CSV and map-free FIT.
+            // Older built-in course saves have only the CSV and map-free FIT.
             // Their map can be rebuilt, so don't reopen a completed ride.
-            if !summary.hasVelodromeMap || FileManager.default.fileExists(atPath: mapped.path) {
+            if summary.mappedCourse == nil || FileManager.default.fileExists(atPath: mapped.path) {
                 fits.append(mapped)
             }
         }

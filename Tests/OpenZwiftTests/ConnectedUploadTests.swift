@@ -14,6 +14,7 @@ private final class UploadLoginStore: StravaCredentialStore {
 }
 
 private final class ConnectionsFixture: URLProtocol {
+    static let expectedFIT = OSAllocatedUnfairLock(initialState: Data())
     static let requests = OSAllocatedUnfairLock(initialState: [String]())
 
     override class func canInit(with request: URLRequest) -> Bool { true }
@@ -112,8 +113,12 @@ private final class ConnectionsFixture: URLProtocol {
         let name = automatic || personal ? "openballern · Virtual ride" : "Küste 🚲"
         XCTAssertTrue(body.contains("name=\"name\"\r\n\r\n\(name)\r\n"))
         XCTAssertTrue(body.contains("name=\"file\"; filename=\"ride.fit\""))
-        XCTAssertTrue(body.hasSuffix("\r\n\r\nmap-free\r\n--\(boundary)--\r\n"))
-        XCTAssertFalse(body.contains("private"))
+        let file = Self.expectedFIT.withLock { $0 }
+        let ending = Data("\r\n\r\n".utf8) + file + Data("\r\n--\(boundary)--\r\n".utf8)
+        XCTAssertEqual(bytes.suffix(ending.count), ending)
+        XCTAssertFalse(body.contains("name=\"trainer\""))
+        if personal { XCTAssertTrue(body.contains("name=\"visibility\"\r\n\r\nonly_me")) }
+        XCTAssertFalse(body.contains("private GPX"))
         XCTAssertFalse(body.contains("session-token"))
     }
 }
@@ -144,8 +149,11 @@ final class ConnectedUploadTests: XCTestCase {
         ride = activity.summary
         XCTAssertEqual(ride.exportKind, .realLife)
         let files = client().files
-        try Data("private GPS".utf8).write(to: files.url(for: ride, kind: .realLife))
-        try Data("map-free".utf8).write(to: files.url(for: ride, kind: .virtual))
+        let mapped = try files.write(ride, points: activity.points, track: track, kind: .realLife)
+        let plain = try files.write(ride, points: activity.points, track: nil, kind: .virtual)
+        let expected = try Data(contentsOf: mapped)
+        XCTAssertNotEqual(expected, try Data(contentsOf: plain))
+        ConnectionsFixture.expectedFIT.withLock { $0 = expected }
     }
 
     override func tearDownWithError() throws {
@@ -202,6 +210,15 @@ final class ConnectedUploadTests: XCTestCase {
         XCTAssertEqual(duplicate.link(for: intervals)?.lastPathComponent, "i42")
     }
 
+    func testCorruptMappedFITDoesNotPostOrFallBackToMapFree() async throws {
+        let api = client()
+        try Data([0]).write(to: api.files.url(for: ride, kind: .realLife))
+        do {
+            _ = try await api.submit(ride, provider: destination, name: "Ride", check: false)
+            XCTFail("Uploaded a damaged map")
+        } catch { XCTAssertTrue(requests.isEmpty) }
+    }
+
     func testNoReplayAfterFailureOrMissingStatus() async throws {
         do {
             _ = try await client(host: "offline.invalid").submit(ride, provider: destination, name: "Küste 🚲", check: false)
@@ -252,16 +269,15 @@ final class ConnectedUploadTests: XCTestCase {
     @MainActor
     func testPersonalAutoUploadUsesOneConnectionAndPersistsReceipt() async throws {
         let store = UploadLoginStore()
-        let saved = #"{"clientID":"123","secret":"test","tokens":{"access_token":"personal","refresh_token":"b","expires_at":4102444800}}"#
+        let saved = #"{"autoUploadID":"00000000-0000-4000-8000-000000000001","clientID":"123","secret":"test","tokens":{"access_token":"personal","refresh_token":"b","expires_at":4102444800}}"#
         try store.save(Data(saved.utf8), for: ride.riderID)
         let login = StravaLogin(store: store, open: { _ in false }, send: { _ in Data() })
         let uploads = StravaAutoUpload(files: client().files, api: StravaUpload(session: session), delay: .zero)
-        await uploads.send(ride, client: nil, login: login) { false }
-        XCTAssertTrue(requests.isEmpty)
-        try login.setAutoUpload(true, rider: ride.riderID)
+        XCTAssertEqual(try login.autoUploadID(rider: ride.riderID), UUID(uuidString: "00000000-0000-4000-8000-000000000001"))
         await uploads.send(ride, client: client(host: "auto.invalid"), login: login) { true }
         XCTAssertEqual(requests, ["POST /api/v3/uploads", "GET /api/v3/uploads/91"])
         XCTAssertEqual(UploadReceipt.load(ride.id, directory: folder)?.activity, 97)
+        XCTAssertEqual(UploadReceipt.load(ride.id, directory: folder)?.kind, .realLife)
         XCTAssertEqual(uploads.updates[ride.id], .uploaded(URL(string: "https://www.strava.com/activities/97")))
     }
 

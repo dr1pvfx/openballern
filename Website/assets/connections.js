@@ -238,7 +238,7 @@ function renderProviders(list) {
       toggle.textContent = "Auto-upload to Strava";
       const info = document.createElement("small");
       info.id = "auto-details";
-      info.textContent = "Send new trainer rides when you finish in the Mac app while signed in. Includes power, cadence and recorded heart rate. No route map. Requests Only Me.";
+      info.textContent = "Send new trainer rides while signed in. Includes power, cadence, recorded heart rate and the simulated map, including GPX or free-roam start and finish. Requests Only You.";
       toggle.setAttribute("aria-describedby", info.id);
       toggle.onclick = () => run(notice, async () => {
         const enabled = !p.autoUpload;

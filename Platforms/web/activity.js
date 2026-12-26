@@ -1,5 +1,43 @@
 import { sample } from "./scene.js";
 
+// A measured sample is a distance along a route, or a recorded position
+// for free roam. Coordinates describe the simulation, never the device.
+function coursePoint(ride, second, distance) {
+  const {world, scene} = ride;
+  const {route, length} = scene;
+  const station = (ride.routeOffset ?? 0) + distance;
+  let x, z, elevation;
+  if (world.roam) {
+    const point = second === ride.points.length ? route : ride.roamTrace?.[second];
+    if (!point) throw Error("Missing free-roam position");
+    [x, elevation, z] = point;
+  } else {
+    // Open roads advance by the same lap translation as the renderer.
+    // GPX endpoints do not wrap back to the start.
+    const lap = world.track ? 0 : Math.floor(station / length);
+    const local = station - lap * length;
+    if (!(local >= 0 && local <= length)) throw Error("Invalid route distance");
+    const at = axis => sample(route, 7, local, axis) + lap * (route[7*length+axis] - route[axis]);
+    x = at(0);
+    z = at(2);
+    elevation = sample(route, 7, local, 1) + (scene.anchor?.ele ?? 0);
+  }
+  if (world.track || (world.roam && scene.coordinates)) {
+    return {...scene.coordinates(x,z), elevation};
+  }
+  if (world.id === "glenmore") {
+    const centre = axis => (route[axis] + sample(route, 7, length / 2, axis)) / 2;
+    return {latitude:51.00569 - (x-centre(0))/111248, longitude:-114.10315 - (z-centre(2))/70190, elevation};
+  }
+  // Match ActivityFIT's circuit projections and stable fictional locations.
+  const hash = Array.from(world.id).reduce((n,c) => (n*31+c.charCodeAt(0))%10000, 0);
+  const lat = world.circuit?.lat ?? -30, lon = world.circuit?.lon ?? -140 + hash/1000;
+  const ring = world.id === "gpnordschleife";
+  const north = ring ? 111235.58 : Math.PI*6371008.8/180;
+  const east = ring ? 71192.1 : north*Math.cos(lat*Math.PI/180);
+  return {latitude:lat-z/north, longitude:lon+x/east, elevation};
+}
+
 // Virtual cycling, matching ActivityFIT.swift. A local
 // message definition describes the sizes even when a sensor value is absent.
 export function fit(ride, {includeCourseMap = true} = {}) {
@@ -47,29 +85,30 @@ export function fit(ride, {includeCourseMap = true} = {}) {
   message(0, [[0,option,4],[1,word,255],[2,word,1],[3,serial,parseInt(ride.id.slice(0,8),16) || 1],
     [4,long,start],[8,text,new TextEncoder().encode("openballern")]]);
   timer(start,0);
-  // Only built-in worlds supply a profile. Omit real-world elevation along
-  // with the route, including for steered free roam.
   const profile = ride.scene?.route && ride.world && !ride.world.track && !ride.world.roam;
-  const local = d => ((ride.routeOffset ?? 0) + d) % ride.scene.length;
-  const height = d => sample(ride.scene.route, 7, local(d), 1);
-  // Same Calgary placement as ActivityFIT. Only the simulated oval has
-  // a fixed map here. Never use a rider's location or a real route.
-  const oval = includeCourseMap && profile && ride.world.id === "glenmore" && ride.distance > 0;
-  function position(d, first) {
-    if (!oval) return [];
-    const {route, length} = ride.scene;
-    const relative = axis => sample(route, 7, local(d), axis) -
-      (route[axis] + sample(route, 7, length / 2, axis)) / 2;
-    const lat = 51.00569 - relative(0) / 111248;
-    const lon = -114.10315 - relative(2) / 70190;
-    if (!(Math.abs(lat) <= 90 && Math.abs(lon) < 180)) throw Error("Invalid velodrome position");
-    return [[first, semicircles, lat * 2**31 / 180], [first+1, semicircles, lon * 2**31 / 180]];
+  const mapped = includeCourseMap && ride.distance > 0 && !!ride.scene?.route && !!ride.world?.id;
+  const height = d => sample(ride.scene.route, 7, ((ride.routeOffset ?? 0) + d) % ride.scene.length, 1);
+  function fix(t, d) {
+    if (!mapped) return null;
+    const point = coursePoint(ride, t, d);
+    if (!(Math.abs(point.latitude) <= 90 && Math.abs(point.longitude) <= 180 && Number.isFinite(point.elevation))) {
+      throw Error("Invalid virtual route position");
+    }
+    return point;
   }
+  function position(point, first) {
+    if (!point) return [];
+    const lon = Math.round(point.longitude * 2**31 / 180);
+    return [[first, semicircles, point.latitude * 2**31 / 180],
+            [first+1, semicircles, lon >= 0x7fffffff ? -2147483648 : lon]];
+  }
+  const firstFix = fix(0, 0), lastFix = fix(seconds, ride.distance);
   function record(t, distance, power, rpm, bpm, speed, grade) {
     const fields = [[253,long,start+t],[3,byte,bpm],[4,byte,rpm],[5,long,distance*100],
       [6,word,speed*1000],[7,word,power],[9,signed,grade*100]];
-    fields.push(...position(distance, 0));
-    if (profile) fields.push([2,word,(height(distance)+500)*5]);
+    const point = t === 0 ? firstFix : t === seconds ? lastFix : fix(t, distance);
+    fields.push(...position(point, 0));
+    if (point || profile) fields.push([2,word,((point?.elevation ?? height(distance))+500)*5]);
     message(20, fields);
   }
   record(0, 0);
@@ -101,13 +140,16 @@ export function fit(ride, {includeCourseMap = true} = {}) {
     [9,long,ride.distance*100],[11,word,ride.estimatedCalories]];
   const metrics = [[word,averageSpeed*1000],[word,speed*1000],...stats(3),...stats(2),
     [word,ride.average],[word,ride.peak],[word,ride.ascent]];
-  if (profile) metrics.push([word, Math.max(0, ride.ascent + height(0) - height(ride.distance))]);
+  if (profile || (mapped && ride.world.track)) {
+    const drop = mapped ? firstFix.elevation - lastFix.elevation : height(0) - height(ride.distance);
+    metrics.push([word, Math.max(0, ride.ascent + drop)]);
+  }
   const totals = from => metrics.map(([type,n],i) => [from+i,type,n]);
-  const startPosition = position(0, 3);
+  const startPosition = position(firstFix, 3);
   message(19, [...common,...totals(13),[0,option,9],[24,option,7],[25,option,2],[39,option,58],[41,long,ride.joules],
-    ...startPosition,...position(ride.distance, 5)]);
+    ...startPosition,...position(lastFix, 5)]);
   message(18, [...common,...totals(14),[0,option,8],[5,option,2],[6,option,58],[25,word,0],[26,word,1],[28,option,0],[48,long,ride.joules],
-    ...startPosition,...position(ride.distance, 38)]);
+    ...startPosition,...position(lastFix, 38)]);
   message(34, [[253,long,end],[0,long,ms],[1,word,1],[2,option,0],[3,option,26],[4,option,1],
     [5,long,end - new Date((end + 631065600)*1000).getTimezoneOffset()*60]]);
   function crc(data) {
