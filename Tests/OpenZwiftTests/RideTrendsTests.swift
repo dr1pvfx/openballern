@@ -51,6 +51,95 @@ final class RideTrendsTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(data.powerCeiling,777)
     }
 
+    func testGraphUsesActiveWindowsAndRetainsRawSamplesForInspection() throws {
+        var ride = Ride(rider: Rider(), source: .bluetooth, mode: .free)
+        let empty = RideHistoryData(points: [], ftp: 220, range: .ride, width: 0)
+        XCTAssertNil(empty.point(at: 0))
+        XCTAssertNil(empty.average.watts)
+        ride.advance(seconds: 1, sample: .init(watts: 770, rpm: 120, bpm: 170))
+        ride.advance(seconds: 150, sample: .init(watts: 0, rpm: 0, bpm: 0))
+        ride.advance(seconds: 150, sample: .init(watts: 240, rpm: 84, bpm: 145))
+        let five = RideHistoryData(points: ride.points, ftp: 220, range: .five, width: 47)
+        XCTAssertEqual(five.start, 1)
+        XCTAssertEqual(five.end, 301)
+        XCTAssertEqual(five.average.watts, 120)
+        XCTAssertEqual(five.average.cadence, 42)
+        XCTAssertEqual(five.average.heart, 145)
+        XCTAssertEqual(five.point(at: -1)?.second, 2)
+        XCTAssertEqual(five.point(at: 0.5)?.second, 151)
+        XCTAssertEqual(five.point(at: 1)?.second, 301)
+        XCTAssertNil(five.columns.first?.heart)
+        XCTAssertEqual(five.columns.first?.cadence, 0)
+        let all = RideHistoryData(points: ride.points, ftp: 220, range: .ride, width: 47)
+        XCTAssertEqual(all.start, 0)
+        XCTAssertEqual(all.columns.count, 47)
+        XCTAssertEqual(all.columns.first?.peak, 770)
+        XCTAssertEqual(all.point(at: 0)?.watts, 770)
+        XCTAssertGreaterThanOrEqual(all.powerCeiling, 770)
+        XCTAssertEqual(all.average.watts, 122)
+    }
+
+    func testFullRideAverageMatchesComputerBetweenSamples() {
+        var ride = Ride(rider: Rider(), source: .bluetooth, mode: .free)
+        ride.advance(seconds: 0.5, sample: .init(watts: 100))
+        ride.advance(seconds: 0.5, sample: .init(watts: 300))
+        let all = RideHistoryData(points: ride.points, ftp: 220, range: .ride, width: 120, rideMean: ride.meanPower)
+        XCTAssertEqual(all.average.watts, 200)
+        XCTAssertEqual(all.point(at: 1)?.watts, 300)
+        XCTAssertNil(all.point(at: 0))
+    }
+
+    func testLongGraphPreservesSpikesAndSensorGapsInCompressedData() {
+        let points = (1...7200).map { second in
+            RidePoint(second: second, watts: second == 7190 ? 880 : 190, cadence: second == 7191 ? nil : 80,
+                      heart: second == 7192 ? nil : 135, distance: 0, speed: 0, grade: 0, gear: 9, erg: nil)
+        }
+        for range in RideHistoryRange.allCases {
+            let graph = RideHistoryData(points: points, ftp: 220, range: range, width: 24)
+            XCTAssertEqual(graph.span, range.seconds ?? 7200)
+            XCTAssertEqual(graph.columns.count, 24)
+            XCTAssertEqual(graph.columns.last?.peak, 880)
+            XCTAssertEqual(graph.point(at: 1 - 10.5 / Double(graph.span))?.watts, 880)
+            XCTAssertNil(graph.columns.last?.heart)
+            XCTAssertNil(graph.columns.last?.cadence)
+            XCTAssertEqual(graph.average.heart, 135)
+            XCTAssertEqual(graph.average.cadence, 80)
+        }
+    }
+
+    @MainActor
+    func testWideHistoryStaysBelowControlsAndReplacesOnlyTheSmallPlot() async throws {
+        _ = NSApplication.shared
+        let game = Game(previewOnly: true)
+        var ride = Ride(rider: Rider(), source: .bluetooth, mode: .free)
+        ride.advance(seconds: 10, sample: .init(watts: 200))
+        game.showPreviewRide(ride)
+        game.hudSettings.showGraph = true
+        for (width, height) in [(940, 632), (1170, 715), (1440, 850), (1920, 900)] {
+            game.hudSettings.showStats = width != 940
+            let content = RideOverlay(game: game).frame(width: CGFloat(width), height: CGFloat(height))
+            let pixels = NSBitmapImageRep(cgImage: try XCTUnwrap(ImageRenderer(content: content).cgImage))
+            let scale = min(1.3, min(Double(width) / 1170, Double(height) / 715))
+            for x in [80, width / 2, width - 80] {
+                for y in [45, 99] {
+                    let alpha = pixels.colorAt(x: x, y: height - Int(Double(y) * scale))?.alphaComponent ?? 0
+                    XCTAssertGreaterThan(alpha, 0.5, "\(width) at \(x), \(y)")
+                }
+            }
+            let toolbarY = height - Int(192 * scale)
+            for x in [Int(310 * scale), width - Int(310 * scale)] {
+                XCTAssertGreaterThan(pixels.colorAt(x: x, y: toolbarY)?.alphaComponent ?? 0, 0.5)
+            }
+            XCTAssertEqual(pixels.colorAt(x: width / 2, y: toolbarY)?.alphaComponent, 0)
+            XCTAssertEqual(pixels.colorAt(x: width / 2, y: height / 2)?.alphaComponent, 0)
+            XCTAssertEqual(pixels.colorAt(x: Int(145 * scale), y: Int(210 * scale))?.alphaComponent, 0)
+        }
+        game.minimal = true
+        let content = RideOverlay(game: game).frame(width: 1170, height: 715)
+        let pixels = NSBitmapImageRep(cgImage: try XCTUnwrap(ImageRenderer(content: content).cgImage))
+        XCTAssertEqual(pixels.colorAt(x: 80, y: 670)?.alphaComponent, 0)
+    }
+
     @MainActor
     func testRideOverlayRendersHistory() async throws {
         _ = NSApplication.shared

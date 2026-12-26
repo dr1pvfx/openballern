@@ -176,6 +176,9 @@ private struct RideKeys: ViewModifier {
                 case "m": game.open(.setup)
                 case "e": game.toggleFreeERG()
                 case "h": game.minimal.toggle()
+                case "g", "G":
+                    guard press.modifiers.contains(.shift) else { return .ignored }
+                    if !game.preview, !game.minimal, !game.expandedMap { game.hudSettings.showGraph.toggle() }
                 case "c": game.nextCamera()
                 case "f": game.finish()
                 case "n": if game.active { game.skip() }

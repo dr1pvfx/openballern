@@ -49,7 +49,11 @@ You can set up your rider in the browser before installing the game. Use a match
 
 Click **Speed** in the riding HUD to see a [live power breakdown](Preview/Speed-Breakdown.png). It shows wheel power, air drag, tyre and bearing losses, slope and the watts left for acceleration. A strong tailwind or descent can contribute power. **Stay together** displays group speed with your separate solo speed in the breakdown.
 
-The flame on the HUD shows **estimated calories (kcal)** for the ride. The estimate uses your power over time and assumes 22% cycling efficiency. It stops increasing at zero watts. **Work (kJ)** shows the mechanical energy you delivered to the bike.
+Choose **Graph** or press **Shift+G** for a wide history graph along the bottom of the ride. Switch between 5, 15 or 30 minutes and the full ride. Power bars use your training zones and the dashed guide marks FTP. Select the heart or cadence reading to toggle its line. Hover or drag across the plot to see the readings at that second. Move away or lift your finger to return to the averages for the visible window. The graph stays visible when controls fade. Choose **Graph** again or close it with **×**.
+
+**Stats** toggles the extra readings at the top. When the wide graph is closed, it also shows a short chart below live power. The arrows on the lower-right panel cycle between your rider, ride averages, five-minute averages, heart rate and power. Heart rate change compares readings a minute apart. A negative number means your heart rate fell.
+
+The flame under **Stats** shows **estimated calories (kcal)** for the ride. The estimate uses your power over time and assumes 22% cycling efficiency. It stops increasing at zero watts. **Work (kJ)** shows the mechanical energy you delivered to the bike.
 
 Open **Settings → Speed model** in Ride setup. Choose **Position & road** to set your posture, surface and Bluetooth power source. The preview shows total system weight, drag area (CdA) and rolling resistance (Crr). Move the power slider to compare steady speeds at four gradients and see how wheel power splits between air drag and rolling losses on the flat. The slider only affects the preview. Choose **Save settings** to apply your changes to the next ride.
 
@@ -243,6 +247,7 @@ On the start screen, use the arrow keys or a gamepad’s D-pad or left stick to 
 | J | Friends, live joins and scheduled rides |
 | I / V | Choose GPX or free roam in the development demo / toggle the live map on a Real Life ride |
 | P / G | Career / Garage |
+| Shift+G | Show or hide the ride history graph |
 | B | Choose a bike |
 | O | Switch the current ride to the desktop HUD |
 | C / H | Cycle through Chase, Wide, First person and Drive side / hide or restore the HUD |

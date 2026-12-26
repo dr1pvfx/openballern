@@ -35,10 +35,27 @@ final class RideHUDSettings {
         didSet { defaults?.set(showStats, forKey: Self.statsKey) }
     }
 
+    var showGraph: Bool {
+        didSet { defaults?.set(showGraph, forKey: "RideHUD.graph") }
+    }
+    var graphRange: RideHistoryRange {
+        didSet { defaults?.set(graphRange.rawValue, forKey: "RideHUD.graphRange") }
+    }
+    var graphHeart: Bool {
+        didSet { defaults?.set(graphHeart, forKey: "RideHUD.graphHeart") }
+    }
+    var graphCadence: Bool {
+        didSet { defaults?.set(graphCadence, forKey: "RideHUD.graphCadence") }
+    }
+
     init(defaults: UserDefaults?) {
         self.defaults = defaults
         page = defaults?.string(forKey: Self.pageKey).flatMap(RideComputerPage.init) ?? .rider
         showStats = defaults?.bool(forKey: Self.statsKey) ?? false
+        showGraph = defaults?.bool(forKey: "RideHUD.graph") ?? false
+        graphRange = defaults?.string(forKey: "RideHUD.graphRange").flatMap(RideHistoryRange.init) ?? .ride
+        graphHeart = defaults?.object(forKey: "RideHUD.graphHeart") as? Bool ?? true
+        graphCadence = defaults?.bool(forKey: "RideHUD.graphCadence") ?? false
     }
 }
 

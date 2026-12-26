@@ -326,7 +326,29 @@ enum OpenballernApp {
                 game.hudSettings.showStats = page == .averages
                 try capture("Computer-" + page.rawValue)
             }
+            game.hudSettings.showStats = false
+            var pulse = 110.0
+            var history = Ride(rider: game.library.rider, source: .bluetooth, mode: .free)
+            for second in 0..<2730 {
+                let t = Double(second)
+                let interval = [145, 210, 280, 170, 245, 325, 145][(second / 120) % 7]
+                let watts = interval + Int(17 * sin(t / 9) + 10 * sin(t / 2))
+                let rpm = 80 + interval / 20 + Int(6 * cos(t / 16))
+                pulse += (90 + Double(watts) * 0.26 - pulse) / 23
+                history.advance(seconds: 1, sample: .init(watts: watts, rpm: rpm, bpm: Int(pulse)))
+            }
+            game.showPreviewRide(history)
+            game.hudSettings.page = .fiveMinutes
+            game.hudSettings.showGraph = true
+            try capture("History-Full")
+            game.hudSettings.graphRange = .fifteen
+            game.hudSettings.graphCadence = true
+            try capture("History-15min")
             game.hudSettings.showStats = true
+            size = CGSize(width: 940, height: 632)
+            scene.setFrameSize(size)
+            game.showPreviewRide(coached)
+            try capture("History-Small")
             // Exercise the busiest corner without a network or connected trainer.
             size = CGSize(width:1170, height:715)
             scene.setFrameSize(size)
@@ -338,6 +360,9 @@ enum OpenballernApp {
                                            clouds:95,wind:16,from:180,code:63,daylight:true)
             drafting.advance(seconds:65,sample:.init(watts:155,rpm:85,bpm:121),draftReduction:0.22)
             game.showPreviewRide(drafting)
+            try capture("History-Drafting")
+            game.hudSettings.showGraph = false
+            game.hudSettings.page = .power
             try capture("Route-Drafting")
 
             var library = Library()
@@ -705,6 +730,8 @@ private final class RideApp: NSObject, NSApplicationDelegate {
             if !event.isARepeat, game.preview { game.open(.realLife) }
         case "v":
             if !event.isARepeat, game.ride.world.track != nil { game.expandedMap.toggle() }
+        case "g" where event.modifierFlags.contains(.shift):
+            if !event.isARepeat, !game.preview, !game.minimal, !game.expandedMap { game.hudSettings.showGraph.toggle() }
         case "g": game.openCareer(.garage)
         case "b": game.openCareer(.garage, showBikes: true)
         case "o": if !event.isARepeat { desktop.enter() }
