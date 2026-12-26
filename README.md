@@ -1,12 +1,12 @@
 # openballern
 
-**Alpha Stage 2 · 0.2.3 · Apple silicon Mac, Windows, Linux and WebGL 2**
+**Alpha Stage 2 · 0.2.4 · Apple silicon Mac, Windows, Linux and WebGL 2**
 
 [Ride in your browser](https://ballern.finn.wtf/ride/) · [Windows and Linux builds](Platforms/README.md) · [Build and install on your iPad](Platforms/iPad/README.md#install-on-your-own-ipad)
 
 Connect a bike or power meter to ride in your browser, or watch a recorded lap without hardware. The [portable clients](Platforms/README.md#ride-from-this-checkout) share 24 road routes, a 400 m outdoor velodrome, the full Nordschleife, 160 championship layouts, GPX, continuous Atlas free roam, opt-in weather, offline street packs, a 3D Garage with 14 bikes, local rider profiles, workouts and optional FTMS control across Windows, Linux and WebGL. Use **Ride together** to sign in, meet friends or join a scheduled ride. Companion imports saved routes, colors and workouts and accepts measured activities. A matching server supports opt-in measured competition on built-in courses. Nearby media and Atlas require a configured server. Physical trainer control still needs device testing.
 
-[Download the Mac app](https://github.com/dr1pvfx/openballern/releases/download/v0.2.3-alpha.4/openballern-macOS-arm64.zip) · [Website](https://ballern.finn.wtf) · [Ride Atlas](https://ballern.finn.wtf/atlas) · [Build from source](#build-and-verification)
+[Download the Mac app](https://github.com/dr1pvfx/openballern/releases/download/v0.2.4-alpha.5/openballern-macOS-arm64.zip) · [Website](https://ballern.finn.wtf) · [Ride Atlas](https://ballern.finn.wtf/atlas) · [Build from source](#build-and-verification)
 
 > Early hardware tests exposed excessive trainer resistance. The revised controls still need verification on a physical trainer. See [First ride](#first-ride) before pairing.
 
@@ -413,10 +413,10 @@ Recorded rides are saved under `~/Library/Application Support/OpenZwift` as a lo
 
 1. On Mac, open **Profile → History → Connected apps** before your first ride. Sign in with an openballern account. Choose **Connect Strava** and sign in to the same account on the website. Select **Connect** beside Strava and approve upload access.
 2. Return to the app and check the athlete number. Choose **Refresh** if needed. Enable **Auto-upload to Strava** here or under **Training apps** on the [Connections page](https://ballern.finn.wtf/connections). The website setting follows the linked account until you turn it off or disconnect.
-3. Stay signed in while you ride. Live map visibility is separate from completed ride uploads. When a new Bluetooth ride finishes, the app saves locally first and sends a map-free trainer FIT through the server. It includes time, speed, distance, power, cadence and recorded heart rate. The server requests **Only Me**. Check the finished activity on Strava for its final visibility. The separate Companion backup switch is optional.
+3. Stay signed in while you ride. Live map visibility is separate from completed ride uploads. When a new Bluetooth ride finishes, the app saves locally first and sends a FIT through the server. Your existing auto-upload setting carries over. New rides include the simulated route, start and finish when available. A GPX or steered path can reveal a sensitive location. For a [map-free ride](FIT.md), turn off auto-upload before riding and export manually. It includes time, speed, distance, power, cadence and recorded heart rate. The server requests **Only Me**. Check the finished activity on Strava for its final visibility. The separate Companion backup switch is optional.
 4. Check the ride summary for status. For a pending upload use **History → Share → Connected apps → Check status**. If the connection dropped, check Strava before manually retrying. The app never sends old rides automatically.
 
-If the server lacks [hosted credentials](Server/README.md#connected-apps), choose **Personal Strava** in Connected apps. Use a personal API application as described below, then turn on the switch. This setting stays with the local rider’s Keychain entry. It takes priority over hosted uploads and sends a map-free FIT directly to Strava under your own privacy settings. Reconnecting requires a new opt-in.
+If the server lacks [hosted credentials](Server/README.md#connected-apps), choose **Personal Strava** in Connected apps. Use a personal API application as described below, then turn on the switch. This setting stays with the local rider’s Keychain entry. It takes priority over hosted uploads and sends the virtual ride directly to Strava, including the simulated map when available. Check the activity’s visibility after upload. Reconnecting requires a new opt-in.
 
 ### Export individual rides
 
@@ -424,7 +424,7 @@ If the server lacks [hosted credentials](Server/README.md#connected-apps), choos
 
 **Real Life** includes a simulated map by default in the native app. The mapped FIT follows the section you rode, including reverse routes and mid-ride joins, or the path you steered in free roam. It includes elevation, start and finish. The sensor readings and ride clock come from your session. Keep the mapped FIT for free roam because history and CSV have no coordinates to rebuild it.
 
-**Ride data** includes active time to the millisecond, distance from zero to the finish, average and peak speed, work in joules and the app’s calorie estimate. Pauses stay outside the active clock. Built-in courses include simulated elevation without coordinates. Descent is included for built-in courses and mapped GPX rides.
+**Ride data** includes active time to the millisecond, distance from zero to the finish, average and peak speed, work in joules and the app’s calorie estimate. Pauses stay outside the active clock. Built-in courses include simulated elevation and a [virtual map](FIT.md). Glenmore follows the oval in Calgary. Fictional roads use offshore coordinates. In the Strava sheet, turn off **Include the simulated course map** to omit the coordinates. Descent is included for built-in courses and mapped GPX rides.
 
 - In the [Strava sheet](Preview/Real-Life-Strava.png), turn off **Include the ridden GPX route and elevation** or **Include your steered path and elevation** to omit the map and elevation profile. The default activity name also omits the route name. If you edited the title, review it before sharing. Direct mapped uploads request [Only Me visibility](https://developers.strava.com/docs/reference/#api-Uploads-createUpload). For a manual upload, choose **Only Me** in Strava. Check the processed activity for its final sport and visibility. [Strava’s virtual trainer guidance](https://support.strava.com/en-us/articles/15401857-virtual-trainer-activities-on-strava) explains how virtual rides count toward stats and challenges.
 - On the Garmin button, the map icon indicates a mapped FIT. The adjacent menu offers **Virtual cycling without a map**. Garmin Connect applies its own privacy and activity settings.

@@ -32,11 +32,31 @@ enum OpenballernApp {
         default:
             break
         }
+        // RideApp constructs Game immediately. Reject duplicates before loading
+        // a rider, opening the recovery store or reconnecting saved devices.
+        let instance: RideInstance
+        do {
+            instance = try RideInstance.acquire()
+        } catch let failure as RideInstance.Failure {
+            FileHandle.standardError.write(Data((failure.localizedDescription + "\n").utf8))
+            if !CommandLine.arguments.contains("--background") {
+                let app = NSApplication.shared
+                app.setActivationPolicy(.accessory)
+                let alert = NSAlert()
+                alert.alertStyle = .warning
+                alert.messageText = failure.localizedDescription
+                alert.informativeText = failure.recoverySuggestion ?? ""
+                alert.addButton(withTitle: "Quit This Copy")
+                app.activate()
+                alert.runModal()
+            }
+            exit(EXIT_FAILURE)
+        }
         let application = NSApplication.shared
         let delegate = RideApp()
         application.setActivationPolicy(.regular)
         application.delegate = delegate
-        withExtendedLifetime(delegate) { application.run() }
+        withExtendedLifetime((delegate, instance)) { application.run() }
     }
 
     #if DEBUG
@@ -44,7 +64,7 @@ enum OpenballernApp {
     private static func snapshots(at directory: URL) throws {
         var size = CGSize(width: 1440, height: 850)
         var game = Game(previewOnly: true)
-        let scene = RideSceneView(frame: NSRect(origin: .zero, size: size))
+        let scene = RideSceneView(frame: NSRect(origin: .zero, size: size), graphics: .saved())
         game.scene = scene
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         func capture(_ name: String, model: ParkedTraffic.Kind? = nil) throws {
@@ -545,7 +565,7 @@ private final class RideApp: NSObject, NSApplicationDelegate {
         window.backgroundColor = NSColor(Paint.ink)
         let root = NSView(frame: rect)
         root.wantsLayer = true
-        let scene = RideSceneView(frame: rect)
+        let scene = RideSceneView(frame: rect, graphics: .saved())
         game.scene = scene
         let overlay = NSHostingView(rootView: RideOverlay(game: game))
         overlay.sizingOptions = []

@@ -1178,7 +1178,8 @@ final class Game: ObservableObject {
             stall("Power lost · Check Devices, then resume")
         } else {
             let together = !preview && online.riding && !ride.mode.isTest && ride.roam == nil
-            let peers = nearbyRiders(now:now)
+            let startDistance = ride.routeDistance
+            var peers = nearbyRiders(now:now)
             let reduction = together && !online.banded
                 ? peers.reduce(0.0) { max($0, $1.draftReduction(demo:ride.source == .demo)) } : 0
             let pace = together ? online.pace : 0
@@ -1194,6 +1195,10 @@ final class Game: ObservableObject {
             }
             if usesControl { updateTrainer(now: now) }
             if panel == nil && !preview && coach.enabled { coach.tick(ride: ride, now: now) }
+            // Draft against the gap at the start of the physics step, but draw
+            // against the new camera position, even on an unusually long frame.
+            let travel = Float(ride.routeDistance - startDistance)
+            for i in peers.indices { peers[i].gap -= travel }
             updateScene(moving: true, peers:peers)
         }
 
@@ -1242,12 +1247,12 @@ final class Game: ObservableObject {
         let showTraffic = trafficVisible && result == nil && trafficEnabled
         scene.traffic = showTraffic ? ride.traffic.pass : nil
         scene.parked = showTraffic ? ride.traffic.parked : nil
-        scene.pack = peers ?? nearbyRiders(now:now)
         scene.cameraMode = camera
         scene.ghost = ghost?.pose(lap: ride.routeLap, elapsed: ride.lapElapsed)
         scene.green = green
         scene.update(distance: ride.routeDistance, speed: moving ? ride.speed : 0,
                      cadence: pedalClock.rpm, grade: ride.grade,
-                     phase: pedalClock.phase, effort: Double(ride.watts) / Double(max(1, ride.rider.ftp)))
+                     phase: pedalClock.phase, effort: Double(ride.watts) / Double(max(1, ride.rider.ftp)),
+                     pack: peers ?? nearbyRiders(now:now))
     }
 }

@@ -56,6 +56,9 @@ async function smoke(browser, url) {
   assert.equal(await page.isVisible("main"), false);
   await page.click("#offline");
   await page.locator("#setup").waitFor();
+  assert.equal(await page.inputValue("#graphics"),"auto");
+  assert.match(await page.textContent("#graphics option:checked"),/Auto · (Standard|UHD)/);
+  await page.selectOption("#graphics","standard");
   assert.equal(await page.locator("#simulate, #demo-choice").count(), 0);
   assert.doesNotMatch(await page.innerText("#setup"), /demo|simulated power/i);
   assert.ok(await page.isDisabled("#start"));
@@ -140,12 +143,14 @@ async function smoke(browser, url) {
   await page.reload();
   await page.click("#offline");
   await page.locator("#setup").waitFor();
+  assert.equal(await page.inputValue("#graphics"),"standard");
+  await page.selectOption("#graphics","auto");
   await page.click("#start");
   await page.waitForFunction(() => !document.querySelector("main").hidden ||
     document.querySelector("[role=status]").textContent.startsWith("Could not"));
   assert.deepEqual(errors, []);
   assert.ok(await page.isVisible("main section"), await page.textContent("[role=status]"));
-  assert.equal(await page.locator("#quality, #photos").count(), 0);
+  assert.equal(await page.locator("#photos").count(), 0);
   assert.equal(await page.textContent("#play"), "Play");
   assert.equal(await page.textContent("#distance"), "0");
   assert.equal(await page.textContent("#speed"), "28.8");
@@ -191,9 +196,12 @@ async function smoke(browser, url) {
       // Read pixels in the same task as the draw. WebGL can discard afterwards.
       document.querySelector("#camera").click();
       const gl = document.querySelector("canvas").getContext("webgl2");
-      const pixels = new Uint8Array(64 * 64 * 4);
-      gl.readPixels(gl.drawingBufferWidth / 2 - 32, gl.drawingBufferHeight / 2 - 32,
-        64, 64, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+      // Sample the same field of view at Standard and UHD. In first person
+      // a fixed 64-pixel square can contain only asphalt at double resolution.
+      const w = gl.drawingBufferWidth, h = gl.drawingBufferHeight;
+      const side = Math.floor(Math.min(w, h) / 4);
+      const pixels = new Uint8Array(side * side * 4);
+      gl.readPixels((w - side) / 2, (h - side) / 2, side, side, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
       return [gl.getError(), new Set(new Uint32Array(pixels.buffer)).size];
     });
     assert.equal(result[0], 0);
