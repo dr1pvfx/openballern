@@ -45,15 +45,31 @@ You can set up your rider in the browser before installing the game. Use a match
 
 **Privacy.** Your display name and username are visible to other riders. The server stores private companion records in your account, including any GPX geometry and ride files you send. Files can contain heart rate and location data. These transfers are separate from sharing a design or live position with other riders. Offline play works without registration. Read the [companion setup and storage guide](Server/companion.md) for local testing and retention details.
 
+## Ride graph and bike computer
+
+Choose **Graph** or press **Shift+G** for a wide history graph along the bottom of the ride. Switch between 5, 15 or 30 minutes and the full ride. Power bars use your training zones and the dashed guide marks FTP. Select the heart or cadence reading to toggle its line. Hover or drag across the plot to see the readings at that second. Move away or lift your finger to return to the averages for the visible window. The graph stays visible when controls fade. Choose **Compact** to move it below live power with the same range and sensor lines. Select the expand arrows there to bring it back, or **×** to close it. **Stats** controls the extra readings at the top and shows a three-minute chart when neither history view is open.
+
+Choose **Settings → Bike computer** before riding, or click the pencil in the lower-right card header. The arrows still cycle between your rider and four data pages.
+
+1. Select a numbered page, name it and pick a layout. **Focus** places one large field on the left and two smaller ones on the right. **Rows** includes power bars. The preview follows your edits.
+2. Select each position and choose a reading from Power, Heart rate, Cadence, Road or Ride. **Reset page** restores the original layout, name and fields for just that page.
+3. Edit any other pages, then choose **Save pages** to keep them on this device and display the selected page. **Cancel** discards unsaved edits.
+
+A dash means the reading is unavailable or the interval is still filling. The three-column five-minute page shows progress and uses available samples until five minutes have elapsed. Heart rate change compares readings a minute apart. A negative number means your heart rate fell.
+
+On Mac, leave this editor open for [local MCP access](#optional-ai-trainer). Coaching can stay off. Reconnect your MCP client after updating the Mac app and its registered executable. `bike_computer_read` lists the draft and saved pages, metric IDs and the field order for each layout. It shares page names and configuration only. To save one or more pages together, call `bike_computer_save` with the latest `session_id`, `revision` and a `pages` array. For example, this array puts five-minute power on the left, five-minute cadence above heart rate change on the right.
+
+```json
+[{"page":2,"name":"Intervals","layout":"focus","fields":["power5min","cadence5min","heartChange"]}]
+```
+
+Include the full list of fields for each changed page. Page numbers run from 1 to 4. Omitting `name` keeps the draft name. An MCP save takes effect immediately, even if you later cancel local edits. Other pages keep their unsaved drafts. Read again if the editor changed.
+
+The flame under **Stats** shows **estimated calories (kcal)** for the ride. The estimate uses your power over time and assumes 22% cycling efficiency. It stops increasing at zero watts. **Work (kJ)** shows the mechanical energy you delivered to the bike.
+
 ## Road speed
 
 Click **Speed** in the riding HUD to see a [live power breakdown](Preview/Speed-Breakdown.png). It shows wheel power, air drag, tyre and bearing losses, slope and the watts left for acceleration. A strong tailwind or descent can contribute power. **Stay together** displays group speed with your separate solo speed in the breakdown.
-
-Choose **Graph** or press **Shift+G** for a wide history graph along the bottom of the ride. Switch between 5, 15 or 30 minutes and the full ride. Power bars use your training zones and the dashed guide marks FTP. Select the heart or cadence reading to toggle its line. Hover or drag across the plot to see the readings at that second. Move away or lift your finger to return to the averages for the visible window. The graph stays visible when controls fade. Choose **Graph** again or close it with **×**.
-
-**Stats** toggles the extra readings at the top. When the wide graph is closed, it also shows a short chart below live power. The arrows on the lower-right panel cycle between your rider, ride averages, five-minute averages, heart rate and power. Heart rate change compares readings a minute apart. A negative number means your heart rate fell.
-
-The flame under **Stats** shows **estimated calories (kcal)** for the ride. The estimate uses your power over time and assumes 22% cycling efficiency. It stops increasing at zero watts. **Work (kJ)** shows the mechanical energy you delivered to the bike.
 
 Open **Settings → Speed model** in Ride setup. Choose **Position & road** to set your posture, surface and Bluetooth power source. The preview shows total system weight, drag area (CdA) and rolling resistance (Crr). Move the power slider to compare steady speeds at four gradients and see how wheel power splits between air drag and rolling losses on the flat. The slider only affects the preview. Choose **Save settings** to apply your changes to the next ride.
 

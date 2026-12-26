@@ -67,7 +67,8 @@ enum OpenballernApp {
         let scene = RideSceneView(frame: NSRect(origin: .zero, size: size), graphics: .saved())
         game.scene = scene
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        func capture(_ name: String, model: ParkedTraffic.Kind? = nil) throws {
+        func capture(_ name: String, model: ParkedTraffic.Kind? = nil, editor: ComputerSession? = nil,
+                     picking: Int? = nil) throws {
             game.updateScene(moving: true)
             if let model {
                 scene.parked = ParkedTraffic(id:1,kind:model,gap:1.55,speed:game.ride.speed)
@@ -75,11 +76,16 @@ enum OpenballernApp {
             let background = scene.snapshot()
             let hud = RideOverlay(game: game).frame(width: size.width, height: size.height)
             let overlay: NSImage
-            if game.panel != nil || game.result != nil || game.expandedMap {
+            if editor != nil || game.panel != nil || game.result != nil || game.expandedMap {
                 // AppKit text fields, pickers and switches require a native view
                 // hierarchy. SwiftUI ImageRenderer cannot render these controls.
                 let rect = NSRect(origin: .zero, size: size)
-                let host = NSHostingView(rootView: hud)
+                let host = NSHostingView(rootView: hud.overlay {
+                    if let editor {
+                        Paint.ink.opacity(0.52)
+                        ComputerEditor(game: game, session: editor, picking: picking).clipShape(RoundedRectangle(cornerRadius: 16))
+                    }
+                })
                 host.sizingOptions = []
                 let window = NSWindow(contentRect: rect, styleMask: [.borderless], backing: .buffered, defer: false)
                 window.isOpaque = false
@@ -344,6 +350,22 @@ enum OpenballernApp {
             game.hudSettings.graphRange = .fifteen
             game.hudSettings.graphCadence = true
             try capture("History-15min")
+            game.hudSettings.dockGraph()
+            let editor = ComputerSession(settings: game.hudSettings)
+            editor.index = 0
+            editor.current = ComputerPage(name: "Intervals", layout: .grid,
+                                          fields: [.averagePower, .power5min, .cadence5min, .heartChange])
+            try capture("Computer-Editor", editor: editor)
+            try capture("Computer-Field", editor: editor, picking: 1)
+            editor.save()
+            try capture("Computer-Compact")
+            editor.current = ComputerPage(name: "Tempo", layout: .focus, fields: [.power5min, .averageHeart, .speed])
+            editor.save()
+            try capture("Computer-Focus")
+            game.hudSettings.save(ComputerPage.presets)
+            game.hudSettings.page = .fiveMinutes
+            game.hudSettings.compactGraph = false
+            game.hudSettings.showGraph = true
             game.hudSettings.showStats = true
             size = CGSize(width: 940, height: 632)
             scene.setFrameSize(size)

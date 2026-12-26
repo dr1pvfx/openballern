@@ -100,6 +100,88 @@ final class RideComputerTests: XCTestCase {
     }
 
     @MainActor
+    func testCustomizeResizeAndSaveAllPages() async throws {
+        let suite = "ComputerPages-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let settings = RideHUDSettings(defaults: defaults)
+        let editor = ComputerSession(settings: settings)
+        XCTAssertEqual(editor.index, 0)
+        XCTAssertEqual(settings.pages, ComputerPage.presets)
+        for (index, layout) in [ComputerLayout.split, .single, .grid, .triple].enumerated() {
+            editor.index = index
+            editor.current.resize(to: layout)
+            editor.current.name = "Effort \(index + 1)"
+            editor.current.fields[0] = .heartChange
+            XCTAssertTrue(editor.current.valid)
+            XCTAssertEqual(editor.current.fields.count, layout.count)
+        }
+        XCTAssertEqual(settings.pages, ComputerPage.presets)
+        XCTAssertTrue(editor.save())
+        let restored = RideHUDSettings(defaults: defaults)
+        XCTAssertEqual(restored.pages, editor.pages)
+        XCTAssertEqual(restored.page, .power)
+        XCTAssertEqual(restored.page.neighbor(forward: true), .rider)
+        editor.resetPage()
+        XCTAssertEqual(editor.current, ComputerPage.presets[3])
+        XCTAssertEqual(editor.pages[1], restored.pages[1])
+        XCTAssertNotEqual(restored.pages[3], editor.current)
+        for layout in ComputerLayout.allCases {
+            editor.current.resize(to: layout)
+            XCTAssertTrue(editor.current.valid)
+            XCTAssertEqual(layout.positions.count, layout.count)
+            XCTAssertEqual(editor.current.fields.first, .peakPower)
+        }
+        editor.current.fields = []
+        XCTAssertFalse(editor.save())
+        XCTAssertFalse(settings.save([ComputerPage.presets[0]]))
+        XCTAssertEqual(settings.pages, restored.pages)
+        defaults.set(try JSONEncoder().encode(editor.pages), forKey: "RideHUD.computerPages.v1")
+        XCTAssertEqual(RideHUDSettings(defaults: defaults).pages, ComputerPage.presets)
+    }
+
+    func testFieldReadingsAndMissingSensors() {
+        var ride = Ride(rider: Rider(), source: .bluetooth, mode: .free)
+        for metric in [ComputerMetric.heart, .averageHeart, .averageCadence, .power5s, .heartChange, .averagePower] {
+            XCTAssertEqual(metric.reading(ride), "–")
+        }
+        ride.advance(seconds: 240, sample: .init(watts: 180, rpm: 90, bpm: 150))
+        XCTAssertEqual(ComputerMetric.power5min.reading(ride), "–")
+        XCTAssertEqual(ComputerMetric.power5min.reading(ride, partial: true), "180")
+        ride.advance(seconds: 60, sample: .init(watts: 0, rpm: 0, bpm: 130))
+        for (metric, value) in [(ComputerMetric.power5min, "144"), (.peakPower, "180"), (.power1min, "0"),
+                                (.averagePower, "144"), (.averageHeart, "146"), (.heart5min, "146"),
+                                (.cadence5min, "72"), (.heartChange, "-20"), (.elapsed, "05:00")] {
+            XCTAssertEqual(metric.reading(ride), value, "\(metric)")
+        }
+        for metric in ComputerMetric.allCases {
+            XCTAssertFalse(metric.reading(ride).isEmpty)
+        }
+    }
+
+    @MainActor
+    func testDockKeepsRangeAndSensorsWithoutEnablingStats() async throws {
+        let suite = "DockGraph-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let settings = RideHUDSettings(defaults: defaults)
+        settings.graphRange = .thirty
+        settings.graphHeart = false
+        settings.graphCadence = true
+        settings.showGraph = true
+        settings.dockGraph()
+        let restored = RideHUDSettings(defaults: defaults)
+        XCTAssertTrue(restored.compactGraph)
+        XCTAssertFalse(restored.showStats)
+        XCTAssertFalse(restored.showGraph)
+        XCTAssertFalse(restored.graphHeart)
+        XCTAssertTrue(restored.graphCadence)
+        XCTAssertEqual(restored.graphRange, .thirty)
+        restored.closeGraph()
+        XCTAssertFalse(RideHUDSettings(defaults: defaults).compactGraph)
+    }
+
+    @MainActor
     func testComputerAndStatsUseTranslucentEdgesAndLeaveTheRoadClear() async throws {
         _ = NSApplication.shared
         let game = Game(previewOnly: true)
@@ -153,15 +235,16 @@ final class RideComputerTests: XCTestCase {
         }
 
         // Exercise the real SwiftUI buttons in an offscreen window.
-        func press(_ x: CGFloat, _ y: CGFloat) async throws {
-            host.layoutSubtreeIfNeeded()
-            let point = NSPoint(x: x, y: rect.height - y)
+        func press(_ x: CGFloat, _ y: CGFloat, in target: NSWindow? = nil) async throws {
+            let surface = target ?? window
+            surface.contentView?.layoutSubtreeIfNeeded()
+            let point = NSPoint(x: x, y: (surface.contentView?.bounds.height ?? rect.height) - y)
             for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
                 let event = try XCTUnwrap(NSEvent.mouseEvent(with: type, location: point, modifierFlags: [],
                                                             timestamp: ProcessInfo.processInfo.systemUptime,
-                                                            windowNumber: window.windowNumber, context: nil,
+                                                            windowNumber: surface.windowNumber, context: nil,
                                                             eventNumber: 1, clickCount: 1, pressure: 1))
-                window.sendEvent(event)
+                surface.sendEvent(event)
                 try await Task.sleep(for: .milliseconds(50))
             }
             try await Task.sleep(for: .milliseconds(100))
@@ -181,13 +264,41 @@ final class RideComputerTests: XCTestCase {
         XCTAssertEqual(game.hudSettings.graphRange, .fifteen)
         try await press(390, 581)
         XCTAssertTrue(game.hudSettings.graphCadence)
+        try await press(834, 40)
+        XCTAssertFalse(game.hudSettings.showStats)
+        try await press(750, 581)
+        XCTAssertTrue(game.hudSettings.compactGraph)
+        XCTAssertFalse(game.hudSettings.showGraph)
+        XCTAssertEqual(game.hudSettings.graphRange, .fifteen)
+        try await press(67, 163)
+        XCTAssertTrue(game.hudSettings.showGraph)
+        XCTAssertTrue(game.hudSettings.graphCadence)
+        try await press(834, 40)
         try await press(1130, 581)
+        XCTAssertFalse(game.hudSettings.compactGraph)
         XCTAssertFalse(game.hudSettings.showGraph)
         XCTAssertTrue(game.hudSettings.showStats)
         try await press(914, 584)
         XCTAssertEqual(game.hudSettings.page, .heart)
         try await press(1132, 584)
         try await press(1132, 584)
+        XCTAssertEqual(game.hudSettings.page, .rider)
+        // Open the editor from the center header, select Split and save.
+        try await press(1023, 584)
+        try await Task.sleep(for: .milliseconds(300))
+        let sheet = try XCTUnwrap(window.attachedSheet)
+        let size = try XCTUnwrap(sheet.contentView?.bounds.size)
+        try await press(167, size.height - 205, in: sheet)
+        try await press(452, 259, in: sheet) // First field
+        try await press(576, 392, in: sheet) // Five-minute power
+        XCTAssertEqual(game.hudSettings.pages, ComputerPage.presets)
+        try await press(size.width - 80, size.height - 46, in: sheet)
+        try await Task.sleep(for: .milliseconds(300))
+        XCTAssertNil(window.attachedSheet)
+        XCTAssertEqual(game.hudSettings.pages[0].layout, .split)
+        XCTAssertEqual(game.hudSettings.pages[0].fields, [.power5min, .averageHeart])
+        XCTAssertEqual(game.hudSettings.page, .averages)
+        try await press(914, 584)
         XCTAssertEqual(game.hudSettings.page, .rider)
         try await press(1023, 650)
         XCTAssertEqual(game.panel, .career)

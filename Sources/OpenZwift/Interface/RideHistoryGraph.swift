@@ -117,17 +117,63 @@ struct RideHistoryGraph: View, Equatable {
     let range: RideHistoryRange
     let settings: RideHUDSettings
 
+    let compact: Bool
+
+    @MainActor init(ride: Ride, settings: RideHUDSettings, compact: Bool) {
+        self.settings = settings
+        self.compact = compact
+        range = settings.graphRange
+        points = ride.points
+        ftp = ride.rider.ftp
+        rideMean = range == .ride && !points.isEmpty ? ride.meanPower : nil
+    }
+
     static func == (lhs: Self, rhs: Self) -> Bool {
-        lhs.range == rhs.range && lhs.ftp == rhs.ftp && lhs.rideMean == rhs.rideMean &&
+        lhs.compact == rhs.compact && lhs.range == rhs.range && lhs.ftp == rhs.ftp && lhs.rideMean == rhs.rideMean &&
             lhs.settings === rhs.settings && lhs.points == rhs.points
     }
 
     var body: some View {
         GeometryReader { proxy in
-            let width = Int(proxy.size.width - 96)
+            let width = Int(proxy.size.width - (compact ? 8 : 96))
             let data = RideHistoryData(points: points, ftp: ftp, range: range, width: width, rideMean: rideMean)
-            HistoryPanel(data: data, range: range, settings: settings)
-        }.frame(height: 140).ridePanel()
+            if compact {
+                CompactHistory(data: data, range: range, settings: settings)
+            } else {
+                HistoryPanel(data: data, range: range, settings: settings)
+            }
+        }.frame(height: compact ? 91 : 140)
+    }
+}
+
+private struct CompactHistory: View {
+    let data: RideHistoryData
+    let range: RideHistoryRange
+    let settings: RideHUDSettings
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 6) {
+                Button { settings.showGraph = true } label: {
+                    HStack(spacing: 7) {
+                        Image(systemName: "arrow.up.left.and.arrow.down.right").foregroundStyle(Paint.mint)
+                        Text(range.title).digits(13)
+                        Spacer(minLength: 0)
+                        Text("AVG").captionStyle()
+                        Text((data.average.watts.map(String.init) ?? "–") + " W").digits(14)
+                    }.frame(height: 36).contentShape(Rectangle())
+                }.buttonStyle(.plain)
+                    .accessibilityLabel("Expand ride graph, \(range.title)").help("Expand ride graph  ·  ⇧G")
+                Button { settings.closeGraph() } label: {
+                    Image(systemName: "xmark").frame(width: 34, height: 36).contentShape(Rectangle())
+                }.buttonStyle(.plain).accessibilityLabel("Close compact graph").help("Close compact graph")
+            }.font(.system(size: 12, weight: .bold)).lineLimit(1).minimumScaleFactor(0.75)
+            Canvas { context, size in
+                let plot = CGRect(x: 4, y: 3, width: max(1, size.width - 8), height: size.height - 21)
+                data.draw(in: &context, plot: plot, heart: settings.graphHeart,
+                          cadence: settings.graphCadence, selection: nil, compact: true)
+            }.accessibilityLabel("Ride history, average \(data.average.watts.map(String.init) ?? "–") watts")
+        }
     }
 }
 
@@ -154,6 +200,14 @@ private struct HistoryPanel: View {
                     settings.graphCadence.toggle()
                 }
                 Spacer(minLength: 0)
+                Button { settings.dockGraph() } label: {
+                    Label("Compact", systemImage: "arrow.up.left")
+                        .font(.system(size: 13, weight: .bold)).foregroundStyle(Paint.mint)
+                        .padding(.horizontal, 10).frame(height: 28)
+                        .background(Paint.mint.opacity(0.13), in: RoundedRectangle(cornerRadius: 8))
+                        .frame(height: 44).contentShape(Rectangle())
+                }.buttonStyle(.plain)
+                    .accessibilityLabel("Compact graph under live power").help("Move the graph under live power")
                 HStack(spacing: 1) {
                     ForEach(RideHistoryRange.allCases, id: \.self) { item in
                         Button { settings.graphRange = item } label: {
@@ -170,7 +224,7 @@ private struct HistoryPanel: View {
                 }
                 .padding(.horizontal, 3)
                 .background { RoundedRectangle(cornerRadius: 10).fill(.black.opacity(0.23)).frame(height: 34) }
-                Button { settings.showGraph = false } label: {
+                Button { settings.closeGraph() } label: {
                     Image(systemName: "xmark").font(.system(size: 14, weight: .bold))
                         .frame(width: 44, height: 44).contentShape(Rectangle())
                 }.buttonStyle(.plain).accessibilityLabel("Hide ride graph").help("Hide ride graph  ·  ⇧G")
@@ -228,22 +282,26 @@ private struct HistoryPanel: View {
 }
 
 private extension RideHistoryData {
-    func draw(in context: inout GraphicsContext, plot: CGRect, heart: Bool, cadence: Bool, selection: RidePoint?) {
+    func draw(in context: inout GraphicsContext, plot: CGRect, heart: Bool, cadence: Bool, selection: RidePoint?,
+              compact: Bool = false) {
         func x(_ second: Int) -> CGFloat { plot.minX + plot.width * CGFloat(second - start) / CGFloat(span) }
         func y(_ watts: Int) -> CGFloat { plot.maxY - plot.height * CGFloat(watts) / CGFloat(powerCeiling) }
         func label(_ text: String, _ color: Color = Paint.dim) -> Text {
             Text(text).font(.system(size: 11, weight: .semibold, design: .rounded)).foregroundColor(color)
         }
-        let desired = Double(span) * 112 / plot.width
+        let desired = Double(span) * (compact ? 76 : 112) / plot.width
         let tick = [5, 10, 15, 30, 60, 120, 180, 300, 600, 900, 1800, 3600].first { Double($0) >= desired }
             ?? (Int(ceil(desired / 3600)) * 3600)
         let first = max(0, (start + tick - 1) / tick * tick)
         for t in stride(from: first, to: end, by: tick) where x(t) < plot.maxX - 56 {
             context.fill(Path(CGRect(x: x(t), y: plot.minY, width: 1, height: plot.height)), with: .color(Paint.line))
-            context.draw(label(durationText(t)), at: CGPoint(x: x(t), y: plot.maxY + 11))
+            let labelX = compact ? max(plot.minX + 23, x(t)) : x(t)
+            context.draw(label(durationText(t)), at: CGPoint(x: labelX, y: plot.maxY + 11))
         }
-        context.draw(label("Now", .white), at: CGPoint(x: plot.maxX, y: plot.maxY + 11))
-        context.draw(label("\(powerCeiling) W"), at: CGPoint(x: plot.minX - 7, y: plot.minY), anchor: .trailing)
+        context.draw(label("Now", .white), at: CGPoint(x: plot.maxX, y: plot.maxY + 11), anchor: compact ? .trailing : .center)
+        if !compact {
+            context.draw(label("\(powerCeiling) W"), at: CGPoint(x: plot.minX - 7, y: plot.minY), anchor: .trailing)
+        }
 
         if columns.isEmpty {
             context.draw(label("Waiting for ride data", .white), at: CGPoint(x: plot.midX, y: plot.midY))
@@ -269,13 +327,15 @@ private extension RideHistoryData {
         }
         context.fill(peaks, with: .color(.white.opacity(0.45)))
         let ftpY = y(ftp)
-        context.draw(label("FTP", .white), at: CGPoint(x: plot.minX - 7, y: ftpY), anchor: .trailing)
+        if !compact {
+            context.draw(label("FTP", .white), at: CGPoint(x: plot.minX - 7, y: ftpY), anchor: .trailing)
+        }
         let guide = Path {
             $0.move(to: CGPoint(x: plot.minX, y: ftpY))
             $0.addLine(to: CGPoint(x: plot.maxX, y: ftpY))
         }
         context.stroke(guide, with: .color(.white.opacity(0.68)), style: .init(lineWidth: 1, dash: [4, 4]))
-        if heart || cadence {
+        if !compact && (heart || cadence) {
             context.draw(label("\(sensorCeiling)"), at: CGPoint(x: plot.maxX + 6, y: plot.minY), anchor: .leading)
         }
 

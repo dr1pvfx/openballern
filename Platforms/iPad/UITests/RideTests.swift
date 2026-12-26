@@ -149,6 +149,32 @@ final class RideTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Glacier Fjord"].exists)
     }
 
+    func testBikeComputerAndCompactHistory() {
+        tap("Settings")
+        tap("Bike computer")
+        tap("Page 1,")
+        tap("Reset page")
+        tap("split, 2 fields")
+        tap("Left field")
+        tap("5 min power")
+        tap("Save pages")
+        tap("Start demo")
+        tap("Edit bike computer pages")
+        let field = app.buttons["Left field"]
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        XCTAssertEqual(field.value as? String, "5 min power")
+        capture("ComputerEditor")
+        tap("Reset page")
+        tap("Save pages")
+        tap("Ride history graph")
+        tap("Compact graph under live power")
+        capture("CompactHistory")
+        tap("Expand ride graph")
+        tap("Hide ride graph")
+        tap("Finish ride")
+        tap("New ride")
+    }
+
     func testDemoRide() {
         XCTAssertTrue(app.buttons["Start demo"].waitForExistence(timeout: 30))
         capture("Setup")
