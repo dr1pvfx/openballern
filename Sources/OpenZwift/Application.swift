@@ -64,7 +64,7 @@ enum OpenballernApp {
     private static func snapshots(at directory: URL) throws {
         var size = CGSize(width: 1440, height: 850)
         var game = Game(previewOnly: true)
-        let scene = RideSceneView(frame: NSRect(origin: .zero, size: size))
+        let scene = RideSceneView(frame: NSRect(origin: .zero, size: size), graphics: .saved())
         game.scene = scene
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         func capture(_ name: String, model: ParkedTraffic.Kind? = nil) throws {
@@ -565,7 +565,7 @@ private final class RideApp: NSObject, NSApplicationDelegate {
         window.backgroundColor = NSColor(Paint.ink)
         let root = NSView(frame: rect)
         root.wantsLayer = true
-        let scene = RideSceneView(frame: rect)
+        let scene = RideSceneView(frame: rect, graphics: .saved())
         game.scene = scene
         let overlay = NSHostingView(rootView: RideOverlay(game: game))
         overlay.sizingOptions = []

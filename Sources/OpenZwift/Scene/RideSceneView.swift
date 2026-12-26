@@ -208,7 +208,53 @@ final class RideSceneView: MTKView, MTKViewDelegate {
     }
     #endif
 
-    init(frame: CGRect) {
+    var graphics: RideGraphics {
+        didSet {
+            #if os(macOS)
+            guard let device else { return }
+            budget = RideFrameBudget()
+            setUHD(graphics.requestsUHD(on: device))
+            #endif
+        }
+    }
+
+    #if os(macOS)
+    private var budget = RideFrameBudget()
+    var usingUHD: Bool { renderer?.maps.uhd == true }
+
+    private func setUHD(_ enabled: Bool) {
+        guard let renderer, renderer.maps.uhd != enabled else { return }
+        renderer.setUHD(enabled)
+        autoResizeDrawable = !usingUHD
+        updateResolution()
+        needsDisplay = true
+    }
+
+    private func updateResolution() {
+        guard let window, bounds.width > 0, bounds.height > 0 else { return }
+        let size = RideGraphics.drawableSize(points: bounds.size, backingScale: window.backingScaleFactor,
+                                             uhd: usingUHD)
+        if drawableSize != size { drawableSize = size }
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if usingUHD { updateResolution() }
+    }
+
+    override func setFrameSize(_ newSize: NSSize) {
+        super.setFrameSize(newSize)
+        if usingUHD { updateResolution() }
+    }
+
+    override func viewDidChangeBackingProperties() {
+        super.viewDidChangeBackingProperties()
+        if usingUHD { updateResolution() }
+    }
+    #endif
+
+    init(frame: CGRect, graphics: RideGraphics = .standard) {
+        self.graphics = graphics
         let gpu = MTLCreateSystemDefaultDevice()
         super.init(frame: frame, device: gpu)
         isPaused = true
@@ -225,7 +271,10 @@ final class RideSceneView: MTKView, MTKViewDelegate {
         preferredFramesPerSecond = 30
         #endif
         do {
-            renderer = try RideRenderer(gpu: gpu, samples: sampleCount)
+            renderer = try RideRenderer(gpu: gpu, samples: sampleCount, uhd: graphics.requestsUHD(on: gpu))
+            #if os(macOS)
+            autoResizeDrawable = !usingUHD
+            #endif
             delegate = self
         } catch { showError(error.localizedDescription) }
     }
@@ -282,6 +331,17 @@ final class RideSceneView: MTKView, MTKViewDelegate {
         }
         guard let renderer, let pass = currentRenderPassDescriptor, let display = currentDrawable,
               let cmd = renderer.draw(frameState, pass, drawableSize) else { return }
+        #if os(macOS)
+        if graphics == .auto && usingUHD {
+            cmd.addCompletedHandler { [weak self] buffer in
+                let elapsed = buffer.gpuEndTime - buffer.gpuStartTime
+                Task { @MainActor in
+                    guard let self, self.graphics == .auto, self.usingUHD else { return }
+                    if self.budget.overloaded(seconds: elapsed) { self.setUHD(false) }
+                }
+            }
+        }
+        #endif
         cmd.present(display)
         cmd.commit()
     }
@@ -404,7 +464,7 @@ private struct RideCamera {
         return (frame,joints)
     }
 
-    func transforms(_ aspect: Float, projectionOnly: Bool = false) -> (SceneFrame, [simd_float4x4]) {
+    func transforms(_ aspect: Float, projectionOnly: Bool = false, uhd: Bool = false) -> (SceneFrame, [simd_float4x4]) {
         if mode == 3 { return showroom(aspect) }
         let steering = isRoaming ? roam : nil
         let r: RoadPoint, bend: Float
@@ -491,6 +551,11 @@ private struct RideCamera {
             // East at dawn, west at dusk. Keep a low fill light at night.
             let angle = Float(hour - 6) * .pi / 12
             sun = normalize(V3(cos(angle), max(0.18, sin(angle)), -0.53))
+        } else if uhd && world.scenery == .azure {
+            // Morning light from the water side of the coast.
+            sun = normalize(V3(0.82,0.34,-1))
+        } else if uhd && world.scenery == .ember {
+            sun = normalize(V3(-0.56,0.32,-1))
         } else {
             sun = normalize(V3(-0.69,1,-0.53))
         }
@@ -501,8 +566,9 @@ private struct RideCamera {
         let shadowScale: Float = 1 / (aerialPreview ? 54 : 35)
         let lightProjection = simd_float4x4(.init(shadowScale,0,0,0), .init(0,shadowScale,0,0),
                                             .init(0,0,1/142,0), .init(0,0,0.5,1))
+        // A low sun can project the rider's shadow several metres back.
         let bikeLight = simd_float4x4(.init(0.47,0,0,0), .init(0,0.47,0,0),
-                                        .init(0,0,0.13,0), .init(0,0,0.5,1))
+                                        .init(0,0,uhd ? 0.045 : 0.13,0), .init(0,0,0.5,1))
         let bikeView = pose(rider+up*0.68, x:lightX, y:lightY, z:sun).inverse
         let frame = SceneFrame(projection: projection * view, light: lightProjection * lightView,
                                bikeLight: bikeLight * bikeView, bike: bike.inverse,
@@ -526,8 +592,8 @@ private struct RideCamera {
 }
 
 private struct SceneFrame {
-    let projection, light: simd_float4x4
-    var bikeLight: simd_float4x4
+    let projection: simd_float4x4
+    var light, bikeLight: simd_float4x4
     let bike: simd_float4x4
     let eye, sun, across, above, forward: SIMD4<Float>
     var horizon = SIMD4<Float>(0.94,0.98,0.95,0)
@@ -535,6 +601,7 @@ private struct SceneFrame {
     var jersey = SIMD4<UInt32>.zero
     var atmosphere = SIMD4<Float>.zero
     var underglow = SIMD4<Float>.zero
+    var uhd: UInt32 = 0
 
     mutating func lighting(_ world: RideWorld, weather: RideWeather?) {
         // Horizon alpha controls night ambience, zenith alpha controls sunset.
@@ -605,7 +672,7 @@ private final class RideRenderer {
     private let opaque, sky, shadows: MTLRenderPipelineState
     private let ghostMask, ghostSurface, smoke: MTLRenderPipelineState
     private let depth, equalDepth, smokeDepth: MTLDepthStencilState
-    private let atlas, bikeAtlas: MTLTexture
+    private(set) var maps: RideShadowMaps
     private var backdrop: Batch
     private var world: RideWorld = .azure
     private var parkedMesh: (kind: ParkedTraffic.Kind, batch: Batch)?
@@ -620,23 +687,14 @@ private final class RideRenderer {
     private var contextBatch: Batch?
     private var revision: Int?
 
-    init(gpu: MTLDevice, samples: Int) throws {
+    init(gpu: MTLDevice, samples: Int, uhd: Bool) throws {
         self.gpu = gpu
         self.samples = samples
         let depthDesc = MTLDepthStencilDescriptor()
         depthDesc.depthCompareFunction = .greater
         depthDesc.isDepthWriteEnabled = true
-        #if os(iOS)
-        let shadowSize = 1024, bikeShadowSize = 768
-        #else
-        let shadowSize = 2048, bikeShadowSize = 1280
-        #endif
-        let texture = MTLTextureDescriptor.texture2DDescriptor(pixelFormat:.depth32Float,
-                                width:shadowSize,height:shadowSize,mipmapped:false)
-        texture.storageMode = .private
-        texture.usage = [.renderTarget,.shaderRead]
         guard let q = gpu.makeCommandQueue(), let depth = gpu.makeDepthStencilState(descriptor:depthDesc),
-              let atlas = gpu.makeTexture(descriptor:texture),
+              let maps = RideShadowMaps(gpu: gpu, uhd: uhd) ?? (uhd ? RideShadowMaps(gpu: gpu, uhd: false) : nil),
               let backdrop = Batch(gpu,Coast.horizon()), let cyclist = Batch(gpu,Cyclist.mesh())
         else { throw CocoaError(.coderValueNotFound) }
         self.queue = q
@@ -647,11 +705,7 @@ private final class RideRenderer {
         depthDesc.depthCompareFunction = .equal
         guard let equalDepth = gpu.makeDepthStencilState(descriptor:depthDesc) else { throw CocoaError(.coderValueNotFound) }
         self.equalDepth = equalDepth
-        self.atlas = atlas
-        texture.width = bikeShadowSize
-        texture.height = bikeShadowSize
-        guard let bikeAtlas = gpu.makeTexture(descriptor:texture) else { throw CocoaError(.coderValueNotFound) }
-        self.bikeAtlas = bikeAtlas
+        self.maps = maps
         self.backdrop = backdrop
         self.cyclist = cyclist
         let library = try gpu.makeLibrary(source: RideShaders.source,options:nil)
@@ -685,6 +739,10 @@ private final class RideRenderer {
         smoke = try pipeline("smoke", "smoke", blend:true)
         ghostMask = try pipeline("scene")
         ghostSurface = try pipeline("scene", "ghost", blend:true)
+    }
+
+    func setUHD(_ enabled: Bool) {
+        if let next = RideShadowMaps(gpu: gpu, uhd: enabled) { maps = next }
     }
 
     func setKit(_ kit: RiderKit, bikeOnly: Bool, body: RiderBody) {
@@ -746,10 +804,17 @@ private final class RideRenderer {
             }
         }
 
-        var (frame,joints) = state.transforms(Float(size.width / size.height))
+        var (frame,joints) = state.transforms(Float(size.width / size.height), uhd: maps.uhd)
         if state.mode == 3 && state.focus != .full { frame.horizon.w = 1 }
         if drawWorld {
             frame.lighting(world,weather:state.weather)
+            if maps.uhd {
+                frame.uhd = 1
+                // Lock static casters to the world grid as the camera moves.
+                let halfSize = Float(maps.world.width) / 2
+                frame.light.columns.3.x = (frame.light.columns.3.x * halfSize).rounded() / halfSize
+                frame.light.columns.3.y = (frame.light.columns.3.y * halfSize).rounded() / halfSize
+            }
             if state.green { frame.jersey.x = RiderPack.jersey | 0x01000000 }
         }
         func bind(_ encoder: MTLRenderCommandEncoder) {
@@ -788,8 +853,33 @@ private final class RideRenderer {
                 object.batch.draw(encoder)
             }
         }
+        let riders = drawWorld && !state.isRoaming ? state.pack.riders : []
+        if drawWorld {
+            // Bound draw calls independently of the number of online users.
+            // Discard departed riders and spread new custom mesh work across
+            // frames. The first sight of a large pack still has a bounded cost.
+            if !designs.isEmpty {
+                var visibleDesigns = [String:RiderKit]()
+                for rider in riders { visibleDesigns[rider.pose.id] = rider.pose.kit }
+                designs = designs.filter { visibleDesigns[$0.key] == $0.value.0 }
+            }
+            var builtDesign = false
+            for rendered in riders {
+                let rider = rendered.pose
+                if let kit = rider.kit, designs[rider.id] == nil, !builtDesign {
+                    builtDesign = true
+                    if let batch = Batch(gpu,Cyclist.mesh(kit:kit)) { designs[rider.id] = (kit,batch) }
+                }
+                let custom = designs[rider.id]?.1
+                if custom == nil && clubMeshes[rider.model] == nil {
+                    var stock = RiderKit.standard
+                    stock.select(rider.model)
+                    clubMeshes[rider.model] = Batch(gpu,Cyclist.mesh(kit:stock))
+                }
+            }
+        }
         let shadowPass = MTLRenderPassDescriptor()
-        shadowPass.depthAttachment.texture = atlas
+        shadowPass.depthAttachment.texture = maps.world
         shadowPass.depthAttachment.loadAction = .clear
         shadowPass.depthAttachment.clearDepth = 0
         shadowPass.depthAttachment.storeAction = .store
@@ -801,18 +891,27 @@ private final class RideRenderer {
             contextBatch?.draw(map,shadow:true)
             let shadowRange = world == .glenmore || world.circuit != nil ? range : Array((block-1)...(block+1))
             for i in shadowRange { terrain[i]?.draw(map,shadow:true) }
-            if !traffic.isEmpty {
-                // Articulated meshes normally use the rider's close-up light.
-                // Project the whole car into the wider roadside shadow map.
-                var carFrame = frame
-                carFrame.bikeLight = frame.light
-                map.setVertexBytes(&carFrame,length:MemoryLayout<SceneFrame>.stride,index:1)
+            if !traffic.isEmpty || (maps.uhd && !riders.isEmpty) {
+                // Use the roadside projection for nearby articulated meshes.
+                // Reuse the exact pose from the colour pass and rider labels.
+                var caster = frame
+                caster.bikeLight = frame.light
+                map.setVertexBytes(&caster,length:MemoryLayout<SceneFrame>.stride,index:1)
                 drawTraffic(map,shadow:true)
+                if maps.uhd {
+                    for rendered in riders where rendered.pose.gap < 60 {
+                        let rider = rendered.pose
+                        rendered.joints.withUnsafeBytes { bytes in
+                            map.setVertexBytes(bytes.baseAddress!,length:bytes.count,index:2)
+                        }
+                        (designs[rider.id]?.1 ?? clubMeshes[rider.model])?.draw(map)
+                    }
+                }
             }
             map.endEncoding()
         }
 
-        shadowPass.depthAttachment.texture = bikeAtlas
+        shadowPass.depthAttachment.texture = maps.bike
         guard let detail = cmd.makeRenderCommandEncoder(descriptor:shadowPass) else { return nil }
         detail.setRenderPipelineState(shadows)
         detail.setDepthStencilState(depth)
@@ -823,8 +922,8 @@ private final class RideRenderer {
         guard let draw = cmd.makeRenderCommandEncoder(descriptor:pass) else { return nil }
         bind(draw)
         draw.setFragmentBytes(&frame,length:MemoryLayout<SceneFrame>.stride,index:1)
-        draw.setFragmentTexture(atlas,index:0)
-        draw.setFragmentTexture(bikeAtlas,index:1)
+        draw.setFragmentTexture(maps.world,index:0)
+        draw.setFragmentTexture(maps.bike,index:1)
         draw.setRenderPipelineState(sky)
         draw.drawPrimitives(type:.triangle,vertexStart:0,vertexCount:3)
         draw.setRenderPipelineState(opaque)
@@ -842,29 +941,10 @@ private final class RideRenderer {
                 drawTraffic(draw)
                 bind(draw)
             }
-            // Bound draw calls independently of the number of online users.
-            // Discard departed riders and spread new custom mesh work across
-            // frames. The first sight of a large pack still has a bounded cost.
-            let riders = state.pack.riders
-            if !designs.isEmpty {
-                var visibleDesigns = [String:RiderKit]()
-                for rider in riders { visibleDesigns[rider.pose.id] = rider.pose.kit }
-                designs = designs.filter { visibleDesigns[$0.key] == $0.value.0 }
-            }
-            var builtDesign = false
             var peerFrame = frame
-            for rendered in riders where !state.isRoaming {
+            for rendered in riders {
                 let rider = rendered.pose
-                if let kit = rider.kit, designs[rider.id] == nil, !builtDesign {
-                    builtDesign = true
-                    if let batch = Batch(gpu,Cyclist.mesh(kit:kit)) { designs[rider.id] = (kit,batch) }
-                }
                 let custom = designs[rider.id]?.1
-                if custom == nil && clubMeshes[rider.model] == nil {
-                    var stock = RiderKit.standard
-                    stock.select(rider.model)
-                    clubMeshes[rider.model] = Batch(gpu,Cyclist.mesh(kit:stock))
-                }
                 let bones = rendered.joints
                 if custom != nil && rider.kit?.hasCigarette == true {
                     smokeSources.append(.init(joints: bones, speed: rider.speed))
