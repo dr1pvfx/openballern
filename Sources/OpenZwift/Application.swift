@@ -362,6 +362,22 @@ enum OpenballernApp {
             editor.current = ComputerPage(name: "Tempo", layout: .focus, fields: [.power5min, .averageHeart, .speed])
             editor.save()
             try capture("Computer-Focus")
+            editor.section = .topLeft
+            editor.hud.topLeft = HUDFields(layout: .focus, fields: [.power5min, .averageHeart, .cadence])
+            editor.hud.topCenter = HUDFields(layout: .strip, fields: [.speed, .distance, .averagePower, .elapsed])
+            editor.hud.stats = HUDFields(layout: .strip, fields: [.averageSpeed, .work, .heartChange, .cda])
+            editor.hud.bindings = ["clickLeft": .previousPage, "clickRight": .nextPage,
+                                   "clickA": .stats, "padLB": .compactGraph, "shift.h": .editLeft]
+            try capture("HUD-Left", editor: editor)
+            try capture("HUD-Field", editor: editor, picking: 0)
+            editor.section = .topCenter
+            try capture("HUD-Center", editor: editor)
+            editor.section = .controls
+            try capture("HUD-Controls", editor: editor)
+            editor.save()
+            game.hudSettings.showStats = true
+            try capture("HUD-Custom")
+            game.hudSettings.saveHUD(HUDConfiguration())
             game.hudSettings.save(ComputerPage.presets)
             game.hudSettings.page = .fiveMinutes
             game.hudSettings.compactGraph = false
@@ -698,10 +714,11 @@ private final class RideApp: NSObject, NSApplicationDelegate {
         // Always release by physical key code, even when modifiers, sheets
         // or the active panel changed since the corresponding press.
         if event.type == .keyUp {
+            game.mappedKeysDown.remove(event.keyCode)
             game.online.voice.input(.keyboard(event.keyCode), down: false)
             return game.roamControls.keyUp(code: event.keyCode) && game.canSteer && event.window === window
         }
-        guard !game.desktopActive, game.exportRide == nil, window.attachedSheet == nil else { return false }
+        guard !game.desktopActive, game.exportRide == nil, game.computerEditor == nil, window.attachedSheet == nil else { return false }
         guard event.modifierFlags.intersection([.command, .control, .option]).isEmpty else { return false }
         if event.keyCode == 53 && game.usesControl {
             game.finish()
@@ -717,6 +734,9 @@ private final class RideApp: NSObject, NSApplicationDelegate {
             return true
         }
         guard game.panel == nil && game.result == nil else { return false }
+        if let key = event.characters(byApplyingModifiers: []) ?? event.charactersIgnoringModifiers,
+           game.handleRideKey(key, shift: event.modifierFlags.contains(.shift), repeating: event.isARepeat,
+                              code: event.keyCode) { return true }
         if game.roamControls.keyDown(code: event.keyCode, characters: event.charactersIgnoringModifiers,
                                      repeating: event.isARepeat, shift: event.modifierFlags.contains(.shift),
                                      canSteer: game.canSteer) { return true }

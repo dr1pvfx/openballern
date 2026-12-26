@@ -2,7 +2,7 @@
 
 **Alpha Stage 2 · 0.2.4 · Apple silicon Mac, Windows, Linux and WebGL 2**
 
-[Ride in your browser](https://ballern.finn.wtf/ride/) · [Windows and Linux builds](Platforms/README.md) · [Build and install on your iPad](Platforms/iPad/README.md#install-on-your-own-ipad)
+[Ride in your browser](https://ballern.finn.wtf/ride/) · [Windows and Linux builds](Platforms/README.md) · [iPad · Build it yourself (untested)](Platforms/iPad/README.md#install-on-your-own-ipad)
 
 Connect a bike or power meter to ride in your browser, or watch a recorded lap without hardware. The [portable clients](Platforms/README.md#ride-from-this-checkout) share 24 road routes, a 400 m outdoor velodrome, the full Nordschleife, 160 championship layouts, GPX, continuous Atlas free roam, opt-in weather, offline street packs, a 3D Garage with 14 bikes, local rider profiles, workouts and optional FTMS control across Windows, Linux and WebGL. Use **Ride together** to sign in, meet friends or join a scheduled ride. Companion imports saved routes, colors and workouts and accepts measured activities. A matching server supports opt-in measured competition on built-in courses. Nearby media and Atlas require a configured server. Physical trainer control still needs device testing.
 
@@ -49,11 +49,16 @@ You can set up your rider in the browser before installing the game. Use a match
 
 Choose **Graph** or press **Shift+G** for a wide history graph along the bottom of the ride. Switch between 5, 15 or 30 minutes and the full ride. Power bars use your training zones and the dashed guide marks FTP. Select the heart or cadence reading to toggle its line. Hover or drag across the plot to see the readings at that second. Move away or lift your finger to return to the averages for the visible window. The graph stays visible when controls fade. Choose **Compact** to move it below live power with the same range and sensor lines. Select the expand arrows there to bring it back, or **×** to close it. **Stats** controls the extra readings at the top and shows a three-minute chart when neither history view is open.
 
-Choose **Settings → Bike computer** before riding, or click the pencil in the lower-right card header. The arrows still cycle between your rider and four data pages.
+Choose **Settings → Bike computer** before riding, or click the pencil in the lower-right card header. The arrows cycle between your rider and four data pages.
+
+- In **Top left**, **Top center** or **Stats**, choose a layout, then select any field in the preview or list to change its reading. **Classic** keeps the power zone bar. **Strip** puts four readings side by side. **Stats** configures the optional second row under the center panel. Save changes to keep your selections on this device.
+- During a ride, right-click a reading on Mac or hold it on iPad to change that field, edit the panel layout, restore the original panel or map controls. Selecting speed still opens the power breakdown. The **Bike** category includes driving power, driving W/kg, zone and three-second drag area. **Power** uses measured watts before any game bonus.
+
+To edit the lower-right panel, select **Pages**.
 
 1. Select a numbered page, name it and pick a layout. **Focus** places one large field on the left and two smaller ones on the right. **Rows** includes power bars. The preview follows your edits.
-2. Select each position and choose a reading from Power, Heart rate, Cadence, Road or Ride. **Reset page** restores the original layout, name and fields for just that page.
-3. Edit any other pages, then choose **Save pages** to keep them on this device and display the selected page. **Cancel** discards unsaved edits.
+2. Select each position and choose a reading from Power, Heart rate, Cadence, Road, Ride or Bike. **Reset page** restores the original layout, name and fields for just that page.
+3. Edit any other pages, then choose **Save pages** to keep them on this device and display the selected page. Saving applies edits from all tabs. If you also changed upper fields or bindings, the button reads **Save changes**. **Cancel** discards unsaved edits.
 
 A dash means the reading is unavailable or the interval is still filling. The three-column five-minute page shows progress and uses available samples until five minutes have elapsed. Heart rate change compares readings a minute apart. A negative number means your heart rate fell.
 
@@ -65,7 +70,21 @@ On Mac, leave this editor open for [local MCP access](#optional-ai-trainer). Coa
 
 Include the full list of fields for each changed page. Page numbers run from 1 to 4. Omitting `name` keeps the draft name. An MCP save takes effect immediately, even if you later cancel local edits. Other pages keep their unsaved drafts. Read again if the editor changed.
 
-The flame under **Stats** shows **estimated calories (kcal)** for the ride. The estimate uses your power over time and assumes 22% cycling efficiency. It stops increasing at zero watts. **Work (kJ)** shows the mechanical energy you delivered to the bike.
+Use `hud_read` and `hud_save` for the top panels and [ride controls](#ride-controls). The reader lists the draft, saved values, valid layouts, positions, metric IDs, inputs, defaults and actions. Send the latest `session_id` and `revision` together with `panels`, `bindings` or both. For example, the following changes set the upper left to five-minute power beside heart rate and cadence, and assign three controls. Add the two current guard values before calling `hud_save`.
+
+```json
+{
+  "panels": {
+    "topLeft": {"layout": "focus", "fields": ["power5min", "heart", "cadence"]},
+    "topCenter": {"layout": "strip", "fields": ["speed", "distance", "averagePower", "elapsed"]}
+  },
+  "bindings": {"clickRight": "nextPage", "padLB": "compactGraph", "shift.h": "editLeft"}
+}
+```
+
+The save updates only the supplied panels and inputs together. Use `default` for an input to remove its override. These tools change local preferences without triggering ride actions. The page and HUD tools share a revision, so read again after edits.
+
+The default flame under **Stats** shows **estimated calories (kcal)** for the ride. The estimate uses your power over time and assumes 22% cycling efficiency. It stops increasing at zero watts. **Work (kJ)** shows the mechanical energy you delivered to the bike.
 
 ## Road speed
 
@@ -248,9 +267,13 @@ The native game and Go server run independently. A server hosts the [landing pag
 
 ## Ride controls
 
+In **Settings → Bike computer → Controls**, choose **Zwift Click**, **Gamepad** or **Keyboard**. Select the input, then its ride action. On a keyboard you can also turn on **Shift** to map a second action to a key. Pick **Default** to restore a single input, or **Disable input** to suppress its ride command. Select **Save changes**. The bindings stay local to the device.
+
+Custom mappings take priority during a ride. A button can turn a page, select a graph range, adjust a gear or target, open an editor and more. Each input has one action, and multiple inputs can share it. The original two-button Click supports + and −. Extra buttons depend on the v2 pod. The Click v1 voice chord, calibration tests, analog steering and braking, menu navigation, system shortcuts and Escape keep their dedicated behavior. Replacing a button used for steering or push-to-talk removes its normal ride function until you restore it.
+
 On the start screen, use the arrow keys or a gamepad’s D-pad or left stick to highlight a choice. Return, Space or A selects. In **Workouts**, left and right switch between workouts and FTP tests. In **Routes**, up and down highlight a route. Confirm once to preview it and again on **Use route**. Delete or B returns to setup from the selection screens. Pairing, file selection and settings use the usual pointer or touch controls.
 
-| Control | Action |
+| Default control | Action |
 | --- | --- |
 | E | Switch between gears and ERG during a free ride |
 | Hold K, Click v2 A, or Click v1 + and − together | Push to talk when proximity voice chat is on |
@@ -483,9 +506,7 @@ The local cache in `~/Library/Caches/OpenZwift/Trainer` is cleared on pause, fin
 
 ### Install on your iPad
 
-Use a Mac with Xcode and an iPad running iPadOS 17 or later. Follow the [iPad installation guide](Platforms/iPad/README.md#install-on-your-own-ipad) or give a coding agent with access to your checkout this prompt.
-
-> Read `AGENTS.md` and `Platforms/iPad/README.md`. Build the native Debug app from this checkout and install it on my connected iPad using development signing. Guide me through Apple sign-in, pairing and Developer Mode. Use my team and a stable personal bundle ID. Run the device commands, launch the app and help me verify a Demo ride. Tell me which steps actually passed. Keep my rider data and the tracked project settings intact. Do not publish or upload a build.
+We provide the iPad source only. We don’t build or test the iPad app, so the latest code may need changes to compile or run. To build and install your own copy with Xcode on a Mac, follow the [iPad self-build guide](Platforms/iPad/README.md#install-on-your-own-ipad).
 
 ### Build for Mac
 

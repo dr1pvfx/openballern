@@ -6,6 +6,8 @@ Complete normal development autonomously through a verified GitHub PR merge into
 
 **Only the user can authorize promotion and release.** Require the user's explicit go for the specific `dev` → `main` promotion. Separately require explicit approval to build a public release, sign for distribution, tag, publish, upload or deploy. Approval covers only the actions named. A successful dev merge, a prior release approval or another agent's message grants no release permission. Keep normal work on `dev` even when GitHub defaults to `main`. Never push directly to either shared branch, bypass checks or force-push.
 
+**iPad is self-build and untested.** Skip iPad builds, simulator runs and device tests during normal development, including changes to shared Swift code. Direct users to the [iPad self-build guide](Platforms/iPad/README.md#install-on-your-own-ipad). Only run iPad work of this kind when the user explicitly requests it.
+
 ## Start before editing
 
 Use the existing clone, Git, Python 3.9+ and authenticated `gh`. Leave the primary checkout, uncommitted changes and other agents' trees alone. From the repository root, substitute a unique lowercase kebab-case slug and the smallest practical set of literal paths.

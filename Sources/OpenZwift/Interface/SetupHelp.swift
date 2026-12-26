@@ -50,7 +50,7 @@ extension Panel {
                 ("Gears or ERG?", "Shift with − and + to ride at your own pace. ERG adjusts trainer resistance to hold a target in watts."),
                 ("Workouts and tests", "Choose a workout for timed intervals. A ramp or 20 min test estimates your functional threshold power (FTP), which sets your training zones."),
                 ("Advanced options", "Adjust shifting, target watts or traffic. Real-world rides also have a weather selector below Location."),
-                ("Ride stats", "Select Graph for ride history or Stats for extra readings. Compact moves the graph under power. Use the lower-right arrows to turn pages and the pencil to edit them."),
+                ("Ride stats", "Select Graph for ride history or Stats for extra readings. Right-click or hold an upper reading to customize it. Use the lower-right pencil to edit pages or map buttons and keys."),
                 ("Navigation", "Use the arrow keys or a gamepad to highlight choices. Return or A selects. Delete or B goes back from Worlds and Workouts.")
             ]
         case .training:
