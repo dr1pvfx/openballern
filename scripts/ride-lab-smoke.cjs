@@ -196,9 +196,12 @@ async function smoke(browser, url) {
       // Read pixels in the same task as the draw. WebGL can discard afterwards.
       document.querySelector("#camera").click();
       const gl = document.querySelector("canvas").getContext("webgl2");
-      const pixels = new Uint8Array(64 * 64 * 4);
-      gl.readPixels(gl.drawingBufferWidth / 2 - 32, gl.drawingBufferHeight / 2 - 32,
-        64, 64, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+      // Sample the same field of view at Standard and UHD. In first person
+      // a fixed 64-pixel square can contain only asphalt at double resolution.
+      const w = gl.drawingBufferWidth, h = gl.drawingBufferHeight;
+      const side = Math.floor(Math.min(w, h) / 4);
+      const pixels = new Uint8Array(side * side * 4);
+      gl.readPixels((w - side) / 2, (h - side) / 2, side, side, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
       return [gl.getError(), new Set(new Uint32Array(pixels.buffer)).size];
     });
     assert.equal(result[0], 0);

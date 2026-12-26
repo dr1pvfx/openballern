@@ -70,7 +70,7 @@ The optional `-site` points to a real directory containing only public files. Co
 
 The opt-in [browser ride](../Platforms/README.md) is served at `/ride/`. Stage the generated bundle under `ride/` in the site directory. Only its document allows WebAssembly compilation. The release packager takes `OPENBALLERN_RIDE_BUNDLE` pointing at the tested export.
 
-For local downloads place `openballern-macOS-arm64.zip` at the site root. Publish a finished archive by atomic rename to that exact filename. `GET` and `HEAD` on `/download` support HTTP byte ranges. With no local archive they redirect to the matching asset on GitHub release `v0.2.3-alpha.4`. Update the fallback tag in `site.go` before shipping a new release. The service opens its site root once, so restart after replacing the directory itself.
+For local downloads place `openballern-macOS-arm64.zip` at the site root. Publish a finished archive by atomic rename to that exact filename. `GET` and `HEAD` on `/download` support HTTP byte ranges. With no local archive they redirect to the matching asset on GitHub release `v0.2.4-alpha.5`. Update the fallback tag in `site.go` before shipping a new release. The service opens its site root once, so restart after replacing the directory itself.
 
 ### Optional LiveKit voice and video
 
@@ -116,7 +116,7 @@ Ticket storage contains the receipt ID, submission time and report. Keep package
 
 Serve `Website/` with `-site` and open `/connections` on the same origin. Sign in with an openballern account. Each authorization opens a provider tab. Approve access, then return to the first tab. Use **Refresh** if necessary. Connect and disconnect are independent for each provider. Signing out ends the browser session and leaves the connections available to the same account on the Mac. Guests cannot manage links or upload.
 
-On Mac, choose **History → Connected apps** to link an account before riding. After granting Strava upload permission, enable **Auto-upload to Strava** on the website or in the app. Consent starts off and stays with the encrypted grant across token rotation. Disconnecting clears it. While signed in from start to finish, the Mac sends a map-free FIT after each new Bluetooth ride saves, including solo rides. **Personal Strava** auto-upload, if enabled, takes precedence on that device. The Companion file backup setting is separate.
+On Mac, choose **History → Connected apps** to link an account before riding. After granting Strava upload permission, enable **Auto-upload to Strava** on the website or in the app. Consent starts off and stays with the encrypted grant across token rotation. Disconnecting clears it. While signed in from start to finish, the Mac sends a FIT after each new Bluetooth ride saves, including solo rides. Existing auto-upload settings carry over. New uploads include [simulated route coordinates](../FIT.md) when available. **Personal Strava** auto-upload, if enabled, takes precedence on that device. The Companion file backup setting is separate.
 
 For an individual upload, choose **Share → Connected apps** from History or the ride summary. Use the same server and account as on the website. **Manage connections** opens its website without passing any credentials in the link. After linking, choose **Refresh** on the Mac and select **Upload** beside one destination. Use **Check status** for a pending job. **Share → Strava on this device** still supports the personal Strava setup. These options work independently, so check the provider before sending the same ride another way.
 
