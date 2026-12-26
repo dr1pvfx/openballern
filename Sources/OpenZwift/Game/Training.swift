@@ -119,7 +119,7 @@ enum Mode: String, CaseIterable {
     }
 }
 
-struct RidePoint: Codable {
+struct RidePoint: Codable, Equatable {
     let second: Int
     let watts: Int
     let cadence: Int?

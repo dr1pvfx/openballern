@@ -80,12 +80,23 @@ final class RideComputerTests: XCTestCase {
         XCTAssertEqual(settings.page, .rider)
         settings.page = .fiveMinutes
         settings.showStats = true
+        settings.showGraph = true
+        settings.graphHeart = false
+        settings.graphCadence = true
+        settings.graphRange = .thirty
         let restored = RideHUDSettings(defaults: defaults)
         XCTAssertEqual(restored.page, .fiveMinutes)
         XCTAssertTrue(restored.showStats)
+        XCTAssertTrue(restored.showGraph)
+        XCTAssertFalse(restored.graphHeart)
+        XCTAssertTrue(restored.graphCadence)
+        XCTAssertEqual(restored.graphRange, .thirty)
         let preview = Game(previewOnly: true)
         XCTAssertEqual(preview.hudSettings.page, .rider)
         XCTAssertFalse(preview.hudSettings.showStats)
+        XCTAssertFalse(preview.hudSettings.showGraph)
+        XCTAssertTrue(preview.hudSettings.graphHeart)
+        XCTAssertEqual(preview.hudSettings.graphRange, .ride)
     }
 
     @MainActor
@@ -164,6 +175,15 @@ final class RideComputerTests: XCTestCase {
         try await press(834, 40)
         XCTAssertTrue(game.hudSettings.showStats)
         XCTAssertEqual(game.hudSettings.page, .power)
+        try await press(750, 40)
+        XCTAssertTrue(game.hudSettings.showGraph)
+        try await press(911, 581)
+        XCTAssertEqual(game.hudSettings.graphRange, .fifteen)
+        try await press(390, 581)
+        XCTAssertTrue(game.hudSettings.graphCadence)
+        try await press(1130, 581)
+        XCTAssertFalse(game.hudSettings.showGraph)
+        XCTAssertTrue(game.hudSettings.showStats)
         try await press(914, 584)
         XCTAssertEqual(game.hudSettings.page, .heart)
         try await press(1132, 584)
