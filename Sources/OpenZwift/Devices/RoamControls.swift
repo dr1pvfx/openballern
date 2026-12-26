@@ -2,8 +2,8 @@ import Combine
 import Foundation
 import GameController
 
-/// Sample only for active steering and visible ride choices. No global
-/// keyboard hooks, controller discovery sessions or background handlers.
+/// Sample only for active steering, mapped buttons and visible ride choices.
+/// No global keyboard hooks, discovery sessions or background handlers.
 @MainActor
 final class RoamControls: ObservableObject {
     var controllerName: String? { readPad(false)?.name }
@@ -29,6 +29,9 @@ final class RoamControls: ObservableObject {
     private var pulseUntil = 0.0, arrowsUntil = 0.0
     private var padID: ObjectIdentifier?
     private var needsNeutral = true
+    private var buttonPadID: ObjectIdentifier?
+    private var heldButtons = Set<RideButton>()
+    private var mappedButtons = Set<RideButton>()
     private var readPad: (Bool) -> Pad?
     private let now: () -> TimeInterval
 
@@ -50,6 +53,27 @@ final class RoamControls: ObservableObject {
         pulseUntil = 0
         arrowsUntil = 0
         needsNeutral = true
+        buttonPadID = nil
+        heldButtons.removeAll()
+        mappedButtons.removeAll()
+    }
+
+    /// The first sample on connection, resume or returning from a menu is
+    /// the baseline. A held button must be released before its next action.
+    func pollButtons(enabled: Bool, mapped: Set<RideButton>) -> [RideButton] {
+        mappedButtons = focused && enabled ? mapped : []
+        guard mappedButtons.contains(where: { !$0.isClick }), let pad = readPad(true) else {
+            buttonPadID = nil
+            heldButtons.removeAll()
+            return []
+        }
+        let down = pad.buttons
+        defer {
+            buttonPadID = pad.id
+            heldButtons = down
+        }
+        guard buttonPadID == pad.id, down != heldButtons else { return [] }
+        return RideButton.allCases.filter { mapped.contains($0) && down.contains($0) && !heldButtons.contains($0) }
     }
 
     /// Keep Shift+A/D available for the existing report and device shortcuts.
@@ -99,7 +123,7 @@ final class RoamControls: ObservableObject {
             padID = pad?.id
             needsNeutral = true
         }
-        let analog = pad?.axes ?? (steer: 0.0, brake: 0.0)
+        let analog = pad?.axes(excluding: mappedButtons) ?? (steer: 0.0, brake: 0.0)
         if analog.steer == 0 && analog.brake == 0 { needsNeutral = false }
         var steer = needsNeutral ? 0 : analog.steer
         let brake = needsNeutral ? 0 : analog.brake
@@ -120,14 +144,33 @@ final class RoamControls: ObservableObject {
         var stickY = 0.0, dpadY = 0.0
         var confirm = false, back = false
 
-        var axes: (steer: Double, brake: Double) {
+        var x = false, y = false, lb = false, rb = false, micro = false
+
+        var buttons: Set<RideButton> {
+            var down = Set<RideButton>()
+            if confirm { down.insert(.padA) }
+            if back { down.insert(micro ? .padX : .padB) }
+            if x { down.insert(.padX) }
+            if y { down.insert(.padY) }
+            if lb { down.insert(.padLB) }
+            if rb { down.insert(.padRB) }
+            if dpad <= -0.5 { down.insert(.padLeft) }
+            if dpad >= 0.5 { down.insert(.padRight) }
+            if dpadY >= 0.5 { down.insert(.padUp) }
+            if dpadY <= -0.5 { down.insert(.padDown) }
+            return down
+        }
+
+        func axes(excluding mapped: Set<RideButton>) -> (steer: Double, brake: Double) {
             func scale(_ value: Double, deadZone: Double) -> Double {
                 guard value.isFinite, abs(value) > deadZone else { return 0 }
                 let magnitude = min(1, (abs(value) - deadZone) / (1 - deadZone))
                 return value < 0 ? -magnitude : magnitude
             }
-            let direction = abs(dpad) >= 0.5 ? (dpad < 0 ? -1.0 : 1.0) : scale(stick, deadZone: 0.16)
-            return (direction, max(0, scale(trigger, deadZone: 0.04)))
+            let useDpad = abs(dpad) >= 0.5 && !mapped.contains(dpad < 0 ? .padLeft : .padRight)
+            let direction = useDpad ? (dpad < 0 ? -1.0 : 1.0) : scale(stick, deadZone: 0.16)
+            let brake = micro && mapped.contains(.padA) ? 0 : max(0, scale(trigger, deadZone: 0.04))
+            return (direction, brake)
         }
 
         /// Read the live list each frame so unplugging (including while
@@ -146,12 +189,14 @@ final class RoamControls: ObservableObject {
                                 dpad: Double(pad.dpad.xAxis.value),
                                 trigger: Double(max(pad.leftTrigger.value, pad.rightTrigger.value)),
                                 stickY: Double(pad.leftThumbstick.yAxis.value), dpadY: Double(pad.dpad.yAxis.value),
-                                confirm: pad.buttonA.isPressed, back: pad.buttonB.isPressed)
+                                confirm: pad.buttonA.isPressed, back: pad.buttonB.isPressed,
+                                x: pad.buttonX.isPressed, y: pad.buttonY.isPressed,
+                                lb: pad.leftShoulder.isPressed, rb: pad.rightShoulder.isPressed)
                 }
                 if let pad = device.microGamepad {
                     return Self(id: id, name: name, dpad: Double(pad.dpad.xAxis.value),
                                 trigger: Double(pad.buttonA.value), dpadY: Double(pad.dpad.yAxis.value),
-                                confirm: pad.buttonA.isPressed, back: pad.buttonX.isPressed)
+                                confirm: pad.buttonA.isPressed, back: pad.buttonX.isPressed, micro: true)
                 }
                 return nil
             }
