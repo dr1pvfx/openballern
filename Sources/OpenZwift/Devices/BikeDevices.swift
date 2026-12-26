@@ -65,6 +65,7 @@ final class BikeDevices: NSObject, ObservableObject {
     var shiftStrength = 1.0
     var onGearResponse: ((Int) -> Void)?
     private static let shiftLog = Logger(subsystem: "local.openzwift.ride", category: "Shifting")
+    var onRideButton: ((RideButton) -> Bool)?
     var onShift: ((Int) -> Void)?
     var onSteer: ((Int) -> Void)?
     var talkEnabled: (() -> Bool)?
@@ -561,7 +562,11 @@ extension BikeDevices: @preconcurrency CBPeripheralDelegate {
                 onShift: { [weak self] in self?.handleShift($0) },
                 onSteer: { [weak self] in self?.onSteer?($0) },
                 talkEnabled: { [weak self] in self?.talkEnabled?() == true },
-                onTalk: { [weak self] in self?.onTalk?($0) })
+                onTalk: { [weak self] in self?.onTalk?($0) },
+                onRideButton: { [weak self] button in
+                    guard let self, self.shiftingTest == nil else { return false }
+                    return self.onRideButton?(button) == true
+                })
             click = ClickSession(peripheral: peripheral, input: input,
                 onStatus: { [weak self] in self?.status = $0 })
         }
