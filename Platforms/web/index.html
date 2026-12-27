@@ -538,7 +538,11 @@
         <output id="shift-preview"></output>
         <button type="button" id="reset-shifting">Restore standard shifting</button>
       </details>
-      <div id="public-ride" class="note" hidden>Your virtual position is public and friends can join. Scheduled rides stay invite-only. Starting replaces any active ride on this account.</div>
+      <div id="public-ride" class="note" hidden>
+        Your virtual position is public and friends can join. Scheduled rides stay invite-only. Starting replaces any active ride on this account.
+        <label class="check"><input type="checkbox" id="strava-auto" checked> Use my Strava auto-upload setting for this ride</label>
+        If enabled in Companion → Connections, new measured rides include the simulated map, start and finish, recorded heart rate and an openballern link. Uploads request Only You visibility.
+      </div>
       <div id="notice">Connect a bike or power meter to ride.</div>
       <button class="primary" id="start" disabled>Start ride</button>
     </form>
@@ -552,10 +556,13 @@
     <button id="use-ftp" hidden>Apply estimate</button>
     <button id="save" hidden>Save to Companion</button>
     <div id="saved" role="alert"></div>
-    <label id="fit-map-option" class="check" hidden><input type="checkbox" id="fit-map" checked> Include simulated route, start and finish in FIT</label>
+    <div id="strava-status" aria-live="polite"></div>
+    <label id="fit-map-option" class="check" hidden><input type="checkbox" id="fit-map" checked> Include simulated route, start and finish in downloaded FIT</label>
     <div id="strava-export" class="row" hidden>
       <button id="strava-fit">Download FIT &amp; open Strava ↗</button>
       <small>Choose the downloaded file on <a href="https://www.strava.com/upload/select" target="_blank" rel="noopener noreferrer">Strava</a>.</small>
+      <small id="strava-description"></small>
+      <button id="copy-strava">Copy description</button>
     </div>
     <div class="row">
       <button id="csv">Export CSV</button>

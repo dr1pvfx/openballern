@@ -176,6 +176,8 @@ dd { font-size: 21px; margin: 4px 0; letter-spacing: -.04em }
 #summary .primary { margin: 0 }
 #strava-export { margin-top: 12px }
 #strava-export a { color: #8fe1ff }
+#strava-status:not(:empty) { margin-top: 12px; color: #8fe1ff }
+#strava-description { flex: 1 1 240px; white-space: pre-line; user-select: all; overflow-wrap: anywhere }
 @media (max-width: 840px), (max-height: 540px) {
   :root { --hud-top: calc(var(--edge) + 56px) }
   .course { padding: 7px 10px; gap: 6px }
