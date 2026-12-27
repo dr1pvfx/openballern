@@ -9,7 +9,7 @@ struct RideSetupPreview {
     private let measuredBike: Bool
 
     init?(_ rider: Rider, source: RideInput, body: BodyDraft? = nil, kit: RiderKit? = nil,
-          settings: SpeedSettings? = nil) {
+          settings: SpeedSettings? = nil, preset: SpeedPreset? = nil) {
         var next = rider
         // An untouched editor may display a rounded weight. Keep the saved precision.
         if let body {
@@ -18,6 +18,7 @@ struct RideSetupPreview {
         }
         if let kit { next.kit = kit }
         if let settings { next.speedSettings = settings }
+        if let preset { next.speedPreset = preset }
         self.settings = next.speedSettings ?? SpeedSettings()
         guard self.settings.valid else { return nil }
         riderKg = next.weight
@@ -65,7 +66,7 @@ struct RideSetupPreview {
         let detail = switch dragSource {
         case .manual: "Your measured CdA replaces position, body and equipment estimates. Clear it under Speed → Calibration to follow the build."
         case .minimum: "This bike sets a minimum drag area above your manual value."
-        case .estimated: "The game estimates it from your position, body and equipment."
+        case .estimated: "\(model.preset.name) estimates it from your position, body and equipment."
         }
         let canopy = model.windbreak.diameter == 0 ? "" :
             String(format: " Includes %.4f m² rider and bike plus %.4f m² windbreak in still air.", model.cda, model.windbreak.dragArea)
@@ -76,7 +77,9 @@ struct RideSetupPreview {
         let detail = switch rollingSource {
         case .manual: "Your manual value replaces the tyre and surface estimate. Clear it under Speed → Calibration to follow the tyres."
         case .minimum: "This bike sets a minimum rolling resistance above your manual value."
-        case .estimated: "The estimate uses the bike, tyres and selected surface."
+        case .estimated: model.usesRacingTyres
+            ? "Virtual Racing uses road tyres on pavement. Switch to Realistic to use your fitted tyres."
+            : "The estimate uses the bike, tyres and selected surface."
         }
         return "Crr is the rolling resistance coefficient on a dry road. Lower values roll more easily. " + detail + " Wet roads add resistance."
     }

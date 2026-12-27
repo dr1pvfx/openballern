@@ -158,13 +158,78 @@ final class RoadPhysicsTests: XCTestCase {
         }
     }
 
+    func testVirtualRacingTracksSoloFlatBenchmarksFromRest() throws {
+        // Historical solo route averages, 183 cm, no drafting.
+        // https://zwiftinsider.com/wkg-tests/
+        let world = try flat()
+        let benchmarks: [(Double, [Double])] = [(75, [31.2, 36, 40]), (100, [32.8, 38, 43])]
+        for (kg, targets) in benchmarks {
+            let rider = Rider(weight: kg, bodyProfile: BodyProfile(height: 183),
+                              speedSettings: SpeedSettings(bikeKg: 9))
+            for (wkg, target) in zip(2...4, targets) {
+                var ride = Ride(rider: rider, source: .bluetooth, mode: .free, world: world)
+                let watts = kg * Double(wkg)
+                ride.advance(seconds: 240, sample: SensorSample(watts: Int(watts), rpm: 85))
+                XCTAssertEqual(ride.physics.preset, .virtualRacing)
+                XCTAssertEqual(ride.physics.crr, 0.004)
+                XCTAssertEqual(ride.speed * 3.6, target, accuracy: 0.7)
+                XCTAssertEqual(ride.physics.steadySpeed(watts: watts, grade: 0), ride.speed, accuracy: 0.0001)
+            }
+        }
+    }
+
+    func testMeasuredBuildMatchesBrowserVirtualRacingReference() throws {
+        // Same bike and athlete as scripts/tests/ride-presets.mjs.
+        let kit = try DesignCatalog.applying([
+            "clubBike": "terraRace", "topTubeName": "@46mm/170mm/9000g",
+            "frontWheel": "Auvren Track 30", "rearWheel": "Auvren Track 30"
+        ], to: .starter)
+        let rider = Rider(weight: 100, bodyProfile: BodyProfile(height: 183), kit: kit)
+        let model = SpeedModel(rider: rider, source: .bluetooth)
+        XCTAssertEqual(model.mass, 109)
+        XCTAssertEqual(model.crr, 0.004)
+        XCTAssertEqual(model.steadySpeed(watts: 200, grade: 0) * 3.6, 32.85972, accuracy: 0.00001)
+    }
+
+    func testPresetChangesEstimatesOnlyAndLeavesOffRoadTyresAlone() throws {
+        var rider = Rider(weight: 90, bodyProfile: BodyProfile(height: 180), kit: .standard)
+        let race = SpeedModel(rider: rider, source: .bluetooth)
+        XCTAssertTrue(race.usesRacingTyres)
+        let realistic = try XCTUnwrap(RideSetupPreview(rider, source: .bluetooth, preset: .realistic))
+        let bike = BikePhysics(kit: .standard)
+        XCTAssertEqual(realistic.model.crr, bike.rolling(on: .paved))
+        XCTAssertGreaterThan(realistic.model.crr, race.crr)
+        XCTAssertGreaterThan(realistic.model.cda, race.cda)
+        XCTAssertEqual(realistic.model.mass, race.mass)
+        XCTAssertEqual(realistic.model.rotatingMass, race.rotatingMass)
+        XCTAssertEqual(realistic.equipped.preset, .virtualRacing)
+        XCTAssertLessThan(RideSetupComparison(realistic, kmh: 30, grade: 0).wattsSaved, 0)
+        for preset in SpeedPreset.allCases {
+            rider.speedPreset = preset
+            for surface in [RoadSurface.hardpack, .loose] {
+                rider.speedSettings = SpeedSettings(surface: surface)
+                let model = SpeedModel(rider: rider, source: .bluetooth)
+                XCTAssertFalse(model.usesRacingTyres)
+                XCTAssertEqual(model.crr, bike.rolling(on: surface))
+            }
+            rider.speedSettings = SpeedSettings(meter: .crank, bikeKg: 9, cda: 0.27, crr: 0.005)
+            let calibrated = SpeedModel(rider: rider, source: .bluetooth)
+            XCTAssertEqual(calibrated.cda, 0.27)
+            XCTAssertEqual(calibrated.crr, 0.005)
+            XCTAssertFalse(calibrated.usesRacingTyres)
+            XCTAssertEqual(calibrated.mass, 99)
+            XCTAssertEqual(calibrated.efficiency, bike.efficiency)
+        }
+    }
+
     func testPostureTyreAndSizeAffectSimulation() throws {
         let slick = try DesignCatalog.applying(["tyres":"Continental GP 5000"],to:.standard)
         func speed(_ rider: Rider) -> Double {
             SpeedModel(rider:rider,source:.bluetooth).steadySpeed(watts:200,grade:0)
         }
         let stock = speed(Rider())
-        XCTAssertGreaterThan(speed(Rider(kit:slick)), speed(Rider(kit: .standard)))
+        XCTAssertGreaterThan(speed(Rider(speedPreset: .realistic, kit: slick)),
+                             speed(Rider(speedPreset: .realistic, kit: .standard)))
         XCTAssertLessThan(speed(Rider(speedSettings:SpeedSettings(surface:.hardpack))),stock)
         XCTAssertLessThan(speed(Rider(speedSettings:SpeedSettings(position:.upright))),stock)
         XCTAssertGreaterThan(speed(Rider(speedSettings:SpeedSettings(position:.aero))),stock)
@@ -207,14 +272,25 @@ final class RoadPhysicsTests: XCTestCase {
         try await MainActor.run {
             let game = Game(previewOnly:true)
             let calibration = SpeedSettings(position:.drops, surface:.hardpack, bikeKg:12, cda:0.265)
-            XCTAssertTrue(game.updateGarage { $0.speedSettings = calibration })
+            var rider = game.library.rider
+            rider.speedSettings = calibration
+            let legacy = try JSONDecoder().decode(Rider.self, from: JSONEncoder().encode(rider))
+            XCTAssertNil(legacy.speedPreset)
+            var draft = SpeedDraft(legacy)
+            XCTAssertEqual(draft.preset, .virtualRacing)
+            draft.preset = .realistic
+            XCTAssertTrue(game.updateGarage(draft.apply))
             XCTAssertEqual(game.ride.physics.cda,0.265)
             let library = try JSONDecoder().decode(Library.self, from:JSONEncoder().encode(game.library))
             XCTAssertEqual(library.rider.speedSettings,calibration)
+            XCTAssertEqual(SpeedDraft(library.rider).preset, .realistic)
             game.start()
-            XCTAssertTrue(game.updateGarage { $0.speedSettings = nil })
+            XCTAssertTrue(game.updateGarage(SpeedDraft().apply))
             XCTAssertEqual(game.ride.physics.bikeKg,12)
             XCTAssertEqual(game.ride.physics.cda,0.265)
+            XCTAssertEqual(game.ride.physics.preset, .realistic)
+            XCTAssertNil(game.library.rider.speedPreset)
+            XCTAssertEqual(SpeedModel(rider: game.library.rider, source: .bluetooth).preset, .virtualRacing)
             XCTAssertNil(game.library.rider.speedSettings)
         }
     }

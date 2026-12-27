@@ -1,12 +1,15 @@
 import SwiftUI
 
 struct SpeedDraft {
+    var preset: SpeedPreset
     var position: SpeedSettings.Position
     var surface: RoadSurface
     var meter: SpeedSettings.PowerMeter
     var bike, area, rolling: String
 
-    init(_ settings: SpeedSettings = SpeedSettings()) {
+    init(_ rider: Rider? = nil) {
+        let settings = rider?.speedSettings ?? SpeedSettings()
+        preset = rider?.speedPreset ?? .virtualRacing
         position = settings.position
         surface = settings.surface
         meter = settings.meter
@@ -29,6 +32,13 @@ struct SpeedDraft {
         SpeedSettings(position:position, surface:surface, meter:meter,
                       bikeKg:number(bike), cda:number(area), crr:number(rolling))
     }
+
+    func apply(to rider: inout Rider) {
+        let next = settings
+        rider.speedSettings = next == SpeedSettings() ? nil : next
+        rider.speedPreset = preset == .virtualRacing ? nil : preset
+    }
+
     var message: String? {
         let s = settings
         if let m = s.bikeKg, !SpeedSettings.bikeRange.contains(m) { return "Enter 4–60 kg for the bike including bottles and luggage." }
@@ -45,31 +55,37 @@ struct SpeedSetup: View {
 
     init(game: Game) {
         self.game = game
-        _draft = State(initialValue:SpeedDraft(game.library.rider.speedSettings ?? SpeedSettings()))
+        _draft = State(initialValue:SpeedDraft(game.library.rider))
     }
 
     private var automatic: SpeedModel {
         var rider = game.library.rider
+        rider.speedPreset = draft.preset
         rider.speedSettings = SpeedSettings(position:draft.position,surface:draft.surface,meter:draft.meter)
         return SpeedModel(rider:rider,source:game.source)
     }
 
     var body: some View {
         let base = automatic
-        let preview = RideSetupPreview(game.library.rider, source: game.source, settings: draft.settings)
+        let preview = RideSetupPreview(game.library.rider, source: game.source, settings: draft.settings, preset: draft.preset)
         VStack(spacing:12) {
             HStack(spacing:12) {
-                Image(systemName:"speedometer").font(.title2).foregroundStyle(Paint.mint)
-                Text("Speed model").font(.system(size:22,weight:.heavy,design:.rounded))
-                Text((game.library.rider.kit ?? .standard).bikeName + "  ·  " + base.tyre)
-                    .font(.system(size:13,weight:.medium)).lineLimit(1).foregroundStyle(Paint.dim)
-                Spacer()
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Speed model").font(.system(size:22,weight:.heavy,design:.rounded))
+                    Text((game.library.rider.kit ?? .standard).bikeName + "  ·  " + base.tyre)
+                        .font(.system(size:13,weight:.medium)).lineLimit(1).foregroundStyle(Paint.dim)
+                }.frame(maxWidth: .infinity, alignment: .leading)
+                Picker("Speed preset", selection: $draft.preset) {
+                    ForEach(SpeedPreset.allCases, id: \.self) { preset in
+                        Text(preset.name).tag(preset)
+                    }
+                }.labelsHidden().pickerStyle(.segmented).frame(width: 248)
+                    .help("Virtual Racing uses road tyres on pavement and gentler rider size scaling. Realistic uses your fitted tyres and full size scaling.")
                 Button("Defaults") { draft = SpeedDraft() }.buttonStyle(Press(small:true))
-                    .help("Reset position, road, meter and measurements. Save to apply the defaults.")
+                    .help("Restore Virtual Racing and reset position, road, meter and measurements. Save to apply the defaults.")
                 Button("Save settings") {
-                    let settings = draft.settings
-                    guard settings.valid else { return }
-                    if game.updateGarage({ $0.speedSettings = settings == SpeedSettings() ? nil : settings }) {
+                    guard draft.settings.valid else { return }
+                    if game.updateGarage(draft.apply) {
                         game.panel = .setup
                     }
                 }.buttonStyle(Press(accent:true,small:true)).disabled(draft.message != nil)
@@ -84,7 +100,7 @@ struct SpeedSetup: View {
                         .foregroundStyle(Paint.gold).frame(maxWidth:.infinity,maxHeight:.infinity).tile()
                 }
             }
-        }.frame(width:780,height:365)
+        }.frame(width:780,height:380)
     }
 
     private func forecast(_ model: SpeedModel) -> some View {
@@ -149,7 +165,7 @@ struct SpeedBreakdown: View {
         let balance = min(wheel,speed*road.traction) - road.total(at:speed)*speed - ride.brakeWatts
         VStack(alignment:.leading,spacing:10) {
             HStack {
-                Text("Road speed").font(.headline)
+                Text(model.preset.name).font(.headline)
                 Spacer()
                 Text(String(format:"%.1f km/h",speed*3.6)).digits(21).foregroundStyle(Paint.mint)
             }
