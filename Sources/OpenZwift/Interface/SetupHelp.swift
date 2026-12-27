@@ -102,6 +102,7 @@ extension Panel {
             ]
         case .speed:
             return [
+                ("Speed preset", "Virtual Racing uses road tyres on pavement and reduces the effect of rider size on drag. Realistic follows your fitted tyres and body size."),
                 ("Compare speeds", "Change posture, surface or power source and use the slider to preview speed. The slider has no effect on your trainer."),
                 ("Calibration", "CdA measures air drag and Crr describes rolling resistance. Leave the fields blank to calculate them from your setup."),
                 ("Save settings", "Changes apply to the next ride for this profile.")

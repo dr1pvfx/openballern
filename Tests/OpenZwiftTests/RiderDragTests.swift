@@ -3,10 +3,11 @@ import XCTest
 
 final class RiderDragTests: XCTestCase {
     private func model(height: Int = 178, weight: Double = 75, fat: Double? = nil,
-                       position: SpeedSettings.Position = .automatic, cda: Double? = nil) -> SpeedModel {
+                       position: SpeedSettings.Position = .automatic, cda: Double? = nil,
+                       preset: SpeedPreset? = nil) -> SpeedModel {
         let body = BodyProfile(height: height, source: fat == nil ? .proportions : .entered, percent: fat)
         let settings = SpeedSettings(position: position, cda: cda)
-        return SpeedModel(rider: Rider(weight: weight, bodyProfile: body, speedSettings: settings),
+        return SpeedModel(rider: Rider(weight: weight, bodyProfile: body, speedSettings: settings, speedPreset: preset),
                           source: .bluetooth)
     }
 
@@ -36,9 +37,11 @@ final class RiderDragTests: XCTestCase {
         for (pose, expected) in [(SpeedSettings.Position.upright, 0.40), (.hoods, 0.32), (.drops, 0.29), (.aero, 0.25)] {
             XCTAssertEqual(model(position: pose).cda, expected, accuracy: 1e-12)
             for h in [130, 145, 165, 190, 208, 221] {
-                let area = model(height: h, position: pose).cda
                 let size = pow(Double(h) / 178, 0.725)
-                XCTAssertEqual(area, 0.04 + (expected - 0.04) * size, accuracy: 1e-10)
+                let realistic = model(height: h, position: pose, preset: .realistic)
+                XCTAssertEqual(realistic.cda, 0.04 + (expected - 0.04) * size, accuracy: 1e-10)
+                XCTAssertEqual(model(height: h, position: pose).cda,
+                               0.04 + (expected - 0.04) * sqrt(size), accuracy: 1e-10)
             }
         }
     }

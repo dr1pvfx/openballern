@@ -1,5 +1,16 @@
 import Foundation
 
+enum SpeedPreset: String, CaseIterable, Codable {
+    case virtualRacing, realistic
+
+    var name: String {
+        switch self {
+        case .virtualRacing: "Virtual Racing"
+        case .realistic: "Realistic"
+        }
+    }
+}
+
 /// Local calibration. Nil numeric values follow the equipped bike and rider.
 /// Road surface is a rider selection since a GPX alone doesn't specify it.
 struct SpeedSettings: Codable, Equatable {
@@ -43,6 +54,8 @@ struct SpeedSettings: Codable, Equatable {
 /// effort cannot change its mass, kinetic energy, drag or power reference.
 struct SpeedModel {
     let mass, bikeKg, rotatingMass, cda, crr, efficiency: Double
+    let preset: SpeedPreset
+    let usesRacingTyres: Bool
     let position: SpeedSettings.Position
     let meter: SpeedSettings.PowerMeter
     let surface: RoadSurface
@@ -54,6 +67,7 @@ struct SpeedModel {
         let kit = rider.kit ?? .standard
         let equipment = BikePhysics(kit:kit)
         let settings = rider.speedSettings ?? SpeedSettings()
+        preset = rider.speedPreset ?? .virtualRacing
         let profile = kit.catalogueBike?.spec.profile
         let automatic: SpeedSettings.Position = if kit.designValue("bars") == "TT extensions" {
             .aero
@@ -69,8 +83,17 @@ struct SpeedModel {
         // A measured CdA already includes the bicycle, position and rider.
         // Only the rider portion of an automatic estimate scales with shape.
         let bicycleArea = 0.04
-        let estimated = equipment.dragArea + (position.reference - bicycleArea) * position.riderAreaScale(rider)
-        let rolling = equipment.rolling(on:surface)
+        let size = position.riderAreaScale(rider)
+        // Fit the solo road benchmarks with a gentler size curve around the
+        // same reference rider. Leave gravity, wheel inertia and watts alone.
+        // https://zwiftinsider.com/wkg-tests/
+        let racing = preset == .virtualRacing && profile?.isNovelty != true
+        let scale = racing ? sqrt(size) : size
+        let estimated = equipment.dragArea + (position.reference - bicycleArea) * scale
+        // A common road tyre on virtual tarmac. Unpaved surfaces still
+        // use the fitted tyres. Explicit calibration wins in either mode.
+        usesRacingTyres = racing && surface == .paved && settings.crr == nil
+        let rolling = usesRacingTyres ? 0.004 : equipment.rolling(on: surface)
         if profile?.isNovelty == true {
             cda = max(settings.cda ?? estimated, estimated)
             crr = max(settings.crr ?? rolling, rolling)
