@@ -11,7 +11,7 @@ extension DesignField {
         case "wheels", "frontWheel", "rearWheel":
             "Rim depth and wheel design affect weight, acceleration and estimated drag. Deeper rims usually add weight and reduce drag."
         case "tyres":
-            "Tyre width and tread affect weight and rolling resistance. Compare Crr on your chosen road surface."
+            "Tyre width and tread affect wheel weight. Check Speed model for the rolling resistance used on your chosen surface."
         case "spokes":
             "Spoke count changes the mass and rotational inertia of spoked wheels. Solid and bladed wheels use their own construction."
         case "fork":
@@ -110,7 +110,7 @@ struct DesignRow: View {
         if let build = kit.measuredBuild {
             switch field.key {
             case "tyres":
-                return "Choose the tread and sidewall. Width stays at \(build.tyreMM) mm. Reset Bike fit under Decals to use the catalogue width."
+                return "Measured tyres default to smooth tread. Choose a tyre to change the tread and sidewall at \(build.tyreMM) mm. Reset Bike fit under Decals to use the catalogue width."
             case "crankset":
                 return "Choose the crank design. Length stays at \(build.crankMM) mm. Reset Bike fit under Decals to use stock length."
             case "wheels", "frontWheel", "rearWheel", "spokes", "fork", "bag", "bottles", "guards", "computer", "lights":
@@ -131,7 +131,7 @@ struct DesignRow: View {
 
     private var selectionTitle: String {
         if value.isEmpty, let build = kit.measuredBuild {
-            if field.key == "tyres" { return "Measured · \(build.tyreMM) mm" }
+            if field.key == "tyres" { return "Smooth · \(build.tyreMM) mm" }
             if field.key == "crankset" { return "Measured · \(build.crankMM) mm" }
         }
         return title(value)

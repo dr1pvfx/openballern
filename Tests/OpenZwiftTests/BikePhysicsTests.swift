@@ -41,6 +41,21 @@ final class BikePhysicsTests: XCTestCase {
         XCTAssertLessThan(road.efficiency, try build(.muellrad).efficiency)
     }
 
+    func testMeasuredWidthDoesNotSelectKnobbyTread() throws {
+        XCTAssertEqual(try build(.terraRace).rolling(on: .paved), 0.0055)
+        for width in [37, 38, 42, 44, 49, 55] {
+            let fit = ["topTubeName": "@\(width)mm/170mm/9500g"]
+            let measured = try build(.terraRace, fit)
+            XCTAssertEqual(measured.rolling(on: .paved), 0.005)
+            let smooth = try build(.terraRace, fit.merging(["tyres": "Veldran Road 28"]) { _, new in new })
+            XCTAssertEqual(measured, smooth)
+        }
+        let fit = ["topTubeName": "@44mm/170mm/9500g", "tyreName": "Durvek Ridge 45"]
+        XCTAssertEqual(try build(.terraRace, fit).rolling(on: .paved), 0.005)
+        let knobby = try build(.terraRace, ["topTubeName": "@44mm/170mm/9500g", "tyres": "Torven Gravel 42"])
+        XCTAssertEqual(knobby.rolling(on: .paved), 0.0065)
+    }
+
     func testStockLoadAndGearAffectCarriedMassOnly() throws {
         let stock = try build(.terraRace)
         let explicit = try build(.terraRace, ["bottles": "Double", "bag": "Saddle roll", "computer": "Garmin Edge"])

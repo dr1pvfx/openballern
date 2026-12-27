@@ -324,9 +324,11 @@ extension RiderKit {
         let selected = designValue("tyres").flatMap { name in BikeTyre.catalog.first { $0.name == name } }
         guard let build = measuredBuild else { return selected }
         let width = build.tyreMM
+        // The fit specifies casing width only. Use a smooth tread unless the
+        // rider chooses a knobby tyre, for both rolling resistance and the mesh.
         return BikeTyre("Measured \(width) mm", selected?.word ?? "", Float(width),
                         selected?.wall ?? (model.tanWall ? 0xce9559 : 0x232b36), selected?.logo ?? 0xfff9e9,
-                        selected?.knobby ?? (width >= 38))
+                        selected?.knobby ?? false)
     }
     var designerGroupset: BikeGroupset? { drivePart("groupset") }
     func drivePart(_ key: String) -> BikeGroupset? {
