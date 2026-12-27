@@ -8,7 +8,7 @@ import { fit } from "../Platforms/web/activity.js";
 import "./tests/activity-fit.mjs";
 import "./tests/ride-display.mjs";
 import "./tests/ride-graphics.mjs";
-import "./tests/ride-presets.mjs";
+import {checkTyreCatalogue} from "./tests/ride-presets.mjs";
 import { readScene, readBike, trackBank, circuitLift } from "../Platforms/web/scene.js";
 import { virtualCourses } from "../Website/assets/worlds.js";
 
@@ -73,6 +73,7 @@ for (const [i,bike] of bikes.entries()) {
   const model = readBike(b.buffer.slice(b.byteOffset,b.byteOffset+b.byteLength));
   compare(model,i,0);
   const pack=styleFile("style-"+String(i).padStart(2,"0")+".gz");
+  checkTyreCatalogue(pack.index.tyres);
   for (const f of bikeChoices) for (const value of f.options) {
     const patch=pack.index[f.key]?.[value];
     assert.ok(patch && patch.offset+20*patch.count<=pack.triangles.length,f.key+" · "+value);

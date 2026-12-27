@@ -14,6 +14,8 @@ struct Rider: Identifiable, Codable, Equatable {
     var weight = 75.0
     var bodyProfile: BodyProfile? = nil
     var speedSettings: SpeedSettings? = nil
+    // Local to this rider. Companion syncs measurements independently.
+    var speedPreset: SpeedPreset? = nil
     var kit: RiderKit? = .starter
     var looks: [String:RiderKit]? = nil
     var shareDesign: Bool? = nil

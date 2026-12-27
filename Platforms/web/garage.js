@@ -79,6 +79,17 @@ export function measuredBike(kit) {
     return {width,kg:grams/1000};
 }
 
+// BikeTyre.catalog defines tread. The measured width, independent of the
+// catalogue size, selects a row from BikePhysics.Tyres. The ride asset test
+// checks these names against the exported native tyre loads.
+const knobbyTyres=new Set(["Ravelle Gravel 38","Torven Gravel 42","Durvek Ridge 45","Tanvyr Trail 47"]);
+function measuredRolling(width,tyre,surface) {
+  const [rolling,hardpack,loose]=knobbyTyres.has(tyre)
+    ? width<=42 ? [.0055,.007,.016] : width<=48 ? [.0065,.007,.013] : [.008,.009,.012]
+    : width<=28 ? [.004,.010,.026] : width<=32 ? [.004,.0085,.022] : [.005,.008,.019];
+  return {rolling,hardpack,loose}[surface||"rolling"];
+}
+
 // A mesh can be reused across multiple rides. Apply its load to each
 // fresh ride configuration, including when no GPU resources changed.
 export function applyLoads(catalog,config,loads=[]) {
@@ -95,11 +106,7 @@ export function applyLoads(catalog,config,loads=[]) {
   // custom build without an explicit tyre uses BikePhysics' smooth tread.
   if (measured && !design.reward) {
     config.bikeKg=measured.kg;
-    if (!design.styles?.tyres) {
-      const {width}=measured;
-      const rolling=width<=28?[.004,.010,.026]:width<=32?[.004,.0085,.022]:[.005,.008,.019];
-      config.crr=rolling[["rolling","hardpack","loose"].indexOf(design.surface||"rolling")];
-    }
+    config.crr=measuredRolling(measured.width,design.styles?.tyres,design.surface);
   }
   if (!design.novelty && speedPreset==="virtualRacing" && (design.surface||"rolling")==="rolling")
     config.crr=.004;
@@ -239,7 +246,7 @@ export function garage(catalog,image,selectBike) {
       speedPreset==="realistic"?"Drag follows rider size. Tyres and road surface set rolling resistance.":
       "Rider size affects drag less. Paved roads use race tyres at 0.004 rolling resistance.";
     const info=measured && design.physics?measured.width+" mm · ":"";
-    const customTyres=design.physics && styles.tyres && !calibration.crr &&
+    const customTyres=design.physics && !measured && styles.tyres && !calibration.crr &&
       (speedPreset==="realistic" || design.surface!=="rolling");
     get("build-info").textContent=info+preview.bikeKg.toFixed(2)+" kg · "+
       (customTyres?"Selected tyre resistance applied at start":preview.crr.toFixed(4)+" rolling resistance");
