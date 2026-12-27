@@ -744,9 +744,9 @@ export function setup(catalog, start, local, updatePower) {
       if (profile) {
         get("traffic").checked=profile.trafficEnabled;
         get("ghost").checked=profile.showGhost!==false;
-        get("bike-kg").value=profile.speedSettings?.bikeKg ?? 9;
-        get("cda").value=profile.speedSettings?.cda ?? .32;
-        get("crr").value=profile.speedSettings?.crr ?? .004;
+        get("bike-kg").value=profile.speedSettings?.bikeKg ?? "";
+        get("cda").value=profile.speedSettings?.cda ?? "";
+        get("crr").value=profile.speedSettings?.crr ?? "";
         const surface=profile.speedSettings?.surface;
         get("surface").value=surface==="hardpack"||surface==="loose"?surface:"rolling";
         get("power-source").value=profile.speedSettings?.meter==="Pedals / crank"?"crank":"hub";
@@ -848,7 +848,6 @@ export function setup(catalog, start, local, updatePower) {
   previewShift();
   form.onsubmit = event => {
     event.preventDefault();
-    const bikeKg=+get("bike-kg").value,cda=+get("cda").value,crr=+get("crr").value;
     const custom=mode.value==="custom" || mode.value.startsWith("local-") || mode.value.startsWith("saved-");
     const thresholdHR = threshold.disabled ? undefined : +threshold.value;
     if (invitation && invitation.rider!==signedIn?.id) {
@@ -856,7 +855,7 @@ export function setup(catalog, start, local, updatePower) {
       info.textContent="The signed-in rider changed. Choose your friend again.";
       return;
     }
-    start(selected, {extra:scenery(extra),custom,thresholdHR,weeklyMinutes,print,observe:get("observe-shifts").checked,shifting:profile(),weather:!!extra?.coordinates && get('weather').checked,ghost:get("ghost").checked,traffic:get("traffic").checked,bikeKg,cda,crr,tuned:bikeKg!==9||cda!==.32||crr!==.004, ...build(), plan: chosen(), replay: mode.value === "replay",
+    start(selected, {extra:scenery(extra),custom,thresholdHR,weeklyMinutes,print,observe:get("observe-shifts").checked,shifting:profile(),weather:!!extra?.coordinates && get('weather').checked,ghost:get("ghost").checked,traffic:get("traffic").checked, ...build(), plan: chosen(), replay: mode.value === "replay",
       weight: +get("weight").value, ftp: +get("ftp").value }, null, mode.value==="replay" ? null : invitation);
   };
   get("cancel").onclick = () => dialog.close();
