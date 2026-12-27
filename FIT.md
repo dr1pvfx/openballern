@@ -6,6 +6,14 @@ Personal Strava sends directly from the device and takes priority over a hosted 
 
 For an individual map-free ride, turn off automatic uploads before riding and use the map switch in the Strava sheet or web FIT download. The native Garmin menu also offers **Virtual cycling without a map**.
 
+## How speed settings affect exports
+
+The ride fixes its speed preset and equipment at the start. FIT records the resulting speed, distance and course position alongside the original power, cadence and heart rate. Changing presets later leaves saved rides and Strava uploads intact. Exporting an old ride again uses the archived data.
+
+A mapped trainer ride should appear as **Virtual Ride** on Strava. Check the activity type and visibility after importing a file. [Strava’s indoor tag hides the map](https://support.strava.com/en-us/articles/15401857-virtual-trainer-activities-on-strava). Keep an original export before replacing an upload. [Restoring a deleted activity](https://support.strava.com/en-us/articles/15401877-how-do-i-restore-a-deleted-activity) loses kudos, comments and edits made on Strava.
+
+The FIT file identifies the recording app as `openballern` in `file_id.product_name`. [Strava uses manufacturer and product IDs for device labels](https://developers.strava.com/docs/uploads/). The development ID is shared, so the app name may be missing on Strava. A description such as “Recorded with openballern · Virtual Ride” makes the source visible when importing a FIT manually.
+
 ## Where the map comes from
 
 - Grand Prix circuits and the Nordschleife use the route geometry and venue coordinates bundled with each layout. Historical diagrams without a surveyed alignment show the simulated layout near the venue.
