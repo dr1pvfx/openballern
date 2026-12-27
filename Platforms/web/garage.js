@@ -68,10 +68,32 @@ export async function buildModel(catalog,config) {
   return base;
 }
 
+// Only the opt-in spec plate in MeasuredBuild.swift carries measurements.
+// Names and decals such as tyreName never select a tread.
+export function measuredBike(kit) {
+  if (!kit.clubBike || kit.catalogueBike || kit.bonusBike || ["kubikes","zwiftRide"].includes(kit.clubBike)) return;
+  const match=/^@(\d{2})mm\/(\d{3})mm\/([1-9]\d{3,4})g$/.exec(kit.topTubeName);
+  if (!match) return;
+  const [,width,crank,grams]=match.map(Number);
+  if (width>=23 && width<=55 && crank>=145 && crank<=175 && grams>=4000 && grams<=60000)
+    return {width,kg:grams/1000};
+}
+
+// BikeTyre.catalog defines tread. The measured width, independent of the
+// catalogue size, selects a row from BikePhysics.Tyres. The ride asset test
+// checks these names against the exported native tyre loads.
+const knobbyTyres=new Set(["Ravelle Gravel 38","Torven Gravel 42","Durvek Ridge 45","Tanvyr Trail 47"]);
+function measuredRolling(width,tyre,surface) {
+  const [rolling,hardpack,loose]=knobbyTyres.has(tyre)
+    ? width<=42 ? [.0055,.007,.016] : width<=48 ? [.0065,.007,.013] : [.008,.009,.012]
+    : width<=28 ? [.004,.010,.026] : width<=32 ? [.004,.0085,.022] : [.005,.008,.019];
+  return {rolling,hardpack,loose}[surface||"rolling"];
+}
+
 // A mesh can be reused across multiple rides. Apply its load to each
 // fresh ride configuration, including when no GPU resources changed.
 export function applyLoads(catalog,config,loads=[]) {
-  const {design={},model}=config,build=catalog.builds[model];
+  const {design={},model,calibration={},measured,speedPreset="virtualRacing"}=config,build=catalog.builds[model];
   if (!design.physics) return;
   if (loads.length) {
     const stock=build.stock;
@@ -79,6 +101,19 @@ export function applyLoads(catalog,config,loads=[]) {
       const value=loads.reduce((v,load)=>v+load[property]-stock[property],config[key]);
       if (Number.isFinite(value)) config[key]=Math.max(0,value);
     }
+  }
+  // Resolve the preset after all component and reward deltas. A measured
+  // custom build without an explicit tyre uses BikePhysics' smooth tread.
+  if (measured && !design.reward) {
+    config.bikeKg=measured.kg;
+    config.crr=measuredRolling(measured.width,design.styles?.tyres,design.surface);
+  }
+  if (!design.novelty && speedPreset==="virtualRacing" && (design.surface||"rolling")==="rolling")
+    config.crr=.004;
+  config.bikeKg=calibration.bikeKg ?? config.bikeKg;
+  for (const key of ["cda","crr"]) {
+    const value=calibration[key] ?? config[key];
+    config[key]=design.novelty?Math.max(config[key],value):value;
   }
   if (config.sensor && design.source!=="crank") config.efficiency=1;
 }
@@ -122,6 +157,11 @@ export function garage(catalog,image,selectBike) {
   const {colors,builds,fits,finishes,bikes}=catalog;
   const rewards=[];
   const model=get("model"),fit=get("rider-fit"),panel=get("garage");
+  const preset=get("speed-preset");
+  if (preference("speedPreset")==="realistic") preset.value="realistic";
+  preset.onchange=()=>remember("speedPreset",preset.value);
+  let plate;
+  for (const id of ["model","stock-build"]) get(id).addEventListener("change",()=>{plate=undefined;});
   const fields=["model","rider-fit","paint","jersey","wheels","gear-pack","print-name","print-number",
     "ink","print-side","print-scale","chest-name","text-side","print-panel","position","surface","power-source","custom-body","height","fat","auto-load","weight"];
   const colorsUI=new Map();
@@ -162,6 +202,7 @@ export function garage(catalog,image,selectBike) {
     e.target.selectedIndex=0;
   };
   const snapshot=()=>({
+    plate,
     fields:Object.fromEntries(fields.map(id=>[id,get(id).type==="checkbox"?get(id).checked:get(id).value])),
     colors:Object.fromEntries([...colorsUI].filter(([,v])=>v.active.checked).map(([key,v])=>[key,rgb(v.swatch.value)]))
   });
@@ -177,18 +218,38 @@ export function garage(catalog,image,selectBike) {
     design.styles=styles;
     design.reward=reward?.id;
     design.novelty=!!reward?.load.novelty;
-    design.physics=get("auto-load").checked;
+    design.physics=get("auto-load").checked || design.novelty;
+    get("auto-load").disabled=design.novelty;
+    preset.disabled=!design.physics || design.novelty;
+    for (const id of ["position","surface","power-source"]) get(id).disabled=!design.physics;
     const build=builds[model.selectedIndex],stock=build.stock;
     const wheels=build.wheels.find(w=>w.name===design.wheels)?.load||stock;
     const gear=build.equipment.find(g=>g.name===design.gear)?.load||stock;
     const bikeKg=wheels.mass+gear.mass-stock.mass;
     design.surface=get("surface").value;
     design.source=get("power-source").value;
-    get("build-info").textContent=(reward?.load.mass??bikeKg).toFixed(2)+" kg · "+(reward?.load[design.surface]??wheels[design.surface]).toFixed(4)+" rolling resistance";
+    const speedPreset=design.novelty?"realistic":preset.value;
+    const measured=measuredBike({clubBike:bikes[model.selectedIndex].id,topTubeName:plate,catalogueBike:design.reward});
+    const calibration={};
+    for (const [key,id] of [["bikeKg","bike-kg"],["cda","cda"],["crr","crr"]]) {
+      if (get(id).value && get(id).validity.valid) calibration[key]=get(id).valueAsNumber;
+    }
     const body=design.measurements||{height:fits[size][0],weight:bounded(+get("weight").value,25,250)};
-    const area=riderDrag(body,styles,get("position").value,catalog.rigs[model.selectedIndex].flatBar);
+    const area=riderDrag(body,styles,get("position").value,catalog.rigs[model.selectedIndex].flatBar,speedPreset);
     const load=design.physics ? {bikeKg,cda:area+wheels.drag,crr:wheels[design.surface],
-      inertia:wheels.inertia,efficiency:wheels.efficiency,tuned:true} : {};
+      inertia:wheels.inertia,efficiency:wheels.efficiency,tuned:true,speedPreset,calibration,measured} :
+      {bikeKg:9,cda:.32,crr:.004,...calibration,tuned:Object.keys(calibration).length>0};
+    const preview={design,model:model.selectedIndex,...load};
+    applyLoads(catalog,preview,reward?[reward.load]:[]);
+    get("speed-note").textContent=!design.physics?"Manual settings use 9 kg, 0.32 m² and 0.004 unless calibrated.":
+      design.novelty?"This bike keeps its minimum drag and rolling resistance.":
+      speedPreset==="realistic"?"Drag follows rider size. Tyres and road surface set rolling resistance.":
+      "Rider size affects drag less. Paved roads use race tyres at 0.004 rolling resistance.";
+    const info=measured && design.physics?measured.width+" mm · ":"";
+    const customTyres=design.physics && !measured && styles.tyres && !calibration.crr &&
+      (speedPreset==="realistic" || design.surface!=="rolling");
+    get("build-info").textContent=info+preview.bikeKg.toFixed(2)+" kg · "+
+      (customTyres?"Selected tyre resistance applied at start":preview.crr.toFixed(4)+" rolling resistance");
     const art={chest:get("chest-name").value.trim(),textSide:get("text-side").value,panel:get("print-panel").value,
       side:get("print-side").value,ink:get("ink").value,name:get("print-name").value.trim(),
       number:get("print-number").value.trim(),scale:+get("print-scale").value/100};
@@ -231,6 +292,7 @@ export function garage(catalog,image,selectBike) {
   const refresh=()=>get("looks").replaceChildren(...looks.map((look,i)=>new Option(look.name,String(i))));
   const undo=[],redo=[];
   function apply(state) {
+    plate=state.plate;
     for (const id of fields) {
       const el=get(id),value=state.fields[id]??(el.options ? el.options[0].value : el.defaultValue);
       if (el.type==="checkbox") el.checked=!!value;
@@ -252,8 +314,9 @@ export function garage(catalog,image,selectBike) {
     current=snapshot();
     config();
   }
-  panel.addEventListener("change",record);
+  panel.addEventListener("change",event=>event.target===preset?config():record());
   get("weight").addEventListener("change",record);
+  for (const id of ["bike-kg","cda","crr"]) get(id).addEventListener("change",config);
   get("undo-look").onclick=()=>{if (undo.length) {redo.push(current);apply(undo.pop());}};
   get("redo-look").onclick=()=>{if (redo.length) {undo.push(current);apply(redo.pop());}};
   get("save-look").onclick=async()=>{
@@ -275,6 +338,7 @@ export function garage(catalog,image,selectBike) {
     await remember("looks",looks);
   };
   config.companion=kit=>{
+    plate=kit.clubBike===bikes[model.selectedIndex].id && measuredBike(kit)?kit.topTubeName:undefined;
     studio.import(kit);
     get("print-name").value=(kit.jerseyName||"").slice(0,24);
     get("chest-name").value=(kit.chestName||"").slice(0,24);
