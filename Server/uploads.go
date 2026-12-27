@@ -261,11 +261,12 @@ func (a *app) checkRide(w http.ResponseWriter, r *http.Request, s session, p pro
 func (c *connections) submit(ctx context.Context, p provider, token string, fit rideFile, external string) (uploadResult, error) {
 	var body bytes.Buffer
 	form := multipart.NewWriter(&body)
-	const description = "Indoor trainer ride in openballern. Any route and elevation are simulated."
+	description := "Indoor trainer ride in openballern. Any route and elevation are simulated."
 	var path string
 	switch p.id {
 	case "strava":
 		path = "/api/v3/uploads"
+		description = "Recorded with openballern · https://ballern.finn.wtf\nVirtual Ride. Speed and distance are simulated from recorded power."
 		form.WriteField("data_type", "fit")
 		form.WriteField("sport_type", "VirtualRide")
 		// Strava infers stationary rides from missing coordinates. Forcing

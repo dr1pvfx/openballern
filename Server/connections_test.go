@@ -252,6 +252,7 @@ func TestStravaAutoUploadConsent(t *testing.T) {
 		case "/oauth/token":
 			return 200, fmt.Sprintf(`{"access_token":"new","refresh_token":"rotated","expires_at":%d,"token_type":"Bearer"}`, time.Now().Unix()+3600)
 		case "/api/v3/uploads":
+			checkStravaUpload(t, r)
 			return 201, `{"id":777,"activity_id":42}`
 		case "/oauth/revoke":
 			return 200, "{}"

@@ -59,6 +59,18 @@ func addLink(t *testing.T, f *fixture, m ticket, id string) provider {
 	return p
 }
 
+func checkStravaUpload(t *testing.T, r *http.Request) {
+	t.Helper()
+	const description = "Recorded with openballern · https://ballern.finn.wtf\nVirtual Ride. Speed and distance are simulated from recorded power."
+	if r.FormValue("description") != description {
+		t.Error("missing Strava recording credit or virtual ride description")
+	}
+	if r.FormValue("sport_type") != "VirtualRide" || r.Form.Has("trainer") ||
+		r.FormValue("visibility") != "only_me" || r.FormValue("data_type") != "fit" {
+		t.Error("unexpected stationary override, sport or privacy fields")
+	}
+}
+
 func TestUploadAndResume(t *testing.T) {
 	for _, test := range []struct{ id, path, job, activity string }{
 		{"strava", "/api/v3/uploads", "/api/v3/uploads/888", "https://www.strava.com/activities/42"},
@@ -93,17 +105,15 @@ func TestUploadAndResume(t *testing.T) {
 					if !bytes.Equal(b, sampleFIT()) || head.Filename != "ride.fit" || r.FormValue("name") != "Climb & descend" || r.FormValue("account") != "" {
 						t.Error("bad provider payload")
 					}
-					if test.id != "strava" && r.FormValue("sport_type") != "" {
-						t.Error("unexpected Strava field on another provider")
+					if test.id != "strava" && (r.FormValue("sport_type") != "" ||
+						r.FormValue("description") != "Indoor trainer ride in openballern. Any route and elevation are simulated.") {
+						t.Error("unexpected Strava metadata on another provider")
 					}
 					switch test.id {
 					case "intervals":
 						return 201, `{"activities":[{"id":"i42"}]}`
 					case "strava":
-						if r.FormValue("sport_type") != "VirtualRide" || r.FormValue("trainer") != "" ||
-							r.FormValue("visibility") != "only_me" || r.FormValue("data_type") != "fit" {
-							t.Error("unexpected stationary override, sport or privacy fields")
-						}
+						checkStravaUpload(t, r)
 						return 201, `{"id_str":"888","id":888,"error":null,"activity_id":null}`
 					case "ridewithgps":
 						return 202, `{"task":{"id":888,"status":"pending","url":"https://elsewhere.test"}}`
