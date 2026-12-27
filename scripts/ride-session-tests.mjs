@@ -8,6 +8,7 @@ import { fit } from "../Platforms/web/activity.js";
 import "./tests/activity-fit.mjs";
 import "./tests/ride-display.mjs";
 import "./tests/ride-graphics.mjs";
+import "./tests/ride-presets.mjs";
 import { readScene, readBike, trackBank, circuitLift } from "../Platforms/web/scene.js";
 import { virtualCourses } from "../Website/assets/worlds.js";
 
