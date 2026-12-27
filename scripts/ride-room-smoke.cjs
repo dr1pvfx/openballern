@@ -155,10 +155,19 @@ async function bikeRide(page) {
   await simulation.remove(page);
   // Synthetic notification source. Deliberately exposes no write characteristic.
   await page.addInitScript(simulatedBluetooth);
+  const uploads = [];
+  await page.route("**/v1/connections", r => r.fulfill({json:{providers:[
+    {id:"strava",connected:true,available:true,autoUpload:true,account:"fixture"}
+  ]}}));
+  await page.route("**/v1/connections/strava/uploads", r => {
+    uploads.push(r.request());
+    return r.fulfill({json:{status:"complete"}});
+  });
   await page.reload();
   await page.click("#welcome-login");
   await page.locator("#setup").waitFor();
   assert.equal(await page.inputValue("#ftp"),"275");
+  assert.ok(await page.isChecked("#strava-auto"));
   assert.ok(await page.isDisabled("#start"));
   await pairClick(page);
   await page.click("#bike");
@@ -197,6 +206,9 @@ async function bikeRide(page) {
   await page.click("#finish");
   await page.locator("#results").getByText("First spin").waitFor();
   assert.ok(await page.isChecked("#fit-map"));
+  assert.equal(uploads.length,0,"Recovered recordings require manual export");
+  assert.equal(await page.textContent("#strava-description"),
+    "Recorded with openballern · https://ballern.finn.wtf\nVirtual Ride. Speed and distance are simulated from recorded power.");
   const download = page.waitForEvent("download");
   await page.click("#fit");
   const file = await require("node:fs/promises").readFile(await (await download).path());
@@ -237,17 +249,23 @@ async function bikeRide(page) {
       const primary=filters[0].services[0];
       if (![0x1818,0x1816].includes(primary)) throw Error();
       const meter=primary===0x1818,device=new EventTarget(),channel=new EventTarget();
+      let pulse;
       device.gatt={
         async connect(){return this;},
         async getPrimaryService(id){if (id!==primary) throw Error();return this;},
         async getCharacteristic(id){if(id!==(meter?0x2a63:0x2a5b)) throw Error();return channel;},
-        disconnect(){}
+        disconnect(){clearInterval(pulse);}
       };
       channel.startNotifications=async()=>{
-        for(const bytes of meter ? [[0,0,204,0]] : [[2,0,0,0,0],[2,1,0,0,3]]) {
+        let rev=0;
+        const emit=()=>{
+          const bytes=meter ? [0,0,204,0] : [2,rev,rev>>8,0,3*rev];
           channel.value=new DataView(Uint8Array.from(bytes).buffer);
           channel.dispatchEvent(new Event("characteristicvaluechanged"));
-        }
+          rev++;
+        };
+        emit();
+        pulse=setInterval(emit,750);
       };
       return device;
     };
@@ -259,6 +277,7 @@ async function bikeRide(page) {
   await page.getByText("204 W · 80 rpm").waitFor();
   await page.click("#start");
   await page.waitForFunction(()=>document.querySelector("#watts").textContent==="204");
+  await page.waitForFunction(()=>document.querySelector("#elapsed").textContent!=="00:00");
   assert.equal(await page.isVisible("#control"),false);
   await page.click("#online");
   await page.check("#ranked");
@@ -269,7 +288,17 @@ async function bikeRide(page) {
   await page.locator("#account").filter({hasText:"Measured"}).waitFor();
   await page.click("#leave");
   await page.locator("#group").waitFor({state:"hidden"});
-  console.log("Bike notifications, recovery, rewards, FIT/CSV upload and measured class passed.");
+  await page.click("#finish");
+  await page.locator("#strava-status").filter({hasText:"Virtual Ride uploaded to Strava."}).waitFor();
+  assert.equal(uploads.length,1);
+  assert.equal(uploads[0].method(),"POST");
+  const headers = uploads[0].headers();
+  assert.ok(headers["x-rider-id"]);
+  assert.equal(headers["x-companion"],"web");
+  assert.equal(headers["x-openballern-auto-upload"],"1");
+  assert.match(headers["content-type"],/^multipart\/form-data; boundary=/);
+  assert.equal(await page.isVisible("#strava-fit"),false);
+  console.log("Bike notifications, recovery, rewards, FIT/CSV upload, measured class and automatic Strava upload passed.");
 }
 
 async function check(browser) {

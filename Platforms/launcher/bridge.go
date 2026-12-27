@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"mime"
 	"net/http"
 	"net/http/cookiejar"
 	"net/http/httputil"
@@ -33,6 +34,10 @@ func launchKey() string {
 var publicMap = regexp.MustCompile("^/v1/(atlas-classics(/[a-z0-9-]{1,60})?|(atlas-tiles|maps/game)/[0-9]{1,5}/[0-9]{1,5})$")
 var routePath = regexp.MustCompile("^/v1/companion/routes/[0-9a-f]{32}$")
 var riderProtocol = regexp.MustCompile("^openballern[.](demo|measured)[.][a-zA-Z0-9_-]{1,32}$")
+
+const stravaUploads = "/v1/connections/strava/uploads"
+
+var stravaReceipt = regexp.MustCompile("^" + stravaUploads + "/[1-9][0-9]{0,19}$")
 
 func connected(files http.Handler, host, key, storage string, testPort int) http.HandlerFunc {
 	origin := "https://ballern.finn.wtf"
@@ -65,6 +70,11 @@ func connected(files http.Handler, host, key, storage string, testPort int) http
 				// Alpha 2 validates the account via X-Rider-ID. Newer servers
 				// also validate the matching WebSocket subprotocol.
 				h.Set("X-Rider-ID", protocol[strings.LastIndexByte(protocol, '.')+1:])
+			} else if req.In.URL.Path == stravaUploads {
+				// This bridge exposes automatic submission only. The server
+				// verifies current consent, rider and athlete at submission.
+				h.Set("Content-Type", req.In.Header.Get("Content-Type"))
+				h.Set("X-Openballern-Auto-Upload", "1")
 			} else if req.In.Method == "POST" {
 				h.Set("Content-Type", "application/json")
 			}
@@ -143,6 +153,14 @@ func connected(files http.Handler, host, key, storage string, testPort int) http
 			return
 		}
 		switch r.Method + " " + p {
+		case "POST " + stravaUploads:
+			kind, params, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+			if err != nil || kind != "multipart/form-data" || params["boundary"] == "" ||
+				r.Header.Get("X-Rider-ID") == "" || r.Header.Get("X-Openballern-Auto-Upload") != "1" {
+				deny()
+				return
+			}
+			r.Body = http.MaxBytesReader(w, r.Body, (8<<20)+16384)
 		case "GET /library", "PUT /library":
 			disk.Lock()
 			defer disk.Unlock()
@@ -152,7 +170,8 @@ func connected(files http.Handler, host, key, storage string, testPort int) http
 		case "POST /v1/connections/strava/rides", "POST /v1/join", "POST /v1/schedule", "POST /v1/friends", "POST /v1/login", "POST /v1/logout", "POST /v1/companion/rides", "POST /v1/companion/workouts", "POST /v1/companion/bookmarks":
 			r.Body = http.MaxBytesReader(w, r.Body, 32<<20)
 		default:
-			if r.Method != "GET" || (!routePath.MatchString(p) && !publicMap.MatchString(p)) {
+			receipt := stravaReceipt.MatchString(p) && r.Header.Get("X-Rider-ID") != ""
+			if r.Method != "GET" || (!routePath.MatchString(p) && !publicMap.MatchString(p) && !receipt) {
 				deny()
 				return
 			}
