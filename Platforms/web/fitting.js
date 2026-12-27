@@ -154,7 +154,7 @@ function anatomy({size,mass:m,softness:f,muscle:l},{physique,build}={}) {
 
 // RiderAerodynamics.swift and RoadPhysics.swift. Only the rider portion
 // changes with stature, body composition, tailoring and posture.
-export function riderDrag({height,weight,fat},styles,position,flatBar=false) {
+export function riderDrag({height,weight,fat},styles,position,flatBar=false,preset="virtualRacing") {
   const flat=styles.bars ? styles.bars==="Flat" : flatBar;
   const automatic=styles.bars==="TT extensions"?"Aero":flat?"Upright":"Hoods";
   const [reference,angle]=({Upright:[.40,65],Hoods:[.32,40],Drops:[.29,27],Aero:[.25,12]})[
@@ -171,5 +171,6 @@ export function riderDrag({height,weight,fat},styles,position,flatBar=false) {
   }
   const size=(weight/75)**.425*(height/178)**.725;
   const ratio=silhouette(proportions({height,weight,fat}),styles)/silhouette(proportions({height,weight}));
-  return (reference-.04)*min(1.85,max(.55,size*ratio));
+  const scale=min(1.85,max(.55,size*ratio));
+  return (reference-.04)*(preset==="virtualRacing"?Math.sqrt(scale):scale);
 }
