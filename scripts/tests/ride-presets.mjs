@@ -46,6 +46,33 @@ const knobby={...stock,rolling:.0065};
 const tyres={styles:{tyres:"Durvek Ridge 45"}};
 assert.ok(Math.abs(setup("realistic",tyres,{},[knobby]).crr-.0065)<1e-10);
 assert.equal(setup("virtualRacing",tyres,{},[knobby]).crr,.004);
+const gravel={styles:{tyres:"Torven Gravel 42"}};
+const slick={styles:{tyres:"Veldran Road 28"}};
+assert.equal(setup("realistic",gravel,{},[stock]).crr,.0065);
+assert.equal(setup("realistic",slick,{},[{...stock,rolling:.004}]).crr,.005);
+for (const [width,rough,smooth] of [
+  [28,[.0055,.007,.016],[.004,.010,.026]],
+  [32,[.0055,.007,.016],[.004,.0085,.022]],
+  [42,[.0055,.007,.016],[.005,.008,.019]],
+  [43,[.0065,.007,.013],[.005,.008,.019]],
+  [48,[.0065,.007,.013],[.005,.008,.019]],
+  [49,[.008,.009,.012],[.005,.008,.019]]
+]) {
+  const bike={measured:{width,kg:9}};
+  for (const [i,surface] of ["rolling","hardpack","loose"].entries()) {
+    assert.equal(setup("realistic",{...gravel,surface},bike).crr,rough[i]);
+    assert.equal(setup("realistic",{...slick,surface},bike).crr,smooth[i]);
+    assert.equal(setup("virtualRacing",{...gravel,surface},bike).crr,i===0 ? .004 : rough[i]);
+  }
+}
+export function checkTyreCatalogue(tyres) {
+  // The native catalogue separates smooth (up to .005) and knobby
+  // (at least .0055) tread on pavement. Compare at one measured width.
+  for (const [name,{load}] of Object.entries(tyres)) {
+    const actual=setup("realistic",{styles:{tyres:name}}, {},[load]);
+    assert.equal(actual.crr,load.rolling>=.0055 ? .0065 : .005,name);
+  }
+}
 const calibration={bikeKg:11,cda:.29,crr:.003};
 const manual=setup("virtualRacing",tyres,{calibration},[knobby,wheels]);
 for (const key of Object.keys(calibration)) assert.equal(manual[key],calibration[key]);
