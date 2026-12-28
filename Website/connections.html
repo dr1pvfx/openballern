@@ -56,7 +56,7 @@
             <h2>Training apps</h2>
             <button class="link" id="refresh">Refresh</button>
           </div>
-          <p>Connect once in a new tab. Turn on automatic Strava uploads here or in the Mac app. Your connections stay linked when you sign out.</p>
+          <p>Connect once in a new tab. Turn on automatic Strava uploads here or in the Mac app. New measured rides with a map include the simulated route, openballern credit and website link. Your connections stay linked when you sign out.</p>
           <div id="providers"></div>
         </div>
         <p role="status" id="notice"></p>
@@ -75,7 +75,7 @@
           <label>Send to<select id="destination" required></select></label>
           <label>Virtual ride <small>(.fit, up to 8 MiB)</small><input type="file" id="fit" accept=".fit" required></label>
           <label>Activity name<input id="activity" required maxlength="200" value="openballern virtual ride"></label>
-          <p class="warning" id="privacy">The server sends the entire file, including recorded heart rate and any route coordinates. Strava uploads request <strong>Virtual Ride</strong> and <strong>Only Me</strong>. Other apps use their own privacy settings. Check the activity after upload.</p>
+          <p class="warning" id="privacy">The server sends the entire file, including recorded heart rate and any route coordinates. Strava uploads request <strong>Virtual Ride</strong> and <strong>Only Me</strong>. Use the mapped FIT to include your simulated route. Strava also receives the openballern credit and link. Other apps use their own privacy settings. Check the activity after upload.</p>
           <button class="cta btn hot" aria-describedby="privacy" id="send">Upload ride</button>
         </form>
         <p role="status" id="receipt"></p>
@@ -104,7 +104,7 @@
           <ul>
             <li><a href="https://connect.garmin.com/app/import-data" target="_blank" rel="noopener noreferrer">Garmin Connect</a>Choose Import Data.</li>
             <li><a href="https://app.trainingpeaks.com/#calendar" target="_blank" rel="noopener noreferrer">TrainingPeaks</a>Drop the file on your calendar.</li>
-            <li><a href="https://www.strava.com/upload/select" target="_blank" rel="noopener noreferrer">Strava</a>Choose Only Me for simulated road rides.</li>
+            <li><a href="https://www.strava.com/upload/select" target="_blank" rel="noopener noreferrer">Strava</a>Upload the mapped FIT as a Virtual Ride and choose Only Me. Paste the description copied from openballern before saving.</li>
             <li><a href="https://intervals.icu/activities" target="_blank" rel="noopener noreferrer">Intervals.icu</a>Use Upload on the calendar.</li>
             <li><a href="https://ridewithgps.com/upload" target="_blank" rel="noopener noreferrer">Ride with GPS</a>Add a mapped ride to My Activities.</li>
           </ul>

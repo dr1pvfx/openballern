@@ -6,13 +6,14 @@ import Foundation
 @MainActor
 final class StravaAutoUpload: ObservableObject {
     enum State: Equatable {
-        case sending, processing, uploaded(URL?), failed, unavailable
+        case sending, processing, uploaded(URL?), failed, unavailable, noMap
 
         var message: String {
             switch self {
             case .sending: return "Uploading to Strava…"
             case .processing: return "Strava is processing this ride. Check status in Share."
             case .uploaded: return "Uploaded to Strava"
+            case .noMap: return "Ride saved locally. No route map available for automatic Strava upload."
             case .unavailable: return "Ride saved locally. Couldn’t check Strava settings."
             case .failed: return "Ride saved locally. Check Strava before retrying in Share."
             }
@@ -56,12 +57,14 @@ final class StravaAutoUpload: ObservableObject {
             // Personal opt-in takes precedence. Never fall through to a
             // different athlete or account after a failed upload.
             if let consent = try login.autoUploadID(rider: ride.riderID) {
+                guard ride.exportKind == .realLife else { updates[ride.id] = .noMap; return }
                 updates[ride.id] = .sending
                 try await personal(ride, login: login, consent: consent)
             } else if let client, signedIn() {
                 let providers = try await client.fetch()
                 guard signedIn(), let provider = providers.first(where: { $0.writableStrava && $0.autoUpload == true })
                     else { return }
+                guard ride.exportKind == .realLife else { updates[ride.id] = .noMap; return }
                 updates[ride.id] = .sending
                 var receipt = try await client.submit(ride, provider: provider, name: "openballern · Virtual ride",
                                                       check: false, automatic: true)
