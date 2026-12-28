@@ -98,7 +98,7 @@ struct EarthHUD: View {
                 Text(MapLibrary.satelliteCredit).font(.system(size: 10)).foregroundStyle(Paint.dim)
                     .fixedSize(horizontal: false, vertical: true)
             }
-        }.padding(13).frame(width:262).glass(15)
+        }.padding(13).frame(width:262).ridePanel()
     }
 
 }

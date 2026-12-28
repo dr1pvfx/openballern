@@ -1,12 +1,12 @@
 # openballern
 
-**Alpha Stage 2 · 0.2.4 · Apple silicon Mac, Windows, Linux and WebGL 2**
+**Alpha Stage 2 · 0.2.5 · Apple silicon Mac, Windows, Linux and WebGL 2**
 
-[Ride in your browser](https://ballern.finn.wtf/ride/) · [Windows and Linux builds](Platforms/README.md) · [Build and install on your iPad](Platforms/iPad/README.md#install-on-your-own-ipad)
+[Ride in your browser](https://ballern.finn.wtf/ride/) · [Windows and Linux builds](Platforms/README.md) · [iPad · Build it yourself (untested)](Platforms/iPad/README.md#install-on-your-own-ipad)
 
 Connect a bike or power meter to ride in your browser, or watch a recorded lap without hardware. The [portable clients](Platforms/README.md#ride-from-this-checkout) share 24 road routes, a 400 m outdoor velodrome, the full Nordschleife, 160 championship layouts, GPX, continuous Atlas free roam, opt-in weather, offline street packs, a 3D Garage with 14 bikes, local rider profiles, workouts and optional FTMS control across Windows, Linux and WebGL. Use **Ride together** to sign in, meet friends or join a scheduled ride. Companion imports saved routes, colors and workouts and accepts measured activities. A matching server supports opt-in measured competition on built-in courses. Nearby media and Atlas require a configured server. Physical trainer control still needs device testing.
 
-[Download the Mac app](https://github.com/dr1pvfx/openballern/releases/download/v0.2.4-alpha.5/openballern-macOS-arm64.zip) · [Website](https://ballern.finn.wtf) · [Ride Atlas](https://ballern.finn.wtf/atlas) · [Build from source](#build-and-verification)
+[Download the Mac app](https://github.com/dr1pvfx/openballern/releases/download/v0.2.5-alpha.6/openballern-macOS-arm64.zip) · [Website](https://ballern.finn.wtf) · [Ride Atlas](https://ballern.finn.wtf/atlas) · [Build from source](#build-and-verification)
 
 > Early hardware tests exposed excessive trainer resistance. The revised controls still need verification on a physical trainer. See [First ride](#first-ride) before pairing.
 
@@ -45,13 +45,61 @@ You can set up your rider in the browser before installing the game. Use a match
 
 **Privacy.** Your display name and username are visible to other riders. The server stores private companion records in your account, including any GPX geometry and ride files you send. Files can contain heart rate and location data. These transfers are separate from sharing a design or live position with other riders. Offline play works without registration. Read the [companion setup and storage guide](Server/companion.md) for local testing and retention details.
 
+## Ride graph and bike computer
+
+Choose **Graph** or press **Shift+G** for a wide history graph along the bottom of the ride. Switch between 5, 15 or 30 minutes and the full ride. Power bars use your training zones and the dashed guide marks FTP. Select the heart or cadence reading to toggle its line. Hover or drag across the plot to see the readings at that second. Move away or lift your finger to return to the averages for the visible window. The graph stays visible when controls fade. Choose **Compact** to move it below live power with the same range and sensor lines. Select the expand arrows there to bring it back, or **×** to close it. **Stats** controls the extra readings at the top and shows a three-minute chart when neither history view is open.
+
+Choose **Settings → Bike computer** before riding, or click the pencil in the lower-right card header. The arrows cycle between your rider and four data pages.
+
+- Choose **Transparency** or right-click an upper reading and select **HUD transparency**. Drag the slider to preview ride panel backgrounds from 0% (solid) to 100% (clear). **Default** restores 36%. Choose **Save changes** to keep it on this device or **Cancel** to discard the preview. Readings stay visible. The system’s **Reduce Transparency** setting keeps panels opaque.
+- In **Top left**, **Top center** or **Stats**, choose a layout, then select any field in the preview or list to change its reading. **Classic** keeps the power zone bar. **Strip** puts four readings side by side. **Stats** configures the optional second row under the center panel. Save changes to keep your selections on this device.
+- During a ride, right-click a reading on Mac or hold it on iPad to change that field, edit the panel layout, restore the original panel or map controls. Selecting speed still opens the power breakdown. The **Bike** category includes driving power, driving W/kg, zone and three-second drag area. **Power** uses measured watts before any game bonus.
+
+To edit the lower-right panel, select **Pages**.
+
+1. Select a numbered page, name it and pick a layout. **Focus** places one large field on the left and two smaller ones on the right. **Rows** includes power bars. The preview follows your edits.
+2. Select each position and choose a reading from Power, Heart rate, Cadence, Road, Ride or Bike. **Reset page** restores the original layout, name and fields for just that page.
+3. Edit any other pages, then choose **Save pages** to keep them on this device and display the selected page. Saving applies edits from all tabs. If you also changed upper fields, transparency or bindings, the button reads **Save changes**. **Cancel** discards unsaved edits.
+
+A dash means the reading is unavailable or the interval is still filling. The three-column five-minute page shows progress and uses available samples until five minutes have elapsed. Heart rate change compares readings a minute apart. A negative number means your heart rate fell.
+
+On Mac, leave this editor open for [local MCP access](#optional-ai-trainer). Coaching can stay off. Reconnect your MCP client after updating the Mac app and its registered executable. `bike_computer_read` lists the draft and saved pages, metric IDs and the field order for each layout. It shares page names and configuration only. To save one or more pages together, call `bike_computer_save` with the latest `session_id`, `revision` and a `pages` array. For example, this array puts five-minute power on the left, five-minute cadence above heart rate change on the right.
+
+```json
+[{"page":2,"name":"Intervals","layout":"focus","fields":["power5min","cadence5min","heartChange"]}]
+```
+
+Include the full list of fields for each changed page. Page numbers run from 1 to 4. Omitting `name` keeps the draft name. An MCP save takes effect immediately, even if you later cancel local edits. Other pages keep their unsaved drafts. Read again if the editor changed.
+
+Use `hud_read` and `hud_save` for the top panels, transparency and [ride controls](#ride-controls). The reader lists the draft, saved values, valid layouts, positions, metric IDs, inputs, defaults and actions. Send the latest `session_id` and `revision` together with any combination of `panels`, `bindings` and `transparency` (a whole percentage from 0 to 100). The example below sets 65% transparency, changes two panels and assigns three controls. Add the two current guard values before calling `hud_save`.
+
+```json
+{
+  "transparency": 65,
+  "panels": {
+    "topLeft": {"layout": "focus", "fields": ["power5min", "heart", "cadence"]},
+    "topCenter": {"layout": "strip", "fields": ["speed", "distance", "averagePower", "elapsed"]}
+  },
+  "bindings": {"clickRight": "nextPage", "padLB": "compactGraph", "shift.h": "editLeft"}
+}
+```
+
+Only the supplied settings change. Use `default` for an input to remove its override. These tools change local preferences without triggering ride actions. The page and HUD tools share a revision, so read again after edits.
+
+The default flame under **Stats** shows **estimated calories (kcal)** for the ride. The estimate uses your power over time and assumes 22% cycling efficiency. It stops increasing at zero watts. **Work (kJ)** shows the mechanical energy you delivered to the bike.
+
 ## Road speed
 
 Click **Speed** in the riding HUD to see a [live power breakdown](Preview/Speed-Breakdown.png). It shows wheel power, air drag, tyre and bearing losses, slope and the watts left for acceleration. A strong tailwind or descent can contribute power. **Stay together** displays group speed with your separate solo speed in the breakdown.
 
-The flame on the HUD shows **estimated calories (kcal)** for the ride. The estimate uses your power over time and assumes 22% cycling efficiency. It stops increasing at zero watts. **Work (kJ)** shows the mechanical energy you delivered to the bike.
+Open **Settings → Speed model** in Ride setup. Each rider can choose a preset for the next ride.
 
-Open **Settings → Speed model** in Ride setup. Choose **Position & road** to set your posture, surface and Bluetooth power source. The preview shows total system weight, drag area (CdA) and rolling resistance (Crr). Move the power slider to compare steady speeds at four gradients and see how wheel power splits between air drag and rolling losses on the flat. The slider only affects the preview. Choose **Save settings** to apply your changes to the next ride.
+* **Virtual Racing** is the default, including for profiles with no saved preset. It uses a road tyre coefficient of 0.004 on pavement and reduces the effect of rider size on drag. The reference is [Zwift Insider’s solo road tests](https://zwiftinsider.com/wkg-tests/). Route averages can differ from the steady speeds in the preview.
+* **Realistic** uses the fitted tyres on every surface and the full rider size estimate for drag. Choose this to compare how a change of tread affects a paved ride.
+
+Both presets keep the same power readings, climbing physics, wheel inertia and braking. On hardpack and loose ground, both use the fitted tyres. Challenge bikes keep their drag and rolling penalties. Manual calibration takes priority in either preset, subject to those minimums.
+
+Choose **Position & road** to set your posture, surface and Bluetooth power source. The preview shows total system weight, drag area (CdA) and rolling resistance (Crr). Move the power slider to compare steady speeds at four gradients and see how wheel power splits between air drag and rolling losses on the flat. The slider only affects the preview. Choose **Save settings** to apply your changes to the next ride.
 
 **Calibration** accepts optional measurements. In **Garage → Bike** and **Garage → Rider**, the same numbers update as you change parts or measurements. The info button explains each value. Gold labels identify manual overrides or a bike’s minimum drag or rolling resistance.
 
@@ -62,14 +110,14 @@ Open **Settings → Speed model** in Ride setup. Choose **Position & road** to s
 * **Trainer / hub** is the default for KICKR CORE. It uses reported watts at the driven wheel. Choose **Pedals / crank** if your power feed is upstream of the chain. That option and simulated demo power allow 2.5% drivetrain loss on geared builds and 2% on straight single-speed builds. This setting describes the existing power feed and does not pair a second device. [Wahoo explains the importance of meter location](https://support.wahoofitness.com/hc/en-us/articles/20511148811154-Power-accuracy-KICKR-MOVE-CORE-tsg).
 * **Loaded bike** includes bottles, luggage and fitted wheels. A measured weight overrides the catalogue estimate. Wheels also contribute rotational inertia during acceleration and coasting.
 * **CdA** is the combined rider and bike drag area. Auto uses the fitted bars to pick a posture. A measured CdA replaces the rider and bike estimate. An open windbreak adds drag separately. The preview assumes solo riding in calm air. Drafting can lower the live **CdA 3s** value. Clear the CdA field in **Speed → Calibration** to return to automatic drag. Paint, logos and jersey colours have no effect.
-* **Crr** is the dry rolling coefficient for the selected tyres and terrain. Paved is the default. Choose hardpack or loose for an unpaved route. GPX files do not reliably describe the surface. A measured coefficient overrides both tyre and surface presets for rolling resistance. Rain and snow still add losses.
+* **Crr** is the dry rolling coefficient. On a custom build, measured width alone defaults to smooth tread. Choose a knobby tyre in the designer to change tread while keeping the measured width. Paved is the default. Choose hardpack or loose for an unpaved route. GPX files do not reliably describe the surface. A measured coefficient overrides both tyre and surface presets for rolling resistance. Rain and snow still add losses.
 * Clearing a numeric field restores its automatic estimate. These local overrides apply to all bikes and routes on this rider profile until cleared. No calibration fields are added to shared designs or multiplayer updates.
 
-**How rider shape affects drag.** The game estimates the area facing the wind from shoulder span, torso width and depth, hips, arms and legs. It compares your silhouette to the regular build at your height, weight and riding position. The ratio adjusts the rider’s share of the height and weight estimate. The reference bike contributes 0.04 m². Frame profile, wheel choices and aero accessories can change that contribution. This is a game estimate. [Cycling research on frontal area](https://pubmed.ncbi.nlm.nih.gov/22856240/) explains why posture matters.
+**How rider shape affects drag.** The game estimates the area facing the wind from shoulder span, torso width and depth, hips, arms and legs. It compares your silhouette to the regular build at your height, weight and riding position. The ratio adjusts the rider’s share of the height and weight estimate. Virtual Racing uses the square root of the resulting scale factor, so both presets agree on the reference rider. The reference bike contributes 0.04 m². Frame profile, wheel choices and aero accessories can change that contribution. This is a game estimate. [Cycling research on frontal area](https://pubmed.ncbi.nlm.nih.gov/22856240/) explains why posture matters.
 
 Speed follows the [road cycling power balance](https://collections.lib.utah.edu/dl_files/b4/8e/b48ef26086091662c561e673d7bd990d77868437.pdf) with signed relative wind and a midpoint integration of kinetic energy. Grade is rise over horizontal distance. Gravity uses the sine of the road angle, and tyre force uses its cosine. GPX gravity uses height change along the 3D track, which avoids false steep pitches at switchbacks. Calm rides use standard air density adjusted for altitude. Live GPX weather uses local pressure and temperature directly. On GPX routes the game estimates [corner braking](https://www.jsc-journal.com/index.php/JSC/article/view/1185) from curvature ahead and surface grip. Brake work reduces virtual speed without changing power, trainer commands or workout goals.
 
-**Reference check.** At 200 W at the hub, 84 kg total, CdA 0.32 m² and Crr 0.004 in calm air at sea level, the model settles at 34.14 km/h on level ground, 15.01 km/h up 5% and 57.57 km/h down 5%. The stock 75 kg rider on the loaded Terra Race has gravel tyres and gives 33.36 km/h on the same flat road. The tests also compare force terms against the published example on pp. 290–291. The presets and grip budgets are estimates. Rider position, pressure, road condition, cornering technique and shelter can change outdoor results.
+**Reference check.** At 200 W at the hub, 84 kg total, CdA 0.32 m² and Crr 0.004 in calm air at sea level, the model settles at 34.14 km/h on level ground, 15.01 km/h up 5% and 57.57 km/h down 5%. In Realistic, the stock 75 kg rider on the loaded Terra Race with gravel tyres reaches 33.36 km/h on the same flat road. The tests also compare force terms against the published example on pp. 290–291. The presets and grip budgets are estimates. Rider position, pressure, road condition, cornering technique and shelter can change outdoor results.
 
 ## Real Life · Free roam
 
@@ -228,9 +276,15 @@ The native game and Go server run independently. A server hosts the [landing pag
 
 ## Ride controls
 
+In **Settings → Bike computer → Controls**, choose **Zwift Click**, **Gamepad** or **Keyboard**. Select the input, then its ride action. On a keyboard you can also turn on **Shift** to map a second action to a key. Pick **Default** to restore a single input, or **Disable input** to suppress its ride command. Select **Save changes**. The bindings stay local to the device.
+
+Assign **More transparent** or **More opaque** to change and save transparency in steps of 10 percentage points during a ride. **HUD transparency** opens the slider.
+
+Custom mappings take priority during a ride. A button can turn a page, select a graph range, adjust a gear or target, open an editor and more. Each input has one action, and multiple inputs can share it. The original two-button Click supports + and −. Extra buttons depend on the v2 pod. The Click v1 voice chord, calibration tests, analog steering and braking, menu navigation, system shortcuts and Escape keep their dedicated behavior. Replacing a button used for steering or push-to-talk removes its normal ride function until you restore it.
+
 On the start screen, use the arrow keys or a gamepad’s D-pad or left stick to highlight a choice. Return, Space or A selects. In **Workouts**, left and right switch between workouts and FTP tests. In **Routes**, up and down highlight a route. Confirm once to preview it and again on **Use route**. Delete or B returns to setup from the selection screens. Pairing, file selection and settings use the usual pointer or touch controls.
 
-| Control | Action |
+| Default control | Action |
 | --- | --- |
 | E | Switch between gears and ERG during a free ride |
 | Hold K, Click v2 A, or Click v1 + and − together | Push to talk when proximity voice chat is on |
@@ -243,6 +297,7 @@ On the start screen, use the arrow keys or a gamepad’s D-pad or left stick to 
 | J | Friends, live joins and scheduled rides |
 | I / V | Choose GPX or free roam in the development demo / toggle the live map on a Real Life ride |
 | P / G | Career / Garage |
+| Shift+G | Show or hide the ride history graph |
 | B | Choose a bike |
 | O | Switch the current ride to the desktop HUD |
 | C / H | Cycle through Chase, Wide, First person and Drive side / hide or restore the HUD |
@@ -413,14 +468,16 @@ Recorded rides are saved under `~/Library/Application Support/OpenZwift` as a lo
 
 1. On Mac, open **Profile → History → Connected apps** before your first ride. Sign in with an openballern account. Choose **Connect Strava** and sign in to the same account on the website. Select **Connect** beside Strava and approve upload access.
 2. Return to the app and check the athlete number. Choose **Refresh** if needed. Enable **Auto-upload to Strava** here or under **Training apps** on the [Connections page](https://ballern.finn.wtf/connections). The website setting follows the linked account until you turn it off or disconnect.
-3. Stay signed in while you ride. Live map visibility is separate from completed ride uploads. When a new Bluetooth ride finishes, the app saves locally first and sends a FIT through the server. Your existing auto-upload setting carries over. New rides include the simulated route, start and finish when available. A GPX or steered path can reveal a sensitive location. For a [map-free ride](FIT.md), turn off auto-upload before riding and export manually. It includes time, speed, distance, power, cadence and recorded heart rate. The server requests **Only Me**. Check the finished activity on Strava for its final visibility. The separate Companion backup switch is optional.
+3. Stay signed in while you ride. Live map visibility is separate from completed ride uploads. When a new Bluetooth ride finishes, the app saves locally first and sends a FIT through the server. Your existing auto-upload setting carries over. Automatic uploads include the simulated route, start and finish. A ride without a map stays local for manual export. A GPX or steered path can reveal a sensitive location. For a [map-free ride](FIT.md), turn off auto-upload before riding and export manually. It includes time, speed, distance, power, cadence and recorded heart rate. The server requests **Only Me**. Check the finished activity on Strava for its final visibility. The separate Companion backup switch is optional.
 4. Check the ride summary for status. For a pending upload use **History → Share → Connected apps → Check status**. If the connection dropped, check Strava before manually retrying. The app never sends old rides automatically.
 
-If the server lacks [hosted credentials](Server/README.md#connected-apps), choose **Personal Strava** in Connected apps. Use a personal API application as described below, then turn on the switch. This setting stays with the local rider’s Keychain entry. It takes priority over hosted uploads and sends the virtual ride directly to Strava, including the simulated map when available. Check the activity’s visibility after upload. Reconnecting requires a new opt-in.
+In WebGL and the Windows and Linux launchers, sign in and enable Strava auto-upload in [Connections](https://ballern.finn.wtf/connections) before starting a measured ride. Clear **Use my Strava auto-upload setting for this ride** to skip one upload. Replays, demo sessions, recovered rides and offline rides never upload automatically.
+
+If the server lacks [hosted credentials](Server/README.md#connected-apps), choose **Personal Strava** in Connected apps. Use a personal API application as described below, then turn on the switch. This setting stays with the local rider’s Keychain entry. It takes priority over hosted uploads and sends the virtual ride directly to Strava, with its simulated map. Check the activity’s visibility after upload. Reconnecting requires a new opt-in.
 
 ### Export individual rides
 
-**All rides export as virtual cycling**, including Real Life GPX and free roam. Direct and hosted uploads request [Virtual Ride on Strava](https://developers.strava.com/docs/uploads/). The FIT lap and session both carry the virtual sport so manual imports can identify it too.
+**All rides export as virtual cycling**, including Real Life GPX and free roam. Direct and hosted uploads request [Virtual Ride on Strava](https://developers.strava.com/docs/uploads/). Both include “Recorded with openballern · https://ballern.finn.wtf” in the description and explain that speed and distance come from recorded power. The FIT lap and session both carry the virtual sport so manual imports can identify it too.
 
 **Real Life** includes a simulated map by default in the native app. The mapped FIT follows the section you rode, including reverse routes and mid-ride joins, or the path you steered in free roam. It includes elevation, start and finish. The sensor readings and ride clock come from your session. Keep the mapped FIT for free roam because history and CSV have no coordinates to rebuild it.
 
@@ -434,7 +491,7 @@ Mapped archives use the suffix `-Real-Life.fit`. For older road-tagged files, ex
 From **History** or a ride summary, choose a destination.
 
 - **Garmin** reveals the FIT file in Finder and opens [Garmin Connect Import Data](https://connect.garmin.com/app/import-data). Drop the selected file on the page and confirm the import. Garmin documents this [manual FIT workflow](https://support.garmin.com/en-GB/?faq=Ht3ZP52Kju075uKvqTqu99).
-- **Strava** offers a manual file upload and direct OAuth upload. For manual upload, choose **Upload manually on strava.com** and select the revealed FIT file. For direct upload, use a personal app from [Strava API settings](https://www.strava.com/settings/api) with `localhost` as the callback domain. Enter its ID and secret in the app, complete authorization, and choose **Upload to Strava** for the selected ride. Connection alone does not publish an activity. The app uses the [activity:write scope](https://developers.strava.com/docs/authentication/) and stores credentials in macOS Keychain per rider. Forgetting an account removes local credentials. Revoke app access separately in Strava if needed. [Upload processing](https://developers.strava.com/docs/uploads/) is asynchronous. Once an upload ID is known, check its status from History. If a submission loses its network response, check Strava before retrying.
+- **Strava** offers a manual file upload and direct OAuth upload. For a manual upload, right-click or long-press the Strava file button to **Copy Strava description**, open the file upload page with the button, select the FIT and paste the description. For direct upload, use a personal app from [Strava API settings](https://www.strava.com/settings/api) with `localhost` as the callback domain. Enter its ID and secret in the app, complete authorization, and choose **Upload to Strava** for the selected ride. Connection alone does not publish an activity. The app uses the [activity:write scope](https://developers.strava.com/docs/authentication/) and stores credentials in macOS Keychain per rider. Forgetting an account removes local credentials. Revoke app access separately in Strava if needed. [Upload processing](https://developers.strava.com/docs/uploads/) is asynchronous. Once an upload ID is known, check its status from History. If a submission loses its network response, check Strava before retrying.
 
 ## Optional AI Trainer
 
@@ -462,9 +519,7 @@ The local cache in `~/Library/Caches/OpenZwift/Trainer` is cleared on pause, fin
 
 ### Install on your iPad
 
-Use a Mac with Xcode and an iPad running iPadOS 17 or later. Follow the [iPad installation guide](Platforms/iPad/README.md#install-on-your-own-ipad) or give a coding agent with access to your checkout this prompt.
-
-> Read `AGENTS.md` and `Platforms/iPad/README.md`. Build the native Debug app from this checkout and install it on my connected iPad using development signing. Guide me through Apple sign-in, pairing and Developer Mode. Use my team and a stable personal bundle ID. Run the device commands, launch the app and help me verify a Demo ride. Tell me which steps actually passed. Keep my rider data and the tracked project settings intact. Do not publish or upload a build.
+We provide the iPad source only. We don’t build or test the iPad app, so the latest code may need changes to compile or run. To build and install your own copy with Xcode on a Mac, follow the [iPad self-build guide](Platforms/iPad/README.md#install-on-your-own-ipad).
 
 ### Build for Mac
 

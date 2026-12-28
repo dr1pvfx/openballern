@@ -1,5 +1,9 @@
 import { sample } from "./scene.js";
 
+function hasCourseMap(ride) {
+  return ride.distance > 0 && !!ride.scene?.route && !!ride.world?.id;
+}
+
 // A measured sample is a distance along a route, or a recorded position
 // for free roam. Coordinates describe the simulation, never the device.
 function coursePoint(ride, second, distance) {
@@ -86,7 +90,7 @@ export function fit(ride, {includeCourseMap = true} = {}) {
     [4,long,start],[8,text,new TextEncoder().encode("openballern")]]);
   timer(start,0);
   const profile = ride.scene?.route && ride.world && !ride.world.track && !ride.world.roam;
-  const mapped = includeCourseMap && ride.distance > 0 && !!ride.scene?.route && !!ride.world?.id;
+  const mapped = includeCourseMap && hasCourseMap(ride);
   const height = d => sample(ride.scene.route, 7, ((ride.routeOffset ?? 0) + d) % ride.scene.length, 1);
   function fix(t, d) {
     if (!mapped) return null;
@@ -167,6 +171,61 @@ export function fit(ride, {includeCourseMap = true} = {}) {
   put(header,crc(header),2);
   put(body,crc(body),2);
   return new Uint8Array(header.concat(body));
+}
+
+export const stravaDescription = "Recorded with openballern · https://ballern.finn.wtf\nVirtual Ride. Speed and distance are simulated from recorded power.";
+
+// Pin both rider and linked athlete when the ride starts. The server checks
+// the rider, athlete and current consent again before forwarding the FIT.
+export function beginStravaUpload(ride, rider, request, wait = () => new Promise(resolve => setTimeout(resolve,2000))) {
+  const id = rider();
+  if (!id || !ride.sensor || ride.replay) return null;
+  const headers = {"X-Rider-ID":id};
+  const uploads = "/v1/connections/strava/uploads";
+  async function send(path, options = {}) {
+    const response = await request(path, {headers, signal:AbortSignal.timeout(45000), ...options});
+    if (!response.ok) throw Error("Strava request failed");
+    return response.json();
+  }
+  const linked = send("/v1/connections").then(({providers}) => providers.find(p =>
+    p.id === "strava" && p.connected && p.available && !p.importOnly && p.autoUpload === true && p.account
+  )?.account).catch(() => null);
+
+  async function finish() {
+    const account = await linked;
+    if (account === null) return {message:"Couldn’t check Strava settings. No ride was sent."};
+    if (!account || !ride.points.length || rider() !== id) return {};
+    if (!hasCourseMap(ride)) {
+      return {message:"No route map available. Automatic Strava upload skipped."};
+    }
+    let bytes;
+    try { bytes = fit(ride); }
+    catch { return {message:"Couldn’t prepare a mapped FIT. Automatic Strava upload skipped."}; }
+    if (bytes.length > 8 * 1024 * 1024) return {message:"The FIT exceeds the 8 MB automatic upload limit."};
+    const data = new FormData();
+    data.append("account",account);
+    data.append("name","openballern · Virtual ride");
+    data.append("file",new Blob([bytes],{type:"application/octet-stream"}),"ride.fit");
+    let result = await send(uploads,{method:"POST", body:data, headers:{...headers,"X-Openballern-Auto-Upload":"1"}});
+    const job = result.uploadID;
+    for (let i=0; result.status === "processing" && i<6; i++) {
+      if (typeof job !== "string" || !/^[1-9][0-9]{0,19}$/.test(job) || result.uploadID !== job) throw Error("Invalid upload ID");
+      await wait();
+      if (rider() !== id) throw Error("Rider changed");
+      result = await send(uploads+"/"+job);
+    }
+    if (result.status === "duplicate") return {sent:true, message:"Already on Strava."};
+    if (result.status === "complete") return {sent:true, message:"Virtual Ride uploaded to Strava."};
+    if (result.status === "processing") return {sent:true, message:"Strava is processing your ride. Check your activities on Strava."};
+    throw Error("Unexpected upload status");
+  }
+
+  // Closing and reopening the summary must never submit a second POST,
+  // including when the server accepted the first but its response was lost.
+  let receipt;
+  return () => receipt ??= finish().catch(() => ({
+    message:"Couldn’t confirm the upload. Check Strava before uploading manually."
+  }));
 }
 
 export async function saveRide(ride) {

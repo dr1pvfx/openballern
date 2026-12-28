@@ -39,7 +39,7 @@ struct SetupPanel: View {
                             .background(Paint.ink.opacity(0.94))
                             .overlay(alignment: .bottom) { Rectangle().fill(Paint.line).frame(height: 1) }
                         if home {
-                            RideHome(game: game, devices: devices, online: game.online, inputEnabled: popup == nil) {
+                            RideHome(game: game, devices: devices, online: game.online, inputEnabled: popup == nil && game.computerEditor == nil) {
                                 guide = true
                             }.frame(maxWidth: 1180).padding(.horizontal, inset)
                         } else {
@@ -130,6 +130,9 @@ struct SetupPanel: View {
                 #if os(macOS)
                 GraphicsPicker(game: game).padding(5)
                 #endif
+                menuLink("Bike computer", icon: "rectangle.split.2x2") {
+                    game.editComputer(.pages)
+                }
                 RideAlertButton(alerts: game.alerts, compact: true).padding(5)
                 if home && game.mode == .free && game.world.track == nil {
                     menuLink("First ride", icon: "flag.fill") { guide = true }
@@ -161,7 +164,7 @@ struct SetupPanel: View {
                         Label(game.preview ? "Ride setup" : "Ride menu", systemImage: "chevron.left")
                     }.buttonStyle(Press(small: true))
                         .modifier(RideMenuInput(game: game, panel: page,
-                                                enabled: popup == nil && [.advanced, .devices].contains(page),
+                                                enabled: popup == nil && game.computerEditor == nil && [.advanced, .devices].contains(page),
                                                 backOnly: true) { _ in returnToSetup() })
                 }
                 Spacer()
@@ -198,12 +201,12 @@ struct SetupPanel: View {
         switch page {
         case .friends: FriendsPane(game: game, online: game.online).id(game.library.active)
         case .online: OnlinePane(game: game, online: game.online)
-        case .worlds: WorldPicker(game: game, inputEnabled: popup == nil)
-        case .realLife: RealLifePane(game: game, inputEnabled: popup == nil)
+        case .worlds: WorldPicker(game: game, inputEnabled: popup == nil && game.computerEditor == nil)
+        case .realLife: RealLifePane(game: game, inputEnabled: popup == nil && game.computerEditor == nil)
         case .speed: SpeedSetup(game: game).id(game.library.active)
         case .devices: DevicesPane(game: game, devices: devices)
         case .workouts: Builder(game: game)
-        case .training: RideWorkouts(game: game, inputEnabled: popup == nil)
+        case .training: RideWorkouts(game: game, inputEnabled: popup == nil && game.computerEditor == nil)
         case .advanced: AdvancedOptions(game: game)
         case .riders: Profiles(game: game)
         case .history: History(game: game)

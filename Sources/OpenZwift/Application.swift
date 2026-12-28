@@ -67,7 +67,8 @@ enum OpenballernApp {
         let scene = RideSceneView(frame: NSRect(origin: .zero, size: size), graphics: .saved())
         game.scene = scene
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        func capture(_ name: String, model: ParkedTraffic.Kind? = nil) throws {
+        func capture(_ name: String, model: ParkedTraffic.Kind? = nil, editor: ComputerSession? = nil,
+                     picking: Int? = nil) throws {
             game.updateScene(moving: true)
             if let model {
                 scene.parked = ParkedTraffic(id:1,kind:model,gap:1.55,speed:game.ride.speed)
@@ -75,11 +76,16 @@ enum OpenballernApp {
             let background = scene.snapshot()
             let hud = RideOverlay(game: game).frame(width: size.width, height: size.height)
             let overlay: NSImage
-            if game.panel != nil || game.result != nil || game.expandedMap {
+            if editor != nil || game.panel != nil || game.result != nil || game.expandedMap {
                 // AppKit text fields, pickers and switches require a native view
                 // hierarchy. SwiftUI ImageRenderer cannot render these controls.
                 let rect = NSRect(origin: .zero, size: size)
-                let host = NSHostingView(rootView: hud)
+                let host = NSHostingView(rootView: hud.overlay {
+                    if let editor {
+                        Paint.ink.opacity(0.52)
+                        ComputerEditor(game: game, session: editor, picking: picking).clipShape(RoundedRectangle(cornerRadius: 16))
+                    }
+                })
                 host.sizingOptions = []
                 let window = NSWindow(contentRect: rect, styleMask: [.borderless], backing: .buffered, defer: false)
                 window.isOpaque = false
@@ -315,6 +321,79 @@ enum OpenballernApp {
                 scene.setFrameSize(size)
                 try capture(name)
             }
+            size = CGSize(width: 1440, height: 850)
+            scene.setFrameSize(size)
+            var steady = Ride(rider: game.library.rider, source: .bluetooth, mode: .free)
+            steady.advance(seconds: 300, sample: .init(watts: 275, rpm: 94, bpm: 164))
+            steady.advance(seconds: 45, sample: .init(watts: 158, rpm: 80, bpm: 143))
+            game.showPreviewRide(steady)
+            for page in RideComputerPage.allCases {
+                game.hudSettings.page = page
+                game.hudSettings.showStats = page == .averages
+                try capture("Computer-" + page.rawValue)
+            }
+            game.hudSettings.showStats = false
+            var pulse = 110.0
+            var history = Ride(rider: game.library.rider, source: .bluetooth, mode: .free)
+            for second in 0..<2730 {
+                let t = Double(second)
+                let interval = [145, 210, 280, 170, 245, 325, 145][(second / 120) % 7]
+                let watts = interval + Int(17 * sin(t / 9) + 10 * sin(t / 2))
+                let rpm = 80 + interval / 20 + Int(6 * cos(t / 16))
+                pulse += (90 + Double(watts) * 0.26 - pulse) / 23
+                history.advance(seconds: 1, sample: .init(watts: watts, rpm: rpm, bpm: Int(pulse)))
+            }
+            game.showPreviewRide(history)
+            game.hudSettings.page = .fiveMinutes
+            game.hudSettings.showGraph = true
+            try capture("History-Full")
+            game.hudSettings.graphRange = .fifteen
+            game.hudSettings.graphCadence = true
+            try capture("History-15min")
+            game.hudSettings.dockGraph()
+            let editor = ComputerSession(settings: game.hudSettings)
+            editor.index = 0
+            editor.current = ComputerPage(name: "Intervals", layout: .grid,
+                                          fields: [.averagePower, .power5min, .cadence5min, .heartChange])
+            try capture("Computer-Editor", editor: editor)
+            try capture("Computer-Field", editor: editor, picking: 1)
+            editor.save()
+            try capture("Computer-Compact")
+            editor.current = ComputerPage(name: "Tempo", layout: .focus, fields: [.power5min, .averageHeart, .speed])
+            editor.save()
+            try capture("Computer-Focus")
+            editor.section = .topLeft
+            editor.hud.topLeft = HUDFields(layout: .focus, fields: [.power5min, .averageHeart, .cadence])
+            editor.hud.topCenter = HUDFields(layout: .strip, fields: [.speed, .distance, .averagePower, .elapsed])
+            editor.hud.stats = HUDFields(layout: .strip, fields: [.averageSpeed, .work, .heartChange, .cda])
+            editor.hud.bindings = ["clickLeft": .previousPage, "clickRight": .nextPage,
+                                   "clickA": .stats, "padLB": .compactGraph, "shift.h": .editLeft]
+            try capture("HUD-Left", editor: editor)
+            try capture("HUD-Field", editor: editor, picking: 0)
+            editor.section = .topCenter
+            try capture("HUD-Center", editor: editor)
+            editor.section = .controls
+            try capture("HUD-Controls", editor: editor)
+            editor.save()
+            game.hudSettings.showStats = true
+            try capture("HUD-Custom")
+            editor.section = .transparency
+            for value in [0, 65, 100] {
+                editor.hud.transparency = value
+                editor.save()
+                if value == 65 { try capture("HUD-Transparency", editor: editor) }
+                try capture("HUD-Transparency-\(value)")
+            }
+            game.hudSettings.saveHUD(HUDConfiguration())
+            game.hudSettings.save(ComputerPage.presets)
+            game.hudSettings.page = .fiveMinutes
+            game.hudSettings.compactGraph = false
+            game.hudSettings.showGraph = true
+            game.hudSettings.showStats = true
+            size = CGSize(width: 940, height: 632)
+            scene.setFrameSize(size)
+            game.showPreviewRide(coached)
+            try capture("History-Small")
             // Exercise the busiest corner without a network or connected trainer.
             size = CGSize(width:1170, height:715)
             scene.setFrameSize(size)
@@ -326,6 +405,9 @@ enum OpenballernApp {
                                            clouds:95,wind:16,from:180,code:63,daylight:true)
             drafting.advance(seconds:65,sample:.init(watts:155,rpm:85,bpm:121),draftReduction:0.22)
             game.showPreviewRide(drafting)
+            try capture("History-Drafting")
+            game.hudSettings.showGraph = false
+            game.hudSettings.page = .power
             try capture("Route-Drafting")
 
             var library = Library()
@@ -639,10 +721,11 @@ private final class RideApp: NSObject, NSApplicationDelegate {
         // Always release by physical key code, even when modifiers, sheets
         // or the active panel changed since the corresponding press.
         if event.type == .keyUp {
+            game.mappedKeysDown.remove(event.keyCode)
             game.online.voice.input(.keyboard(event.keyCode), down: false)
             return game.roamControls.keyUp(code: event.keyCode) && game.canSteer && event.window === window
         }
-        guard !game.desktopActive, game.exportRide == nil, window.attachedSheet == nil else { return false }
+        guard !game.desktopActive, game.exportRide == nil, game.computerEditor == nil, window.attachedSheet == nil else { return false }
         guard event.modifierFlags.intersection([.command, .control, .option]).isEmpty else { return false }
         if event.keyCode == 53 && game.usesControl {
             game.finish()
@@ -658,6 +741,9 @@ private final class RideApp: NSObject, NSApplicationDelegate {
             return true
         }
         guard game.panel == nil && game.result == nil else { return false }
+        if let key = event.characters(byApplyingModifiers: []) ?? event.charactersIgnoringModifiers,
+           game.handleRideKey(key, shift: event.modifierFlags.contains(.shift), repeating: event.isARepeat,
+                              code: event.keyCode) { return true }
         if game.roamControls.keyDown(code: event.keyCode, characters: event.charactersIgnoringModifiers,
                                      repeating: event.isARepeat, shift: event.modifierFlags.contains(.shift),
                                      canSteer: game.canSteer) { return true }
@@ -693,6 +779,8 @@ private final class RideApp: NSObject, NSApplicationDelegate {
             if !event.isARepeat, game.preview { game.open(.realLife) }
         case "v":
             if !event.isARepeat, game.ride.world.track != nil { game.expandedMap.toggle() }
+        case "g" where event.modifierFlags.contains(.shift):
+            if !event.isARepeat, !game.preview, !game.minimal, !game.expandedMap { game.hudSettings.showGraph.toggle() }
         case "g": game.openCareer(.garage)
         case "b": game.openCareer(.garage, showBikes: true)
         case "o": if !event.isARepeat { desktop.enter() }

@@ -334,7 +334,7 @@
           <label>Rider fit<select id="rider-fit"></select></label>
           <label>Jersey<input type="color" id="jersey" value="#ff5322"></label>
         </div>
-        <div class="note">Rider fit changes the 3D model. Weight above sets the simulated mass.</div>
+        <div class="note">Rider fit sets height and body shape. Weight above sets rider mass.</div>
         <div class="pair">
           <button type="button" id="inspect">3D preview</button>
           <label>Reward paint<select id="finishes"><option value="">Jersey swatches</option></select></label>
@@ -354,11 +354,16 @@
           <div id="styles"></div>
           <button type="button" id="reset-style">Restore factory parts</button>
         </details>
-        <output id="build-info"></output>
-        <label class="check"><input type="checkbox" id="auto-load"> Use build physics in place of manual road settings</label>
-        <label>Riding position for build physics<select id="position">
-          <option value="auto">Automatic</option><option>Upright</option><option>Hoods</option><option>Drops</option><option>Aero</option>
-        </select></label>
+        <label class="check"><input type="checkbox" id="auto-load" checked> Use build physics</label>
+        <div class="pair">
+          <label>Speed preset<select id="speed-preset">
+            <option value="virtualRacing">Virtual Racing</option><option value="realistic">Realistic</option>
+          </select></label>
+          <label>Riding position<select id="position">
+            <option value="auto">Automatic</option><option>Upright</option><option>Hoods</option><option>Drops</option><option>Aero</option>
+          </select></label>
+        </div>
+        <div class="note" id="speed-note"></div>
         <div class="pair">
           <label>Road surface<select id="surface">
             <option value="rolling">Paved</option><option value="hardpack">Hardpack</option><option value="loose">Loose</option>
@@ -367,6 +372,7 @@
             <option value="hub">Trainer / hub</option><option value="crank">Pedals / crank</option>
           </select></label>
         </div>
+        <output id="build-info"></output>
         <details><summary>Component colors</summary>
           <div class="note">Select a color to override a part where fitted. Uncheck to restore the stock finish.</div>
           <div id="palette" class="pair"></div>
@@ -421,11 +427,12 @@
         </div>
         <label class="check"><input id="ghost" type="checkbox" checked> Race my fastest recorded lap</label>
         <label class="check"><input id="traffic" type="checkbox"> Traffic and pace riders</label>
+        <div class="note">Optional calibration overrides the Garage estimates. Clear a value to use the selected speed preset.</div>
         <div class="pair">
-          <label>Bike mass · kg<input type="number" id="bike-kg" min="4" max="60" step="any" value="9" required></label>
-          <label>Drag area · m²<input type="number" id="cda" min="0.12" max="1.2" step="any" value="0.32" required></label>
+          <label>Bike mass · kg<input type="number" id="bike-kg" min="4" max="60" step="any" placeholder="Auto"></label>
+          <label>Drag area · m²<input type="number" id="cda" min="0.12" max="1.2" step="any" placeholder="Auto"></label>
         </div>
-        <label>Rolling resistance<input type="number" id="crr" min="0.001" max="0.08" step="any" value="0.004" required></label>
+        <label>Rolling resistance<input type="number" id="crr" min="0.001" max="0.08" step="any" placeholder="Auto"></label>
         <div class="note">Ride behind a moving rider or car to draft.</div>
       </details>
       <details id="device">
@@ -531,7 +538,11 @@
         <output id="shift-preview"></output>
         <button type="button" id="reset-shifting">Restore standard shifting</button>
       </details>
-      <div id="public-ride" class="note" hidden>Your virtual position is public and friends can join. Scheduled rides stay invite-only. Starting replaces any active ride on this account.</div>
+      <div id="public-ride" class="note" hidden>
+        Your virtual position is public and friends can join. Scheduled rides stay invite-only. Starting replaces any active ride on this account.
+        <label class="check"><input type="checkbox" id="strava-auto" checked> Use my Strava auto-upload setting for this ride</label>
+        If enabled in Companion → Connections, new measured rides include the simulated map, start and finish, recorded heart rate and an openballern link. Uploads request Only You visibility.
+      </div>
       <div id="notice">Connect a bike or power meter to ride.</div>
       <button class="primary" id="start" disabled>Start ride</button>
     </form>
@@ -545,10 +556,13 @@
     <button id="use-ftp" hidden>Apply estimate</button>
     <button id="save" hidden>Save to Companion</button>
     <div id="saved" role="alert"></div>
-    <label id="fit-map-option" class="check" hidden><input type="checkbox" id="fit-map" checked> Include simulated route, start and finish in FIT</label>
+    <div id="strava-status" aria-live="polite"></div>
+    <label id="fit-map-option" class="check" hidden><input type="checkbox" id="fit-map" checked> Include simulated route, start and finish in downloaded FIT</label>
     <div id="strava-export" class="row" hidden>
       <button id="strava-fit">Download FIT &amp; open Strava ↗</button>
       <small>Choose the downloaded file on <a href="https://www.strava.com/upload/select" target="_blank" rel="noopener noreferrer">Strava</a>.</small>
+      <small id="strava-description"></small>
+      <button id="copy-strava">Copy description</button>
     </div>
     <div class="row">
       <button id="csv">Export CSV</button>

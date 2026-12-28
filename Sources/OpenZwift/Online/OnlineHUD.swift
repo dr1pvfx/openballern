@@ -57,7 +57,7 @@ struct OnlineHUD: View {
                     Text(online.reconnecting ? "Reconnecting · Ride continues" : "Joining room…")
                         .font(.system(size: 13, weight: .semibold)).foregroundStyle(Paint.dim)
                 }
-            }.padding(13).frame(width: 262).glass(15)
+            }.padding(13).frame(width: 262).ridePanel()
             .alert(item: $online.blockCandidate) { target in
                 Alert(title: Text("Block \(target.name)?"),
                       message: Text("This hides the rider and stops voice and video in both directions. You can unblock them under L → Blocked."),

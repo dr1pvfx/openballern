@@ -48,7 +48,24 @@ struct ClickButtons {
     private var held = (plus: false, minus: false)
     var shifterHeld: Bool { held.plus || held.minus }
     private(set) var talk = false
-    fileprivate(set) var steering = 0
+    private(set) var v2Keys = Set<RideButton>()
+    private(set) var interrupted = false
+
+    func direction(excluding consumed: Set<RideButton>) -> Int {
+        let left = v2Keys.contains(.clickLeft) && !consumed.contains(.clickLeft)
+        let right = v2Keys.contains(.clickRight) && !consumed.contains(.clickRight)
+        return left == right ? 0 : (left ? -1 : 1)
+    }
+
+    var steering: Int { direction(excluding: []) }
+
+    // Keep the physical B button distinct from the lone right pod's
+    // shift-down fallback. A rebind should consume only its own press.
+    private static let keyBits: [(RideButton, UInt32)] = [
+        (.clickLeft, 1), (.clickUp, 2), (.clickRight, 4), (.clickDown, 8),
+        (.clickA, 0x10), (.clickB, 0x20), (.clickY, 0x40), (.clickZ, 0x80),
+        (.clickMinus, 0x100), (.clickPlus, 0x1000)
+    ]
 
     init(model: ClickModel = .unknown) {
         self.model = model
@@ -70,21 +87,22 @@ struct ClickButtons {
             minus = (fields[2] ?? 0) == 0
             // Never infer microphone consent from a missing button field.
             talk = fields[1] == 0 && fields[2] == 0
-            steering = 0
+            interrupted = false
+            v2Keys.removeAll()
         } else {
             guard model != .v1, let mask = fields[1] else { return nil }
+            // An empty or short bitmap would assert almost every button.
+            interrupted = mask & 0xf000 == 0
+            guard !interrupted else { return 0 }
+            v2Keys = Set(Self.keyBits.compactMap { key, bit in mask & bit == 0 ? key : nil })
             // Active-low digital bitmap. The paired left anchor reports both
             // shifters. "B" lets a lone right pod shift down as well.
-            plus = mask & 0x1000 == 0
+            plus = v2Keys.contains(.clickPlus)
             // A peripheral already connected to macOS may lack advertisement
             // data, so its side can remain unknown even after a valid frame.
-            minus = mask & 0x0100 == 0 || (model != .left && mask & 0x0020 == 0)
+            minus = v2Keys.contains(.clickMinus) || (model != .left && v2Keys.contains(.clickB))
             // Right pod A, including its mirror on the paired left pod.
-            // Reject short/all-zero bitmaps that imply every key is down.
-            talk = mask & 0x0010 == 0 && mask & 0xf000 != 0
-            // The v2 left pod's arrows are separate from both shifters.
-            let left = mask & 0x01 == 0, right = mask & 0x04 == 0
-            steering = left == right ? 0 : (left ? -1 : 1)
+            talk = v2Keys.contains(.clickA)
         }
 
         defer { held = (plus, minus) }
@@ -145,16 +163,21 @@ final class ClickInput {
     private let onSteer: (Int) -> Void
     private let talkEnabled: () -> Bool
     private let onTalk: (Bool) -> Void
+    private let onRideButton: (RideButton) -> Bool
+    private var consumed = Set<RideButton>()
+    private var steering = 0
     private var talking = false
     private var pending: (delta: Int, task: Task<Void, Never>)?
 
     init(model: ClickModel, onShift: @escaping (Int) -> Void, onSteer: @escaping (Int) -> Void,
-         talkEnabled: @escaping () -> Bool, onTalk: @escaping (Bool) -> Void) {
+         talkEnabled: @escaping () -> Bool, onTalk: @escaping (Bool) -> Void,
+         onRideButton: @escaping (RideButton) -> Bool = { _ in false }) {
         buttons = ClickButtons(model: model)
         self.onShift = onShift
         self.onSteer = onSteer
         self.talkEnabled = talkEnabled
         self.onTalk = onTalk
+        self.onRideButton = onRideButton
     }
 
     func receive(_ data: Data) -> Bool {
@@ -165,13 +188,26 @@ final class ClickInput {
             if data.first == 0x37 || data.first == 0x23 { release() }
             return false
         }
-        if buttons.steering != previous.steering { onSteer(buttons.steering) }
+        guard !buttons.interrupted else {
+            release()
+            return true
+        }
         let v1 = data.first == 0x37
+        consumed.formIntersection(buttons.v2Keys)
+        let pressed = buttons.v2Keys.subtracting(previous.v2Keys)
+        for key in RideButton.allCases where pressed.contains(key) {
+            if onRideButton(key) { consumed.insert(key) }
+        }
+        let direction = buttons.direction(excluding: consumed)
+        if direction != steering {
+            steering = direction
+            onSteer(direction)
+        }
         if previous.talk != buttons.talk {
             // A second v1 press long after the first shift could simply
             // mean a lost release. Require a fresh, simultaneous chord.
             let chord = !previous.shifterHeld || pending != nil
-            if buttons.talk && (!v1 || chord) && talkEnabled() {
+            if buttons.talk && !consumed.contains(.clickA) && (!v1 || chord) && talkEnabled() {
                 talking = true
                 onTalk(true)
             } else if talking {
@@ -191,24 +227,34 @@ final class ClickInput {
                 guard !Task.isCancelled else { return }
                 self?.finishShift()
             })
-        } else {
+        } else if v1 {
+            pressV1(delta)
+        } else if delta > 0 {
+            if !consumed.contains(.clickPlus) { onShift(delta) }
+        } else if !consumed.contains(.clickMinus) && !(model != .left && consumed.contains(.clickB)) {
             onShift(delta)
         }
         return true
+    }
+
+    // Resolve the original Click's talk chord before running any shortcut.
+    private func pressV1(_ delta: Int) {
+        if !onRideButton(delta > 0 ? .clickPlus : .clickMinus) { onShift(delta) }
     }
 
     private func finishShift(cancel: Bool = false) {
         guard let pending else { return }
         self.pending = nil
         pending.task.cancel()
-        if !cancel { onShift(pending.delta) }
+        if !cancel { pressV1(pending.delta) }
     }
 
     func release() {
         finishShift(cancel: true)
-        if buttons.steering != 0 { onSteer(0) }
-        buttons.steering = 0
+        if steering != 0 { onSteer(0) }
+        steering = 0
         // Keep the raw held state so repeating a stale packet cannot re-arm.
+        consumed.formUnion(buttons.v2Keys)
         if talking { onTalk(false) }
         talking = false
     }

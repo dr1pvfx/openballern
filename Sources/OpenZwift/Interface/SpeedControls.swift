@@ -49,7 +49,8 @@ struct SpeedControls: View {
 
     private var conditionNote: String {
         if let message = draft.message { return "Open Calibration. " + message }
-        if preview?.dragSource == .minimum || preview?.rollingSource == .minimum {
+        if preview?.dragSource == .minimum || preview?.rollingSource == .minimum ||
+            (draft.preset == .virtualRacing && draft.surface == .paved && !automatic.usesRacingTyres) {
             return "This bike sets a minimum for drag or rolling resistance. Lower calibration values have no effect."
         }
         if draft.settings.cda != nil {
@@ -58,10 +59,12 @@ struct SpeedControls: View {
         if draft.settings.crr != nil {
             return "Manual Crr overrides the tyres and surface. Clear the rolling field in Calibration to use their estimate."
         }
-        if draft.position == .automatic {
-            return "Auto selects \(automatic.position.rawValue) for these bars. Try another position to compare air resistance."
+        if draft.preset == .virtualRacing {
+            return draft.surface == .paved
+                ? "Virtual Racing uses road tyres on pavement and reduces the effect of rider size on air drag."
+                : "Virtual Racing reduces the effect of rider size on air drag. Off pavement, your fitted tyres set rolling resistance."
         }
-        return "A lower torso reduces air resistance. Switch to Auto to follow the handlebars on each bike."
+        return "Realistic uses your fitted tyres and estimates drag from your size, position and equipment."
     }
 
     @ViewBuilder private var calibration: some View {
@@ -73,7 +76,7 @@ struct SpeedControls: View {
             entry("Rolling · Crr", String(format: "%.4f", automatic.crr), $draft.rolling,
                   "Enter a dry rolling coefficient to replace the tyre and road estimate. Rain and snow still add resistance.")
         }
-        Text("Blank fields follow your setup. Entered values apply to every bike on this profile.")
+        Text("Blank fields follow your preset. Measurements apply to both presets and every bike on this profile.")
             .font(.system(size: 12)).foregroundStyle(Paint.dim).fixedSize(horizontal: false, vertical: true)
         Button("Clear measurements") {
             draft.bike = ""

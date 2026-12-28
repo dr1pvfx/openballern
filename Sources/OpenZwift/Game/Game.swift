@@ -178,6 +178,16 @@ final class Game: ObservableObject {
     let stravaUploads = StravaAutoUpload()
     let coach: Trainer
     let alerts: RideAlerts
+    let hudSettings: RideHUDSettings
+    var mappedKeysDown = Set<UInt16>()
+    @Published var showSpeed = false
+    @Published var computerEditor: ComputerSession? {
+        didSet {
+            oldValue?.stop()
+            resetSteering()
+            online.voice.release()
+        }
+    }
     #if os(macOS)
     let desktopSettings: DesktopSettings
     #endif
@@ -251,7 +261,11 @@ final class Game: ObservableObject {
     @Published var panel: Panel? {
         didSet {
             guard panel != oldValue else { return }
-            if panel != nil { online.voice.stop() }
+            if panel != nil {
+                online.voice.stop()
+                showSpeed = false
+                if computerEditor != nil { computerEditor = nil }
+            }
             resetSteering()
             alerts.stop()
             coach.stopPreview()
@@ -324,6 +338,7 @@ final class Game: ObservableObject {
         online = previewOnly ? (previewOnline ?? Multiplayer()) : Multiplayer(logins: LoginKeychain(defaults: .standard))
         coach = Trainer(speechAllowed: !previewOnly)
         alerts = RideAlerts(defaults: previewOnly ? nil : .standard)
+        hudSettings = RideHUDSettings(defaults: previewOnly ? nil : .standard)
         #if os(macOS)
         desktopSettings = DesktopSettings(defaults: previewOnly ? nil : .standard)
         #endif
@@ -352,6 +367,9 @@ final class Game: ObservableObject {
             guard let self, !self.previewOnly, !self.preview, self.result == nil else { return }
             self.online.start(ride: self.ride)
         }
+        devices.onRideButton = { [weak self] button in
+            self?.handleRideButton(button) ?? false
+        }
         devices.talkEnabled = { [weak self] in self?.canTalk == true }
         devices.onTalk = { [weak self] down in
             guard let self, !down || self.canTalk else { return }
@@ -363,6 +381,7 @@ final class Game: ObservableObject {
         }
         devices.onShift = { [weak self] direction in
             guard let self else { return }
+            guard self.computerEditor == nil else { return }
             self.clickStatus = direction > 0 ? "+  Harder" : "−  Easier"
             if self.canSteer && self.roamControls.clickSteering {
                 self.roamControls.click(direction)
@@ -377,7 +396,7 @@ final class Game: ObservableObject {
     // trainer updates and interruption checks. Pre-ride setup stays idle.
     var active: Bool { result == nil && !paused && (!preview || (panel == nil && allowsDemoRides)) }
     var keepsDisplayAwake: Bool { !preview && active }
-    private var controlsActive: Bool { active && panel == nil }
+    private var controlsActive: Bool { active && panel == nil && computerEditor == nil }
     var canTalk: Bool {
         controlsActive && !preview && !desktopActive && exportRide == nil && roamControls.focused &&
         online.riding && online.blockCandidate == nil && online.voice.phase == .ready
@@ -695,6 +714,8 @@ final class Game: ObservableObject {
 
     func finish() {
         guard result == nil, !preview || allowsDemoRides else { return }
+        if computerEditor != nil { computerEditor = nil }
+        showSpeed = false
         resetSteering()
         horn.stop()
         alerts.stop()
@@ -1118,6 +1139,7 @@ final class Game: ObservableObject {
     }
 
     func tick(now: TimeInterval = ProcessInfo.processInfo.systemUptime) {
+        pollRideButtons()
         defer { checkpointRide(now: now) }
         let gap = lastTick == 0 ? 0 : now - lastTick
         lastTick = now

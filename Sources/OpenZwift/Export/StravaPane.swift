@@ -59,9 +59,25 @@ struct ManualStravaButton: View {
             }
         }
         .buttonStyle(Press(small: true))
+        .contextMenu { copyDescription }
         .help(kind == .realLife
               ? "Save a Virtual Ride with the simulated route and elevation. Choose “Only You” on Strava."
               : "Save a Virtual Ride without a map and open Strava’s upload page.")
+    }
+
+    private var copyDescription: some View {
+        Button {
+            #if os(macOS)
+            NSPasteboard.general.clearContents()
+            if !NSPasteboard.general.setString(StravaUpload.activityDescription, forType: .string) {
+                report("Couldn’t copy the Strava description.")
+            }
+            #else
+            UIPasteboard.general.string = StravaUpload.activityDescription
+            #endif
+        } label: {
+            Label("Copy Strava description", systemImage: "doc.on.doc")
+        }
     }
 
     func download(to folder: URL, files: ActivityFiles = .local) throws -> URL {

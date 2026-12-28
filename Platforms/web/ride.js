@@ -4,8 +4,8 @@ import { automaticUHD, cameras, load, readScene, renderer, ridePowerPreference, 
 import { Ride, rideDisplay, rideTrends, gamepadInput, refreshWeather, clamp, clock, targetFor, workoutCallout } from "./session.js";
 import { clickController } from "./click.js";
 import { Bike } from "./bike.js";
-import { fit, saveRide } from "./activity.js";
-import { connected, welcome } from "./account.js";
+import { fit, saveRide, beginStravaUpload, stravaDescription } from "./activity.js";
+import { connected, welcome, request, signedIn } from "./account.js";
 import { room } from "./room.js";
 import { library, mission, checkpoint, restore, ghostPose, preference, remember } from "./library.js";
 import { setup } from "./setup.js";
@@ -196,7 +196,8 @@ function results(ride) {
     try { downloadFIT(); }
     catch { update("saved", "Couldn’t export the FIT. Check the route or try without the map."); }
   };
-  get("strava-export").hidden = get("fit").hidden;
+  const manual = get("strava-export");
+  manual.hidden = get("fit").hidden || !!ride.uploadStrava;
   get("strava-fit").onclick = () => {
     try {
       downloadFIT();
@@ -205,6 +206,24 @@ function results(ride) {
       update("saved", "Couldn’t prepare the FIT file for Strava.");
     }
   };
+  get("strava-description").textContent = stravaDescription;
+  get("copy-strava").textContent = "Copy description";
+  get("copy-strava").onclick = async function copy() {
+    let text;
+    try { await navigator.clipboard.writeText(stravaDescription); text = "Copied"; }
+    catch { text = "Select the text to copy"; }
+    if (get("copy-strava").onclick === copy) get("copy-strava").textContent = text;
+  };
+  update("strava-status", "");
+  if (ride.uploadStrava) {
+    const open = get("strava-fit").onclick;
+    update("strava-status", "Checking Strava upload…");
+    ride.uploadStrava().then(({message, sent}) => {
+      if (get("strava-fit").onclick !== open) return;
+      update("strava-status", message || "");
+      manual.hidden = get("fit").hidden || !!sent;
+    });
+  }
   get("save").hidden = get("fit").hidden || !connected || ride.saved;
   get("save").disabled = !!ride.saving;
   update("saved", ride.saved ? "Saved to Companion." : "");
@@ -438,10 +457,14 @@ async function start() {
     applyGraphics(target);
     return target;
   }
-  function reset(offset=0) {
+  function reset(offset=0, recovering=false) {
     trial.reset();
     measuredShift=null;
     ride = new Ride(scene, physics, options, offset);
+    // Recovery records predate this sign-in and do not prove account ownership.
+    if (!recovering) {
+      ride.uploadStrava = beginStravaUpload(ride, () => get("strava-auto").checked && signedIn?.id, request);
+    }
     if (scene.world.roam) profile=elevation(scene);
     ride.bike = catalog.bikes[options.model].id;
     ride.color = options.jersey;
@@ -487,7 +510,7 @@ async function start() {
       if (!record) applyLoads(catalog,config,model.loads);
       options = config;
       const startPaused = !!record || (!ride && !config.sensor && matchMedia("(prefers-reduced-motion: reduce)").matches);
-      reset(invite?.offset);
+      reset(invite?.offset, !!record);
       if (record) restore(ride,record);
       document.body.dataset.world = world.theme ?? world.id;
       canvas.setAttribute("aria-label", "Animated 3D ride through " + world.name);

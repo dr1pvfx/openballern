@@ -4,6 +4,13 @@ import Foundation
 /// One request per call. Save the returned upload ID before polling. A lost
 /// response can mean Strava accepted a POST, so never replay it automatically.
 struct StravaUpload: Sendable {
+    // Strava takes the public description from a separate multipart field.
+    // Keep this text in sync with the hosted uploader and manual copy action.
+    static let activityDescription = """
+        Recorded with openballern · https://ballern.finn.wtf
+        Virtual Ride. Speed and distance are simulated from recorded power.
+        """
+
     struct Status: Equatable, Sendable {
         let uploadID: Int64
         let activityID: Int64?
@@ -61,8 +68,8 @@ struct StravaUpload: Sendable {
             // Strava hides indoor maps. Keep the simulated route private
             // and off public segment leaderboards in the original POST.
             field("visibility", "only_me")
-            field("description", "openballern · Indoor trainer effort. Map and elevation follow a simulated route.")
         }
+        field("description", Self.activityDescription)
         field("name", name)
         field("external_id", externalID)
         append("--\(boundary)\r\nContent-Disposition: form-data; name=\"file\"; filename=\"ride.fit\"\r\n")

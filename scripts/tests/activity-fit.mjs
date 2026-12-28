@@ -1,6 +1,6 @@
 // Run with node scripts/tests/activity-fit.mjs. No ride assets or hardware required.
 import assert from "node:assert/strict";
-import { fit } from "../../Platforms/web/activity.js";
+import { fit, beginStravaUpload, stravaDescription } from "../../Platforms/web/activity.js";
 import { Ride } from "../../Platforms/web/session.js";
 import { buildTrack, routeVariant, district } from "../../Platforms/web/routes.js";
 
@@ -97,6 +97,72 @@ for (const [summary, end] of [[ovalLap,5],[ovalSession,38]]) {
   assert.deepEqual([summary[3],summary[4],summary[end],summary[end+1]], [a[0],a[1],c[0],c[1]]);
 }
 assert.ok(decode(fit(oval, {includeCourseMap:false}))[20].every(r => r[0] == null && r[1] == null));
+
+// Exercise the hosted client with an in-memory Strava connection and no network.
+assert.equal(stravaDescription, "Recorded with openballern · https://ballern.finn.wtf\nVirtual Ride. Speed and distance are simulated from recorded power.");
+const athlete = {id:"strava", connected:true, available:true, autoUpload:true, account:"345"};
+const uploads = "/v1/connections/strava/uploads";
+function startUpload(recording = oval, provider = athlete, receipt = {status:"processing",uploadID:"123"}) {
+  const calls = [];
+  let user = "rider";
+  const finish = beginStravaUpload(recording, () => user, async (path, options) => {
+    calls.push({path, ...options});
+    if (path === "/v1/connections") return Response.json({providers:[provider]});
+    if (path === uploads) {
+      if (!receipt) throw Error("Response lost");
+      return Response.json(receipt);
+    }
+    return Response.json({status:"complete",uploadID:"123"});
+  }, async () => {});
+  return {calls, finish, signIn:id => { user = id; }};
+}
+const upload = startUpload();
+assert.equal(upload.calls.length,1);
+const sent = upload.finish();
+assert.equal(upload.finish(),sent);
+assert.equal((await sent).sent,true);
+assert.equal(upload.finish(),sent);
+assert.deepEqual(upload.calls.map(call => call.path),["/v1/connections",uploads,uploads+"/123"]);
+assert.ok(upload.calls.every(call => call.headers["X-Rider-ID"] === "rider"));
+const [,submission,poll] = upload.calls;
+assert.equal(submission.method,"POST");
+assert.equal(submission.headers["X-Openballern-Auto-Upload"],"1");
+assert.equal(submission.headers["Content-Type"],undefined);
+assert.equal(poll.method,undefined);
+assert.equal(poll.headers["X-Openballern-Auto-Upload"],undefined);
+assert.equal(submission.body.get("account"),"345");
+assert.equal(submission.body.get("file").name,"ride.fit");
+assert.deepEqual(decode(await submission.body.get("file").arrayBuffer()),mapped);
+let offlineCalls = 0;
+const offline = () => {offlineCalls++;};
+assert.equal(beginStravaUpload(oval,()=>null,offline),null);
+assert.equal(beginStravaUpload({...oval, replay:true},()=>"rider",offline),null);
+assert.equal(beginStravaUpload({...oval, sensor:false},()=>"rider",offline),null);
+assert.equal(offlineCalls,0);
+for (const setting of [{autoUpload:false},{autoUpload:undefined},{importOnly:true},{connected:false},{available:false},{account:""}]) {
+  const disabled = startUpload(oval,{...athlete,...setting});
+  assert.deepEqual(await disabled.finish(),{});
+  assert.equal(disabled.calls.length,1);
+}
+for (const next of [null,"another rider"]) {
+  const changed = startUpload();
+  changed.signIn(next);
+  assert.deepEqual(await changed.finish(),{});
+  assert.equal(changed.calls.length,1);
+}
+const unmapped = startUpload(ride);
+assert.match((await unmapped.finish()).message,/map/);
+assert.equal(unmapped.calls.length,1);
+for (const receipt of [null,{status:"processing",uploadID:"../invalid"}]) {
+  const uncertain = startUpload(oval,athlete,receipt);
+  assert.match((await uncertain.finish()).message,/Check Strava/);
+  await uncertain.finish();
+  assert.equal(uncertain.calls.length,2);
+}
+const duplicate = startUpload(oval,athlete,{status:"duplicate"});
+assert.equal((await duplicate.finish()).sent,true);
+assert.equal(duplicate.calls.length,2);
+console.log("Automatic Strava upload, consent, mapped FIT, account changes and receipt handling passed.");
 
 // A translating road must not jump to its start when crossing the seam.
 const road = new Float32Array(32 * 7);

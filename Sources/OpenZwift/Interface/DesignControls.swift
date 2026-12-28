@@ -107,10 +107,14 @@ struct DesignRow: View {
         if field.key == MeasuredBuild.field, kit.measuredBuild != nil {
             return "This build uses measured dimensions in place of a top tube decal. Reset to remove all three measurements."
         }
+        if field.key == "tyres" {
+            if let build = kit.measuredBuild {
+                return "Measured tyres default to smooth tread. Choose a tyre to change the tread and sidewall at \(build.tyreMM) mm. Reset Bike fit under Decals to use the catalogue width."
+            }
+            return "Tyre width and tread affect wheel weight. Check Speed model for the rolling resistance used on your chosen surface."
+        }
         if let build = kit.measuredBuild {
             switch field.key {
-            case "tyres":
-                return "Choose the tread and sidewall. Width stays at \(build.tyreMM) mm. Reset Bike fit under Decals to use the catalogue width."
             case "crankset":
                 return "Choose the crank design. Length stays at \(build.crankMM) mm. Reset Bike fit under Decals to use stock length."
             case "wheels", "frontWheel", "rearWheel", "spokes", "fork", "bag", "bottles", "guards", "computer", "lights":
@@ -131,7 +135,7 @@ struct DesignRow: View {
 
     private var selectionTitle: String {
         if value.isEmpty, let build = kit.measuredBuild {
-            if field.key == "tyres" { return "Measured · \(build.tyreMM) mm" }
+            if field.key == "tyres" { return "Smooth · \(build.tyreMM) mm" }
             if field.key == "crankset" { return "Measured · \(build.crankMM) mm" }
         }
         return title(value)

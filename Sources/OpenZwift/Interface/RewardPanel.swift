@@ -31,7 +31,7 @@ struct RiderHUD: View {
                             .font(.system(size: 12, weight: .medium)).foregroundStyle(Paint.dim)
                     }
                 }
-            }.padding(.horizontal, 14).frame(width: 262, height: 65).glass(16)
+            }.padding(.horizontal, 14).frame(width: 262, height: 92).contentShape(Rectangle())
         }.buttonStyle(.plain)
             .help("Career  ·  P     Garage  ·  G\nLevels follow saved ride distance. XP includes badge and mission bonuses.")
     }
@@ -48,7 +48,7 @@ struct MissionHUD: View {
                 Text(goal.progressText).digits(12).foregroundStyle(Paint.dim)
             }.lineLimit(1).minimumScaleFactor(0.8)
             XPBar(fraction: goal.progress, tint: Paint.mint)
-        }.padding(13).frame(width: 262).glass(15)
+        }.padding(13).frame(width: 262).ridePanel()
             .help(goal.detail + "  ·  Riding days and completed workouts update at the finish.")
     }
 }
