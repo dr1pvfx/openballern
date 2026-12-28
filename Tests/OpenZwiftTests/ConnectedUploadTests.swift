@@ -117,7 +117,10 @@ private final class ConnectionsFixture: URLProtocol {
         let ending = Data("\r\n\r\n".utf8) + file + Data("\r\n--\(boundary)--\r\n".utf8)
         XCTAssertEqual(bytes.suffix(ending.count), ending)
         XCTAssertFalse(body.contains("name=\"trainer\""))
-        if personal { XCTAssertTrue(body.contains("name=\"visibility\"\r\n\r\nonly_me")) }
+        if personal {
+            XCTAssertTrue(body.contains("name=\"visibility\"\r\n\r\nonly_me"))
+            XCTAssertTrue(body.contains("name=\"description\"\r\n\r\n" + StravaUpload.activityDescription + "\r\n"))
+        }
         XCTAssertFalse(body.contains("private GPX"))
         XCTAssertFalse(body.contains("session-token"))
     }
@@ -267,6 +270,18 @@ final class ConnectedUploadTests: XCTestCase {
     }
 
     @MainActor
+    func testAutomaticUploadLeavesUnmappedRideLocal() async throws {
+        var unmapped = try XCTUnwrap(ride)
+        unmapped.routeID = nil
+        unmapped.course = nil
+        let login = StravaLogin(store: UploadLoginStore(), open: { _ in false }, send: { _ in Data() })
+        let uploads = StravaAutoUpload(delay: .zero)
+        await uploads.send(unmapped, client: client(host: "auto.invalid"), login: login) { true }
+        XCTAssertEqual(uploads.updates[unmapped.id], .noMap)
+        XCTAssertEqual(requests, ["GET /v1/connections"])
+    }
+
+    @MainActor
     func testPersonalAutoUploadUsesOneConnectionAndPersistsReceipt() async throws {
         let store = UploadLoginStore()
         let saved = #"{"autoUploadID":"00000000-0000-4000-8000-000000000001","clientID":"123","secret":"test","tokens":{"access_token":"personal","refresh_token":"b","expires_at":4102444800}}"#
@@ -275,6 +290,12 @@ final class ConnectedUploadTests: XCTestCase {
         let uploads = StravaAutoUpload(files: client().files, api: StravaUpload(session: session), delay: .zero)
         XCTAssertEqual(try login.autoUploadID(rider: ride.riderID), UUID(uuidString: "00000000-0000-4000-8000-000000000001"))
         await uploads.send(ride, client: client(host: "auto.invalid"), login: login) { true }
+        var unmapped = try XCTUnwrap(ride)
+        unmapped.id = UUID()
+        unmapped.routeID = nil
+        unmapped.course = nil
+        await uploads.send(unmapped, client: client(host: "auto.invalid"), login: login) { true }
+        XCTAssertEqual(uploads.updates[unmapped.id], .noMap)
         XCTAssertEqual(requests, ["POST /api/v3/uploads", "GET /api/v3/uploads/91"])
         XCTAssertEqual(UploadReceipt.load(ride.id, directory: folder)?.activity, 97)
         XCTAssertEqual(UploadReceipt.load(ride.id, directory: folder)?.kind, .realLife)

@@ -1,6 +1,6 @@
 # Virtual rides and Strava maps
 
-Open **Training apps → Strava** and turn on **Auto-upload to Strava**. Your existing setting carries over when you update. If it’s already on, new rides include a map whenever the course has coordinates. Automatic uploads cover new Bluetooth rides, including solo rides. They leave past activities alone.
+Open **Training apps → Strava** and turn on **Auto-upload to Strava**. Your existing setting carries over when you update. Automatic uploads include the course map. If there is no route to map, the ride stays local for manual export. Automatic uploads cover new Bluetooth rides, including solo rides. They leave past activities alone.
 
 Personal Strava sends directly from the device and takes priority over a hosted connection. For hosted uploads, stay signed in through the end of the ride. Mapped uploads request **Virtual Ride** and **Only You**. Check visibility on Strava after processing. An imported GPX or steered path can reveal a sensitive start or finish even on a virtual ride.
 
@@ -12,7 +12,13 @@ The ride fixes its speed preset and equipment at the start. FIT records the resu
 
 A mapped trainer ride should appear as **Virtual Ride** on Strava. Check the activity type and visibility after importing a file. [Strava’s indoor tag hides the map](https://support.strava.com/en-us/articles/15401857-virtual-trainer-activities-on-strava). Keep an original export before replacing an upload. [Restoring a deleted activity](https://support.strava.com/en-us/articles/15401877-how-do-i-restore-a-deleted-activity) loses kudos, comments and edits made on Strava.
 
-The FIT file identifies the recording app as `openballern` in `file_id.product_name`. [Strava uses manufacturer and product IDs for device labels](https://developers.strava.com/docs/uploads/). The development ID is shared, so the app name may be missing on Strava. A description such as “Recorded with openballern · Virtual Ride” makes the source visible when importing a FIT manually.
+The FIT file identifies the recording app as `openballern` in `file_id.product_name`. [Strava uses manufacturer and product IDs for device labels](https://developers.strava.com/docs/uploads/). The development ID is shared, so the app name may be missing on Strava. Direct and connected Strava uploads include this description automatically, even if the device label is missing.
+
+> Recorded with openballern · https://ballern.finn.wtf
+>
+> Virtual Ride. Speed and distance are simulated from recorded power.
+
+Strava’s file picker takes the description separately from the FIT. For a manual upload, right-click or long-press **Save mapped FIT & open Strava** in the app, choose **Copy Strava description**, then paste it on Strava. The same action is available on the map-free button. In WebGL and the desktop launchers, choose **Copy description** on the finish screen.
 
 ## Where the map comes from
 

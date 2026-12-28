@@ -248,7 +248,7 @@ private struct StravaShortcut: View {
         switch uploads.updates[ride.id] {
         case .sending, .processing, .uploaded:
             EmptyView()
-        case nil, .failed, .unavailable:
+        case nil, .failed, .unavailable, .noMap:
             HStack(spacing: 12) {
                 ManualStravaButton(ride: ride) { game.problem = $0 }
                     .disabled(uploads.running.contains(ride.id))

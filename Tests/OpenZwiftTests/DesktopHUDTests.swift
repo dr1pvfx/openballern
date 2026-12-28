@@ -115,6 +115,22 @@ final class DesktopHUDTests: XCTestCase {
         }
     }
 
+    // WindowServer can commit a new panel after the next few run-loop turns.
+    // Wait for that transition, leaving the hit-test assertions independent.
+    @MainActor
+    private func waitForWindow(_ ready: () -> Bool) async throws {
+        let deadline = ContinuousClock.now + .seconds(3)
+        while !ready() && ContinuousClock.now < deadline {
+            // swift test does not run NSApplication's event loop. Deliver only
+            // AppKit window events belonging to this test process.
+            while let event = NSApp.nextEvent(matching: .appKitDefined, until: .distantPast,
+                                              inMode: .default, dequeue: true) {
+                NSApp.sendEvent(event)
+            }
+            try await Task.sleep(for: .milliseconds(25))
+        }
+    }
+
     // Only opt into this local integration check when a physical display is
     // available. No keyboard events, screen capture or actual clicks are used.
     @MainActor
@@ -139,12 +155,14 @@ final class DesktopHUDTests: XCTestCase {
         let center = NSPoint(x: target.frame.midX, y: target.frame.midY)
         target.orderFrontRegardless()
         target.displayIfNeeded()
-        try await Task.sleep(nanoseconds: 80_000_000)
+        try await waitForWindow {
+            NSWindow.windowNumber(at: center, belowWindowWithWindowNumber: 0) == target.windowNumber
+        }
         let before = NSWindow.windowNumber(at: center, belowWindowWithWindowNumber: 0)
         XCTAssertEqual(before, target.windowNumber)
         overlay.orderFrontRegardless()
         overlay.displayIfNeeded()
-        try await Task.sleep(nanoseconds: 80_000_000)
+        try await waitForWindow { overlay.isVisible && overlay.occlusionState.contains(.visible) }
         let hit = NSWindow.windowNumber(at: center, belowWindowWithWindowNumber: 0)
         XCTAssertTrue(overlay.isVisible)
         XCTAssertTrue(overlay.ignoresMouseEvents)
@@ -156,7 +174,12 @@ final class DesktopHUDTests: XCTestCase {
     @MainActor
     func testNativeMenuAndFinishWithoutActivatingGame() async throws {
         guard ProcessInfo.processInfo.environment["OPENZWIFT_WINDOW_TEST"] == "1" else { return }
-        _ = NSApplication.shared
+        // The command-line test runner may prohibit all menu bar UI. Run as
+        // an accessory to exercise the real status button without a Dock icon.
+        let app = NSApplication.shared
+        let policy = app.activationPolicy()
+        if policy == .prohibited { XCTAssertTrue(app.setActivationPolicy(.accessory)) }
+        defer { if policy == .prohibited { app.setActivationPolicy(policy) } }
         let game = Game(previewOnly: true)
         let background = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 940, height: 632),
                                   styleMask: [.titled], backing: .buffered, defer: true)
@@ -169,10 +192,14 @@ final class DesktopHUDTests: XCTestCase {
         XCTAssertTrue(game.active)
         XCTAssertFalse(background.isVisible)
         XCTAssertNotNil(controller.status)
-        try await Task.sleep(nanoseconds: 100_000_000)
         let button = try XCTUnwrap(controller.status?.button)
+        // isVisible becomes true before macOS places the menu item on screen.
+        try await waitForWindow {
+            guard let window = button.window, let screen = window.screen else { return false }
+            return window.occlusionState.contains(.visible) && screen.frame.intersects(window.frame)
+        }
         button.performClick(nil)
-        try await Task.sleep(nanoseconds: 100_000_000)
+        try await waitForWindow { controller.popover?.isShown == true }
         let panel = try XCTUnwrap(controller.popover)
         XCTAssertTrue(panel.isShown)
         XCTAssertGreaterThan(panel.contentSize.width, 375)

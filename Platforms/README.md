@@ -81,6 +81,7 @@ Open `/ride/` on the matching server or run the development launcher. Offline pl
 
 - **Use companion setup** reads your signed-in FTP, weight, preferred built-in world, matching bike, jersey color and saved workouts into the tab. Reload to clear imported settings.
 - **Ride together** shows nearby riders and supports cheering and hiding riders. Joining replaces another active ride on the same account. Rides default to unranked. With fresh measured power and cadence on a course, GPX or free roam ride, explicitly choose [the measured class](../Multiplayer.md#live-rides) for each join. This requires a compatible server. **Share my frame paint and component colors** is optional. Uncheck it to withdraw the colors. Riders on Mac and iPad can join the same world and room.
+- **Use my Strava auto-upload setting for this ride** follows your linked account’s opt-in on servers with Strava upload support. Sign in and enable it in Connections before starting. Finishing a measured ride with a map sends a Virtual Ride with the openballern credit and link. Clear the checkbox before riding to skip one upload. Replays, offline rides and recovered sessions stay manual. For a file upload use **Copy description** and paste it into Strava.
 - **Save to Companion** asks before sending the summary, FIT and CSV for a measured ride to your signed-in history. Heart rate can be present in both files. Replays stay out of history. Export files before closing the page or switching rides.
 
 ### Local Windows multiplayer
@@ -95,7 +96,7 @@ The portable client uses WebGL 2 and the Mac app uses Metal. The portable client
 
 [Ride in a browser](https://ballern.finn.wtf/ride/) with WebGL 2 and gzip streaming support. Choose your power source in setup. Change camera with C, pause or play with Space and restart with the circular arrow. Reduced motion starts paused. Use **Ride together** to join a room.
 
-For offline use download the unsigned [Windows x64 launcher](https://github.com/dr1pvfx/openballern/releases/download/v0.2.4-alpha.5/ride-windows-amd64.exe) or [Linux x64 launcher](https://github.com/dr1pvfx/openballern/releases/download/v0.2.4-alpha.5/ride-linux-amd64) and [SHA256SUMS](https://github.com/dr1pvfx/openballern/releases/download/v0.2.4-alpha.5/SHA256SUMS). Compare the matching digest before running. Windows Device Guard blocked the unsigned executable on our test host. If your device blocks the launcher, use the [hosted ride](https://ballern.finn.wtf/ride/).
+For offline use download the unsigned [Windows x64 launcher](https://github.com/dr1pvfx/openballern/releases/download/v0.2.5-alpha.6/ride-windows-amd64.exe) or [Linux x64 launcher](https://github.com/dr1pvfx/openballern/releases/download/v0.2.5-alpha.6/ride-linux-amd64) and [SHA256SUMS](https://github.com/dr1pvfx/openballern/releases/download/v0.2.5-alpha.6/SHA256SUMS). Compare the matching digest before running. Windows Device Guard blocked the unsigned executable on our test host. If your device blocks the launcher, use the [hosted ride](https://ballern.finn.wtf/ride/).
 
 - In Windows PowerShell, run `Get-FileHash .\ride-windows-amd64.exe`, then `.\ride-windows-amd64.exe`.
 - On Linux, run `sha256sum ride-linux-amd64`, then `chmod +x ride-linux-amd64` and `./ride-linux-amd64`.

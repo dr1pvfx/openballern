@@ -155,14 +155,15 @@ private class UploadFixture: URLProtocol {
             }
         }
         var fields = [("data_type", "fit"), ("sport_type", "VirtualRide"), ("external_id", "oz-abc"), ("name", "Küste 🚲")]
+        fields.append(("description", "Recorded with openballern · https://ballern.finn.wtf\nVirtual Ride. Speed and distance are simulated from recorded power."))
+        let marker = Data("name=\"description\"".utf8)
+        if let first = body.range(of: marker) { XCTAssertNil(body[first.upperBound...].range(of: marker)) }
         if realLife {
             fields.append(("visibility", "only_me"))
-            fields.append(("description", "openballern · Indoor trainer effort. Map and elevation follow a simulated route."))
             XCTAssertNil(body.range(of: Data("name=\"trainer\"".utf8)))
         } else {
             fields.append(("trainer", "1"))
             XCTAssertNil(body.range(of: Data("name=\"visibility\"".utf8)))
-            XCTAssertNil(body.range(of: Data("name=\"description\"".utf8)))
         }
         for (field, value) in fields {
             let text = "--\(boundary)\r\nContent-Disposition: form-data; name=\"\(field)\"\r\n\r\n\(value)\r\n"
