@@ -460,6 +460,14 @@ Choose **Free ride → Advanced options → Hold watts · ERG** and set a starti
 
 ![Free ride with an ERG target](Preview/Free-ERG.png)
 
+## Recover a ride on Mac
+
+If the app closes during a trainer ride, reopen it and go to **Profile → History → Interrupted rides**. Reconnect your trainer, choose **Continue ride**, then press **Space** when ready. The original start time and recorded samples carry forward. Time away from the bike stays off the ride clock.
+
+The app saves the first measured second, then checkpoints every ten recorded seconds. It also saves when switching to the desktop HUD and when quitting. A sudden crash can lose samples since the last successful checkpoint. **Save FIT** exports the recorded portion and leaves it resumable. **Save to History** ends the recording locally.
+
+If an older version already saved your last workout as finished early, look for **Resume workout** on its History entry. This fallback uses the current plan and FTP on a built-in course. It requires a matching workout, recorded targets and intact local files. Finishing replaces the short local activity and leaves previous uploads unchanged.
+
 ## Strava and Garmin
 
 Recorded rides are saved under `~/Library/Application Support/OpenZwift` as a local library, CSV and FIT files. Activities include time, speed, distance, ascent, power, cadence and available heart rate. Demo sessions stay out of history. Automatic Strava sharing starts off. Garmin exports are manual.

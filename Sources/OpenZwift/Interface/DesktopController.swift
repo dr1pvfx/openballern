@@ -17,6 +17,7 @@ final class DesktopController: NSObject, NSWindowDelegate {
     private var subscriptions = Set<AnyCancellable>()
     private var restoreFullScreen = false
     private var leavingFullScreen = false
+    var requestQuit: () -> Void = { NSApp.terminate(nil) }
 
     init(game: Game, window: NSWindow) {
         self.game = game
@@ -53,9 +54,17 @@ final class DesktopController: NSObject, NSWindowDelegate {
         return displays.first(where: { $0 == window.screen }) ?? displays.first
     }
 
+    func windowShouldClose(_ sender: NSWindow) -> Bool {
+        guard sender === window else { return true }
+        // Keep the window available if saving the ride cancels termination.
+        if !game.desktopActive && !leavingFullScreen { requestQuit() }
+        return false
+    }
+
     func enter() {
         guard !leavingFullScreen, !game.desktopActive, game.panel == nil,
               game.result == nil, game.exportRide == nil, window.attachedSheet == nil else { return }
+        guard game.saveRideCheckpoint() else { return }
         if window.styleMask.contains(.fullScreen) {
             leavingFullScreen = true
             window.toggleFullScreen(nil)
@@ -80,8 +89,8 @@ final class DesktopController: NSObject, NSWindowDelegate {
         // Keep sensor processing at normal priority with the game window hidden.
         activity = ProcessInfo.processInfo.beginActivity(options: [.userInitiatedAllowingIdleSystemSleep],
                                                          reason: "Display live indoor ride data")
-        window.orderOut(nil)
         overlay.orderFrontRegardless()
+        window.orderOut(nil)
         if NSApp.isActive { NSApp.deactivate() }
     }
 
@@ -152,10 +161,12 @@ final class DesktopController: NSObject, NSWindowDelegate {
 
     func returnToGame() {
         guard game.desktopActive else { return }
-        shutDown()
+        // Even a failed checkpoint must not strand the rider in the HUD.
+        _ = game.saveRideCheckpoint()
         if NSApp.isHidden { NSApp.unhide(nil) }
         if window.isMiniaturized { window.deminiaturize(nil) }
         window.makeKeyAndOrderFront(nil)
+        shutDown()
         NSApp.activate()
         game.updateScene(moving: game.active)
         if restoreFullScreen {

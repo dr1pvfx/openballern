@@ -4,6 +4,35 @@ import XCTest
 
 final class DesktopPanelTests: XCTestCase {
     @MainActor
+    func testClosingTransientWindowsNeverQuitsTheGame() async {
+        let app = NSApplication.shared
+        let game = Game(previewOnly: true)
+        let delegate = RideApp(game: game)
+        let main = NSWindow(contentRect: .zero, styleMask: [.titled, .closable], backing: .buffered, defer: true)
+        main.isReleasedWhenClosed = false
+        let controller = DesktopController(game: game, window: main)
+        var requests = 0
+        controller.requestQuit = { requests += 1 }
+        defer { controller.shutDown() }
+        game.start()
+        game.advancePreview(seconds: 10)
+        game.desktopActive = true
+        let transient = NSPanel(contentRect: .zero, styleMask: .nonactivatingPanel, backing: .buffered, defer: true)
+        XCTAssertTrue(controller.windowShouldClose(transient))
+        XCTAssertFalse(delegate.applicationShouldTerminateAfterLastWindowClosed(app))
+        XCTAssertFalse(controller.windowShouldClose(main))
+        XCTAssertEqual(requests, 0)
+        game.desktopActive = false
+        // A popover can finish closing after the return transition.
+        XCTAssertFalse(delegate.applicationShouldTerminateAfterLastWindowClosed(app))
+        game.advancePreview(seconds: 2)
+        XCTAssertEqual(game.ride.points.count, 12)
+        XCTAssertNil(game.result)
+        XCTAssertFalse(controller.windowShouldClose(main))
+        XCTAssertEqual(requests, 1)
+    }
+
+    @MainActor
     func testHUDGeometryDoesNotDoubleCountNotchOrMenuBar() async {
         let display = NSRect(x: -1728, y: 200, width: 1728, height: 1117)
         let visible = NSRect(x: -1652, y: 250, width: 1652, height: 1040)

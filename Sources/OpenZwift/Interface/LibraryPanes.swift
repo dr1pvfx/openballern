@@ -157,6 +157,7 @@ struct History: View {
     @ObservedObject var game: Game
     var body: some View {
         let rides = game.library.history.filter { $0.riderID == game.library.active }
+        let resumable = game.resumableWorkout
         VStack(alignment: .leading, spacing: 15) {
             HStack {
                 Text("Ride history").font(.system(size: 23, weight: .bold))
@@ -187,6 +188,9 @@ struct History: View {
                                     Text(item.date.formatted(date: .abbreviated, time: .shortened) + "  ·  " + (mapped ? item.title : item.courseName))
                                         .foregroundStyle(Paint.dim)
                                     StravaProgress(uploads: game.stravaUploads, ride: item)
+                                    if let resumable, resumable.id == item.id {
+                                        ResumeWorkoutButton(game: game, workout: resumable)
+                                    }
                                 }
                                 Spacer()
                                 Text(durationText(item.duration)).digits(15)
@@ -202,6 +206,23 @@ struct History: View {
                 }
             }
         }
+    }
+}
+
+private struct ResumeWorkoutButton: View {
+    let game: Game
+    let workout: ArchivedWorkout
+    @State private var confirming = false
+
+    var body: some View {
+        Button("Resume workout…") { confirming = true }
+            .buttonStyle(Press(accent: true, small: true))
+            .alert("Resume \(workout.summary.title)?", isPresented: $confirming) {
+                Button("Cancel", role: .cancel) {}
+                Button("Resume workout") { game.resumeArchivedWorkout(workout) }
+            } message: {
+                Text("Open paused at \(durationText(workout.summary.duration)) using the saved samples and current plan. Finishing replaces this local ride. Previous uploads stay unchanged.")
+            }
     }
 }
 
@@ -227,7 +248,9 @@ private struct RecoveredRideRow: View {
                     .buttonStyle(Press(small: true))
                     .help("Save a standalone FIT with recorded sensors and available route data")
                 Spacer()
-                Button("Save & share to Strava") { game.shareRecoveredRide(item) }
+                Button("Save to History") { game.saveRecoveredRide(item.id) }
+                    .buttonStyle(Press(small: true))
+                Button("Save & share to Strava") { game.saveRecoveredRide(item.id, share: true) }
                     .buttonStyle(Press(small: true))
                 if item.canContinue {
                     Button("Continue ride") { game.resumeRecoveredRide(item) }

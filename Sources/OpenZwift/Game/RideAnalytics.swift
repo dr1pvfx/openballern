@@ -43,11 +43,13 @@ struct RideAnalytics: Codable, Equatable {
 struct CourseLapTimes {
     private(set) var count = 0
     private(set) var best: (start: Double, duration: Double, base: Double)?
+    private(set) var lapStart: Double?
+    private(set) var previousLap: Double?
 
     init(points: [RidePoint], length: Double, routeOffset: Double) {
         guard length.isFinite, length > 0, (0..<length).contains(routeOffset) else { return }
         var distance = 0.0, time = 0.0
-        var lapStart: Double? = routeOffset == 0 ? 0 : nil
+        lapStart = routeOffset == 0 ? 0 : nil
         for point in points {
             let end = Double(point.second)
             guard point.distance.isFinite, point.distance >= distance, end > time else { break }
@@ -58,6 +60,7 @@ struct CourseLapTimes {
                 let crossing = time + (boundary - distance) / (point.distance - distance)
                 if let lapStart {
                     let duration = crossing - lapStart
+                    previousLap = duration
                     if duration < (best?.duration ?? .infinity) {
                         best = (lapStart, duration, boundary - length)
                     }

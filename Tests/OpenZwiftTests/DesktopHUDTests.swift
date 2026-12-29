@@ -172,6 +172,61 @@ final class DesktopHUDTests: XCTestCase {
     }
 
     @MainActor
+    func testNativeLauncherClosingAsHUDHidesMainWindowKeepsRideAlive() async throws {
+        guard ProcessInfo.processInfo.environment["OPENZWIFT_WINDOW_TEST"] == "1" else { return }
+        let app = NSApplication.shared
+        let policy = app.activationPolicy()
+        if policy == .prohibited { XCTAssertTrue(app.setActivationPolicy(.accessory)) }
+        defer { if policy == .prohibited { app.setActivationPolicy(policy) } }
+        let screen = try XCTUnwrap(NSScreen.screens.first)
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let store = RideRecovery.Store(directory: folder.appendingPathComponent("Recovery"))
+        var ride = Ride(rider: Rider(), source: .bluetooth, mode: .workout)
+        ride.advance(seconds: 13.25, sample: .init(watts: 150, rpm: 82))
+        let backup = RideBackup(store: store, elapsed: ride.elapsed)
+        let game = Game(previewOnly: true)
+        game.showPreviewRide(ride, backup: backup)
+        let window = NSWindow(contentRect: NSRect(x: screen.visibleFrame.minX, y: screen.visibleFrame.minY,
+                                                  width: 60, height: 36),
+                              styleMask: [.titled, .closable], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.ignoresMouseEvents = true
+        let controller = DesktopController(game: game, window: window)
+        controller.requestQuit = { XCTFail("Hiding the main window requested Quit") }
+        let launcher = NSPopover()
+        launcher.behavior = .transient
+        let content = NSViewController()
+        content.view = NSView(frame: NSRect(x: 0, y: 0, width: 64, height: 36))
+        launcher.contentViewController = content
+        defer {
+            launcher.close()
+            controller.shutDown()
+            window.orderOut(nil)
+        }
+        let anchor = try XCTUnwrap(window.contentView)
+        window.orderFrontRegardless()
+        launcher.show(relativeTo: anchor.bounds, of: anchor, preferredEdge: .maxY)
+        try await waitForWindow { launcher.isShown && window.isVisible }
+        XCTAssertTrue(launcher.isShown)
+        // Match the launcher: dismiss its popover and enter on the next turn,
+        // while AppKit may still be animating the transient window out.
+        launcher.performClose(nil)
+        await Task.yield()
+        controller.enter()
+        try await waitForWindow { !launcher.isShown && !window.isVisible }
+        XCTAssertFalse(launcher.isShown)
+        XCTAssertFalse(window.isVisible)
+        XCTAssertFalse(RideApp(game: game).applicationShouldTerminateAfterLastWindowClosed(app))
+        XCTAssertTrue(game.desktopActive)
+        XCTAssertTrue(game.active)
+        XCTAssertNil(game.result)
+        let checkpoint = try store.load(backup.journal.id)
+        XCTAssertNil(checkpoint.state.finished)
+        XCTAssertEqual(checkpoint.points, ride.points)
+    }
+
+    @MainActor
     func testNativeMenuAndFinishWithoutActivatingGame() async throws {
         guard ProcessInfo.processInfo.environment["OPENZWIFT_WINDOW_TEST"] == "1" else { return }
         // The command-line test runner may prohibit all menu bar UI. Run as
