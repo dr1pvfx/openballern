@@ -53,7 +53,7 @@ enum OpenballernApp {
             exit(EXIT_FAILURE)
         }
         let application = NSApplication.shared
-        let delegate = RideApp()
+        let delegate = RideApp(game: Game())
         application.setActivationPolicy(.regular)
         application.delegate = delegate
         withExtendedLifetime((delegate, instance)) { application.run() }
@@ -626,12 +626,14 @@ enum DriveShortcut: Equatable {
 }
 
 @MainActor
-private final class RideApp: NSObject, NSApplicationDelegate {
-    private let game = Game()
+final class RideApp: NSObject, NSApplicationDelegate {
+    private let game: Game
     private var window: NSWindow!
     private var keyMonitor: Any?
     private var desktop: DesktopController!
     private var updates: AppUpdates?
+
+    init(game: Game) { self.game = game }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         let visible = NSScreen.main?.visibleFrame.size ?? .init(width: 1440, height: 900)
@@ -690,9 +692,16 @@ private final class RideApp: NSObject, NSApplicationDelegate {
         return false
     }
 
-    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
+    // The overlay is a nonactivating panel. Closing a transient popover
+    // while the game window is hidden can leave AppKit with no main window.
+    // Only the main window's own close request or Quit should end the app.
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
+
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        if !game.preview && game.result == nil && game.ride.source != .demo { game.finish() }
+        guard game.prepareForQuit() else {
+            desktop?.returnToGame()
+            return .terminateCancel
+        }
         guard game.devices.releasing else { return .terminateNow }
         Task { @MainActor in
             let until = ProcessInfo.processInfo.systemUptime + 3.5

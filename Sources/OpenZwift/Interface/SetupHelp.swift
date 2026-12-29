@@ -98,7 +98,8 @@ extension Panel {
         case .history:
             return [
                 ("Recorded rides", "Review or export saved rides. Use Connected apps to link Strava. Demos stay out of history."),
-                ("Interrupted ride", "If a recovery appears, resume it before starting a new ride or save the recorded portion.")
+                ("Interrupted ride", "Reconnect your trainer and choose Continue ride. The ride opens paused. Save FIT exports the recorded part and keeps recovery available. Save to History ends it."),
+                ("Saved early", "If your last workout ended unexpectedly, look for Resume workout on its History entry. The app checks the saved samples against the plan before resuming.")
             ]
         case .speed:
             return [
