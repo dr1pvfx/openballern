@@ -43,6 +43,9 @@ final class Game: ObservableObject {
     let online: Multiplayer
     @Published var workoutSyncStatus = WorkoutSyncStatus.idle
     var workoutSyncTask: Task<Void, Never>?
+    @Published var companionWorkouts: [Workout] = []
+    @Published var customWorkoutError: String?
+    @Published var customWorkoutTask: Task<Void, Never>?
     let roamControls = RoamControls()
     @Published var world: RideWorld = .azure
     private var trafficVisible: Bool { panel == nil && !desktopActive && !preview }
@@ -256,7 +259,7 @@ final class Game: ObservableObject {
     #endif
     private(set) var library: Library
     private(set) var ride: Ride
-    var trainingPlans: [Workout] { library.workouts + Workout.presets }
+    var trainingPlans: [Workout] { customWorkouts + Workout.presets }
     @Published private(set) var choosingRider = false
     @Published var panel: Panel? {
         didSet {
@@ -361,7 +364,10 @@ final class Game: ObservableObject {
         #endif
         online.selectProfile(library.active, defaults: previewOnly ? nil : .standard)
         online.loginNotice = { [weak self] in self?.problem = $0 }
-        online.didSignOut = { [weak self] in self?.cancelWorkoutSync() }
+        online.didSignOut = { [weak self] in
+            self?.cancelWorkoutSync()
+            self?.replaceCompanionWorkouts([])
+        }
         online.didSignIn = { [weak self] in
             self?.syncWorkouts()
             guard let self, !self.previewOnly, !self.preview, self.result == nil else { return }
@@ -1122,6 +1128,7 @@ final class Game: ObservableObject {
 
     func shutdown() {
         cancelWorkoutSync()
+        customWorkoutTask?.cancel()
         #if os(macOS)
         if let sleepObserver { NSWorkspace.shared.notificationCenter.removeObserver(sleepObserver) }
         #endif

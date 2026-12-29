@@ -84,10 +84,9 @@ struct CompanionLibrary: Decodable {
     let versions: [String:String]
 
     var valid: Bool {
-        guard workouts.count <= 100, plans.count <= 100, routes.count <= 100, rides.count <= 1000,
-              Set(workouts.map(\.id)).count == workouts.count, Set(plans.map(\.id)).count == plans.count,
-              Set(routes.map(\.id)).count == routes.count, routes.allSatisfy(\.valid),
-              workouts.allSatisfy({ $0.valid && Set($0.blocks.map(\.id)).count == $0.blocks.count }) else { return false }
+        guard Self.validWorkouts(workouts), plans.count <= 100, routes.count <= 100, rides.count <= 1000,
+              Set(plans.map(\.id)).count == plans.count,
+              Set(routes.map(\.id)).count == routes.count, routes.allSatisfy(\.valid) else { return false }
         let ids = Set(workouts.map(\.id))
         let worlds = Set(RideWorld.allCases.map(\.rawValue) + routes.map { "gpx-" + $0.id })
         return plans.allSatisfy { plan in
@@ -95,6 +94,11 @@ struct CompanionLibrary: Decodable {
             plan.sessions.allSatisfy { ids.contains($0.workoutID) && worlds.contains($0.world)
                 && (0...253402300799).contains($0.startsAt.timeIntervalSince1970) }
         }
+    }
+
+    static func validWorkouts(_ workouts: [Workout]) -> Bool {
+        workouts.count <= 100 && Set(workouts.map(\.id)).count == workouts.count &&
+            workouts.allSatisfy { $0.valid && Set($0.blocks.map(\.id)).count == $0.blocks.count }
     }
 
     func version(for key: String) -> String? {
@@ -227,6 +231,16 @@ struct CompanionClient {
         return library
     }
 
+    // Opening the workout picker doesn't depend on a supported course or
+    // profile in the rest of the account index.
+    func fetchWorkouts() async throws -> [Workout] {
+        struct Index: Decodable { let workouts: [Workout] }
+        let data = try await send("")
+        let workouts = try JSONDecoder().decode(Index.self, from: data).workouts
+        guard CompanionLibrary.validWorkouts(workouts) else { throw OnlineError.badResponse }
+        return workouts
+    }
+
     func track(_ route: CompanionRoute) async throws -> RealTrack {
         guard route.valid else { throw OnlineError.badResponse }
         if let local = RealTrack.load(id:route.id) { return local }
@@ -253,8 +267,8 @@ struct CompanionClient {
         try await upload(DesignCatalog.values(kit), to:"garage", revision:library.version(for:"garage"))
     }
 
-    func saveWorkout(_ workout: Workout, library: CompanionLibrary) async throws {
-        try await upload(workout, to:"workouts", revision:library.version(for:"workouts/" + workout.id.uuidString))
+    func saveWorkout(_ workout: Workout, library: CompanionLibrary? = nil) async throws {
+        try await upload(workout, to:"workouts", revision:library?.version(for:"workouts/" + workout.id.uuidString))
     }
 
     func saveRide(_ ride: RideSummary, withFiles: Bool) async throws {

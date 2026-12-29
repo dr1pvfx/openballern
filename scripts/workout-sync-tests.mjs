@@ -45,7 +45,7 @@ globalThis.fetch = async (path, {headers, body, method = "GET"}) => {
   return Response.json({accountID:id, ids:[...remote]});
 };
 const {account} = await import("../Platforms/web/account.js");
-const {library, workoutBookmarks} = await import("../Platforms/web/library.js");
+const {library, workoutBookmarks, companionWorkouts} = await import("../Platforms/web/library.js");
 let view;
 const local = () => JSON.parse(disk).riders[0].data;
 const load = async () => {
@@ -142,3 +142,56 @@ await inFlight;
 assert.deepEqual(JSON.parse(disk).riders[1].data, {});
 assert.deepEqual(new Set(local().savedWorkoutIDs), new Set([b,c]));
 console.log("Portable My Workouts sync passed");
+
+// No bookmark link or settings import is needed for account workouts.
+const custom = {id:a, name:"Mixer", blocks:[{name:"Cruise", seconds:2100, percent:68, absolute:false}]};
+let online = [custom], nonMember = false, fail = false, stall = false;
+globalThis.fetch = async (path, {headers, method = "GET"}) => {
+  if (path === "/v1/session") return Response.json(nonMember ? {guest:true} : {id});
+  assert.equal(path, "/v1/companion");
+  assert.equal(method, "GET");
+  assert.equal(headers["X-Rider-ID"], id);
+  if (stall) return new Promise(resolve => {finish = resolve;});
+  return fail ? new Response(null, {status:503}) : Response.json({workouts:online});
+};
+let personal, error;
+const cloud = companionWorkouts((list, message) => {personal = list; error = message;}, () => true);
+await cloud.refresh();
+assert.deepEqual(personal,[{...custom,id:lower(a)}]);
+assert.deepEqual(JSON.parse(disk).riders[1].data, {});
+online = [{...custom, name:"Revised"}, {...custom, id:b}];
+await cloud.refresh();
+assert.deepEqual(personal.map(p=>p.name), ["Revised","Mixer"]);
+fail = true;
+await cloud.refresh();
+assert.ok(error);
+assert.equal(personal.length, 2);
+fail = false;
+online = [custom, {...custom,id:lower(a)}];
+await cloud.refresh();
+assert.ok(error);
+assert.equal(personal[0].name,"Revised");
+online = [];
+await cloud.refresh();
+assert.deepEqual(personal,[]);
+assert.equal(error, "");
+stall = true;
+const oldRequest = cloud.refresh();
+cloud.replace(user, [custom]); // The earlier sign-in is stale.
+assert.deepEqual(personal,[]);
+nonMember = true;
+await account(false);
+finish(Response.json({workouts:[custom]}));
+await oldRequest;
+assert.deepEqual(personal,[]);
+stall = false;
+nonMember = false;
+id = "bob";
+online = [{...custom, name:"Bob"}];
+await account();
+await tick();
+assert.equal(personal[0].name,"Bob");
+nonMember = true;
+await account(false);
+assert.deepEqual(personal,[]);
+console.log("Portable automatic custom workouts passed");

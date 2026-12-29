@@ -110,6 +110,9 @@ struct FTPConversion {
 struct Builder: View {
     @ObservedObject var game: Game
     @State private var draft: Workout
+    @Environment(\.scenePhase) private var phase
+    @State private var sending = false
+    @State private var uploadError: String?
     @State private var baseline: Workout?
     @State private var pending: Workout?
     @State private var selection = IntervalSet(first: 2, last: 2)
@@ -147,6 +150,13 @@ struct Builder: View {
                 repeatBar(reader)
             }
             .font(.system(size: 14))
+            .disabled(sending)
+            .task(id: phase) {
+                if phase == .active { await game.watchCustomWorkouts() }
+            }
+            .alert("Couldn’t save to Companion", isPresented: Binding(
+                get: { uploadError != nil }, set: { if !$0 { uploadError = nil } }
+            )) { Button("OK") {} } message: { Text(uploadError ?? "") }
             .onAppear { if baseline == nil { baseline = draft } }
             .onChange(of: draft.id) { _, _ in focus(1, reader) }
             .alert("Discard unsaved workout edits?", isPresented: Binding(
@@ -193,14 +203,22 @@ struct Builder: View {
     }
 
     private var toolbar: some View {
-        HStack(spacing: 12) {
+        let canSend = game.online.companion != nil && !game.companionWorkouts.contains { $0.id == draft.id }
+        return HStack(spacing: 12) {
             TextField("Workout name", text: $draft.name).fieldStyle()
             Menu("Load") {
                 Button("New workout") {
                     requestLoad(Workout(name: "New workout", blocks: [.init("Warm up", 180, 55)]))
                 }
+                if !game.companionWorkouts.isEmpty {
+                    Section("Copy from Companion") {
+                        ForEach(game.companionWorkouts) { item in
+                            Button(item.name) { requestLoad(Workout(name: item.name, blocks: item.blocks)) }
+                        }
+                    }
+                }
                 if !game.library.workouts.isEmpty {
-                    Section("Saved workouts") {
+                    Section("On this device") {
                         ForEach(game.library.workouts) { item in Button(item.name) { requestLoad(item) } }
                     }
                 }
@@ -224,8 +242,33 @@ struct Builder: View {
                 }.buttonStyle(Press(small: true)).disabled(!draft.valid)
                     .help("Save as a separate workout and keep the original.")
             }
-            Button("Save workout") { game.saveWorkout(draft) }
-                .buttonStyle(Press(accent: true, small: true)).disabled(!draft.valid)
+            Button("Save on device") { game.saveWorkout(draft) }
+                .buttonStyle(Press(accent: !canSend, small: true)).disabled(!draft.valid)
+            if canSend {
+                Button(sending ? "Saving…" : "Save to Companion") { sendDraft() }
+                    .buttonStyle(Press(accent: true, small: true)).disabled(!draft.valid)
+                    .help("Create a workout in your account for all your signed-in devices.")
+            }
+        }
+    }
+
+    private func sendDraft() {
+        guard let client = game.online.companion, !sending else { return }
+        let workout = draft
+        sending = true
+        Task { @MainActor in
+            defer { sending = false }
+            do {
+                try await client.saveWorkout(workout)
+                guard client.token == game.online.identity?.token else { return }
+                game.replaceCompanionWorkouts([workout] + game.companionWorkouts.filter { $0.id != workout.id })
+                guard game.preview, game.panel == .workouts else { return }
+                game.selected = workout
+                game.mode = .workout
+                game.panel = .setup
+            } catch {
+                uploadError = error.localizedDescription
+            }
         }
     }
 

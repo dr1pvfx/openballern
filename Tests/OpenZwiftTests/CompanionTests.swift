@@ -304,7 +304,12 @@ final class CompanionTests: XCTestCase {
         try await client.saveProfile(rider, library:initial)
         try await client.saveKit(.standard, library:initial)
         let workout = Workout(name:"Intervals", blocks:[Interval("Warmup",120,55), Interval("Main", 30, 300, absolute:true)])
-        try await client.saveWorkout(workout, library:initial)
+        try await client.saveWorkout(workout)
+        let picker = Game(previewOnly:true, previewOnline:login)
+        picker.refreshCustomWorkouts()
+        await picker.customWorkoutTask?.value
+        XCTAssertEqual(picker.customWorkouts, [workout])
+        XCTAssertTrue(picker.library.workouts.isEmpty)
         let progress = try await client.fetch()
         XCTAssertEqual(progress.profile, CompanionProfile(rider))
         XCTAssertEqual(progress.garage, DesignCatalog.values(.standard))
@@ -316,6 +321,9 @@ final class CompanionTests: XCTestCase {
         var changed = workout
         changed.blocks[1].seconds = 60
         try await client.saveWorkout(changed, library:progress)
+        picker.refreshCustomWorkouts()
+        await picker.customWorkoutTask?.value
+        XCTAssertEqual(picker.customWorkouts, [changed])
         var ride = Ride(rider:rider, source:.bluetooth, mode:.free)
         ride.advance(seconds:2, sample:SensorSample(watts:216, rpm:88))
         let summary = ride.summary

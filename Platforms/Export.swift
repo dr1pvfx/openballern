@@ -64,7 +64,7 @@ enum RideAssets {
 
     struct Training: Encodable {
         let name, focus, guidance, source: String
-        let url: URL
+        let url: URL?
         let libraryID: UUID?
         let featuredOrder: Int?
         let heartPercent, winterSlot: Int?
@@ -74,8 +74,8 @@ enum RideAssets {
             name = session.workout.name
             focus = session.focus.rawValue
             guidance = session.focus.guidance
-            source = session.source.rawValue
-            url = session.source.url
+            source = session.source?.rawValue ?? ""
+            url = session.source?.url
             heartPercent = session.heartPercent
             winterSlot = WinterPlan.slots[session.id]
             featuredOrder = WorkoutLibrary.featuredOrder[session.id]
