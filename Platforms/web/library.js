@@ -40,6 +40,64 @@ export function remember(key,value) {
 const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 const validID = id => typeof id === "string" && uuid.test(id);
 
+// Custom workouts are account records, separate from the optional bookmark
+// link. Never copy them into another rider's device storage or adopt a stale
+// response after a sign-out, a different session or a newer save.
+export function companionWorkouts(changed, visible) {
+  const rider = data;
+  let owner = signedIn?.id, revision = 0, pending, current = [];
+  function replace(user, workouts) {
+    if (rider !== data || !user || user !== signedIn) return;
+    const seen = new Set();
+    if (!Array.isArray(workouts) || workouts.length > 100) throw Error();
+    const next = workouts.map(({id, name, blocks}) => {
+      if (!validID(id) || seen.has(id.toLowerCase()) || typeof name !== "string" || !name.trim() ||
+          !Array.isArray(blocks) || !blocks.length || blocks.length > 100) throw Error();
+      seen.add(id.toLowerCase());
+      const clean = blocks.map(({name, seconds, percent, absolute}) => {
+        if (typeof name !== "string" || !Number.isInteger(seconds) || seconds < 5 || seconds > 10800 ||
+            typeof absolute !== "boolean" || !Number.isInteger(percent) ||
+            (absolute ? percent < 30 || percent > 800 : percent < 20 || percent > 250)) throw Error();
+        return {name, seconds, percent, absolute};
+      });
+      return {id:id.toLowerCase(), name, blocks:clean};
+    });
+    revision++;
+    pending = null;
+    current = next;
+    changed(current, "");
+  }
+  async function refresh() {
+    const user = signedIn;
+    if (!user || rider !== data || pending === user) return;
+    pending = user;
+    const token = ++revision;
+    const active = () => token === revision && rider === data && signedIn === user;
+    try {
+      const res = await request("/v1/companion", {headers:{"X-Rider-ID":user.id}, signal:AbortSignal.timeout(10000)});
+      if (!active()) return;
+      if ([401,403,409].includes(res.status)) current = [];
+      if (!res.ok) throw Error();
+      const library = await res.json();
+      if (active()) replace(user, library.workouts);
+    } catch {
+      if (active()) changed(current, "Could not refresh Companion workouts.");
+    } finally {
+      if (active()) pending = null;
+    }
+  }
+  accountEvents.addEventListener("change", () => {
+    if (rider !== data) return;
+    if (owner !== signedIn?.id) {
+      owner = signedIn?.id;
+      current = [];
+      changed(current, "");
+    }
+    if (visible()) refresh();
+  });
+  return {refresh, replace};
+}
+
 // Each local rider can link one Companion account. Only explicit changes
 // since the last acknowledgement travel back, never an old offline snapshot.
 export function workoutBookmarks(training, changed) {

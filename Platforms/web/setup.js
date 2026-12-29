@@ -2,7 +2,7 @@ import { garage } from "./garage.js";
 import { shiftFields, shiftProfile, gradeTarget } from "./trainer.js";
 import { connected, account, signedIn, request, post } from "./account.js";
 import { readTrack, routeVariant, district, streetScene, saveArea, openArea, mappedTrack } from "./routes.js";
-import { recovery, storePlan, workoutBookmarks, preference, remember } from "./library.js";
+import { recovery, storePlan, workoutBookmarks, companionWorkouts, preference, remember } from "./library.js";
 import { clock, targetFor, heartTarget, winterDate, winterWeek, winterWeeks, featuredWorkouts } from "./session.js";
 
 const get = id => document.getElementById(id);
@@ -43,6 +43,8 @@ export function setup(catalog, start, local, updatePower) {
   const blocks = get("blocks");
   const duration = plan => plan.blocks.reduce((sum, block) => sum + block.seconds, 0);
   let selected = 0, weeklyMinutes;
+  const training = new Map(catalog.training.map((plan, i) => [String(i), plan]));
+  const personal = new Map();
   let imported = [];
   let generation = 0;
   let extra = null, owner, invitation, localArea;
@@ -434,10 +436,29 @@ export function setup(catalog, start, local, updatePower) {
 
   select(0);
   function refreshPlans() {
-    mode.querySelectorAll('option[value^="local-"]').forEach(option=>option.remove());
-    local.forEach((plan,i)=>mode.add(new Option("Device · "+plan.name,"local-"+i)));
+    const previous = personal.get(mode.value);
+    mode.querySelectorAll('option[value^="local-"],option[value^="saved-"]').forEach(option=>option.remove());
+    personal.clear();
+    const addPlan = (plan, key, source) => {
+      personal.set(key, {id:plan.id, name:plan.name, blocks:plan.blocks, focus:"Custom", source, custom:true});
+      mode.add(new Option(source+" · "+plan.name, key));
+    };
+    const online = new Set(imported.map(p => p.id));
+    imported.forEach(plan => addPlan(plan, "saved-"+plan.id, "Companion"));
+    local.forEach((plan, i) => {
+      if (!online.has(plan.id?.toLowerCase())) addPlan(plan, "local-"+i, "Device");
+    });
+    if (previous) mode.value = [...personal].find(([, plan]) => plan.id === previous.id)?.[0] ?? "free";
+    mode.querySelector('[value="library"]').textContent = "Workout library · " + (training.size + personal.size) + " rides";
+    filterLibrary();
+    preview();
   }
-  refreshPlans();
+  const cloud = companionWorkouts((workouts, error) => {
+    get("training-status").textContent = error;
+    if (JSON.stringify(imported) === JSON.stringify(workouts)) return;
+    imported = workouts;
+    refreshPlans();
+  }, () => dialog.open);
   get("push-plan").hidden=!connected;
   for (const id of ["save-plan","push-plan"]) get(id).onclick=async()=>{
     if (!form.reportValidity()) return;
@@ -449,7 +470,9 @@ export function setup(catalog, start, local, updatePower) {
       if (id==="push-plan") {
         const user=await account();
         if (!user || !confirm("Save "+plan.name+" to "+user.name+"’s Companion library?")) return;
-        await post(user,"companion/workouts",plan);
+        const saved = await post(user,"companion/workouts",plan);
+        if (user !== signedIn) return;
+        cloud.replace(user, [saved, ...imported.filter(p => p.id !== saved.id.toLowerCase())]);
         output.textContent="Saved to Companion.";
       } else {
         await storePlan(plan);
@@ -477,6 +500,7 @@ export function setup(catalog, start, local, updatePower) {
   const threshold = get("threshold-hr");
   focus.add(new Option("All categories", ""));
   for (const name of new Set(catalog.training.map(p => p.focus))) focus.add(new Option(name, name));
+  focus.add(new Option("Custom", "Custom"));
   for (let minutes = 15; minutes <= 180; minutes += minutes < 90 ? 5 : 15) {
     for (const bound of [minimum, maximum]) bound.add(new Option(minutes + " min", String(minutes)));
   }
@@ -489,18 +513,18 @@ export function setup(catalog, start, local, updatePower) {
     const query = normalize(search.value);
     const from = +minimum.value * 60, to = maximum.value ? +maximum.value * 60 : Infinity;
     const ftp = ftpField.validity.valid ? +ftpField.value : 0;
-    const savedCount = catalog.training.filter(p => saved.has(p.libraryID)).length;
+    const savedCount = personal.size + saved.size;
     mine.setAttribute("aria-pressed", String(mineOnly));
     mine.textContent = "My Workouts · " + savedCount;
-    const matches = catalog.training.map((p, i) => ({
+    const matches = [...personal, ...training].map(([i, p]) => ({
       p, i, seconds: duration(p), level: workoutIntensity(p, ftp)
     })).filter(({p, seconds, level}) =>
-      (!mineOnly || saved.has(p.libraryID)) && (!intensity.value || intensity.value === level) &&
+      (!mineOnly || p.custom || saved.has(p.libraryID)) && (!intensity.value || intensity.value === level) &&
       (!focus.value || p.focus === focus.value) && seconds >= from && seconds <= to &&
       normalize(p.focus + " " + p.name + " " + p.source).includes(query));
-    matches.sort((a,b) => a.seconds - b.seconds);
+    matches.sort((a,b) => Number(!!b.p.custom) - Number(!!a.p.custom) || a.seconds - b.seconds);
     const counts = preference("career")?.workoutCompletions || {};
-    const picks = featuredWorkouts(matches, counts);
+    const picks = featuredWorkouts(matches.filter(({p}) => !p.custom), counts);
     get("training-featured").hidden = !picks.length;
     featured.replaceChildren(...picks.map(({p,i,seconds,level}) => {
       const card = document.createElement("button"), detail = document.createElement("span");
@@ -521,7 +545,8 @@ export function setup(catalog, start, local, updatePower) {
     }));
     const previous = choice.value;
     choice.replaceChildren(...matches.map(({p,i,seconds,level}) =>
-      new Option(clock(seconds) + " · " + level + " · " + p.name + (saved.has(p.libraryID) ? " · Saved" : ""), String(i))));
+      new Option(clock(seconds) + " · " + level + " · " + p.name +
+        (p.custom ? " · " + p.source : saved.has(p.libraryID) ? " · Saved" : ""), String(i))));
     if (matches.some(({i}) => String(i) === previous)) choice.value = previous;
     else if (picks.length) choice.value = String(picks[0].i);
     get("training-count").textContent = matches.length ? "Workouts · " + matches.length :
@@ -531,6 +556,7 @@ export function setup(catalog, start, local, updatePower) {
   ftpField.addEventListener("input", filterLibrary);
   mine.onclick = () => {
     mineOnly = !mineOnly;
+    if (mineOnly) cloud.refresh();
     filterLibrary();
     preview();
   };
@@ -609,11 +635,10 @@ export function setup(catalog, start, local, updatePower) {
     get("winter-rides").replaceChildren(...rows);
   }
   function chosen() {
-    if (mode.value === "library") return catalog.training[choice.value];
+    if (mode.value === "library") return personal.get(choice.value) || training.get(choice.value);
     if (mode.value === "winter") return catalog.winter[winterSlot];
-    if (mode.value.startsWith("local-")) return local[Number(mode.value.slice(6))];
+    if (personal.has(mode.value)) return personal.get(mode.value);
     if (mode.value === "custom") return { name: get("plan-name").value.trim() || "Custom workout", blocks: readBlocks() };
-    if (mode.value.startsWith("saved-")) return imported[Number(mode.value.slice(6))];
     return mode.value === "free" || mode.value === "replay" ? null : plans[Number(mode.value)];
   }
   function preview() {
@@ -631,9 +656,12 @@ export function setup(catalog, start, local, updatePower) {
     get("training-detail").hidden = !(library || winter) || !plan;
     get("training-pulse").hidden = threshold.disabled = !library || !plan?.heartPercent;
     if ((library || winter) && plan) {
-      get("training-guide").textContent = plan.focus + " · " + plan.guidance;
-      get("training-source").textContent = "Method adapted from " + plan.source + " ↗";
-      get("training-source").href = plan.url;
+      get("training-guide").textContent = plan.focus + " · " + (plan.custom ? plan.source : plan.guidance);
+      get("training-source").hidden = !!plan.custom;
+      if (!plan.custom) {
+        get("training-source").textContent = "Method adapted from " + plan.source + " ↗";
+        get("training-source").href = plan.url;
+      }
       const goal = heartTarget(plan, +threshold.value);
       get("pulse-goal").textContent = (goal ? "Target " + goal + " bpm" : plan.heartPercent + "% of threshold HR") +
         ". Pair a heart sensor for automatic targets. Trainer control is optional. Missing HR stops increases.";
@@ -711,7 +739,7 @@ export function setup(catalog, start, local, updatePower) {
   form.oninput = preview;
   mode.onchange = () => {
     preview();
-    if (mode.value === "library") bookmarks.refresh();
+    if (mode.value === "library") { bookmarks.refresh(); cloud.refresh(); }
     if (mode.value === "library" || mode.value === "winter") {
       mode.parentElement.scrollIntoView({block:"start"});
     }
@@ -731,7 +759,7 @@ export function setup(catalog, start, local, updatePower) {
       const res = await request("/v1/companion",{headers:{"X-Rider-ID":user.id},signal:AbortSignal.timeout(10000)});
       if (!res.ok) throw Error();
       const library = await res.json();
-      if (token !== generation) return;
+      if (token !== generation || user !== signedIn) return;
       const { profile, workouts, garage } = library;
       owner=user.id;
       tracks.querySelectorAll('option[value^="remote:"]').forEach(o=>o.remove());
@@ -767,10 +795,8 @@ export function setup(catalog, start, local, updatePower) {
         const index = worlds.findIndex(world => world.id === profile.preferredWorld);
         if (index >= 0) select(index);
       }
-      mode.querySelectorAll('option[value^="saved-"]').forEach(option => option.remove());
       build.companion(garage||{});
-      imported = workouts;
-      workouts.forEach((workout, i) => mode.add(new Option("Companion · " + workout.name, "saved-" + i)));
+      cloud.replace(user, workouts);
       status.textContent = (profile ? "Rider settings loaded. " : "") + workouts.length + " saved workouts in Ride mode.";
       preview();
     } catch {
@@ -848,7 +874,7 @@ export function setup(catalog, start, local, updatePower) {
   previewShift();
   form.onsubmit = event => {
     event.preventDefault();
-    const custom=mode.value==="custom" || mode.value.startsWith("local-") || mode.value.startsWith("saved-");
+    const custom=mode.value==="custom" || !!chosen()?.custom;
     const thresholdHR = threshold.disabled ? undefined : +threshold.value;
     if (invitation && invitation.rider!==signedIn?.id) {
       clearInvite();
@@ -860,11 +886,23 @@ export function setup(catalog, start, local, updatePower) {
   };
   get("cancel").onclick = () => dialog.close();
   dialog.addEventListener("close", () => { generation++; get("sync").textContent = ""; });
-  preview();
+  refreshPlans();
+  function refreshVisible() {
+    if (dialog.open && !document.hidden) cloud.refresh();
+  }
+  document.addEventListener("visibilitychange", refreshVisible);
+  window.addEventListener("online", refreshVisible);
+  window.addEventListener("focus", refreshVisible);
+  setInterval(refreshVisible, 60000);
+  let firstOpen = true;
   const open=()=>{
     filterLibrary();
     preview();
     dialog.showModal();
+    // The full setup import immediately before the first open already
+    // supplied this list. Later opens refresh just the workout view.
+    if (!firstOpen || !owner) cloud.refresh();
+    firstOpen = false;
     dialog.scrollTop = 0;
     if (mode.value === "library") bookmarks.refresh();
   };

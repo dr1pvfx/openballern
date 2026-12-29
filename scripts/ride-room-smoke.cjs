@@ -310,6 +310,13 @@ async function check(browser) {
   const track='<gpx><trk><trkseg><trkpt lat="52" lon="9"><ele>8</ele></trkpt><trkpt lat="52.01" lon="9"><ele>38</ele></trkpt></trkseg></trk></gpx>';
   await post(a,"companion/routes",{name:"Hill",gpx:track});
   await a.click("#menu");
+  await a.selectOption("#plan", "library");
+  await a.click("#training-mine");
+  await a.fill("#training-search", "Club ride");
+  await a.locator("#training-choice option").filter({hasText:"Club ride"}).waitFor({state:"attached"});
+  assert.ok(await a.isHidden("#training-save"));
+  assert.ok(await a.isHidden("#training-source"));
+  await a.click("#training-reset");
   await a.click("#companion");
   await a.locator('button[data-id="dunes"][aria-pressed=true]').waitFor();
   assert.equal(await a.inputValue("#ftp"), "275");
@@ -348,7 +355,7 @@ async function check(browser) {
   a.once("dialog", dialog=>dialog.accept());
   await a.click("#push-plan");
   await a.locator("#plan-status").getByText("Saved to Companion.").waitFor();
-  await a.selectOption("#plan", "saved-0");
+  await a.selectOption("#plan", {label:"Companion · Club ride"});
   await a.click('[data-id="azure"]');
   await a.click("#start");
   await a.waitForFunction(() => document.getElementById("watts").textContent === "220");

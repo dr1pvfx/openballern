@@ -40,7 +40,7 @@ You can set up your rider in the browser before installing the game. Use a match
 2. In **Profile**, enter your display name, weight, height, FTP and weekly goal. **Estimate** offers editable ranges, watts per kilo or 95% of a 20-minute test. The preview shows the same power zones as the game. You can also choose a starting world, traffic and horn settings.
 3. In **Garage**, choose a club bike, set the paint and select parts. Switch to **Jersey → Print** to draw or import a team logo. The browser previews the painted frame. The Mac renders all equipped parts and checks any Originals level requirements.
 4. Save intervals in **Workouts**. **Training plans** pairs each session with a date, time and route. The calendar also handles solo rides and friend invitations. For a GPX group ride, each rider needs the matching track. You can export your route from **Routes**.
-5. On the Mac, sign in at launch or under **Ride setup → Multiplayer**. From **Ride setup → Online**, open **Companion → Use website setup** to apply the web profile and kit to the active local rider and add new workouts. Review conflicting workouts individually. **Plans → Set up** loads a session, and **Routes → Use route** adds the track to Real Life for all local profiles.
+5. On the Mac, sign in at launch or under **Ride setup → Multiplayer**. Find your account workouts under **ERG workout → My Workouts**. To apply the web profile and kit separately, open **Ride setup → Online → Companion → Use website setup**. **Plans → Set up** loads a session, and **Routes → Use route** adds the track to Real Life for all local profiles.
 6. In **Companion → Rides**, send past ride summaries with or without the original FIT and CSV files. The optional switch for uploading new online trainer rides resets when you switch profiles, sign out or quit. In the browser, **Ride history** exports summaries as CSV and downloads the original files when available.
 
 **Privacy.** Your display name and username are visible to other riders. The server stores private companion records in your account, including any GPX geometry and ride files you send. Files can contain heart rate and location data. These transfers are separate from sharing a design or live position with other riders. Offline play works without registration. Read the [companion setup and storage guide](Server/companion.md) for local testing and retention details.
@@ -440,13 +440,13 @@ Only recorded Bluetooth efforts can offer an update. Pausing, opening the menu o
 
 ### Workout library and winter plan
 
-Choose **ERG workout → Library** to search 580 workouts across 15 categories by name, training goal or time available. Preview the intervals and their published method. Choose fixed watts, FTP targets or heart-rate feedback. In **Winter plan**, complete all four 45-minute rides each week for 13 weeks in one season to earn **Winter Madness**. See [training sources, heart-rate setup and the January 1 – April 1 calendar](Workouts.md).
+Choose **ERG workout → Library** to search 580 built-in workouts across 15 categories and your custom workouts by name, training goal or time available. Preview the intervals and their published method. Choose fixed watts, FTP targets or heart-rate feedback. In **Winter plan**, complete all four 45-minute rides each week for 13 weeks in one season to earn **Winter Madness**. See [training sources, heart-rate setup and the January 1 – April 1 calendar](Workouts.md).
 
 ### Workout builder
 
 Percentage-based workouts scale with your FTP. At 240 W FTP a 90% interval targets 216 W. At 260 W FTP the same interval targets 234 W. The chooser shows the wattage range for the current rider.
 
-Open **ERG workout → Builder** to type a duration and percentage of FTP or an explicit fixed wattage. Drag the colored bars vertically to edit targets. Use **Insert set** for repeats, up to 100 intervals. **Convert from W to % FTP** converts eligible fixed blocks to the nearest whole percentage using your current FTP. The builder previews rounding and leaves out-of-range blocks fixed. Use **Save a copy** to keep an existing workout intact. Select **ERG workout** in setup to ride.
+Open **ERG workout → Builder** to type a duration and percentage of FTP or an explicit fixed wattage. Drag the colored bars vertically to edit targets. Use **Insert set** for repeats, up to 100 intervals. **Convert from W to % FTP** converts eligible fixed blocks to the nearest whole percentage using your current FTP. The builder previews rounding and leaves out-of-range blocks fixed. Choose **Save to Companion** for access across signed-in devices or **Save on device** for a local workout. Use **Save a copy** to keep an existing local workout intact.
 
 ![Workout editor](Preview/Builder.png)
 

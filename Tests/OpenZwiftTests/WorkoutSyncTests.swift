@@ -10,6 +10,11 @@ private final class BookmarkFixture: URLProtocol {
     private static let lock = NSLock()
     private static var saved = Set<UUID>()
     private static var loseReply = false
+    private static var onlineWorkouts = [Workout]()
+
+    static func setWorkouts(_ workouts: [Workout]) {
+        lock.withLock { onlineWorkouts = workouts }
+    }
 
     static func seed(_ ids: Set<UUID>, loseNextReply: Bool = false) {
         lock.withLock {
@@ -43,6 +48,12 @@ private final class BookmarkFixture: URLProtocol {
         case "/v1/guest":
             json = #"{"id":"guest","token":"guest","guest":true,"name":"Guest"}"#
         case "/v1/logout": break
+        case "/v1/companion":
+            XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer test")
+            XCTAssertEqual(request.httpMethod, "GET")
+            let workouts = Self.lock.withLock { Self.onlineWorkouts }
+            let data = try! JSONEncoder().encode(["workouts": workouts])
+            json = String(decoding: data, as: UTF8.self)
         case "/v1/companion/bookmarks":
             XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer test")
             XCTAssertEqual(request.url?.host, "sync.invalid")
@@ -97,6 +108,75 @@ final class WorkoutSyncTests: XCTestCase {
         while let job = game.workoutSyncTask { await job.value }
         XCTAssertEqual(game.workoutSyncStatus, .synced)
         XCTAssertEqual(game.library.workoutLink?.pending, [])
+    }
+
+    @MainActor func testCustomAccountWorkoutsAppearWithoutLinkOrDeviceImport() async throws {
+        var library = Library()
+        let deviceOnly = Workout(name: "Local", blocks: [Interval("Base", 900, 65)])
+        let original = Workout(name: "Mixer", blocks: [Interval("Easy", 600, 60)])
+        library.workouts = [deviceOnly, original]
+        var edited = original
+        edited.blocks = [Interval("Base", 3900, 65), Interval("VO₂", 300, 112)]
+        let another = Workout(name: edited.name, blocks: [Interval("Tempo", 2400, 80)])
+        BookmarkFixture.setWorkouts([edited, another])
+        let game = device(library)
+        game.refreshCustomWorkouts()
+        XCTAssertNil(game.customWorkoutTask)
+        await signIn(game)
+        game.open(.training)
+        game.refreshCustomWorkouts()
+        await game.customWorkoutTask?.value
+        XCTAssertNil(game.library.workoutLink)
+        XCTAssertTrue(game.library.savedWorkoutIDs.isEmpty)
+        XCTAssertEqual(game.library.workouts, library.workouts)
+        XCTAssertEqual(game.trainingPlans, [edited, another, deviceOnly] + Workout.presets)
+        XCTAssertEqual(game.mode, .free)
+        XCTAssertEqual(game.panel, .training)
+        let filter = WorkoutFilter(focus: .custom, intensity: .hard, minimumMinutes: 70, maximumMinutes: 70, query: "mixer")
+        for saved in [nil, Set<UUID>()] {
+            let matches = filter.choices(winter: false, ftp: 240, savedIDs: saved, custom: game.customWorkouts)
+            XCTAssertEqual(matches.map(\.workout), [edited])
+            XCTAssertNil(matches.first?.source)
+        }
+        XCTAssertFalse(game.setWorkoutSaved(edited.id, saved: true))
+        filter.apply(TrainingSession(custom: edited), to: game)
+        XCTAssertEqual(game.selected, edited)
+        game.start()
+        XCTAssertEqual(game.ride.blocks, edited.blocks)
+        XCTAssertEqual(game.ride.summary.customWorkout, true)
+        XCTAssertNil(game.ride.summary.workoutID)
+        BookmarkFixture.setWorkouts([])
+        game.refreshCustomWorkouts()
+        await game.customWorkoutTask?.value
+        XCTAssertEqual(game.customWorkouts, library.workouts)
+        XCTAssertEqual(game.ride.blocks, edited.blocks)
+    }
+
+    @MainActor func testCustomRefreshPreservesLastGoodListAndClearsOnSignOut() async {
+        let game = device()
+        await signIn(game)
+        let first = Workout(name: "Cloud", blocks: [Interval("Tempo", 600, 82)])
+        BookmarkFixture.setWorkouts([first])
+        game.refreshCustomWorkouts()
+        await game.customWorkoutTask?.value
+        XCTAssertEqual(game.customWorkouts, [first])
+        BookmarkFixture.setWorkouts([first, first])
+        game.refreshCustomWorkouts()
+        await game.customWorkoutTask?.value
+        XCTAssertNotNil(game.customWorkoutError)
+        XCTAssertEqual(game.customWorkouts, [first])
+        game.open(.training)
+        RideSession.workout(first).select(in: game)
+        BookmarkFixture.setWorkouts([first])
+        game.refreshCustomWorkouts()
+        let stale = game.customWorkoutTask
+        game.online.reset()
+        await stale?.value
+        XCTAssertNil(game.customWorkoutError)
+        XCTAssertTrue(game.customWorkouts.isEmpty)
+        XCTAssertNotEqual(game.selected.id, first.id)
+        XCTAssertEqual(game.mode, .free)
+        XCTAssertTrue(game.library.workouts.isEmpty)
     }
 
     @MainActor func testTwoDevicesMergeAndPropagateRemovalsWithoutReplacingOtherEdits() async {

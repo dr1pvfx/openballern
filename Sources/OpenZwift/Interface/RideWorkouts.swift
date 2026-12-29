@@ -86,10 +86,11 @@ struct RideWorkouts: View {
     private var browserItems: [TrainingSession] {
         filter.choices(winter: page == .winter, ftp: game.library.rider.ftp,
                        completions: game.progress.workoutCompletions,
-                       savedIDs: page == .saved ? game.library.savedWorkoutIDs : nil)
+                       savedIDs: page == .saved ? game.library.savedWorkoutIDs : nil, custom: game.customWorkouts)
     }
 
     var body: some View {
+        let emptySaved = page == .saved && game.library.savedWorkoutIDs.isEmpty && game.customWorkouts.isEmpty
         VStack(alignment: .leading, spacing: 14) {
             HStack {
                 if page == .saved {
@@ -113,11 +114,19 @@ struct RideWorkouts: View {
                     ForEach(Page.allCases, id: \.self) { Text($0.rawValue).tag($0) }
                 }.labelsHidden().pickerStyle(.segmented).frame(width: 535)
             }
-            if page == .saved && game.library.savedWorkoutIDs.isEmpty {
+            if let error = game.customWorkoutError, !tests, page != .winter {
+                HStack {
+                    Text(error).foregroundStyle(Paint.gold)
+                    Button("Retry") { game.refreshCustomWorkouts() }.buttonStyle(Press(small: true))
+                }
+            }
+            if emptySaved && game.customWorkoutTask != nil {
+                ProgressView("Loading Companion workouts…").frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if emptySaved {
                 ContentUnavailableView {
                     Label("No saved workouts yet", systemImage: "bookmark")
                 } description: {
-                    Text("Choose a workout in the Library and select Add to My Workouts to save it here.")
+                    Text("Save a workout in Builder, sign in for your Companion workouts or bookmark a Library ride.")
                 } actions: {
                     Button("Browse library") { page = .library }.buttonStyle(Press(accent: true))
                 }
@@ -129,6 +138,9 @@ struct RideWorkouts: View {
             }
         }
         .font(.system(size: 14))
+        .task(id: phase) {
+            if phase == .active { await game.watchCustomWorkouts() }
+        }
         .onAppear {
             filter.threshold = game.library.rider.cyclingThresholdHR.map(String.init) ?? ""
             if game.mode.isTest {
@@ -146,6 +158,7 @@ struct RideWorkouts: View {
         .onChange(of: page) { _, page in
             cursor = nil
             showSync = false
+            if page == .quick || page == .library || page == .saved { game.refreshCustomWorkouts() }
             if page == .saved || page == .library { game.syncWorkouts() }
         }
         .onChange(of: phase) { _, phase in

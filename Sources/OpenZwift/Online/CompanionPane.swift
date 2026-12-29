@@ -97,6 +97,7 @@ struct CompanionPane: View {
                     let updated = try await client.fetch()
                     guard client.token == online.identity?.token, !Task.isCancelled else { return }
                     library = updated
+                    game.replaceCompanionWorkouts(updated.workouts)
                 }
                 status = success
             } catch {
@@ -110,22 +111,21 @@ struct CompanionPane: View {
     @ViewBuilder private func setup(_ data: CompanionLibrary) -> some View {
         let local = CompanionProfile(rider)
         let websiteBike = data.garage.flatMap { try? DesignCatalog.applying($0, to:.standard) }
-        let newCount = data.workouts.filter { workout in !game.trainingPlans.contains { $0.id == workout.id } }.count
-        let available = data.profile != nil || data.garage != nil || newCount > 0
+        let available = data.profile != nil || data.garage != nil
         HStack(spacing: 14) {
             VStack(alignment:.leading, spacing: 4) {
                 Text("Website setup").font(.headline)
                 Text(data.profile?.description ?? "No profile saved online").lineLimit(1)
-                Text((websiteBike?.bikeName ?? "No bike saved online") + " · \(newCount) new workouts")
+                Text((websiteBike?.bikeName ?? "No bike saved online") + " · \(data.workouts.count) online workouts")
                     .foregroundStyle(Paint.dim).lineLimit(1)
             }
             Spacer()
             Button("Use website setup") {
                 if rider == Rider(id:rider.id), !game.library.history.contains(where:{ $0.riderID == rider.id }) {
-                    apply(data, profile:true, garage:true, workouts:true)
+                    apply(data, profile:true, garage:true)
                 } else {
-                    confirm("Apply the website profile and kit to \(rider.name) on this device? This replaces matching settings and adds new workouts. Existing workouts, saved looks and history stay intact.") {
-                        apply(data, profile:true, garage:true, workouts:true)
+                    confirm("Apply the website profile and kit to \(rider.name) on this device? This replaces matching settings. Workouts, saved looks and history stay intact.") {
+                        apply(data, profile:true, garage:true)
                     }
                 }
             }.buttonStyle(Press(accent:true, small:true)).disabled(!available)
@@ -173,11 +173,11 @@ struct CompanionPane: View {
         }
     }
 
-    private func apply(_ data: CompanionLibrary, profile: Bool, garage: Bool, workouts: Bool = false) {
+    private func apply(_ data: CompanionLibrary, profile: Bool, garage: Bool) {
         guard game.preview else { return }
         do {
             let next = try data.setup(for:rider, level:game.progress.level, profile:profile, garage:garage)
-            if game.saveRider(next, addingWorkouts:workouts ? data.workouts : []) {
+            if game.saveRider(next) {
                 status = "Applied to \(next.name) on this device."
             }
         } catch { status = error.localizedDescription }
@@ -187,16 +187,16 @@ struct CompanionPane: View {
         WorkoutSyncControls(game: game, online: online)
             .frame(maxWidth: .infinity, alignment: .leading).padding(13).tile()
         Text("CUSTOM WORKOUTS ONLINE").captionStyle()
-        if data.workouts.isEmpty { Text("Create an interval workout online or send one from this device.").foregroundStyle(Paint.dim) }
-        ForEach(data.workouts) { workout in
+        if game.companionWorkouts.isEmpty { Text("Create an interval workout online or send one from this device.").foregroundStyle(Paint.dim) }
+        ForEach(game.companionWorkouts) { workout in
             workoutRow(workout) {
-                Button("Use on device") { prepare(workout, data:data) }.buttonStyle(Press(accent:true, small:true))
+                Button("Select workout") { prepare(workout, data:data) }.buttonStyle(Press(accent:true, small:true))
             }
         }
         Text("CUSTOM WORKOUTS ON THIS DEVICE").captionStyle().padding(.top,5)
         if game.library.workouts.isEmpty { Text("Save a workout in Builder to send it to the website.").foregroundStyle(Paint.dim) }
         ForEach(game.library.workouts) { workout in
-            let previous = data.workouts.first { $0.id == workout.id }
+            let previous = game.companionWorkouts.first { $0.id == workout.id }
             workoutRow(workout) {
                 Button(previous == workout ? "Saved" : "Send workout") {
                     let upload = {
@@ -269,30 +269,28 @@ struct CompanionPane: View {
     }
 
     private func prepare(_ workout: Workout?, world: String? = nil, data: CompanionLibrary, reverse: Bool = false) {
-        let choose = {
-            run(refresh:false) { client in
-                var choice: RideWorld?
-                if let world {
-                    if let route = data.routes.first(where:{ "gpx-" + $0.id == world }) {
-                        let track = try await client.track(route)
-                        let directed = reverse ? try track.reversed() : track
-                        choice = .real(directed.rideRoute(turnAround: workout == nil))
-                    } else { choice = try RideJoin.resolve(world, tracks:[]) }
-                }
-                try Task.checkCancellation()
-                guard client.token == online.identity?.token, game.preview, game.panel == .online else { return }
-                if let choice {
-                    if let track = choice.track, !game.previewOnly, RealTrack.load(id:track.sourceRoute.id) == nil { try track.save() }
-                    game.chooseWorld(choice)
-                    guard game.world == choice else { return }
-                }
-                if let workout { game.saveWorkout(workout) }
-                else { game.mode = .free }
+        run(refresh:false) { client in
+            var choice: RideWorld?
+            if let world {
+                if let route = data.routes.first(where:{ "gpx-" + $0.id == world }) {
+                    let track = try await client.track(route)
+                    let directed = reverse ? try track.reversed() : track
+                    choice = .real(directed.rideRoute(turnAround: workout == nil))
+                } else { choice = try RideJoin.resolve(world, tracks:[]) }
             }
+            try Task.checkCancellation()
+            guard client.token == online.identity?.token, game.preview, game.panel == .online else { return }
+            if let choice {
+                if let track = choice.track, !game.previewOnly, RealTrack.load(id:track.sourceRoute.id) == nil { try track.save() }
+                game.chooseWorld(choice)
+                guard game.world == choice else { return }
+            }
+            if let workout {
+                game.selected = workout
+                game.mode = .workout
+                game.panel = .setup
+            } else { game.mode = .free }
         }
-        if let workout, let local = game.library.workouts.first(where:{ $0.id == workout.id }), local != workout {
-            confirm("Replace \(local.name) on this device with the website version?", action:choose)
-        } else { choose() }
     }
 
     @ViewBuilder private func rides(_ data: CompanionLibrary) -> some View {
@@ -328,7 +326,11 @@ struct WorkoutSyncControls: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 9) {
-            Label("My Workouts", systemImage: "bookmark.fill").font(.headline)
+            Label("Library bookmarks", systemImage: "bookmark.fill").font(.headline)
+            if online.companion != nil {
+                Text("Your Companion workouts appear automatically in My Workouts. Bookmark sync is optional.")
+                    .font(.system(size: 13)).fixedSize(horizontal: false, vertical: true)
+            }
             Text(detail).font(.system(size: 13)).foregroundStyle(Paint.dim)
                 .fixedSize(horizontal: false, vertical: true)
             HStack {
@@ -338,7 +340,10 @@ struct WorkoutSyncControls: View {
                     Button("Sync My Workouts") { game.setWorkoutSync(true) }
                         .buttonStyle(Press(accent: true, small: true))
                 } else if game.workoutAccountMatches {
-                    Button("Sync now") { game.syncWorkouts() }
+                    Button("Sync now") {
+                        game.refreshCustomWorkouts()
+                        game.syncWorkouts()
+                    }
                         .disabled(game.workoutSyncStatus == .syncing)
                 }
                 if linked {
