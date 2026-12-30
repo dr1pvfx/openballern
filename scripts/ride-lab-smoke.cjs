@@ -685,13 +685,17 @@ async function smoke(browser, url) {
     assert.equal(await page.locator("#looks option").count(),1);
     await page.selectOption("#plan", "library");
     await page.click("#training-mine");
-    assert.equal(await rides.count(), 1);
-    assert.equal(await page.inputValue("#training-choice"), savedRide);
+    // Both the device workout and the library bookmark belong to the first rider.
+    const workoutIDs = () => rides.evaluateAll(options => options.map(option => option.value));
+    assert.deepEqual(await workoutIDs(), ["local-0", savedRide]);
+    assert.match(await rides.first().textContent(), / · Device$/);
+    await page.selectOption("#training-choice", savedRide);
     await page.getByRole("button", {name:"Remove from My Workouts"}).click();
-    await page.locator("#training-count").filter({hasText:"My Workouts is empty"}).waitFor();
-    assert.equal(await rides.count(), 0);
+    await page.locator("#training-count").filter({hasText:/^Workouts · 1$/}).waitFor();
+    assert.deepEqual(await workoutIDs(), ["local-0"]);
+    assert.ok(await page.isHidden("#training-save"));
     await page.click("#training-reset");
-    assert.equal(await rides.count(), allRides);
+    assert.equal(await rides.count(), allRides + 1);
     console.log("Local rider, saved workout and saved look isolation passed.");
   }
   assert.deepEqual(errors, []);
