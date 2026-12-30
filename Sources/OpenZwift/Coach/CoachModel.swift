@@ -127,12 +127,12 @@ final class CoachModel: ObservableObject {
         } catch { self.error = "Couldn’t remove the model." }
     }
 
-    func select(_ request: CoachRequest) async throws -> Int {
+    func generate(_ request: CoachRequest) async throws -> CoachMessage? {
         guard installed, error == nil else { throw CocoaError(.fileNoSuchFile) }
         let worker = engine ?? CoachEngine()
         engine = worker
         do {
-            return try await worker.select(request)
+            return try await worker.generate(request)
         } catch {
             if !Task.isCancelled, worker === engine {
                 self.error = "Can’t load Qwen. Remove the model and download it again."
@@ -143,8 +143,8 @@ final class CoachModel: ObservableObject {
     }
 }
 
-/// One forward pass ranks only eligible messages. The model never writes
-/// rider-facing numbers, executes tools or supplies a trainer command.
+/// Only weights are reused. Each generation has a private context and sampler,
+/// and no partial text reaches the UI or speech synthesizer.
 actor CoachEngine {
     private static let backend: Void = {
         llama_log_set({ _, _, _ in }, nil)
@@ -156,7 +156,7 @@ actor CoachEngine {
     init(file: URL = CoachWeights.file) { self.file = file }
     deinit { if let model { llama_model_free(model) } }
 
-    func select(_ request: CoachRequest) throws -> Int {
+    func generate(_ request: CoachRequest) throws -> CoachMessage? {
         try Task.checkCancellation()
         let failure = CocoaError(.fileReadCorruptFile)
         if model == nil {
@@ -167,40 +167,72 @@ actor CoachEngine {
             model = llama_model_load_from_file(file.path, params)
         }
         guard let model, let vocab = llama_model_get_vocab(model) else { throw failure }
-        func tokenize(_ text: String, special: Bool) throws -> [llama_token] {
-            var tokens = [llama_token](repeating: 0, count: 2048)
-            let count = llama_tokenize(vocab, text, Int32(text.utf8.count), &tokens, 2048, false, special)
-            guard count > 0 else { throw failure }
-            return Array(tokens.prefix(Int(count)))
+        // A rejected draft is not a model load error. Try one shorter rewrite.
+        for retry in [false, true] {
+            try Task.checkCancellation()
+            let prompt = request.prompt(retry: retry)
+            if let draft = try decode(prompt, model: model, vocab: vocab, retry: retry),
+               let cue = CoachMessage(draft, resting: request.concern, previous: request.previous),
+               !prompt.localizedCaseInsensitiveContains(cue.text) {
+                return cue
+            }
         }
-        let tokens = try tokenize(request.prompt, special: true)
+        return nil
+    }
+
+    private func decode(_ prompt: String, model: OpaquePointer, vocab: OpaquePointer, retry: Bool) throws -> String? {
+        let budget: Int32 = 48
+        let capacity: Int32 = 2048
+        var tokens = [llama_token](repeating: 0, count: Int(capacity))
+        let count = llama_tokenize(vocab, prompt, Int32(prompt.utf8.count), &tokens, capacity, false, true)
+        guard count > 0, count <= capacity - budget else { return nil }
         var params = llama_context_default_params()
-        params.n_ctx = 2048
-        params.n_batch = 2048
+        params.n_ctx = UInt32(capacity)
+        params.n_batch = UInt32(capacity)
         params.n_ubatch = 128
         params.n_threads = 2
         params.n_threads_batch = 2
         try Task.checkCancellation()
-        guard let context = llama_init_from_model(model, params) else { throw failure }
+        guard let context = llama_init_from_model(model, params) else { return nil }
         defer { llama_free(context) }
-        guard let batch = llama_batch_ext_init(context) else { throw failure }
+        guard let batch = llama_batch_ext_init(context) else { return nil }
         defer { llama_batch_ext_free(batch) }
-        for (i, token) in tokens.enumerated() {
-            var pos = Int32(i)
+        guard let sampler = llama_sampler_chain_init(llama_sampler_chain_default_params()) else { return nil }
+        defer { llama_sampler_free(sampler) }
+        llama_sampler_chain_add(sampler, llama_sampler_init_top_k(40))
+        llama_sampler_chain_add(sampler, llama_sampler_init_top_p(0.9, 1))
+        llama_sampler_chain_add(sampler, llama_sampler_init_temp(retry ? 0.55 : 0.75))
+        llama_sampler_chain_add(sampler, llama_sampler_init_dist(retry ? 71 : 42))
+
+        func add(_ token: llama_token, at offset: Int32, logits: Bool) -> Bool {
+            var position = offset
             let index = llama_batch_ext_add_token(batch, 0, token)
-            guard index >= 0, llama_batch_ext_set_pos(batch, index, &pos),
-                  llama_batch_ext_set_output_logits(batch, index, i == tokens.count - 1) else { throw failure }
+            return index >= 0 && llama_batch_ext_set_pos(batch, index, &position) &&
+                llama_batch_ext_set_output_logits(batch, index, logits)
         }
-        try Task.checkCancellation()
-        guard llama_process(context, LLAMA_PROCESS_TYPE_DECODE, batch) == 0,
-              let logits = llama_get_logits_ith(context, -1) else { throw failure }
-        let scores = try request.options.indices.map { index -> Float in
-            let ids = try tokenize(request.label(index), special: false)
-            guard ids.count == 1, ids[0] >= 0, ids[0] < llama_vocab_n_tokens(vocab) else { throw failure }
-            return logits[Int(ids[0])]
+        for i in 0..<count {
+            guard add(tokens[Int(i)], at: i, logits: i == count - 1) else { return nil }
         }
-        guard let best = scores.indices.max(by: { scores[$0] < scores[$1] }), scores[best].isFinite else { throw failure }
-        return best
+        var answer: [llama_token] = []
+        for i in 0..<budget {
+            try Task.checkCancellation()
+            guard llama_process(context, LLAMA_PROCESS_TYPE_DECODE, batch) == 0 else { return nil }
+            let token = llama_sampler_sample(sampler, context, -1)
+            guard token >= 0, token < llama_vocab_n_tokens(vocab) else { return nil }
+            if llama_vocab_is_eog(vocab, token) {
+                guard !answer.isEmpty else { return nil }
+                // Decode all pieces together so UTF-8 characters can span tokens.
+                var bytes = [CChar](repeating: 0, count: 512)
+                let n = llama_detokenize(vocab, answer, Int32(answer.count), &bytes, 512, false, false)
+                guard n > 0 else { return nil }
+                return String(bytes: bytes.prefix(Int(n)).map { UInt8(bitPattern: $0) }, encoding: .utf8)
+            }
+            guard !llama_vocab_is_control(vocab, token) else { return nil }
+            answer.append(token)
+            llama_batch_ext_clear(batch)
+            guard add(token, at: count + i, logits: true) else { return nil }
+        }
+        return nil // No end token. Never display a truncated instruction.
     }
 }
 #endif

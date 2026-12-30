@@ -20,7 +20,7 @@ final class Trainer: ObservableObject {
     let model: CoachModel
     @Published private(set) var question: CoachQuestion?
     private var localTask: Task<Void, Never>?
-    private var localResult: (CoachRequest, Int?)?
+    private var localResult: (CoachRequest, CoachMessage?)?
     private var localStarted = 0.0
     private var lastFeeling: CoachRequest.Feeling?
     private var lastCue: String?
@@ -368,15 +368,15 @@ extension Trainer {
         next = elapsed + minutes * 60
         localStarted = now
         guard model.installed else {
-            present(request, selected: nil, ride: ride, now: now, interactive: interactive)
+            present(request, message: nil, ride: ride, now: now, interactive: interactive)
             return
         }
         status = "Reading this ride locally"
         localTask = Task(priority: .utility) { [weak self, model] in
-            let selected = try? await model.select(request)
+            let message = try? await model.generate(request)
             guard !Task.isCancelled else { return }
             // Only publish on a fresh game tick, after revalidating the ride.
-            self?.localResult = (request, selected)
+            self?.localResult = (request, message)
         }
     }
 
@@ -399,22 +399,19 @@ extension Trainer {
         }
         guard localTask != nil else { return }
         guard localResult != nil || now - localStarted >= 12 else { return }
-        let result = localResult
+        let result = now - localStarted < 12 ? localResult : nil
         cancelRequest()
         let fresh = CoachRequest(ride: ride, feeling: lastFeeling, previous: lastCue,
                                  ask: result?.0.checkIn ?? interactive)
-        if let (request, choice) = result, request.concern == fresh.concern, ride.watts > 0, ride.rpm != 0 {
-            present(request, selected: choice, ride: ride, now: now, interactive: interactive)
-        } else {
-            present(fresh, selected: nil, ride: ride, now: now, interactive: interactive)
-        }
+        let valid = result?.0.concern == fresh.concern && ride.watts > 0 && ride.rpm != 0
+        present(fresh, message: valid ? result?.1 : nil, ride: ride, now: now, interactive: interactive)
     }
 
-    private func present(_ request: CoachRequest, selected: Int?, ride: Ride, now: Double, interactive: Bool) {
-        let cue = request.options[selected ?? 0]
+    private func present(_ request: CoachRequest, message: CoachMessage?, ride: Ride, now: Double, interactive: Bool) {
+        let cue = message?.text ?? request.fallback
         lastCue = cue
-        status = selected != nil ? "On this Mac" : (model.installed ? "Model unavailable · basic cues" : "Basic cues · no model")
-        let source = selected != nil ? "Qwen · on device" : "Basic · on device"
+        status = message != nil ? "On this Mac" : (model.installed ? "Basic cue · on device" : "Basic cues · no model")
+        let source = message != nil ? "Qwen · on device" : "Basic · on device"
         if interactive, request.checkIn, ride.watts > 0, ride.rpm != 0,
            ride.current.map({ Double($0.seconds) - ride.blockElapsed > 35 }) ?? true {
             lastCheck = ride.elapsed

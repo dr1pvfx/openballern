@@ -22,16 +22,58 @@ final class CoachModelTests: XCTestCase {
         let engine = CoachEngine(file: URL(fileURLWithPath: path))
         var ride = Ride(rider: Rider(), source: .bluetooth, mode: .workout)
         ride.advance(seconds: 600, sample: .init(watts: 199, rpm: 87, bpm: 142))
+        var previous: String?
         for rpm in [86, 51] {
             ride.advance(seconds: 31, sample: .init(watts: rpm == 86 ? 198 : 154, rpm: rpm, bpm: 149))
-            let request = CoachRequest(ride: ride, feeling: nil, previous: nil, ask: true)
+            let request = CoachRequest(ride: ride, feeling: nil, previous: previous, ask: true)
             let start = ProcessInfo.processInfo.systemUptime
-            let index = try await engine.select(request)
+            let result = try await engine.generate(request)
+            let message = try XCTUnwrap(result)
             let seconds = ProcessInfo.processInfo.systemUptime - start
-            XCTAssertTrue(request.options.indices.contains(index))
+            XCTAssertNotEqual(message.text, request.fallback)
+            XCTAssertNotEqual(message.text, previous)
+            XCTAssertFalse(request.prompt(retry: false).contains(message.text))
             XCTAssertEqual(request.concern, rpm == 51)
-            print("Synthetic \(rpm) rpm ride in \(seconds) s · \(request.options[index])")
+            previous = message.text
+            print("Synthetic \(rpm) rpm ride in \(seconds) s · \(message.text)")
         }
+
+        var free = Ride(rider: Rider(), source: .bluetooth, mode: .free)
+        free.advance(seconds: 420, sample: .init(watts: 185, rpm: 89))
+        free.advance(seconds: 600, sample: .init(watts: 147, rpm: 81))
+        let request = CoachRequest(ride: free, feeling: .comfortable, previous: nil, ask: false)
+        let result = try await engine.generate(request)
+        let text = try XCTUnwrap(result?.text)
+        XCTAssertNotEqual(text, request.fallback)
+        XCTAssertFalse(request.prompt(retry: false).contains(text))
+        print("Synthetic free ride · \(text)")
+    }
+
+    func testVarietyAcrossWorkoutWithExplicitWeights() async throws {
+        guard let path = ProcessInfo.processInfo.environment["OPENBALLERN_TEST_COACH_GGUF"] else {
+            throw XCTSkip("Set OPENBALLERN_TEST_COACH_GGUF to the optional pinned Qwen file")
+        }
+        let engine = CoachEngine(file: URL(fileURLWithPath: path))
+        var ride = Ride(rider: Rider(), source: .bluetooth, mode: .workout)
+        var previous: String?
+        var generated = Set<String>()
+        // Warm-up through repeated efforts, difficulty, recovery and a free ride after the plan.
+        let samples = [(31, 120, 71), (390, 165, 84), (570, 198, 83), (900, 120, 77),
+                       (1010, 198, 80), (1200, 195, 86), (1500, 192, 52), (1890, 110, 75), (2100, 160, 82)]
+        for (elapsed, watts, rpm) in samples {
+            ride.advance(seconds: Double(elapsed) - ride.elapsed, sample: .init(watts: watts, rpm: rpm))
+            let request = CoachRequest(ride: ride, feeling: elapsed == 1200 ? .tooHard : nil, previous: previous, ask: false)
+            let message = try await engine.generate(request)
+            if let message {
+                XCTAssertNotEqual(previous, message.text)
+                XCTAssertNotEqual(request.fallback, message.text)
+                generated.insert(message.text)
+            }
+            previous = message?.text ?? request.fallback
+            print("Synthetic \(elapsed)s · \(message?.text ?? "basic cue")")
+        }
+        // Individual drafts can be rejected, but the model must contribute distinct cues during the ride.
+        XCTAssertGreaterThanOrEqual(generated.count, samples.count / 2)
     }
 }
 #endif
