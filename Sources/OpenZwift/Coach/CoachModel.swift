@@ -3,6 +3,7 @@ import Combine
 import CryptoKit
 import Foundation
 import llama
+import os
 
 /// The app embeds the inference engine. Only the opt-in download fetches data,
 /// and only the pinned GGUF is ever handed to the native model loader.
@@ -52,42 +53,92 @@ enum CoachWeights: String, CaseIterable {
     }
 
     func download(progress: @escaping @Sendable (Double) -> Void) async throws -> URL {
-        let delegate = CoachDownload(bytes: bytes, progress: progress)
-        let session = URLSession(configuration: .ephemeral)
-        defer { session.invalidateAndCancel() }
-        let (url, response) = try await session.download(from: source, delegate: delegate)
-        defer { try? FileManager.default.removeItem(at: url) }
-        guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.badServerResponse) }
-        progress(1)
-        try Self.verify(url, size: bytes, sha256: digest)
+        try await Self.stage(from: source, in: file.deletingLastPathComponent(), bytes: bytes, digest: digest,
+                             progress: progress)
+    }
+
+    static func stage(from source: URL, in directory: URL, bytes: Int, digest: String,
+                      configuration: URLSessionConfiguration = .ephemeral,
+                      progress: @escaping @Sendable (Double) -> Void) async throws -> URL {
         try Task.checkCancellation()
         // Keep the staging file and destination on the same volume for an atomic move.
-        let directory = file.deletingLastPathComponent()
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let staged = directory.appendingPathComponent(UUID().uuidString)
-        try FileManager.default.moveItem(at: url, to: staged)
-        return staged
+        do {
+            let delegate = CoachDownload(bytes: bytes, staged: staged, progress: progress)
+            try await delegate.fetch(source, configuration: configuration)
+            try Task.checkCancellation()
+            progress(1)
+            try verify(staged, size: bytes, sha256: digest)
+            try Task.checkCancellation()
+            return staged
+        } catch {
+            try? FileManager.default.removeItem(at: staged)
+            throw error
+        }
     }
 }
 
 private final class CoachDownload: NSObject, URLSessionDownloadDelegate {
     let bytes: Int
+    let staged: URL
     let progress: @Sendable (Double) -> Void
-    init(bytes: Int, progress: @escaping @Sendable (Double) -> Void) {
+    private let pending = OSAllocatedUnfairLock<CheckedContinuation<Void, Error>?>(initialState: nil)
+
+    init(bytes: Int, staged: URL, progress: @escaping @Sendable (Double) -> Void) {
         self.bytes = bytes
+        self.staged = staged
         self.progress = progress
+    }
+
+    func fetch(_ source: URL, configuration: URLSessionConfiguration) async throws {
+        // The async download(from:delegate:) helper does not forward didWriteData.
+        let session = URLSession(configuration: configuration, delegate: self, delegateQueue: nil)
+        defer { session.finishTasksAndInvalidate() }
+        let task = session.downloadTask(with: source)
+        try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                pending.withLock { $0 = continuation }
+                task.resume()
+                if Task.isCancelled { task.cancel() }
+            }
+        } onCancel: {
+            // Cancellation can arrive before the continuation is registered.
+            if self.pending.withLock({ $0 != nil }) { task.cancel() }
+        }
+    }
+
+    private func finish(_ result: Result<Void, Error>) {
+        let continuation = pending.withLock { value in
+            defer { value = nil }
+            return value
+        }
+        continuation?.resume(with: result)
     }
 
     func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask,
                     didWriteData bytesWritten: Int64, totalBytesWritten: Int64,
                     totalBytesExpectedToWrite: Int64) {
-        if totalBytesWritten > bytes { downloadTask.cancel() }
-        if totalBytesWritten >> 20 != (totalBytesWritten - bytesWritten) >> 20 {
+        guard totalBytesWritten <= bytes else { downloadTask.cancel(); return }
+        if totalBytesWritten < bytes && totalBytesWritten >> 20 != (totalBytesWritten - bytesWritten) >> 20 {
             progress(Double(totalBytesWritten) / Double(bytes))
         }
     }
+
     func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask,
-                    didFinishDownloadingTo location: URL) {}
+                    didFinishDownloadingTo location: URL) {
+        // URLSession deletes the temporary file when this callback returns.
+        finish(Result {
+            guard (downloadTask.response as? HTTPURLResponse)?.statusCode == 200 else {
+                throw URLError(.badServerResponse)
+            }
+            try FileManager.default.moveItem(at: location, to: staged)
+        })
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+        if let error { finish(.failure(error)) }
+    }
 }
 
 @MainActor
