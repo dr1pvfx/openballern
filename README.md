@@ -505,7 +505,11 @@ From **History** or a ride summary, choose a destination.
 
 Open **Ride menu → Settings → AI Trainer**, choose a coaching source and turn on coaching for this ride. In a development build, select **Start demo** to try it without hardware. Automatic cues begin after 30 seconds, then every 2, 3 or 5 minutes of active riding. A cue can wait for an interval announcement to finish.
 
-The **Spoken cues** switch starts on. Choose an installed macOS voice, set volume and click **Play sample**. Workout cues announce the target and duration as each step starts, with a ten-second warning for longer blocks. Pausing, dismissing a hint or disabling coaching interrupts playback. Turn off spoken cues for text alone. Speech synthesis runs on this Mac.
+The **Spoken cues** switch starts on. Choose a voice, set the volume and click **Play sample**. Workout cues announce the target and duration as each step starts, with a ten-second warning for longer blocks. Pausing, dismissing a hint or disabling coaching interrupts playback. Turn off spoken cues for text alone. Speech synthesis runs on this Mac.
+
+On Apple silicon with macOS 15 or newer, choose **Add Phonon · 96 MB** to download the optional [Phonon 31M English model](https://huggingface.co/gradium/phonon-31m-en) and [voices](https://huggingface.co/gradium/phonon-voices) from Gradium under Apache 2.0. The app verifies the archive and prepares it for this Mac. Allow about 220 MB of disk space after installation. Choose **Juniper** or **Miles** for US English, **Freya** or **Hugh** for UK English. The app remembers your choice. **Remove** deletes the voice pack and leaves your Qwen download alone.
+
+Phonon works with either coaching source. A built-in Mac voice takes over if a spoken cue fails to generate or takes more than 1.5 seconds to prepare. The first generation after loading the pack can take longer than subsequent cues. On macOS 14 and Macs without the pack, choose an installed Apple voice.
 
 ### On this Mac · Alpha
 
@@ -564,7 +568,7 @@ We provide the iPad source only. We don’t build or test the iPad app, so the l
 
 ### Build for Mac
 
-Requires macOS 14 or newer and Xcode with Swift 6.2 or newer. SwiftPM downloads the [LiveKit Swift SDK](https://github.com/livekit/client-sdk-swift) and its WebRTC and FFI frameworks on the first build. On Apple silicon it also fetches the pinned [llama.cpp framework](https://github.com/ggml-org/llama.cpp/releases/tag/b13368). Model weights are a separate in-app download. The build script embeds the frameworks and creates an ad-hoc signed app for local use. The public alpha ZIP contains a Developer ID–signed, Apple-notarized app. The original bundle identifier, Keychain service and application support directories are retained for upgrades from OpenZwift. Launch the bundle for Bluetooth, microphone and camera permission prompts.
+Requires macOS 14 or newer and Xcode with Swift 6.2 or newer. SwiftPM downloads the [LiveKit Swift SDK](https://github.com/livekit/client-sdk-swift) and its WebRTC and FFI frameworks on the first build. On Apple silicon it also fetches the pinned [llama.cpp framework](https://github.com/ggml-org/llama.cpp/releases/tag/b13368). The build script compiles the separate macOS 15 [Phonon helper](https://github.com/gradium-ai/xn-ptts/releases/tag/v0.10.2) on Apple silicon. Model weights are separate in-app downloads. The build script embeds the frameworks and creates an ad-hoc signed app for local use. The public alpha ZIP contains a Developer ID–signed, Apple-notarized app. The original bundle identifier, Keychain service and application support directories are retained for upgrades from OpenZwift. Launch the bundle for Bluetooth, microphone and camera permission prompts.
 
 ```sh
 scripts/heavy -- swift test -c release

@@ -19,8 +19,13 @@ protocol CoachSpeechOutput: AnyObject {
 final class CoachSpeech: CoachSpeechOutput {
     static let sample = "Next up, two minutes at 180 watts. Keep your shoulders relaxed."
 
-    // Use only installed Apple voices. There is no request for personal voice
-    // access, speech recognition, microphone access or downloads.
+    #if os(macOS) && arch(arm64)
+    let pack = CoachVoicePack.bundled()
+    private let neural = NeuralCoachSpeech()
+    func unloadVoice() { neural.reset() }
+    #endif
+
+    // The fallback uses installed Apple voices and never requests personal voice access.
     private static var installed: [AVSpeechSynthesisVoice] {
         AVSpeechSynthesisVoice.speechVoices().filter {
             $0.identifier.hasPrefix("com.apple.") && !$0.voiceTraits.contains(.isPersonalVoice)
@@ -29,10 +34,14 @@ final class CoachSpeech: CoachSpeechOutput {
     }
 
     var voices: [CoachVoice] {
-        Self.installed.map { voice in
+        let system = Self.installed.map { voice in
             let quality = voice.quality == .premium ? " · Premium" : voice.quality == .enhanced ? " · Enhanced" : ""
             return CoachVoice(id: voice.identifier, label: "\(voice.language) · \(voice.name)\(quality)")
         }.sorted { $0.label.localizedStandardCompare($1.label) == .orderedAscending }
+        #if os(macOS) && arch(arm64)
+        if pack?.installed == true { return CoachVoicePack.voices + system }
+        #endif
+        return system
     }
 
     static func makeUtterance(text: String, voiceID: String, volume: Double) -> AVSpeechUtterance? {
@@ -55,6 +64,22 @@ final class CoachSpeech: CoachSpeechOutput {
     private var delegate: Playback?
 
     func play(_ text: String, voiceID: String, volume: Double, finished: @escaping @MainActor @Sendable () -> Void) -> Bool {
+        guard !text.isEmpty, volume > 0 else { return false }
+        #if os(macOS) && arch(arm64)
+        if let pack, pack.installed, let name = CoachVoicePack.name(for: voiceID) {
+            pack.usedFallback = false
+            neural.play(text, name: name, pack: pack, volume: volume, finished: finished) { [weak self] in
+                pack.usedFallback = true
+                if self?.playSystem(text, voiceID: "", volume: volume, finished: finished) != true { finished() }
+            }
+            return true
+        }
+        #endif
+        return playSystem(text, voiceID: voiceID, volume: volume, finished: finished)
+    }
+
+    private func playSystem(_ text: String, voiceID: String, volume: Double,
+                            finished: @escaping @MainActor @Sendable () -> Void) -> Bool {
         guard let line = Self.makeUtterance(text: text, voiceID: voiceID, volume: volume) else { return false }
         let playback = Playback(line, finished: finished)
         delegate = playback
@@ -64,6 +89,9 @@ final class CoachSpeech: CoachSpeechOutput {
     }
 
     func stop() {
+        #if os(macOS) && arch(arm64)
+        neural.stop()
+        #endif
         guard delegate != nil else { return }
         delegate = nil
         synthesizer.delegate = nil

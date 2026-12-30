@@ -4,7 +4,7 @@ import XCTest
 
 @MainActor
 private final class RecordedSpeech: CoachSpeechOutput {
-    let voices = [CoachVoice(id: "test", label: "Test voice")]
+    var voices = [CoachVoice(id: "test", label: "Test voice")]
     var messages: [String] = []
     var completions: [@MainActor @Sendable () -> Void] = []
     var volume = 0.0, voice = ""
@@ -38,6 +38,32 @@ final class CoachSpeechTests: XCTestCase {
         XCTAssertFalse(coach.canPreview)
         XCTAssertFalse(coach.isSpeaking)
     }
+
+    #if os(macOS) && arch(arm64)
+    @MainActor
+    func testFinishingVoiceSetupDoesNotInterruptAnActiveWorkoutOrChangeAnExplicitChoice() async {
+        let output = RecordedSpeech()
+        output.voices += CoachVoicePack.voices
+        let coach = Trainer(bridge: .init(directory: directory), executable: nil, speech: output)
+        coach.voicePackReady(previous: "")
+        XCTAssertEqual(coach.voiceID, "phonon.Juniper")
+        coach.voiceID = "test"
+        coach.voicePackReady(previous: "")
+        XCTAssertEqual(coach.voiceID, "test")
+        coach.enabled = true
+        coach.automatic = false
+        let ride = Ride(rider: Rider(), source: .bluetooth, mode: .workout)
+        coach.tick(ride: ride, now: 1)
+        XCTAssertTrue(coach.isSpeaking)
+        coach.voicePackReady(previous: "test")
+        XCTAssertTrue(coach.isSpeaking)
+        XCTAssertEqual(output.stops, 0)
+        output.completions.last?()
+        coach.voicePackReady(previous: "test")
+        XCTAssertEqual(coach.voiceID, "test")
+        coach.stop()
+    }
+    #endif
 
     private func cue(_ text: String) throws {
         let session = try XCTUnwrap(TrainerBridge(directory:directory).current())
