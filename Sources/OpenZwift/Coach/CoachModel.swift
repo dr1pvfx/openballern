@@ -152,35 +152,38 @@ actor CoachEngine {
     }()
     private var model: OpaquePointer?
     private let file: URL
+    private let size: Int
+    private let digest: String
 
-    init(file: URL = CoachWeights.file) { self.file = file }
+    init(file: URL = CoachWeights.file, size: Int = CoachWeights.bytes, digest: String = CoachWeights.digest) {
+        self.file = file
+        self.size = size
+        self.digest = digest
+    }
     deinit { if let model { llama_model_free(model) } }
 
     func generate(_ request: CoachRequest) throws -> CoachMessage? {
-        try Task.checkCancellation()
-        let failure = CocoaError(.fileReadCorruptFile)
-        if model == nil {
-            try CoachWeights.verify(file)
-            _ = Self.backend
-            var params = llama_model_default_params()
-            params.n_gpu_layers = -1
-            model = llama_model_load_from_file(file.path, params)
-        }
-        guard let model, let vocab = llama_model_get_vocab(model) else { throw failure }
         // A rejected draft is not a model load error. Try one shorter rewrite.
         for retry in [false, true] {
-            try Task.checkCancellation()
-            let prompt = request.prompt(retry: retry)
-            if let draft = try decode(prompt, model: model, vocab: vocab, retry: retry),
-               let cue = CoachMessage(draft, resting: request.concern, previous: request.previous),
-               !prompt.localizedCaseInsensitiveContains(cue.text) {
+            if let draft = try decode(request.prompt(retry: retry), retry: retry),
+               let cue = request.validate(draft, retry: retry) {
                 return cue
             }
         }
         return nil
     }
 
-    private func decode(_ prompt: String, model: OpaquePointer, vocab: OpaquePointer, retry: Bool) throws -> String? {
+    func decode(_ prompt: String, retry: Bool) throws -> String? {
+        try Task.checkCancellation()
+        let failure = CocoaError(.fileReadCorruptFile)
+        if model == nil {
+            try CoachWeights.verify(file, size: size, sha256: digest)
+            _ = Self.backend
+            var params = llama_model_default_params()
+            params.n_gpu_layers = -1
+            model = llama_model_load_from_file(file.path, params)
+        }
+        guard let model, let vocab = llama_model_get_vocab(model) else { throw failure }
         let budget: Int32 = 48
         let capacity: Int32 = 2048
         var tokens = [llama_token](repeating: 0, count: Int(capacity))

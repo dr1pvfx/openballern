@@ -30,6 +30,15 @@ struct CoachMessage: Equatable {
         }
         guard phrase.range(of: #"\b(?:pause|rest|break|slow|stop) (?:from )?(?:your )?(?:breath|breathing|cadence|pedaling|pedalling|rhythm)\b"#,
                            options: .regularExpression) == nil else { return nil }
+        // Individually ordinary words can still instruct a rider to take
+        // their hands off the bars or slow their pedal stroke under load.
+        if vocabulary.contains("hands") || vocabulary.contains("arms") {
+            guard phrase.range(of: #"\b(?:on|to|over|between|by|at) (?:your |the )?(?:knees|legs|hips|saddle|feet|face|chest|head)\b"#,
+                               options: .regularExpression) == nil else { return nil }
+        }
+        if phrase.contains("slow down"), !vocabulary.isDisjoint(with: ["cadence", "pedaling", "pedalling", "rhythm", "pace"]) {
+            return nil
+        }
         text = line
         self.topic = topic
     }

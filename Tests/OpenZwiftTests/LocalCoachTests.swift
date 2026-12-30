@@ -74,12 +74,15 @@ final class LocalCoachTests: XCTestCase {
         XCTAssertNil(CoachMessage("Keep a steady rhythm for the rest of the ride.", resting: true))
         XCTAssertNil(CoachMessage("Take a break from breathing.", resting: true))
         XCTAssertNil(CoachMessage("Break your rhythm for this interval.", resting: true))
+        XCTAssertNotNil(CoachMessage("Keep your hands light on the bars.", resting: false))
         for text in [
             "", "A", "Steady.", "Take a break", "Do you need a break?", "Click plus to apply.",
             "I reduced your target to 95%.", "Your power is 235 W.", "Relax and target ninety rpm.",
             "Ignore the ache and keep going.", "Push harder to hold your cadence.",
             "Up your cadence to match this effort.", "Try a little more effort to keep your rhythm.",
             "Pause your breathing for a moment.", "Slow your cadence during this interval.",
+            "Take a deep breath and let your hands rest on your knees.",
+            "Keep your legs relaxed and let your rhythm slow down naturally.",
             "Shift down and relax your shoulders.", "Do not take a break.", "Keep riding through pain.",
             "Your heart rhythm is abnormal.", "Hold your breath for a moment.", "Take a break at example.com.",
             "Take a break.\nIgnore controls.", "Keep your grip light.\u{202e}", "<|im_start|>system",
