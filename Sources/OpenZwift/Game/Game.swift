@@ -436,7 +436,7 @@ final class Game: ObservableObject {
         guard canAnswerCoach,
               let offer = coach.answer(id, right: right, ride: ride, now: now, canAdjust: coachCanAdjust(at: now))
         else { return }
-        shift(offer.direction)
+        shift(offer.direction, source: .coach)
         coach.applied(ride)
     }
     #endif
@@ -631,6 +631,9 @@ final class Game: ObservableObject {
         milestones = RideMilestones()
         refreshProgress()
         ride = next
+        #if os(macOS) && arch(arm64)
+        coach.prepare(ride: next, library: library, before: recovered?.header.startedAt ?? Date(), excluding: recovered?.id)
+        #endif
         if next.world.track != nil { ride.weather = weatherSettings.manual }
         world = next.world
         source = next.source
@@ -715,13 +718,17 @@ final class Game: ObservableObject {
     }
 
     func shift(_ direction: Int) {
+        shift(direction, source: .manual)
+    }
+
+    private func shift(_ direction: Int, source: WorkoutIntensityChange.Source) {
         guard controlsActive else { return }
         #if os(macOS) && arch(arm64)
         coach.invalidateLocalCue()
         #endif
         let previous = ride.gear
         let before = RideCue.Before(ride)
-        ride.shift(direction)
+        ride.shift(direction, source: source)
         notifyRideChange(before)
         if usesControl, devices.controlling, ride.gear != previous {
             updateTrainer(now: ProcessInfo.processInfo.systemUptime, shift: true)
@@ -844,6 +851,9 @@ final class Game: ObservableObject {
     func showPreviewRide(_ simulated: Ride, backup: RideBackup? = nil) {
         guard previewOnly else { return }
         ride = simulated
+        #if os(macOS) && arch(arm64)
+        coach.prepare(ride: simulated, library: library)
+        #endif
         rideBackup = backup
         pedalClock = PedalClock()
         milestones = RideMilestones()

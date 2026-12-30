@@ -25,7 +25,7 @@ final class Trainer: ObservableObject {
     private var localStarted = 0.0
     private var lastFeeling: CoachRequest.Feeling?
     private var followUpAt: Double?
-    private var lastCue: String?
+    private(set) var memory = CoachMemory()
     private var requestMode = Mode.free
     private var requestBias = 0
     private var lastCheck = -Double.infinity
@@ -209,7 +209,7 @@ final class Trainer: ObservableObject {
         model.unload()
         lastCheck = -.infinity
         lastFeeling = nil
-        lastCue = nil
+        memory = CoachMemory(past: memory.past)
         #endif
         workoutVoice = WorkoutVoice()
         next = 30
@@ -357,6 +357,11 @@ final class Trainer: ObservableObject {
 
 #if os(macOS) && arch(arm64)
 extension Trainer {
+    func prepare(ride: Ride, library: Library, before: Date = Date(), excluding: UUID? = nil) {
+        stop()
+        memory = CoachMemory(past: CoachHistory(ride: ride, library: library, before: before, excluding: excluding))
+    }
+
     func selectModel(_ choice: CoachWeights) {
         guard choice != model.weights, model.progress == nil else { return }
         invalidateLocalCue()
@@ -387,12 +392,13 @@ extension Trainer {
         let checkDue = interactive && ride.mode == .workout && ride.elapsed - lastCheck >= 90 &&
             ride.blockElapsed >= 30 && (ride.current.map { Double($0.seconds) - ride.blockElapsed >= 45 } ?? false)
         let newEffort = checkDue && requestStep != ride.index && (ride.target ?? 0) * 4 > ride.rider.ftp * 3
-        guard due || newEffort || (checkDue && CoachRequest.struggling(ride)) else { return }
+        let changed = memory.pendingChange(in: ride) != nil
+        guard due || newEffort || changed || (checkDue && CoachRequest.struggling(ride)) else { return }
         // Avoid talking over interval instructions and ten-second warnings.
         if let block = ride.current, block.seconds >= 25,
            ride.blockElapsed < 8 || Double(block.seconds) - ride.blockElapsed <= 15 { return }
-        let request = CoachRequest(ride: ride, feeling: lastFeeling, previous: lastCue,
-                                   ask: interactive && (newEffort || ride.elapsed - lastCheck >= Double(minutes * 120)))
+        let request = CoachRequest(ride: ride, feeling: lastFeeling, memory: memory,
+                                   ask: interactive && (newEffort || changed || ride.elapsed - lastCheck >= Double(minutes * 120)))
         requestMode = ride.mode
         requestBias = ride.bias
         requestStep = ride.index
@@ -438,16 +444,18 @@ extension Trainer {
         guard localResult != nil || now - localStarted >= 12 else { return }
         let result = now - localStarted < 12 ? localResult : nil
         cancelRequest()
-        let fresh = CoachRequest(ride: ride, feeling: lastFeeling, previous: lastCue,
-                                 ask: result?.0.checkIn ?? interactive)
-        let valid = result?.0.concern == fresh.concern && ride.watts > 0 && ride.rpm != 0
+        let changed = memory.pendingChange(in: ride) != nil
+        let fresh = CoachRequest(ride: ride, feeling: lastFeeling, memory: memory,
+                                 ask: interactive && (changed || result?.0.checkIn != false))
+        let valid = result?.0.concern == fresh.concern && result?.0.manualChange == fresh.manualChange &&
+            ride.watts > 0 && ride.rpm != 0
         present(fresh, message: valid ? result?.1 : nil, ride: ride, now: now, interactive: interactive)
     }
 
     private func present(_ request: CoachRequest, message: CoachMessage?, ride: Ride, now: Double, interactive: Bool) {
         if followUpAt != nil { clearDifficulty() }
         let cue = message?.text ?? request.fallback
-        lastCue = cue
+        memory.record(cue, change: request.manualChange)
         status = message != nil ? "On this Mac" : (model.installed ? "Basic cue · on device" : "Basic cues · no model")
         let source = message != nil ? "\(model.weights.title) · on device" : "Basic · on device"
         if interactive, request.checkIn, ride.watts > 0, ride.rpm != 0,

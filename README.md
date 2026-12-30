@@ -518,7 +518,13 @@ The app verifies each Q4_K_M download and stores it in `~/Library/Application Su
 
 On-device coaching works offline. It skips Codex and the live ride MCP mailbox, even when the model is missing or fails. Qwen writes a short coaching sentence using your ride averages and peaks, recent power, cadence and heart rate, FTP, workout goal, current and upcoming targets, remaining work and last answer. After five minutes, it also sees four chronological summaries covering the ride so far, including the ERG targets actually recorded.
 
-The coach compares recent effort and cadence with your ride averages and distinguishes a planned recovery from struggling during a working interval. The ride card shows your average watts alongside the last five minutes of power, or the last 30 seconds early in the ride. The app computes both values directly from the ride.
+During a ride the coach remembers the last six tips you saw. It rotates techniques and checks for repeated wording. Only topic labels go back into the prompt. A pause keeps this memory. Ending the ride or turning the coach off clears the tips.
+
+The coach compares recent effort with your ride average. During repeated efforts it can compare cadence over the same 30 seconds in each effort when the recorded targets match and both readings are complete. The ride card shows the measured comparison separately from the model's words.
+
+For Bluetooth rides, the coach can use up to five recent rides from the active rider's local library over the last 90 days. It prefers completed sessions on the same preset or catalog workout and otherwise uses the same ride mode. Names, routes and past recordings stay out of the prompt. These comparisons never set your targets.
+
+Local workout summaries and recovery files keep the latest 32 intensity changes, distinguishing your manual changes from approved coach proposals. After a manual adjustment the coach can check in once you've spent 30 seconds at the new setting in the same interval. A gear change or automatic interval transition doesn't count.
 
 If you say **Too hard**, the coach acknowledges it immediately, even when you're on target. Once the question closes, it waits 12 seconds of active riding and requests a follow-up about taking a break if you're still in the same interval.
 

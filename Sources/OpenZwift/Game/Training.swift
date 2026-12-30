@@ -147,6 +147,16 @@ struct WorkoutStats: Codable, Equatable {
     let peak: Int
 }
 
+/// Active ride time and percentage points relative to the original workout.
+/// A changing interval target or automatic heart-rate control is not a shift.
+struct WorkoutIntensityChange: Codable, Equatable {
+    enum Source: String, Codable { case manual, coach }
+    let second, step, fromBias, toBias: Int
+    let source: Source
+
+    var lowered: Bool { toBias < fromBias }
+}
+
 struct RideSummary: Identifiable, Codable {
     var id = UUID()
     var date = Date()
@@ -175,6 +185,7 @@ struct RideSummary: Identifiable, Codable {
     var mode: String? = nil
     var workoutCompleted: Bool? = nil
     var workoutStats: WorkoutStats? = nil
+    var intensityChanges: [WorkoutIntensityChange]? = nil
     var workoutID: UUID? = nil
     var customWorkout: Bool? = nil
     var analytics: RideAnalytics? = nil
@@ -275,6 +286,7 @@ struct Ride {
     var gear = 12
     var effort = 0
     var bias = 0
+    private(set) var intensityChanges = [WorkoutIntensityChange]()
     // A free ride has no interval clock. Its last ERG setting belongs to
     // this ride only and survives temporary returns to simulation.
     static let freeERGRange = 30...800
@@ -309,8 +321,8 @@ struct Ride {
     var points = [RidePoint]()
     private(set) var metrics = RideMetrics()
     private var assessment = FTPAssessment()
-    private var customWorkout = false
-    private var workoutID: UUID?
+    private(set) var customWorkout = false
+    private(set) var workoutID: UUID?
     // Only catalogue labels, never rider-authored names, enter a coach prompt.
     var trainingFocus: WorkoutFocus? {
         guard mode == .workout else { return nil }
@@ -403,7 +415,8 @@ struct Ride {
                            blockElapsed: blockElapsed, lapStart: lapStart, previousLap: previousLap,
                            freeERGEnabled: freeERGEnabled, skipped: skipped, assisted: assisted,
                            sprint: sprint, roam: roam?.recovery, finished: nil, pulseOffset: pulse.offset,
-                           lastDrinkBreak: lastDrinkBreak, peakSpeed: peakSpeed, workoutStats: workoutStats)
+                           lastDrinkBreak: lastDrinkBreak, peakSpeed: peakSpeed, workoutStats: workoutStats,
+                           intensityChanges: intensityChanges.isEmpty ? nil : intensityChanges)
     }
 
     init(recovery: RideRecovery) throws {
@@ -434,6 +447,10 @@ struct Ride {
         blockElapsed = state.blockElapsed
         lastDrinkBreak = state.lastDrinkBreak
         bias = state.bias
+        intensityChanges = (state.intensityChanges ?? []).suffix(32).filter { change in
+            header.blocks.indices.contains(change.step) && change.second >= 0 && Double(change.second) <= state.elapsed &&
+            (-30...30).contains(change.fromBias) && (-30...30).contains(change.toBias) && change.fromBias != change.toBias
+        }
         freeERGWatts = state.freeERGWatts
         lapStart = state.lapStart
         previousLap = state.previousLap
@@ -469,12 +486,20 @@ struct Ride {
         if !freeERGEnabled && source == .bluetooth { gear = 1 }
     }
 
-    mutating func shift(_ direction: Int) {
+    mutating func shift(_ direction: Int, source: WorkoutIntensityChange.Source = .manual) {
         if mode == .free && freeERGEnabled {
             freeERGWatts = min(Self.freeERGRange.upperBound, max(Self.freeERGRange.lowerBound,
                                                                freeERGWatts + 5 * direction.signum()))
         } else if target != nil {
-            if mode == .workout { bias = min(30, max(-30, bias + 5 * direction)) }
+            if mode == .workout {
+                let old = bias
+                bias = min(30, max(-30, bias + 5 * direction))
+                if old != bias {
+                    if intensityChanges.count == 32 { intensityChanges.removeFirst() }
+                    intensityChanges.append(.init(second: Int(elapsed), step: index, fromBias: old,
+                                                  toBias: bias, source: source))
+                }
+            }
         } else {
             gear = min(24, max(1, gear + direction))
         }
@@ -715,6 +740,7 @@ struct Ride {
                     mode: recordedMode.rawValue,
                     workoutCompleted: recordedMode == .workout && index >= blocks.count && !skipped,
                     workoutStats: workoutStats,
+                    intensityChanges: intensityChanges.isEmpty ? nil : intensityChanges,
                     workoutID: workoutID, customWorkout: customWorkout, analytics: RideAnalytics(points: points, world: world, routeOffset: routeOffset),
                     routeID: world.track?.id, routeName: world.track?.name, routeLength: world.track?.length,
                     routeOffset: routeOffset > 0 ? routeOffset : nil,
