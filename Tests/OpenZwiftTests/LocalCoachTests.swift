@@ -1,0 +1,265 @@
+#if os(macOS) && arch(arm64)
+import XCTest
+import SwiftUI
+@testable import OpenZwift
+
+final class LocalCoachTests: XCTestCase {
+    private func sustained(rpm: Int? = 84, watts: Int = 180, target: Int = 90, bias: Int = 0) -> Ride {
+        let workout = Workout(name: "Private workout", blocks: [
+            Interval("Private step", 60, 50), Interval("Main", 600, target), Interval("Rest", 90, 50)
+        ])
+        var ride = Ride(rider: Rider(name: "Private rider", ftp: 200), source: .bluetooth, mode: .workout, workout: workout)
+        ride.bias = bias
+        ride.advance(seconds: 60, sample: .init(watts: 100, rpm: 72, bpm: 115))
+        ride.advance(seconds: 60, sample: .init(watts: watts, rpm: rpm, bpm: 137))
+        return ride
+    }
+
+    func testSessionAndPlanContextOnlyContainsControlledText() {
+        let ride = sustained()
+        let request = CoachRequest(ride: ride, feeling: .tooEasy, previous: nil, ask: true)
+        for fact in ["Mean 140 W, 78 rpm, 126 bpm", "FTP 200 W", "Automatic ERG 180 W", "Plan 750s",
+                     "Step 2/3", "540s left", "90s@100W", "tooEasy", "goal Custom"] {
+            XCTAssertTrue(request.context.contains(fact), fact)
+        }
+        XCTAssertFalse(request.prompt.contains("Private"))
+        XCTAssertTrue(request.checkIn)
+        XCTAssertFalse(request.concern)
+        XCTAssertTrue(request.options.allSatisfy {
+            !$0.contains("gear") && !$0.contains("push") && $0.count + " Does this effort feel right?".count <= 160
+        })
+        let second = CoachRequest(ride: ride, feeling: nil, previous: request.options[0], ask: false)
+        XCTAssertFalse(second.options.contains(request.options[0]))
+    }
+
+    func testSustainedDifficultyVersusMissingSensorsAndTransitions() {
+        for ride in [sustained(rpm: 52), sustained(watts: 145)] {
+            let request = CoachRequest(ride: ride, feeling: nil, previous: nil, ask: false)
+            XCTAssertTrue(request.concern && request.checkIn)
+            XCTAssertNil(CoachAdjustment(ride: ride, feeling: .tooEasy))
+        }
+        var ride = sustained(rpm: nil)
+        let noCadence = CoachRequest(ride: ride, feeling: nil, previous: nil, ask: false)
+        XCTAssertFalse(noCadence.concern)
+        XCTAssertTrue(noCadence.context.contains("unknown rpm"))
+        XCTAssertNil(CoachAdjustment(ride: ride, feeling: .tooHard))
+        ride.skip()
+        let recovery = CoachRequest(ride: ride, feeling: nil, previous: nil, ask: true)
+        XCTAssertFalse(recovery.checkIn || recovery.concern)
+        XCTAssertFalse(recovery.options.contains { $0.contains("Last 30 s at") })
+        ride.advance(seconds: 45, sample: .init(watts: 100, rpm: 80))
+        XCTAssertNil(CoachAdjustment(ride: ride, feeling: .tooEasy))
+    }
+
+    @MainActor
+    func testFreshCheckWhenWorkStartsAndWhenCadenceFalls() async throws {
+        let coach = Trainer(executable: nil)
+        coach.onDevice = true
+        coach.enabled = true
+        coach.minutes = 5
+        var ride = Ride(rider: Rider(ftp: 200), source: .bluetooth, mode: .workout)
+        for i in ride.blocks.indices { ride.blocks[i].id = UUID() }
+        XCTAssertEqual(ride.trainingFocus, .sweet)
+        ride.advance(seconds: 330, sample: .init(watts: 150, rpm: 82))
+        coach.tick(ride: ride, now: 1)
+        coach.dismiss()
+        ride.advance(seconds: 184, sample: .init(watts: 180, rpm: 85))
+        coach.tick(ride: ride, now: 185)
+        XCTAssertEqual(coach.question?.stage, .check)
+        XCTAssertTrue(coach.hint.contains("Sweet spot"))
+        coach.dismiss()
+        ride.advance(seconds: 91, sample: .init(watts: 152, rpm: 50))
+        coach.tick(ride: ride, now: 276)
+        XCTAssertEqual(coach.question?.stage, .check)
+        XCTAssertTrue(coach.hint.contains("152 W"))
+    }
+
+    @MainActor
+    func testExpiredClickDoesNotBecomeAWorkoutShift() async throws {
+        let game = Game(previewOnly: true)
+        game.showPreviewRide(sustained())
+        game.coach.onDevice = true
+        game.coach.enabled = true
+        let now = ProcessInfo.processInfo.systemUptime
+        game.coach.tick(ride: game.ride, now: now - 21)
+        XCTAssertNotNil(game.coach.question)
+        game.coach.tick(ride: game.ride, now: now)
+        XCTAssertNil(game.coach.question)
+        game.devices.onShift?(1)
+        XCTAssertEqual(game.ride.bias, 0)
+        XCTAssertFalse(game.coach.takesClick(at: now + 2))
+    }
+
+    @MainActor
+    func testCoachPanels() async throws {
+        _ = NSApplication.shared
+        let game = game()
+        try await checkPanel(TrainerPane(coach: game.coach), name: "CoachSettings")
+        try await checkPanel(TrainerHUD(game: game, coach: game.coach), name: "CoachQuestion")
+        _ = try offer(game, up: false)
+        try await checkPanel(TrainerHUD(game: game, coach: game.coach), name: "CoachApproval")
+    }
+
+    @MainActor private func checkPanel(_ panel: some View, name: String) async throws {
+        let rect = NSRect(x: 0, y: 0, width: 820, height: 410)
+        let window = NSWindow(contentRect: rect, styleMask: [.borderless], backing: .buffered, defer: false)
+        let host = NSHostingView(rootView: panel.foregroundStyle(.white).preferredColorScheme(.dark)
+            .tint(Paint.orange).frame(width: rect.width, height: rect.height).background(Paint.ink))
+        window.appearance = NSAppearance(named: .darkAqua)
+        window.contentView = host
+        defer { window.contentView = nil }
+        host.layoutSubtreeIfNeeded()
+        XCTAssertEqual(host.fittingSize, rect.size)
+        guard let directory = ProcessInfo.processInfo.environment["OPENBALLERN_SETUP_PREVIEWS"] else { return }
+        try await Task.sleep(for: .milliseconds(150))
+        let pixels = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: rect))
+        host.cacheDisplay(in: rect, to: pixels)
+        let png = try XCTUnwrap(pixels.representation(using: .png, properties: [:]))
+        try png.write(to: URL(fileURLWithPath: directory).appendingPathComponent(name + ".png"))
+    }
+
+    func testAdjustmentUsesRealBiasLimitsAndRejectsOtherModes() throws {
+        let ride = sustained()
+        let lower = try XCTUnwrap(CoachAdjustment(ride: ride, feeling: .tooHard))
+        XCTAssertEqual(lower.fromWatts, 180)
+        XCTAssertEqual(lower.toWatts, 171)
+        XCTAssertEqual(lower.intensity, 95)
+        XCTAssertEqual(CoachAdjustment(ride: ride, feeling: .tooEasy)?.toWatts, 189)
+        XCTAssertNil(CoachAdjustment(ride: ride, feeling: .comfortable))
+        XCTAssertNil(CoachAdjustment(ride: sustained(watts: 126, bias: -30), feeling: .tooHard))
+        XCTAssertNil(CoachAdjustment(ride: sustained(watts: 189, bias: 5), feeling: .tooEasy))
+        XCTAssertNil(CoachAdjustment(ride: sustained(watts: 110, target: 55), feeling: .tooEasy))
+        var base = Ride(rider: Rider(ftp: 200), source: .demo, mode: .workout, workout: .endurance)
+        base.advance(seconds: 360, sample: SensorSample())
+        XCTAssertEqual(CoachAdjustment(ride: base, feeling: .tooEasy)?.toWatts, 143)
+        for mode in [Mode.free, .twenty, .ramp] {
+            var other = Ride(rider: Rider(), source: .demo, mode: mode, freeERG: 160)
+            other.advance(seconds: 42, sample: SensorSample())
+            XCTAssertNotNil(other.target)
+            XCTAssertNil(CoachAdjustment(ride: other, feeling: .tooHard))
+            XCTAssertNil(CoachAdjustment(ride: other, feeling: .tooEasy))
+            if mode.isTest { XCTAssertFalse(CoachRequest(ride: other, feeling: nil, previous: nil, ask: true).checkIn) }
+        }
+        let pulse = try XCTUnwrap(WorkoutLibrary.sessions.first { $0.heartPercent == 79 })
+        var heartRide = Ride(rider: Rider(cyclingThresholdHR: 170), source: .demo, mode: .workout, workout: pulse.workout)
+        heartRide.advance(seconds: 540, sample: SensorSample())
+        XCTAssertNotNil(heartRide.heartGoal)
+        XCTAssertNil(CoachAdjustment(ride: heartRide, feeling: .tooHard))
+    }
+
+    @MainActor private func game(now: Double = 10) -> Game {
+        let game = Game(previewOnly: true)
+        var ride = Ride(rider: Rider(ftp: 200), source: .demo, mode: .workout)
+        ride.advance(seconds: 540, sample: SensorSample())
+        game.showPreviewRide(ride)
+        game.coach.onDevice = true
+        game.coach.enabled = true
+        game.coach.tick(ride: ride, now: now)
+        return game
+    }
+
+    @MainActor private func offer(_ game: Game, up: Bool, now: Double = 10) throws -> UUID {
+        let initial = try XCTUnwrap(game.coach.question)
+        game.replyToCoach(initial.id, right: false, now: now + 1)
+        let second = try XCTUnwrap(game.coach.question)
+        XCTAssertEqual(second.stage, .difficulty)
+        game.replyToCoach(second.id, right: up, now: now + 2)
+        XCTAssertEqual(game.ride.bias, 0)
+        let confirm = try XCTUnwrap(game.coach.question)
+        guard case .confirm(let adjustment) = confirm.stage else { XCTFail(); return UUID() }
+        XCTAssertEqual(adjustment.direction, up ? 1 : -1)
+        XCTAssertTrue(game.coach.hint.contains(up ? "105%" : "95%"))
+        return confirm.id
+    }
+
+    @MainActor
+    func testExplicitConfirmationOnceBothDirectionsAndRejection() async throws {
+        for up in [false, true] {
+            let game = game()
+            let id = try offer(game, up: up)
+            game.replyToCoach(id, right: true, now: 12.1)
+            XCTAssertEqual(game.ride.bias, 0)
+            game.replyToCoach(id, right: true, now: 13)
+            game.replyToCoach(id, right: true, now: 14)
+            XCTAssertEqual(game.ride.bias, up ? 5 : -5)
+            XCTAssertEqual(game.ride.target, up ? 189 : 171)
+            XCTAssertTrue(game.coach.hint.contains(up ? "189 W" : "171 W"))
+            XCTAssertNil(game.coach.question)
+        }
+        let declined = game()
+        let id = try offer(declined, up: true)
+        declined.replyToCoach(id, right: false, now: 13)
+        XCTAssertEqual(declined.ride.bias, 0)
+        XCTAssertNil(declined.coach.question)
+    }
+
+    @MainActor
+    func testNoConsentAfterTimeoutPauseManualOverrideOrLostControl() async throws {
+        let changes: [(Game) -> Void] = [
+            { $0.pause() }, { $0.open(.setup) }, { $0.skip() }, { $0.coach.dismiss() },
+            { $0.coach.enabled = false }, { $0.coach.automatic = false }, { $0.coach.onDevice = false },
+            { $0.shift(1); $0.shift(-1) },
+            { $0.coach.tick(ride: $0.ride, now: 13, canAdjust: false) },
+            { $0.coach.tick(ride: $0.ride, now: 13, interactive: false) }
+        ]
+        for change in changes {
+            let game = game()
+            let id = try offer(game, up: true)
+            change(game)
+            game.replyToCoach(id, right: true, now: 14)
+            XCTAssertNil(game.coach.question)
+            XCTAssertEqual(game.ride.bias, 0)
+        }
+        let late = game()
+        let id = try offer(late, up: true)
+        late.replyToCoach(id, right: true, now: 33)
+        XCTAssertNil(late.coach.question)
+        XCTAssertEqual(late.ride.bias, 0)
+    }
+
+    @MainActor
+    func testClickAndKeysConsumeOnlyLiveUnmappedReplies() async throws {
+        let now = ProcessInfo.processInfo.systemUptime
+        let game = game(now: now - 4)
+        var hud = game.hudSettings.hud
+        hud.bindings = ["key.1": .nextPage]
+        XCTAssertTrue(game.hudSettings.saveHUD(hud))
+        XCTAssertTrue(game.handleRideKey("1", shift: false, repeating: false))
+        XCTAssertEqual(game.hudSettings.page, .averages)
+        XCTAssertEqual(game.coach.question?.stage, .check)
+        let input = ClickInput(model: .v1, onShift: { game.devices.onShift?($0) }, onSteer: { _ in },
+                               talkEnabled: { false }, onTalk: { _ in },
+                               onRideButton: { game.handleRideButton($0) })
+        XCTAssertTrue(input.receive(Data([0x37, 8, 1, 16, 0])))
+        XCTAssertEqual(game.coach.question?.stage, .difficulty)
+        XCTAssertTrue(input.receive(Data([0x37, 8, 1, 16, 0])))
+        XCTAssertEqual(game.coach.question?.stage, .difficulty)
+        game.replyToCoach(try XCTUnwrap(game.coach.question).id, right: false, now: now + 1)
+        XCTAssertTrue(game.handleRideKey("2", shift: false, repeating: true))
+        XCTAssertEqual(game.ride.bias, 0)
+        game.coach.dismiss()
+        XCTAssertFalse(game.handleRideKey("2", shift: false, repeating: false))
+        let another = self.game(now: now - 5)
+        _ = try offer(another, up: false, now: now - 5)
+        XCTAssertTrue(another.handleRideKey("2", shift: false, repeating: false))
+        XCTAssertEqual(another.ride.bias, -5)
+    }
+
+    @MainActor
+    func testLocalSelectionDoesNotPublishToMCPAndClearsPriorLease() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let bridge = TrainerBridge(directory: directory)
+        let coach = Trainer(bridge: bridge, executable: nil)
+        let ride = sustained()
+        coach.enabled = true
+        coach.tick(ride: ride, now: 1)
+        XCTAssertNotNil(bridge.current())
+        coach.onDevice = true
+        coach.tick(ride: ride, now: 3)
+        XCTAssertNil(bridge.current())
+        XCTAssertEqual(coach.author, "Basic · on device")
+        XCTAssertNotNil(coach.question)
+    }
+}
+#endif

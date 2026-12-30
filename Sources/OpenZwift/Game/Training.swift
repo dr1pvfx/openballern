@@ -311,6 +311,22 @@ struct Ride {
     private var assessment = FTPAssessment()
     private var customWorkout = false
     private var workoutID: UUID?
+    // Only catalogue labels, never rider-authored names, enter a coach prompt.
+    var trainingFocus: WorkoutFocus? {
+        guard mode == .workout else { return nil }
+        if let workoutID { return WorkoutLibrary.byID[workoutID]?.focus }
+        if customWorkout { return .custom }
+        // Preset interval UUIDs change across launches and ride recovery.
+        let presets: [(Workout, WorkoutFocus)] = [
+            (.endurance, .aerobic), (.recovery, .recovery), (.sweetSpot, .sweet),
+            (.threshold, .threshold), (.openers, .short), (.overUnders, .over)
+        ]
+        return presets.first { workout, _ in
+            blocks.elementsEqual(workout.blocks) {
+                $0.seconds == $1.seconds && $0.percent == $1.percent && $0.absolute == $1.absolute
+            }
+        }?.1
+    }
     private var heartPercent: Int?
     private var pulse = HeartRateControl()
     var heartGoal: Int? {
