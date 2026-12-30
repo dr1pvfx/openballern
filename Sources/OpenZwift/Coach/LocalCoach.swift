@@ -5,8 +5,10 @@ import Foundation
 /// interval labels, account data or full recording cross the actor boundary.
 struct CoachRequest {
     let fallback: String
-    let previous: String?
+    private let memory: CoachMemory
+    let manualChange: WorkoutIntensityChange?
     let guidance: String
+    private let tip: (when: String, focus: String)?
     let context: String
     let summary: String
     let comparisonLine: String?
@@ -28,7 +30,12 @@ struct CoachRequest {
     }
 
     init(ride: Ride, feeling: Feeling?, previous: String?, ask: Bool) {
-        self.previous = previous
+        self.init(ride: ride, feeling: feeling, memory: CoachMemory(previous: previous), ask: ask)
+    }
+
+    init(ride: Ride, feeling: Feeling?, memory: CoachMemory, ask: Bool) {
+        self.memory = memory
+        manualChange = memory.pendingChange(in: ride)
         let target = ride.target
         let recent = ride.points.suffix(30)
         let rpm = recent.compactMap(\.cadence)
@@ -48,7 +55,7 @@ struct CoachRequest {
         let span = min(300, ride.points.count)
         let recentMean = ride.recentPower(seconds: span)
         // Show measured values separately. The model never writes the numbers.
-        comparisonLine = (span == 300 ? recentMean : recentW).map {
+        let powerLine = (span == 300 ? recentMean : recentW).map {
             "Ride avg \(ride.meanPower) W · Last \(span == 300 ? "5 min" : "30 s") \($0) W"
         }
         func value(_ n: Int?) -> String { n.map(String.init) ?? "unknown" }
@@ -64,6 +71,20 @@ struct CoachRequest {
         let nextTarget = upcoming.first.map(watts) ?? 0
         let lighterNext = nextTarget > 0 && nextTarget < (target ?? 0) && ride.pulseStatus == nil
         let recovery = target.map { previousTarget > $0 && $0 * 4 <= ride.rider.ftp * 3 } ?? false
+        let priorRPM = Self.priorCadence(ride, stable: stable)
+        let past = memory.past
+        let adjustments = ride.intensityChanges.suffix(4).map { shift in
+            "\(shift.second)s \(shift.source.rawValue) \(100 + shift.fromBias)% to \(100 + shift.toBias)%"
+        }.joined(separator: ", ")
+        if let change = manualChange {
+            comparisonLine = "Manual \(100 + change.fromBias)% → \(100 + change.toBias)% · \(ride.watts) W"
+        } else if let priorRPM, let fullCadence {
+            comparisonLine = "Last 30 s \(fullCadence) rpm · Prior effort \(priorRPM) rpm"
+        } else if let stats = ride.workoutStats, let past, past.sameWorkout {
+            comparisonLine = "Workout \(stats.average) W · Usual \(past.typicalWatts) W"
+        } else {
+            comparisonLine = powerLine
+        }
         hasNext = !upcoming.isEmpty
         hasRecovery = recovery || lighterNext || focus == .recovery
         let (history, trend) = Self.history(ride.points)
@@ -79,6 +100,9 @@ struct CoachRequest {
         \(target.map { "Automatic ERG \($0) W" } ?? "Self-paced"). \(ride.heartGoal.map { "HR goal \($0) bpm." } ?? "")
         \(planned > 0 ? "Plan \(planned)s, \(left)s left, \(100 + ride.bias)% intensity. Step \(ride.index + 1)/\(ride.blocks.count), \(value(remaining))s left. Next: \(timeline)." : "")
         \(completed)
+        \(past?.context ?? "")
+        \(adjustments.isEmpty ? "" : "Recent workout changes: " + adjustments)
+        \(priorRPM.map { "At this point in the previous matching effort, cadence averaged \($0) rpm for 30s." } ?? "")
         Last rider report: \(feeling?.rawValue ?? "none").
         """
         let comparison: String
@@ -94,6 +118,27 @@ struct CoachRequest {
         \(trend) Recent effort is \(comparison). Cadence is \(cadenceNote).
         """
 
+        // Prefer a technique that has not been used recently. Give the model
+        // the situation and a focus, never a sentence to select or complete.
+        var goal: (when: String, focus: String)?
+        func tip(_ situation: String, _ phase: String, _ preferences: [CoachTopic]) -> String {
+            let topic = memory.choose(preferences)
+            let aim: String
+            switch topic {
+            case .shoulders: aim = "relaxed shoulders"
+            case .grip: aim = "relaxing your grip on the bars"
+            case .breathing: aim = "calm, even breathing"
+            case .elbows: aim = "softly bent elbows"
+            case .pedaling: aim = "smooth, even pedal strokes"
+            case .hips: aim = "steady hips"
+            case .jaw: aim = "a relaxed jaw"
+            case .posture: aim = "relaxed posture"
+            case .rest: aim = "taking a break"
+            }
+            goal = (phase, aim)
+            return situation
+        }
+        let prior = past?.sameWorkout == true ? "I've completed this workout before. " : ""
         // A safe offline fallback is separate from the prompt and decoder.
         if feeling == .tooHard {
             fallback = "You said this felt too hard. Take a break now if you need one."
@@ -103,41 +148,93 @@ struct CoachRequest {
             guidance = "I have stopped. Reassure me that I can take a break."
         } else if below, let recentW, let target {
             fallback = "You averaged \(recentW) W over 30 s against \(target) W. Let ERG manage the load. Pause if needed."
-            guidance = "This effort has become difficult for me. Encourage me to take a short break now."
+            guidance = "This effort looks tough. Respond with empathy and suggest a short break now."
         } else if slow, let fullCadence {
             fallback = "You averaged \(fullCadence) rpm over 30 s. Take a break if the pedals feel heavy."
-            guidance = "My cadence has stayed low. Encourage me to take a break if needed."
+            guidance = "Suggest a short break now if the pedals feel heavy. No explanation."
+        } else if let change = manualChange {
+            let direction = change.lowered ? "lowered" : "raised"
+            fallback = "You \(direction) the workout to \(100 + change.toBias)%. Check how your breathing feels at this setting."
+            let reductions = ride.intensityChanges.reversed().prefix { $0.step == change.step && $0.source == .manual && $0.lowered }
+            let timing = change.lowered ? (reductions.count > 1 ? "after easing back again" : "as the effort eases") :
+                "as you settle into the new effort"
+            guidance = tip("I already \(direction) the effort myself.", timing,
+                           [.breathing, .shoulders, .elbows, .posture])
         } else if let target {
-            let goal = focus.map { "\($0.rawValue) · " } ?? ""
-            let line = "\(goal)ERG target \(target) W. Let the trainer handle resistance and find a comfortable rhythm."
-            fallback = previous == line ? "Your ride average is \(ride.meanPower) W. Relax your shoulders and check your breathing." : line
-            if ride.mode.isTest {
-                guidance = "FTP assessment. Focus only on relaxed form, without pacing advice."
-            } else if recovery {
-                guidance = "I'm in planned recovery after a hard effort. Give me a breathing tip for this recovery."
-            } else if lighterNext {
-                guidance = "A lighter interval is coming next. Help me keep my hands light on the bars until then."
-            } else if ride.index == 0, nextTarget > target {
-                guidance = "I'm warming up. Give me a tip about relaxed shoulders during the warm-up."
-            } else if target * 4 <= ride.rider.ftp * 3 {
-                guidance = "This is a planned lighter effort. Help me relax my grip or settle my breathing."
+            let label = focus.map { "\($0.rawValue) · " } ?? ""
+            let detail: String
+            if recovery {
+                detail = "Let your breathing settle as the load eases."
+            } else if let priorRPM, let fullCadence {
+                detail = "Cadence is \(fullCadence) rpm versus \(priorRPM) rpm at this point last time. Find a comfortable rhythm."
+            } else if lighterNext, let remaining {
+                detail = "\(remaining) s until the lighter interval. Keep your grip light."
             } else {
-                guidance = "Relate your tip to conserving energy through this working interval."
+                detail = "Let the trainer handle resistance and find a comfortable rhythm."
+            }
+            let line = "\(label)ERG target \(target) W. \(detail)"
+            fallback = memory.previous == line ? "Your ride average is \(ride.meanPower) W. Relax your shoulders and check your breathing." : line
+            if ride.mode.isTest {
+                guidance = tip("FTP assessment. Relaxed form only, no pacing advice.", "during the test", [.posture, .shoulders, .grip])
+            } else if recovery && upcoming.isEmpty && !ride.customWorkout && Int(ride.elapsed) + left == planned {
+                guidance = tip("I'm in the cool-down after my last effort.", "as you cool down", [.jaw, .breathing, .shoulders])
+            } else if recovery {
+                guidance = tip("I'm in planned recovery after an effort.", "between efforts", [.breathing, .jaw, .shoulders])
+            } else if let priorRPM, let fullCadence {
+                let difference = fullCadence - priorRPM
+                let comparison = abs(difference) <= 5 ? "similar to" : difference < 0 ? "slower than" : "quicker than"
+                guidance = tip("I'm repeating an effort at a cadence \(comparison) the previous effort.", "on this repeat",
+                               [.elbows, .grip, .posture, .breathing])
+            } else if ride.index == 0, nextTarget > target {
+                let timing = past?.sameWorkout == true ? "as you warm up for this familiar session" : "while warming up"
+                guidance = tip(prior + "I'm warming up.", timing, [.shoulders, .elbows, .grip])
+            } else if previousTarget > 0, previousTarget < target, target < nextTarget {
+                guidance = tip("I'm building up to my next effort.", "as the warm-up builds", [.elbows, .pedaling, .breathing])
+            } else if lighterNext {
+                guidance = tip("I'm working steadily until the next lighter interval.", "during this effort", [.grip, .elbows, .jaw, .breathing])
+            } else if target * 4 <= ride.rider.ftp * 3 {
+                guidance = tip("I'm in a planned lighter effort.", "during this easy interval", [.grip, .breathing, .posture])
+            } else {
+                guidance = tip(prior + "I'm in a sustained working interval.", "during this effort", [.elbows, .pedaling, .grip, .breathing])
             }
         } else {
             fallback = "Your ride average is \(ride.meanPower) W. Relax your shoulders and check your breathing."
             if ride.mode.isTest {
-                guidance = "FTP assessment. Give a gentle posture cue only."
+                guidance = tip("FTP assessment. Give a gentle posture cue only.", "during the test", [.posture, .shoulders])
             } else if ride.workoutStats != nil {
-                guidance = "Relate the tip to unwinding after the completed workout."
+                guidance = tip("I've finished my workout and I'm now free riding.", "after your workout", [.breathing, .posture, .shoulders])
+            } else if let past, Int(ride.elapsed) > past.typicalSeconds {
+                guidance = tip("This free ride has lasted longer than my recent typical ride.", "on this longer ride", [.posture, .grip, .breathing])
             } else if span == 300, let recentMean, recentMean * 10 < ride.meanPower * 9 {
-                guidance = "My recent effort is lighter than the ride average. Help me relax after that earlier effort."
+                guidance = tip("My recent effort is lighter than the ride average.", "as the effort eases", [.breathing, .shoulders, .posture])
             } else if span == 300, let recentMean, recentMean * 10 > ride.meanPower * 11 {
-                guidance = "The last five minutes have been stronger than the ride average. Relate your tip to this change in effort."
+                guidance = tip("My recent effort is stronger than the ride average.", "during this stronger stretch", [.elbows, .breathing, .hips])
             } else {
-                guidance = "Consider my full ride so far and help me find a sustainable rhythm."
+                guidance = tip("My free ride has been steady lately.", "on this free ride", [.pedaling, .shoulders, .grip, .posture])
             }
         }
+        self.tip = goal
+    }
+
+    /// Compare the same 30-second slice of a previous repetition. Reject
+    /// skipped intervals, different loads, missing readings and sensor gaps.
+    private static func priorCadence(_ ride: Ride, stable: Bool) -> Int? {
+        guard stable, ride.mode == .workout, ride.pulseStatus == nil,
+              let target = ride.target, let current = ride.current,
+              target * 4 > ride.rider.ftp * 3, ride.index > 0 else { return nil }
+        let earlier = ride.blocks.prefix(ride.index)
+        let start = earlier.reduce(0) { $0 + $1.seconds }
+        guard abs(ride.elapsed - ride.blockElapsed - Double(start)) < 1e-5,
+              let match = earlier.lastIndex(where: { $0.seconds == current.seconds &&
+                  $0.percent == current.percent && $0.absolute == current.absolute }) else { return nil }
+        let end = earlier.prefix(match).reduce(0) { $0 + $1.seconds } + Int(ride.blockElapsed + 1e-7)
+        guard end >= 30, end <= ride.points.count else { return nil }
+        let slice = ride.points[(end - 30)..<end]
+        guard slice.indices.allSatisfy({ index in
+            let point = slice[index]
+            return point.second == index + 1 && point.erg == target && (point.cadence ?? 0) > 0
+        }) else { return nil }
+        return slice.reduce(into: RideMetrics()) { $0.record($1) }.averageCadence
     }
 
     /// The plan alone cannot reconstruct skipped steps, earlier bias changes
@@ -173,17 +270,22 @@ struct CoachRequest {
     }
 
     func messages(retry: Bool) -> (system: String, user: String) {
-        let avoid = needsRest ? nil : previous.flatMap { CoachMessage($0, resting: false)?.topic }
-        let system = """
-        \(retry ? "" : "Background ride data:\n\(context)\n")
+        let background = retry ? "" : "Background ride data:\n\(context)\n"
+        let role = """
         You are a cycling coach speaking directly to the rider. Write one original English sentence.
         Give practical advice in plain words. No data, numbers, equipment or changes to effort.
-        \(avoid.map { "Pick a different topic from the last tip about \($0)." } ?? "")
         """
+        if let tip {
+            let system = [background + guidance, memory.reminder, role].joined(separator: "\n")
+            let user = "Write one simple coaching sentence about \(tip.focus) \(tip.when). " +
+                "Include the phrase '\(tip.when)'. Under twelve words. Skip explanations."
+            return (system, user)
+        }
+        let system = [background, role, ""].joined(separator: "\n")
         let user = """
         \(summary)
         \(guidance)
-        \(needsRest ? "Include the word break." : "Start with a verb like Relax, Keep or Let.") \(retry ? "Under twelve words." : "Eight to sixteen words.") Only output the sentence.
+        Include the word break. \(retry ? "Under twelve words." : "Eight to sixteen words.") Only output the sentence.
         """
         return (system, user)
     }
@@ -201,7 +303,7 @@ struct CoachRequest {
     }
 
     func validate(_ draft: String, retry: Bool) -> CoachMessage? {
-        guard let cue = CoachMessage(draft, resting: needsRest, previous: previous),
+        guard let cue = CoachMessage(draft, resting: needsRest), !memory.repeats(cue, resting: needsRest),
               !prompt(retry: retry).localizedCaseInsensitiveContains(cue.text) else { return nil }
         let line = cue.text.lowercased()
         if !hasNext && (line.contains("next interval") || line.contains("next block")) { return nil }
@@ -225,7 +327,7 @@ struct CoachAdjustment: Equatable {
         guard recent.count == 30, recent.allSatisfy({ $0.erg == target }) else { return nil }
         direction = feeling == .tooHard ? -1 : 1
         var preview = ride
-        preview.shift(direction)
+        preview.shift(direction, source: .coach)
         guard let next = preview.target, next != target, preview.bias - ride.bias == 5 * direction else { return nil }
         if feeling == .tooEasy {
             // Power above target does not mean the workout is too easy.

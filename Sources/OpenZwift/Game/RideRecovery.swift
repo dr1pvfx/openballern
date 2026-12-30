@@ -63,6 +63,7 @@ struct RideRecovery {
         var lastDrinkBreak: Double? = nil
         var peakSpeed: Double? = nil
         var workoutStats: WorkoutStats? = nil
+        var intensityChanges: [WorkoutIntensityChange]? = nil
     }
 
     struct Entry: Identifiable {

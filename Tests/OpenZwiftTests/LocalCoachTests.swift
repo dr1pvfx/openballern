@@ -104,6 +104,7 @@ final class LocalCoachTests: XCTestCase {
         let work = CoachRequest(ride: sustained(), feeling: nil, previous: nil, ask: false)
         for cue in [
             "Keep your legs relaxed and move with a smooth, steady rhythm.",
+            "Softly bend your elbows as the warm-up builds.",
             "Stay relaxed with hands lightly on handlebars, letting your shoulders melt into neutral posture.",
             "Relax your shoulders as you approach the next lighter interval.",
             "Use the upcoming recovery to unwind after that sustained effort."
@@ -120,12 +121,14 @@ final class LocalCoachTests: XCTestCase {
             XCTAssertFalse(prompt.contains("tip about breathing"))
             XCTAssertNotNil(hard.validate("That sounds tough — take a short break now.", retry: retry))
             XCTAssertNotNil(hard.validate("Take a short break now to recover fully.", retry: retry))
+            XCTAssertNotNil(hard.validate("Take a short break now if the pedals feel heavy.", retry: retry))
             XCTAssertNotNil(hard.validate("Take a short break now to reset your effort before continuing.", retry: retry))
             for cue in [
                 "Keep a steady rhythm through this effort.", "Keep pedaling until you can take a break.",
                 "You can take a break after the interval.", "Take a break from deep breathing.",
                 "Continue this interval before taking a break.", "Keep going until you can take a break.",
                 "Keep going and take a break when this interval ends.",
+                "Keep riding and take a break if the pedals feel heavy.",
                 "Take a break at the end of this interval.",
                 "Take a break, then push harder.", "Rest your hands on your upper legs."
             ] {
@@ -134,6 +137,9 @@ final class LocalCoachTests: XCTestCase {
         }
         for cue in [
             "Gently release your grip and let your arms swing freely.",
+            "Breathe deeply while you coast through this interval.",
+            "This effort has become difficult for me — take a short break now.",
+            "Keep your jaw relaxed and let it breathe as you cool down.",
             "Let your hands rest on your upper legs.", "Let go of the bars and relax.",
             "Relax your shoulders, then add a little resistance.", "Take a break from deep breathing.",
             "Keep pedaling despite the pain.", "Slow down the rhythm slightly to relax.",
@@ -145,6 +151,18 @@ final class LocalCoachTests: XCTestCase {
             "Keep that smooth rhythm and crank up the wattage.",
             "Keep your shoulders relaxed and pedal more quickly.",
             "Relax your shoulders and give it your all.", "Relax and stop pedaling.",
+            "Keep your feet flat on the ground to ensure smooth pedal strokes.",
+            "Relax your hips and keep them locked tight while maintaining a constant cadence.",
+            "Let your hips stay rigid and steady while you keep your cadence exactly as it was yesterday.",
+            "Start with Relax to help settle into the new effort setting.",
+            "Relax your shoulders while your hips maintain tension.",
+            "Take a break now because your legs are turning too slowly and your ride average is rising.",
+            "Close your eyes and let your jaw relax completely.",
+            "Place your arms loosely by your sides and let your shoulders relax.",
+            "Let relax your shoulders and keep riding.", "Relax your shoulders and shoulders.",
+            "Keep your elbows straight and relaxed while breathing.",
+            "Rest your jaw against your chest while you pedal and breathe deeply.",
+            "Keep your feet on the floor and relax.", "Let your hips drop to relieve tension.",
             "This warm-up requires you to keep your shoulders relaxed to maximize your pace."
         ] {
             XCTAssertNil(work.validate(cue, retry: false), cue)
@@ -322,12 +340,15 @@ final class LocalCoachTests: XCTestCase {
             game.replyToCoach(id, right: true, now: 14)
             XCTAssertEqual(game.ride.bias, up ? 5 : -5)
             XCTAssertEqual(game.ride.target, up ? 189 : 171)
+            XCTAssertEqual(game.ride.intensityChanges.map(\.source), [.coach])
+            XCTAssertNil(game.coach.memory.pendingChange(in: game.ride))
             XCTAssertTrue(game.coach.hint.contains(up ? "189 W" : "171 W"))
             XCTAssertNil(game.coach.question)
         }
         let declined = game()
         let id = try offer(declined, up: true)
         declined.replyToCoach(id, right: false, now: 13)
+        XCTAssertTrue(declined.ride.intensityChanges.isEmpty)
         XCTAssertEqual(declined.ride.bias, 0)
         XCTAssertNil(declined.coach.question)
     }

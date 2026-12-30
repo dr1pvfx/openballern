@@ -111,7 +111,7 @@ struct ArchivedWorkout: Identifiable {
             trafficReports: summary.trafficReports ?? 0, blockElapsed: elapsed - Double(blockStart),
             lapStart: laps.lapStart ?? 0, previousLap: laps.previousLap, freeERGEnabled: false,
             skipped: false, assisted: summary.assisted ?? false, sprint: SprintClock(best: summary.bestSprint),
-            roam: nil, finished: nil, peakSpeed: summary.peakSpeed)
+            roam: nil, finished: nil, peakSpeed: summary.peakSpeed, intensityChanges: summary.intensityChanges)
         return try Ride(recovery: RideRecovery(id: id, header: initial.recoveryHeader(startedAt: start),
                                               state: state, points: points, fixes: [], revision: 0))
     }
