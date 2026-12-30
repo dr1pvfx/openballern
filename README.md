@@ -503,15 +503,31 @@ From **History** or a ride summary, choose a destination.
 
 ## Optional AI Trainer
 
-**Ride menu → Settings → AI Trainer → Enable AI Trainer** enables coaching for a started ride. In a development build, select **Start demo** to try it without hardware. The first automatic cue is requested after 30 seconds, then every 2, 3 or 5 minutes of active riding. Each cue appears for 20 seconds. The trainer never sets resistance or issues Bluetooth commands.
+Open **Ride menu → Settings → AI Trainer**, choose a coaching source and turn on coaching for this ride. In a development build, select **Start demo** to try it without hardware. Automatic cues begin after 30 seconds, then every 2, 3 or 5 minutes of active riding. A cue can wait for an interval announcement to finish.
 
-**Spoken cues** defaults on once you enable AI Trainer. Choose an installed macOS voice, set volume and click **Play sample**. Workout cues announce the target and duration as each step starts, with a ten-second warning for longer blocks. Coaching messages from Codex, the local fallback and MCP are read aloud. Pausing, dismissing a hint or disabling coaching interrupts playback. Turn off spoken cues for text alone.
+The **Spoken cues** switch starts on. Choose an installed macOS voice, set volume and click **Play sample**. Workout cues announce the target and duration as each step starts, with a ten-second warning for longer blocks. Pausing, dismissing a hint or disabling coaching interrupts playback. Turn off spoken cues for text alone. Speech synthesis runs on this Mac.
 
-Speech synthesis runs on this Mac. To hear workout instructions without automatic Codex requests, enable the trainer and turn off **Automatic Codex cues**. Choosing a different voice changes the delivery and keeps the original text language.
+### On this Mac · Alpha
+
+On Apple silicon, select **On this Mac** and choose **Download** for the optional 1.12 GB [Qwen2.5 1.5B Instruct Q4_K_M](https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF) text model ([Apache 2.0](https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/blob/91cad51170dc346986eccefdc2dd33a9da36ead9/LICENSE)). The app verifies the download and stores it in `~/Library/Application Support/OpenZwift/Coach`. **Remove model** frees that space. The coaching source is remembered. Coaching itself turns off at the end of each ride.
+
+On-device coaching works offline. It skips Codex and the live ride MCP mailbox, even when the model is missing or fails. The HUD labels basic fallback cues separately. The model ranks messages built from the current ride, including averages and peaks, recent power, cadence and heart rate, FTP, interval targets, remaining work and your last answer. The game supplies the numbers and limits available advice. ERG controls the load automatically. There is no need to chase watts. This alpha can miss how you feel. Pause whenever you need a break.
+
+The coach can check in early when you settle into a working interval or when cadence or power stays low. To answer on the main ride HUD, follow these steps.
+
+1. Choose **Feels right** or **Feels off**. If the effort feels off, choose **Too hard** or **Too easy**.
+2. Use the buttons on the card, **1 / 2** on the keyboard or **− / +** on Zwift Click for the left and right answers. Default Click shifting resumes after the question. Custom mappings, voice chords and steering keep priority. Desktop HUD cues are informational.
+3. During an eligible ERG workout, review the proposed watts and new intensity for **the rest of the workout**. **Apply** changes intensity by five percentage points through the usual ride controls. **Keep**, dismissal, a 20-second timeout, pause or an interval change leaves the target alone. No automatic changes follow from the model or sensor readings alone.
+
+Free rides, FTP tests and heart-rate-controlled intervals receive no intensity offers. An increase needs a report of **Too easy**, steady pedaling on target and a working interval. The coach caps increases at 105%. Use the regular workout controls for manual changes.
+
+For a local inference check, set `OPENBALLERN_TEST_COACH_GGUF` to the verified GGUF file and run `scripts/heavy -- swift test --filter CoachModelTests`. Normal tests skip the weights and require no model download.
+
+### Codex and MCP
 
 ![AI Trainer controls](Preview/Coach.png)
 
-With automatic cues enabled, the app invokes the signed-in [Codex CLI](https://developers.openai.com/codex/noninteractive/) in ephemeral, read-only mode. This sends current ride metrics, FTP, interval targets, and up to five minutes of 30-second averages including heart rate to OpenAI and uses your Codex allowance. It omits rider names, custom workout text and account credentials. If Codex is unavailable, the HUD labels the fallback as a local cue. Disable automatic cues to use just the local MCP tools.
+With **Codex** selected and automatic cues enabled, the app invokes the signed-in [Codex CLI](https://developers.openai.com/codex/noninteractive/) in ephemeral, read-only mode. This sends current ride metrics, FTP, interval targets, and up to five minutes of 30-second averages including heart rate to OpenAI and uses your Codex allowance. It omits rider names, custom workout text and account credentials. If Codex is unavailable, the HUD labels the fallback as a local cue. Disable automatic cues to use just the local MCP tools and workout announcements.
 
 In a source checkout, run `./scripts/install-coach.sh` to register the local tools with Codex. The [MCP server](https://developers.openai.com/codex/mcp/) is named `openballern`. If it is missing from an existing chat, start a fresh chat after reloading Codex. Ask Codex to read your ride stats and show one short pacing cue in the game.
 
@@ -531,7 +547,7 @@ We provide the iPad source only. We don’t build or test the iPad app, so the l
 
 ### Build for Mac
 
-Requires macOS 14 or newer and Xcode with Swift 6.2 or newer. SwiftPM downloads the [LiveKit Swift SDK](https://github.com/livekit/client-sdk-swift) and its WebRTC and FFI frameworks on the first build. The build script embeds the frameworks and creates an ad-hoc signed app for local use. The public alpha ZIP contains a Developer ID–signed, Apple-notarized app. The original bundle identifier, Keychain service and application support directories are retained for upgrades from OpenZwift. Launch the bundle for Bluetooth, microphone and camera permission prompts.
+Requires macOS 14 or newer and Xcode with Swift 6.2 or newer. SwiftPM downloads the [LiveKit Swift SDK](https://github.com/livekit/client-sdk-swift) and its WebRTC and FFI frameworks on the first build. On Apple silicon it also fetches the pinned [llama.cpp framework](https://github.com/ggml-org/llama.cpp/releases/tag/b13368). Model weights are a separate in-app download. The build script embeds the frameworks and creates an ad-hoc signed app for local use. The public alpha ZIP contains a Developer ID–signed, Apple-notarized app. The original bundle identifier, Keychain service and application support directories are retained for upgrades from OpenZwift. Launch the bundle for Bluetooth, microphone and camera permission prompts.
 
 ```sh
 scripts/heavy -- swift test -c release

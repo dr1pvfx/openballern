@@ -393,6 +393,15 @@ final class Game: ObservableObject {
                 self.roamControls.click(direction)
                 return
             }
+            #if os(macOS) && arch(arm64)
+            let now = ProcessInfo.processInfo.systemUptime
+            if self.coach.takesClick(at: now) {
+                if self.canAnswerCoach, let question = self.coach.question {
+                    self.replyToCoach(question.id, right: direction > 0, now: now)
+                }
+                return
+            }
+            #endif
             guard self.ride.source == .bluetooth else { return }
             self.shift(direction)
         }
@@ -403,6 +412,34 @@ final class Game: ObservableObject {
     var active: Bool { result == nil && !paused && (!preview || (panel == nil && allowsDemoRides)) }
     var keepsDisplayAwake: Bool { !preview && active }
     private var controlsActive: Bool { active && panel == nil && computerEditor == nil }
+    var canAnswerCoach: Bool {
+        controlsActive && !preview && !minimal && !expandedMap && !desktopActive &&
+            exportRide == nil && roamControls.focused && !ride.finished
+    }
+
+    private func coachCanAdjust(at now: Double) -> Bool {
+        guard canAnswerCoach, ride.mode == .workout else { return false }
+        if ride.source == .demo { return true }
+        let reading = devices.rideSample
+        #if os(macOS) && arch(arm64)
+        if case .confirm(let offer) = coach.question?.stage, offer.direction > 0 {
+            guard let watts = reading.watts, (reading.rpm ?? 0) >= 65,
+                  abs(watts - offer.fromWatts) <= max(5, offer.fromWatts / 10) else { return false }
+        }
+        #endif
+        return usesControl && devices.controlling && !ergLimited && devices.ergStatus == .normal &&
+            (reading.watts ?? 0) > 0 && reading.permitsLoad(erg: true, at: now)
+    }
+
+    #if os(macOS) && arch(arm64)
+    func replyToCoach(_ id: UUID, right: Bool, now: Double = ProcessInfo.processInfo.systemUptime) {
+        guard canAnswerCoach,
+              let offer = coach.answer(id, right: right, ride: ride, now: now, canAdjust: coachCanAdjust(at: now))
+        else { return }
+        shift(offer.direction)
+        coach.applied(ride)
+    }
+    #endif
     var canTalk: Bool {
         controlsActive && !preview && !desktopActive && exportRide == nil && roamControls.focused &&
         online.riding && online.blockCandidate == nil && online.voice.phase == .ready
@@ -666,6 +703,9 @@ final class Game: ObservableObject {
 
     func toggleFreeERG() {
         guard canToggleFreeERG else { return }
+        #if os(macOS) && arch(arm64)
+        coach.invalidateLocalCue()
+        #endif
         ride.toggleFreeERG()
         // Let the next trainer tick recheck cadence and control before
         // issuing any new load. FTMS still limits the rate of increases.
@@ -676,6 +716,9 @@ final class Game: ObservableObject {
 
     func shift(_ direction: Int) {
         guard controlsActive else { return }
+        #if os(macOS) && arch(arm64)
+        coach.invalidateLocalCue()
+        #endif
         let previous = ride.gear
         let before = RideCue.Before(ride)
         ride.shift(direction)
@@ -712,6 +755,9 @@ final class Game: ObservableObject {
     }
 
     func skip() {
+        #if os(macOS) && arch(arm64)
+        coach.invalidateLocalCue()
+        #endif
         let before = RideCue.Before(ride)
         ride.skip()
         notifyRideChange(before)
@@ -1271,7 +1317,9 @@ final class Game: ObservableObject {
                 return
             }
             if usesControl { updateTrainer(now: now) }
-            if panel == nil && !preview && coach.enabled { coach.tick(ride: ride, now: now) }
+            if panel == nil && !preview && coach.enabled {
+                coach.tick(ride: ride, now: now, interactive: canAnswerCoach, canAdjust: coachCanAdjust(at: now))
+            }
             // Draft against the gap at the start of the physics step, but draw
             // against the new camera position, even on an unusually long frame.
             let travel = Float(ride.routeDistance - startDistance)
