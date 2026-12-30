@@ -509,11 +509,20 @@ The **Spoken cues** switch starts on. Choose an installed macOS voice, set volum
 
 ### On this Mac · Alpha
 
-On Apple silicon, select **On this Mac** and choose **Download** for the optional 1.12 GB [Qwen2.5 1.5B Instruct Q4_K_M](https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF) text model ([Apache 2.0](https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/blob/91cad51170dc346986eccefdc2dd33a9da36ead9/LICENSE)). The app verifies the download and stores it in `~/Library/Application Support/OpenZwift/Coach`. **Remove model** frees that space. The coaching source is remembered. Coaching itself turns off at the end of each ride.
+On Apple silicon, select **On this Mac**, pick a text model and choose **Download**. Both downloads are optional and licensed under Apache 2.0.
+
+- [Qwen3.5 0.8B](https://huggingface.co/unsloth/Qwen3.5-0.8B-GGUF) takes 533 MB and is selected on new installations.
+- [Qwen2.5 1.5B Instruct](https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF) takes 1.12 GB. The app keeps using it if you already have it installed.
+
+The app verifies each Q4_K_M download and stores it in `~/Library/Application Support/OpenZwift/Coach`. **Remove model** deletes only the selected file. The app remembers your model and coaching source. Coaching itself turns off at the end of each ride.
 
 On-device coaching works offline. It skips Codex and the live ride MCP mailbox, even when the model is missing or fails. Qwen writes a short coaching sentence using your ride averages and peaks, recent power, cadence and heart rate, FTP, workout goal, current and upcoming targets, remaining work and last answer. After five minutes, it also sees four chronological summaries covering the ride so far, including the ERG targets actually recorded.
 
-The app checks the complete sentence before showing it or speaking it. The language filter limits cues to plain English coaching vocabulary and excludes numbers, medical advice and trainer commands. If a draft fails, Qwen gets one rewrite. If neither draft passes, the model is unavailable or generation takes too long, the HUD labels the fallback **Basic · on device**. The app supplies all check-in buttons, wattages and intensity confirmations. ERG controls the load automatically. There is no need to chase watts. This alpha can miss how you feel. Pause whenever you need a break.
+The coach compares recent effort and cadence with your ride averages and distinguishes a planned recovery from struggling during a working interval. The ride card shows your average watts alongside the last five minutes of power, or the last 30 seconds early in the ride. The app computes both values directly from the ride.
+
+If you say **Too hard**, the coach acknowledges it immediately, even when you're on target. Once the question closes, it waits 12 seconds of active riding and requests a follow-up about taking a break if you're still in the same interval.
+
+The app checks the complete sentence before showing it or speaking it. Qwen chooses its own wording. The filter looks for a coaching action and screens for numbers, medical claims, effort changes and trainer commands. If a draft fails, Qwen gets one shorter rewrite. If neither draft passes, the model is unavailable or generation takes too long, the HUD labels the fallback **Basic · on device**. The app supplies all check-in buttons, wattages and intensity confirmations. ERG controls the load automatically. There is no need to chase watts. This alpha can miss how you feel. Pause whenever you need a break.
 
 The coach can check in early when you settle into a working interval or when cadence or power stays low. To answer on the main ride HUD, follow these steps.
 

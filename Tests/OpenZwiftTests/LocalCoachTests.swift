@@ -27,6 +27,7 @@ final class LocalCoachTests: XCTestCase {
         XCTAssertTrue(request.checkIn)
         XCTAssertFalse(request.concern)
         XCTAssertFalse(prompt.contains(request.fallback))
+        XCTAssertEqual(request.comparisonLine, "Ride avg 140 W · Last 30 s 180 W")
         XCTAssertTrue(prompt.contains("one original English sentence"))
         let second = CoachRequest(ride: ride, feeling: nil, previous: request.fallback, ask: false)
         XCTAssertNotEqual(second.fallback, request.fallback)
@@ -97,6 +98,77 @@ final class LocalCoachTests: XCTestCase {
         XCTAssertTrue(next.prompt(retry: false).contains("last tip about shoulders"))
         let struggling = CoachRequest(ride: sustained(rpm: 52), feeling: nil, previous: original, ask: true)
         XCTAssertFalse(struggling.prompt(retry: false).contains("shoulders"))
+    }
+
+    func testContextualLanguageAndGuardedRest() {
+        let work = CoachRequest(ride: sustained(), feeling: nil, previous: nil, ask: false)
+        for cue in [
+            "Keep your legs relaxed and move with a smooth, steady rhythm.",
+            "Stay relaxed with hands lightly on handlebars, letting your shoulders melt into neutral posture.",
+            "Relax your shoulders as you approach the next lighter interval.",
+            "Use the upcoming recovery to unwind after that sustained effort."
+        ] {
+            XCTAssertNotNil(work.validate(cue, retry: false), cue)
+        }
+        let hard = CoachRequest(ride: sustained(), feeling: .tooHard, previous: nil, ask: true)
+        XCTAssertFalse(hard.concern || hard.checkIn)
+        XCTAssertTrue(hard.needsRest)
+        XCTAssertTrue(hard.fallback.contains("too hard"))
+        for retry in [false, true] {
+            let prompt = hard.prompt(retry: retry)
+            XCTAssertTrue(prompt.contains("feels too hard"))
+            XCTAssertFalse(prompt.contains("tip about breathing"))
+            XCTAssertNotNil(hard.validate("That sounds tough — take a short break now.", retry: retry))
+            XCTAssertNotNil(hard.validate("Take a short break now to recover fully.", retry: retry))
+            XCTAssertNotNil(hard.validate("Take a short break now to reset your effort before continuing.", retry: retry))
+            for cue in [
+                "Keep a steady rhythm through this effort.", "Keep pedaling until you can take a break.",
+                "You can take a break after the interval.", "Take a break from deep breathing.",
+                "Continue this interval before taking a break.", "Keep going until you can take a break.",
+                "Keep going and take a break when this interval ends.",
+                "Take a break at the end of this interval.",
+                "Take a break, then push harder.", "Rest your hands on your upper legs."
+            ] {
+                XCTAssertNil(hard.validate(cue, retry: retry), cue)
+            }
+        }
+        for cue in [
+            "Gently release your grip and let your arms swing freely.",
+            "Let your hands rest on your upper legs.", "Let go of the bars and relax.",
+            "Relax your shoulders, then add a little resistance.", "Take a break from deep breathing.",
+            "Keep pedaling despite the pain.", "Slow down the rhythm slightly to relax.",
+            "Relax your grip and keep pushing harder.", "Settle into the next climb.",
+            "Take a deep breath, then hold it.", "Relax — increase your cadence.",
+            "Grab your hands tight and keep your breathing steady.",
+            "Keep your grip tight while you pedal hard.", "Breathe and give it your all out effort.",
+            "Slow down to let the breath settle before the effort returns.",
+            "Keep that smooth rhythm and crank up the wattage.",
+            "Keep your shoulders relaxed and pedal more quickly.",
+            "Relax your shoulders and give it your all.", "Relax and stop pedaling.",
+            "This warm-up requires you to keep your shoulders relaxed to maximize your pace."
+        ] {
+            XCTAssertNil(work.validate(cue, retry: false), cue)
+        }
+    }
+
+    func testWholeRideGuidanceTracksPlannedRecoveryAndRiderFeedback() {
+        var ride = sustained()
+        ride.skip()
+        ride.advance(seconds: 45, sample: .init(watts: 100, rpm: 75))
+        let recovery = CoachRequest(ride: ride, feeling: .comfortable, previous: nil, ask: false)
+        XCTAssertTrue(recovery.guidance.contains("planned recovery"))
+        XCTAssertFalse(recovery.needsRest)
+        XCTAssertNil(recovery.validate("Relax your shoulders before the next interval.", retry: false))
+        var free = Ride(rider: Rider(), source: .bluetooth, mode: .free)
+        free.advance(seconds: 420, sample: .init(watts: 205, rpm: 89))
+        free.advance(seconds: 600, sample: .init(watts: 145, rpm: 81))
+        let steady = CoachRequest(ride: free, feeling: nil, previous: nil, ask: false)
+        XCTAssertEqual(steady.comparisonLine, "Ride avg 170 W · Last 5 min 145 W")
+        XCTAssertTrue(steady.guidance.contains("lighter than the ride average"))
+        let hard = CoachRequest(ride: free, feeling: .tooHard, previous: nil, ask: false)
+        XCTAssertTrue(hard.needsRest)
+        XCTAssertTrue(hard.fallback.contains("break"))
+        XCTAssertNil(hard.validate("Stay smooth and relax your shoulders.", retry: false))
     }
 
     func testSustainedDifficultyVersusMissingSensorsAndTransitions() {
@@ -258,6 +330,69 @@ final class LocalCoachTests: XCTestCase {
         declined.replyToCoach(id, right: false, now: 13)
         XCTAssertEqual(declined.ride.bias, 0)
         XCTAssertNil(declined.coach.question)
+    }
+
+    @MainActor
+    func testTooHardAcknowledgmentAndOneFollowUpAfterKeepOrApply() async throws {
+        for apply in [false, true] {
+            let game = game()
+            let id = try offer(game, up: false)
+            XCTAssertTrue(game.coach.hint.contains("too hard"))
+            XCTAssertNil(game.coach.rideComparison)
+            XCTAssertTrue(game.coach.hint.contains("180 W to 171 W"))
+            game.replyToCoach(id, right: apply, now: 13)
+            XCTAssertEqual(game.ride.bias, apply ? -5 : 0)
+            var later = game.ride
+            later.advance(seconds: 10, sample: .init())
+            game.coach.tick(ride: later, now: 23)
+            XCTAssertFalse(game.coach.hint.contains("Take a break"))
+            later.advance(seconds: 3, sample: .init())
+            game.coach.tick(ride: later, now: 26)
+            XCTAssertTrue(game.coach.hint.contains("Take a break"))
+            XCTAssertNil(game.coach.question)
+            XCTAssertEqual(later.bias, apply ? -5 : 0)
+            later.advance(seconds: 185, sample: .init())
+            game.coach.tick(ride: later, now: 211)
+            XCTAssertFalse(game.coach.hint.contains("too hard"))
+        }
+    }
+
+    @MainActor
+    func testExpiredReductionFollowsUpWithoutConsentOrAnotherQuestion() async throws {
+        let game = game()
+        let id = try offer(game, up: false)
+        var ride = game.ride
+        ride.advance(seconds: 21, sample: .init())
+        game.coach.tick(ride: ride, now: 33)
+        XCTAssertNil(game.coach.question)
+        game.replyToCoach(id, right: true, now: 34)
+        XCTAssertEqual(game.ride.bias, 0)
+        ride.advance(seconds: 13, sample: .init())
+        game.coach.tick(ride: ride, now: 46)
+        XCTAssertTrue(game.coach.hint.contains("Take a break"))
+        XCTAssertNil(game.coach.question)
+        XCTAssertEqual(game.ride.bias, 0)
+    }
+
+    @MainActor
+    func testTooHardWithoutControlAndStaleFeedback() async throws {
+        for cancel in [false, true] {
+            let game = game()
+            let coach = game.coach
+            for now in [11.0,12.0] {
+                let id = try XCTUnwrap(coach.question?.id)
+                XCTAssertNil(coach.answer(id, right: false, ride: game.ride, now: now, canAdjust: false))
+            }
+            XCTAssertTrue(coach.hint.contains("too hard"))
+            XCTAssertNil(coach.question)
+            if cancel { coach.suspend() }
+            var later = game.ride
+            later.advance(seconds: 15, sample: .init())
+            coach.tick(ride: later, now: 27)
+            XCTAssertEqual(coach.hint.contains("Take a break"), !cancel)
+            XCTAssertNil(coach.question)
+            XCTAssertEqual(game.ride.bias, 0)
+        }
     }
 
     @MainActor
