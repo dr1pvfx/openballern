@@ -23,12 +23,13 @@ fi
 products="$(swift build -c "$configuration" --show-bin-path)"
 bin="$products/openballern"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources/Worlds" "$app/Contents/Frameworks"
+# Reused app bundles may still contain the retired text engine.
+rm -rf "$app/Contents/Frameworks/llama.framework"
+rm -f "$app/Contents/Resources/llama-LICENSE.txt"
 # SwiftPM links LiveKit's dynamic libraries with @rpath. Bundle and sign
 # them inside-out so the app also launches away from the build directory.
 frameworks=(LiveKitWebRTC RustLiveKitFFI)
 if [[ $(uname -m) == arm64 ]]; then
-    frameworks+=(llama)
-    cp -X Resources/llama-LICENSE.txt "$app/Contents/Resources/"
     # Keep the newer Core ML deployment target out of the main executable.
     # Package only the speech engine. The rider opts in to the voice download.
     voice=Platforms/CoachVoice

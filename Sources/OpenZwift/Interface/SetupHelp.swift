@@ -109,10 +109,15 @@ extension Panel {
                 ("Save settings", "Changes apply to the next ride for this profile.")
             ]
         case .coach:
+            let speech = ("Spoken cues", "Enable Coach and spoken cues to hear workout targets, interval changes and ten-second warnings.")
+            #if os(macOS)
             return [
-                ("Coaching", "Enable coaching for this ride to get pacing tips. Choose spoken cues if you want to hear them."),
-                ("Automatic cues", "Set the time between checks. Review the data sharing details here before enabling automatic coaching.")
+                ("MCP coaching", "Enable coaching for this ride and ask a connected MCP client to send tips. Only you can change workout intensity."),
+                speech
             ]
+            #else
+            return [speech]
+            #endif
         case .worlds:
             return [
                 ("Pick a route", "Distance and ascent are per lap. Select a route to return to setup."),

@@ -17,7 +17,7 @@ protocol CoachSpeechOutput: AnyObject {
 
 @MainActor
 final class CoachSpeech: CoachSpeechOutput {
-    static let sample = "Next up, two minutes at 180 watts. Keep your shoulders relaxed."
+    static let sample = "Next up, two minutes at 180 watts."
 
     #if os(macOS) && arch(arm64)
     let pack = CoachVoicePack.bundled()
@@ -139,11 +139,11 @@ struct WorkoutVoice {
             guard remaining > 1 else { return nil }
             let time = Self.duration(remaining)
             guard let watts = ride.target else {
-                return "Self-paced effort. Find a pace you can sustain for \(time)."
+                return "Self-paced effort for \(time)."
             }
             if remaining < 10 { return "\(watts) watts for \(time)." }
             let name = String(block.name.prefix(28))
-            return "\(name). Settle at \(watts) watts for \(time)."
+            return "\(name). Target \(watts) watts for \(time)."
         }
         guard !warned, remaining <= 10 else { return nil }
         warned = true
@@ -155,7 +155,7 @@ struct WorkoutVoice {
         let next = ride.blocks[ride.index + 1]
         guard next.percent > 0 else { return "Your self-paced effort starts in \(time)." }
         let target = next.watts(ftp: ride.rider.ftp, bias: ride.bias)
-        return "In \(time), aim for \(target) watts."
+        return "In \(time), the target changes to \(target) watts."
     }
 
     private static func duration(_ seconds: Int) -> String {

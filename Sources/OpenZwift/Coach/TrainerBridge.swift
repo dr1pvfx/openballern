@@ -47,20 +47,6 @@ struct CoachFrame: Codable {
             Block(seconds: step.seconds, targetW: step.percent == 0 ? nil : step.watts(ftp: ride.rider.ftp, bias: ride.bias))
         }
     }
-
-    var localCue: String {
-        if let n = remaining, n <= 30, plan.count > 1 {
-            if let watts = plan[1].targetW { return "Next interval in \(n)s at \(watts) W. Settle into a smooth rhythm." }
-            return "Your self-paced effort starts in \(n)s. Ease into a rhythm you can sustain."
-        }
-        if let cadence, cadence > 0 && cadence < 58 {
-            return gear != nil ? "Cadence is low. Try an easier gear or take a break." : "Ease off if the load feels heavy. Pause for a break if needed."
-        }
-        if let last = recent.last, let targetW {
-            return "Recent average \(last.watts) W against a \(targetW) W target. Keep your pedal stroke smooth."
-        }
-        return "Recent average \(recent.last?.watts ?? power) W. Relax your shoulders and keep a light grip."
-    }
 }
 
 struct CoachCue: Codable {
@@ -158,7 +144,7 @@ struct TrainerBridge {
         case "ping": return reply([:])
         case "tools/list": return reply(["tools": [
             tool("ride_stats", "Read active cycling stats, 30-second averages for five minutes and upcoming intervals. Only available with AI Trainer enabled."),
-            tool("show_hint", "Display one concise coaching cue in openballern. Never controls the trainer. Respect rest and avoid medical advice.",
+            tool("show_hint", "Display one concise coaching cue in openballern. Never controls the trainer. ERG sets power automatically. Avoid asking riders to chase watts or increase load. Respect rest and avoid medical advice.",
                  ["ride_id": session, "message": ["type": "string", "minLength": 1, "maxLength": 160]]),
             tool("clear_hint", "Dismiss the current coaching cue.", ["ride_id": session])
         ] + DesignerBridge.tools + ShiftingBridge.tools + HardwareSupportBridge.tools + RideComputerBridge.tools])

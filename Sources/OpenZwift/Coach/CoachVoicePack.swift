@@ -53,7 +53,7 @@ final class CoachVoicePack: ObservableObject {
                 let scratch = try fm.url(for: .itemReplacementDirectory, in: .userDomainMask,
                                          appropriateFor: folder, create: true)
                 defer { try? fm.removeItem(at: scratch) }
-                let archive = try await CoachWeights.stage(from: Self.source, in: scratch, bytes: Self.bytes,
+                let archive = try await VoiceDownload.stage(from: Self.source, in: scratch, bytes: Self.bytes,
                                                            digest: Self.digest) { [weak self] value in
                     Task { @MainActor in
                         guard let self, self.transferID == id, let current = self.progress else { return }
