@@ -5,8 +5,8 @@ final class WorkoutLibraryTests: XCTestCase {
     func testCatalogueContainsDistinctRunnablePrescriptions() {
         let sessions = WorkoutLibrary.sessions
         XCTAssertGreaterThanOrEqual(sessions.count, 500)
-        XCTAssertEqual(Set(sessions.map(\.focus)), Set(WorkoutFocus.allCases))
-        XCTAssertEqual(Set(sessions.map(\.source)), Set(TrainingSource.allCases))
+        XCTAssertEqual(Set(sessions.map(\.focus)), Set(WorkoutFocus.allCases).subtracting([.custom]))
+        XCTAssertEqual(Set(sessions.compactMap(\.source)), Set(TrainingSource.allCases))
         XCTAssertEqual(Set(sessions.map(\.id)).count, sessions.count)
         XCTAssertEqual(Set(sessions.map { $0.workout.name }).count, sessions.count)
         var profiles = Set<String>()
@@ -17,7 +17,7 @@ final class WorkoutLibraryTests: XCTestCase {
             XCTAssertEqual(workout.blocks.first?.name, "Warm up")
             XCTAssertEqual(workout.blocks.last?.name, "Cool down")
             XCTAssertTrue((900...10800).contains(workout.duration), workout.name)
-            XCTAssertEqual(item.source.url.scheme, "https")
+            XCTAssertEqual(item.source?.url.scheme, "https")
             XCTAssertEqual(item.heartPercent != nil, item.focus == .pulse)
             XCTAssertEqual(workout.blocks.allSatisfy(\.absolute), item.focus == .fixed)
             let key = workout.blocks.map { "\($0.seconds):\($0.percent):\($0.absolute)" }.joined(separator: ",")
@@ -244,7 +244,7 @@ final class WorkoutLibraryTests: XCTestCase {
     }
 
     func testShortOptionsCoverEachFocus() {
-        for focus in WorkoutFocus.allCases {
+        for focus in WorkoutFocus.allCases where focus != .custom {
             let durations = WorkoutLibrary.sessions.filter { $0.focus == focus }.map { $0.workout.duration }
             XCTAssertTrue(durations.contains { $0 <= 2700 }, focus.rawValue)
             if [.tempo, .sweet, .threshold, .over, .vo2].contains(focus) {

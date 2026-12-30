@@ -74,12 +74,13 @@ async function rideLibrary() {
     state.training = catalog;
   }
   const ftp = state.data.profile?.ftp;
-  return state.training.map(({ libraryID, name, focus, blocks }) => {
+  const personal = state.data.workouts.map(({ name, blocks }, index) => ({ name, blocks, index, focus: "Custom" }));
+  return [...personal, ...state.training].map(({ libraryID, name, focus, blocks, index }) => {
     const peak = Math.max(...blocks.map((b) => (b.absolute ? (b.percent * 100) / ftp : b.percent)));
     const intensity = !Number.isFinite(peak) ? "Set FTP" : peak > 95 ? "Hard" : peak > 75 ? "Medium" : "Easy";
     const length = total(blocks);
     const time = name.endsWith(" · " + length / 60 + " min") ? "" : " · " + duration(length);
-    return { id: libraryID.toLowerCase(), name, detail: focus + " · " + intensity + time };
+    return { id: libraryID?.toLowerCase(), index, name, detail: focus + " · " + intensity + time };
   });
 }
 
@@ -109,14 +110,15 @@ async function bookmarks(container) {
   function display() {
     const query = normalize(search.value);
     back.hidden = !query;
-    back.textContent = "Show saved workouts · " + saved.size;
-    const matches = library.filter((w) => query ? normalize(w.name + w.detail).includes(query) : saved.has(w.id));
-    const unavailable = !query && saved.size > matches.length;
-    const cards = matches.slice(0, limit).map(({ id, name, detail }) => `
+    const count = saved.size + state.data.workouts.length;
+    back.textContent = "Show saved workouts · " + count;
+    const matches = library.filter((w) => query ? normalize(w.name + w.detail).includes(query) : !w.id || saved.has(w.id));
+    const unavailable = !query && count > matches.length;
+    const cards = matches.slice(0, limit).map(({ id, name, detail, index }) => `
       <article class="item"><div><strong>${esc(name)}</strong><p>${esc(detail)}</p></div>
-        <button class="chip" data-bookmark="${esc(id)}" aria-description="${esc(name)}">
-          ${saved.has(id) ? "Remove from" : "Add to"} My Workouts
-        </button>
+        ${id ? `<button class="chip" data-bookmark="${esc(id)}" aria-description="${esc(name)}">
+          ${saved.has(id) ? "Remove from" : "Add to"} My Workouts</button>`
+          : `<button class="chip" data-custom="${index}">View custom workout</button>`}
       </article>`);
     if (matches.length > limit) cards.push(`<button class="chip" data-more>Show more · ${limit} of ${matches.length}</button>`);
     if (unavailable) cards.push("<small>Some saved workouts aren’t available in this library.</small>");
@@ -130,6 +132,11 @@ async function bookmarks(container) {
       display();
     }, "click", list);
     bind("[data-bookmark]", toggle, "click", list);
+    bind("[data-custom]", button => {
+      const edit = $(`[data-edit="${button.dataset.custom}"]`);
+      edit.focus();
+      edit.scrollIntoView({ block: "center" });
+    }, "click", list);
   }
   async function toggle(button) {
     const id = button.dataset.bookmark;
@@ -165,7 +172,7 @@ export function workouts() {
     title("Workouts") +
     `<section class="stack panel">
       <h2>My Workouts</h2>
-      <small>To sync this list, sign in to this account and choose <strong>Sync My Workouts</strong> once in the workout library on each device.</small>
+      <small>Custom workouts appear automatically when you sign in. Choose <strong>Sync My Workouts</strong> on each device to sync library bookmarks too.</small>
       <div id="bookmarks" class="stack">Loading saved workouts…</div>
     </section>
     <form id="workout" class="stack panel shelf">

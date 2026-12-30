@@ -29,7 +29,7 @@ struct WorkoutFilter {
 
     private static let index: [(item: TrainingSession, seconds: Int, search: String)] = {
         WorkoutLibrary.sessions.map { session in
-            let terms = [session.focus.rawValue, session.workout.name, session.source.rawValue]
+            let terms = [session.focus.rawValue, session.workout.name, session.source?.rawValue ?? ""]
             return (session, session.workout.duration, normalized(terms.joined(separator: " ")))
         }.sorted { lhs, rhs in
             if lhs.1 == rhs.1 { return lhs.0.workout.name < rhs.0.workout.name }
@@ -39,20 +39,26 @@ struct WorkoutFilter {
 
     static let featuredLimit = 3
 
-    func choices(winter: Bool, ftp: Int, completions: [UUID: Int] = [:], savedIDs: Set<UUID>? = nil) -> [TrainingSession] {
+    func choices(winter: Bool, ftp: Int, completions: [UUID: Int] = [:], savedIDs: Set<UUID>? = nil,
+                 custom: [Workout] = []) -> [TrainingSession] {
         if winter { return Array(WinterPlan.sessions[(week * 4)..<(week * 4 + 4)]) }
         let term = Self.normalized(query)
         let minimumSeconds = (minimumMinutes ?? 0) * 60
         let maximumSeconds = maximumMinutes.map { $0 * 60 } ?? .max
+        func matchesFilters(_ item: TrainingSession, seconds: Int, search: String) -> Bool {
+            (focus == nil || item.focus == focus) &&
+                seconds >= minimumSeconds && seconds <= maximumSeconds &&
+                (intensity == nil || item.intensity(ftp: ftp) == intensity) &&
+                (term.isEmpty || search.contains(term))
+        }
         let matches: [TrainingSession] = Self.index.compactMap { row in
             if let savedIDs, !savedIDs.contains(row.item.id) { return nil }
-            guard focus == nil || row.item.focus == focus,
-                  row.seconds >= minimumSeconds, row.seconds <= maximumSeconds,
-                  intensity == nil || row.item.intensity(ftp: ftp) == intensity,
-                  term.isEmpty || row.search.contains(term) else { return nil }
-            return row.item
+            return matchesFilters(row.item, seconds: row.seconds, search: row.search) ? row.item : nil
         }
-        if savedIDs != nil { return matches }
+        let personal = custom.map(TrainingSession.init(custom:)).filter { item in
+            matchesFilters(item, seconds: item.workout.duration, search: Self.normalized("Custom " + item.workout.name))
+        }.sorted { ($0.workout.duration, $0.workout.name) < ($1.workout.duration, $1.workout.name) }
+        if savedIDs != nil { return personal + matches }
         // Keep controller navigation in the same order as the cards and
         // preserve the usual duration/name ordering in the rest of the list.
         var top: [(item: TrainingSession, rank: (Int, Int))] = []
@@ -66,7 +72,7 @@ struct WorkoutFilter {
         }
         let featured = top.map(\.item)
         let ids = Set(featured.map(\.id))
-        return featured + matches.filter { !ids.contains($0.id) }
+        return featured + personal + matches.filter { !ids.contains($0.id) }
     }
 
     mutating func resetFilters() {
@@ -108,7 +114,7 @@ struct WorkoutBrowser: View {
 
     var body: some View {
         let selected = filter.selected(in: items)
-        let picks = items.prefix(page == .library ? WorkoutFilter.featuredLimit : 0)
+        let picks = items.prefix(page == .library ? WorkoutFilter.featuredLimit : 0).prefix { $0.focus != .custom }
         let remaining = items.dropFirst(picks.count)
         VStack(spacing: 12) {
             if winter { schedule } else { controls(count: items.count) }
@@ -309,9 +315,15 @@ struct WorkoutBrowser: View {
                             }
                         }.padding(10).tile()
                     }
-                    Link(destination: item.source.url) {
-                        Label("Method · \(item.source.rawValue)", systemImage: "arrow.up.right.square")
-                            .font(.system(size: 12, weight: .medium)).foregroundStyle(.cyan)
+                    if let source = item.source {
+                        Link(destination: source.url) {
+                            Label("Method · \(source.rawValue)", systemImage: "arrow.up.right.square")
+                                .font(.system(size: 12, weight: .medium)).foregroundStyle(.cyan)
+                        }
+                    } else {
+                        let online = game.companionWorkouts.contains(plan)
+                        Label(online ? "Companion" : "On this device", systemImage: online ? "cloud" : "internaldrive")
+                            .foregroundStyle(Paint.mint)
                     }
                     DisclosureGroup("Intervals · \(plan.blocks.count)") {
                         ForEach(plan.blocks) { block in
@@ -325,7 +337,7 @@ struct WorkoutBrowser: View {
                     }.id(item.id)
                 }.frame(maxWidth: .infinity, alignment: .leading)
             }
-            if !winter {
+            if !winter, item.focus != .custom {
                 let saved = game.library.savedWorkoutIDs.contains(item.id)
                 Button { game.setWorkoutSaved(item.id, saved: !saved) } label: {
                     Label(saved ? "Remove from My Workouts" : "Add to My Workouts",

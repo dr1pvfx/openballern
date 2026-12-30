@@ -256,6 +256,10 @@ async function training(page) {
   assert.equal(await page.locator("#power-chart rect").count(), 4);
   await fit(page);
   const workout = await commit(page, "#save-workout", "companion/workouts");
+  const personal = page.locator("#bookmarks article").filter({hasText:"Hill repeats"});
+  await personal.getByText("View custom workout").click();
+  assert.equal(await personal.locator("[data-bookmark]").count(), 0);
+  assert.ok(await page.locator("[data-edit]").evaluate(button => document.activeElement === button));
   assert.equal(new Set(workout.blocks.map(b=>b.id)).size, 4);
   assert.equal(workout.blocks.filter(b=>b.absolute && b.percent===315 && b.seconds===90).length, 2);
   await page.locator("[data-edit]").click();

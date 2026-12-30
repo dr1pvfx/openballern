@@ -25,6 +25,66 @@ enum WorkoutSyncStatus: Equatable {
 }
 
 extension Game {
+    // Keep account data out of the shared local Builder library. An older
+    // manual import may already have the same ID. Prefer the online version
+    // while signed in and leave the device copy intact for offline use.
+    var customWorkouts: [Workout] {
+        var seen = Set(Workout.presets.map(\.id))
+        return (companionWorkouts + library.workouts).filter {
+            WorkoutLibrary.byID[$0.id] == nil && seen.insert($0.id).inserted
+        }
+    }
+
+    func replaceCompanionWorkouts(_ workouts: [Workout]) {
+        if let task = customWorkoutTask {
+            task.cancel()
+            customWorkoutTask = nil
+        }
+        if customWorkoutError != nil { customWorkoutError = nil }
+        guard companionWorkouts != workouts else { return }
+        let wasOnline = companionWorkouts.contains(selected)
+        companionWorkouts = workouts
+        // Ride owns its own copy of the active intervals. Don't leave a
+        // signed-out account's choice in setup for the next rider.
+        if wasOnline, !customWorkouts.contains(selected) {
+            selected = .sweetSpot
+            if preview, mode == .workout { mode = .free }
+        }
+    }
+
+    func refreshCustomWorkouts() {
+        guard customWorkoutTask == nil, let client = online.companion else { return }
+        let rider = library.active
+        customWorkoutTask = Task { [weak self] in
+            let result: Result<[Workout], Error>
+            do { result = .success(try await client.fetchWorkouts()) }
+            catch { result = .failure(error) }
+            guard let self, !Task.isCancelled, self.library.active == rider,
+                  self.online.identity?.token == client.token,
+                  self.online.companion?.server.url == client.server.url else { return }
+            self.customWorkoutTask = nil
+            switch result {
+            case .success(let workouts):
+                self.replaceCompanionWorkouts(workouts)
+            case .failure(OnlineError.expired):
+                self.replaceCompanionWorkouts([])
+                self.customWorkoutError = "Sign back in to see Companion workouts."
+            case .failure:
+                self.customWorkoutError = "Couldn’t refresh Companion workouts."
+            }
+        }
+    }
+
+    // Only poll while a workout picker is actually on screen. Entering
+    // the picker or returning to the app always refreshes right away.
+    func watchCustomWorkouts() async {
+        while !Task.isCancelled, online.companion != nil {
+            refreshCustomWorkouts()
+            do { try await Task.sleep(for: .seconds(60)) }
+            catch { return }
+        }
+    }
+
     var workoutAccountMatches: Bool {
         guard let link = library.workoutLink, let client = online.companion else { return false }
         return link.server == client.server.url && link.accountID == online.identity?.id

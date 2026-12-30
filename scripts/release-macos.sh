@@ -80,6 +80,7 @@ sign "$sparkle/XPCServices/Installer.xpc"
 sign "$frameworks/Sparkle.framework"
 sign "$frameworks/LiveKitWebRTC.framework"
 sign "$frameworks/RustLiveKitFFI.framework"
+sign "$frameworks/llama.framework"
 sign --entitlements Resources/Release.entitlements "$app"
 codesign --verify --deep --strict "$app"
 

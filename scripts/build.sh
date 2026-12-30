@@ -25,7 +25,12 @@ bin="$products/openballern"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources/Worlds" "$app/Contents/Frameworks"
 # SwiftPM links LiveKit's dynamic libraries with @rpath. Bundle and sign
 # them inside-out so the app also launches away from the build directory.
-for framework in LiveKitWebRTC RustLiveKitFFI; do
+frameworks=(LiveKitWebRTC RustLiveKitFFI)
+if [[ $(uname -m) == arm64 ]]; then
+    frameworks+=(llama)
+    cp -X Resources/llama-LICENSE.txt "$app/Contents/Resources/"
+fi
+for framework in "${frameworks[@]}"; do
     target="$app/Contents/Frameworks/$framework.framework"
     ditto --norsrc --noextattr "$products/$framework.framework" "$target"
     codesign --force --sign - "$target"

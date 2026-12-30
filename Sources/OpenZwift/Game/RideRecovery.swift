@@ -63,6 +63,7 @@ struct RideRecovery {
         var lastDrinkBreak: Double? = nil
         var peakSpeed: Double? = nil
         var workoutStats: WorkoutStats? = nil
+        var intensityChanges: [WorkoutIntensityChange]? = nil
     }
 
     struct Entry: Identifiable {
@@ -108,7 +109,10 @@ struct RideRecovery {
             for id in try ids() {
                 do {
                     guard let entry = try entry(id) else { continue }
-                    if let archived = history[id], archived.duration >= entry.duration,
+                    // A reopened workout can still have exactly the archived
+                    // sample count until the first new second is recorded.
+                    if let archived = history[id],
+                       archived.duration > entry.duration || (archived.duration == entry.duration && !entry.canContinue),
                        let files = library.archivedFiles(archived, in: activities) {
                         // Verify and flush the archive before retiring the journal.
                         // Relaunch alone does not force the OS to write cached files.
@@ -391,8 +395,10 @@ final class RideBackup {
         }
     }
 
-    func flush(_ ride: Ride) throws {
-        guard ride.points.count > committedSamples else { return }
+    func flush(_ ride: Ride, includeState: Bool = false) throws {
+        // A quit or window switch can occur between samples, just after an
+        // interval change. Save that state even when no new point is due.
+        guard includeState || ride.points.count > committedSamples else { return }
         try journal.checkpoint(ride)
         committedSamples = ride.points.count
         failed = false

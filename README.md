@@ -40,7 +40,7 @@ You can set up your rider in the browser before installing the game. Use a match
 2. In **Profile**, enter your display name, weight, height, FTP and weekly goal. **Estimate** offers editable ranges, watts per kilo or 95% of a 20-minute test. The preview shows the same power zones as the game. You can also choose a starting world, traffic and horn settings.
 3. In **Garage**, choose a club bike, set the paint and select parts. Switch to **Jersey → Print** to draw or import a team logo. The browser previews the painted frame. The Mac renders all equipped parts and checks any Originals level requirements.
 4. Save intervals in **Workouts**. **Training plans** pairs each session with a date, time and route. The calendar also handles solo rides and friend invitations. For a GPX group ride, each rider needs the matching track. You can export your route from **Routes**.
-5. On the Mac, sign in at launch or under **Ride setup → Multiplayer**. From **Ride setup → Online**, open **Companion → Use website setup** to apply the web profile and kit to the active local rider and add new workouts. Review conflicting workouts individually. **Plans → Set up** loads a session, and **Routes → Use route** adds the track to Real Life for all local profiles.
+5. On the Mac, sign in at launch or under **Ride setup → Multiplayer**. Find your account workouts under **ERG workout → My Workouts**. To apply the web profile and kit separately, open **Ride setup → Online → Companion → Use website setup**. **Plans → Set up** loads a session, and **Routes → Use route** adds the track to Real Life for all local profiles.
 6. In **Companion → Rides**, send past ride summaries with or without the original FIT and CSV files. The optional switch for uploading new online trainer rides resets when you switch profiles, sign out or quit. In the browser, **Ride history** exports summaries as CSV and downloads the original files when available.
 
 **Privacy.** Your display name and username are visible to other riders. The server stores private companion records in your account, including any GPX geometry and ride files you send. Files can contain heart rate and location data. These transfers are separate from sharing a design or live position with other riders. Offline play works without registration. Read the [companion setup and storage guide](Server/companion.md) for local testing and retention details.
@@ -440,13 +440,13 @@ Only recorded Bluetooth efforts can offer an update. Pausing, opening the menu o
 
 ### Workout library and winter plan
 
-Choose **ERG workout → Library** to search 580 workouts across 15 categories by name, training goal or time available. Preview the intervals and their published method. Choose fixed watts, FTP targets or heart-rate feedback. In **Winter plan**, complete all four 45-minute rides each week for 13 weeks in one season to earn **Winter Madness**. See [training sources, heart-rate setup and the January 1 – April 1 calendar](Workouts.md).
+Choose **ERG workout → Library** to search 580 built-in workouts across 15 categories and your custom workouts by name, training goal or time available. Preview the intervals and their published method. Choose fixed watts, FTP targets or heart-rate feedback. In **Winter plan**, complete all four 45-minute rides each week for 13 weeks in one season to earn **Winter Madness**. See [training sources, heart-rate setup and the January 1 – April 1 calendar](Workouts.md).
 
 ### Workout builder
 
 Percentage-based workouts scale with your FTP. At 240 W FTP a 90% interval targets 216 W. At 260 W FTP the same interval targets 234 W. The chooser shows the wattage range for the current rider.
 
-Open **ERG workout → Builder** to type a duration and percentage of FTP or an explicit fixed wattage. Drag the colored bars vertically to edit targets. Use **Insert set** for repeats, up to 100 intervals. **Convert from W to % FTP** converts eligible fixed blocks to the nearest whole percentage using your current FTP. The builder previews rounding and leaves out-of-range blocks fixed. Use **Save a copy** to keep an existing workout intact. Select **ERG workout** in setup to ride.
+Open **ERG workout → Builder** to type a duration and percentage of FTP or an explicit fixed wattage. Drag the colored bars vertically to edit targets. Use **Insert set** for repeats, up to 100 intervals. **Convert from W to % FTP** converts eligible fixed blocks to the nearest whole percentage using your current FTP. The builder previews rounding and leaves out-of-range blocks fixed. Choose **Save to Companion** for access across signed-in devices or **Save on device** for a local workout. Use **Save a copy** to keep an existing local workout intact.
 
 ![Workout editor](Preview/Builder.png)
 
@@ -459,6 +459,14 @@ During a workout the white line shows measured power over the colored target blo
 Choose **Free ride → Advanced options → Hold watts · ERG** and set a starting wattage, or switch during the ride with **E** or the HUD toggle. The initial suggestion is 60% of FTP rounded to 5 W, within 30–800 W. Click and the arrow keys adjust the target by 5 W. The desktop HUD has the same controls in the menu bar. ERG preserves the route and clock. Switching back on a Bluetooth trainer starts in gear 1. Your selected watts are remembered for that ride only.
 
 ![Free ride with an ERG target](Preview/Free-ERG.png)
+
+## Recover a ride on Mac
+
+If the app closes during a trainer ride, reopen it and go to **Profile → History → Interrupted rides**. Reconnect your trainer, choose **Continue ride**, then press **Space** when ready. The original start time and recorded samples carry forward. Time away from the bike stays off the ride clock.
+
+The app saves the first measured second, then checkpoints every ten recorded seconds. It also saves when switching to the desktop HUD and when quitting. A sudden crash can lose samples since the last successful checkpoint. **Save FIT** exports the recorded portion and leaves it resumable. **Save to History** ends the recording locally.
+
+If an older version already saved your last workout as finished early, look for **Resume workout** on its History entry. This fallback uses the current plan and FTP on a built-in course. It requires a matching workout, recorded targets and intact local files. Finishing replaces the short local activity and leaves previous uploads unchanged.
 
 ## Strava and Garmin
 
@@ -495,15 +503,48 @@ From **History** or a ride summary, choose a destination.
 
 ## Optional AI Trainer
 
-**Ride menu → Settings → AI Trainer → Enable AI Trainer** enables coaching for a started ride. In a development build, select **Start demo** to try it without hardware. The first automatic cue is requested after 30 seconds, then every 2, 3 or 5 minutes of active riding. Each cue appears for 20 seconds. The trainer never sets resistance or issues Bluetooth commands.
+Open **Ride menu → Settings → AI Trainer**, choose a coaching source and turn on coaching for this ride. In a development build, select **Start demo** to try it without hardware. Automatic cues begin after 30 seconds, then every 2, 3 or 5 minutes of active riding. A cue can wait for an interval announcement to finish.
 
-**Spoken cues** defaults on once you enable AI Trainer. Choose an installed macOS voice, set volume and click **Play sample**. Workout cues announce the target and duration as each step starts, with a ten-second warning for longer blocks. Coaching messages from Codex, the local fallback and MCP are read aloud. Pausing, dismissing a hint or disabling coaching interrupts playback. Turn off spoken cues for text alone.
+The **Spoken cues** switch starts on. Choose an installed macOS voice, set volume and click **Play sample**. Workout cues announce the target and duration as each step starts, with a ten-second warning for longer blocks. Pausing, dismissing a hint or disabling coaching interrupts playback. Turn off spoken cues for text alone. Speech synthesis runs on this Mac.
 
-Speech synthesis runs on this Mac. To hear workout instructions without automatic Codex requests, enable the trainer and turn off **Automatic Codex cues**. Choosing a different voice changes the delivery and keeps the original text language.
+### On this Mac · Alpha
+
+On Apple silicon, select **On this Mac**, pick a text model and choose **Download**. Both downloads are optional and licensed under Apache 2.0.
+
+- [Qwen3.5 0.8B](https://huggingface.co/unsloth/Qwen3.5-0.8B-GGUF) takes 533 MB and is selected on new installations.
+- [Qwen2.5 1.5B Instruct](https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF) takes 1.12 GB. The app keeps using it if you already have it installed.
+
+The app verifies each Q4_K_M download and stores it in `~/Library/Application Support/OpenZwift/Coach`. **Remove model** deletes only the selected file. The app remembers your model and coaching source. Coaching itself turns off at the end of each ride.
+
+On-device coaching works offline. It skips Codex and the live ride MCP mailbox, even when the model is missing or fails. Qwen writes a short coaching sentence using your ride averages and peaks, recent power, cadence and heart rate, FTP, workout goal, current and upcoming targets, remaining work and last answer. After five minutes, it also sees four chronological summaries covering the ride so far, including the ERG targets actually recorded.
+
+During a ride the coach remembers the last six tips you saw. It rotates techniques and checks for repeated wording. Only topic labels go back into the prompt. A pause keeps this memory. Ending the ride or turning the coach off clears the tips.
+
+The coach compares recent effort with your ride average. During repeated efforts it can compare cadence over the same 30 seconds in each effort when the recorded targets match and both readings are complete. The ride card shows the measured comparison separately from the model's words.
+
+For Bluetooth rides, the coach can use up to five recent rides from the active rider's local library over the last 90 days. It prefers completed sessions on the same preset or catalog workout and otherwise uses the same ride mode. Names, routes and past recordings stay out of the prompt. These comparisons never set your targets.
+
+Local workout summaries and recovery files keep the latest 32 intensity changes, distinguishing your manual changes from approved coach proposals. After a manual adjustment the coach can check in once you've spent 30 seconds at the new setting in the same interval. A gear change or automatic interval transition doesn't count.
+
+If you say **Too hard**, the coach acknowledges it immediately, even when you're on target. Once the question closes, it waits 12 seconds of active riding and requests a follow-up about taking a break if you're still in the same interval.
+
+The app checks the complete sentence before showing it or speaking it. Qwen chooses its own wording. The filter looks for a coaching action and screens for numbers, medical claims, effort changes and trainer commands. If a draft fails, Qwen gets one shorter rewrite. If neither draft passes, the model is unavailable or generation takes too long, the HUD labels the fallback **Basic · on device**. The app supplies all check-in buttons, wattages and intensity confirmations. ERG controls the load automatically. There is no need to chase watts. This alpha can miss how you feel. Pause whenever you need a break.
+
+The coach can check in early when you settle into a working interval or when cadence or power stays low. To answer on the main ride HUD, follow these steps.
+
+1. Choose **Feels right** or **Feels off**. If the effort feels off, choose **Too hard** or **Too easy**.
+2. Use the buttons on the card, **1 / 2** on the keyboard or **− / +** on Zwift Click for the left and right answers. Default Click shifting resumes after the question. Custom mappings, voice chords and steering keep priority. Desktop HUD cues are informational.
+3. During an eligible ERG workout, review the proposed watts and new intensity for **the rest of the workout**. **Apply** changes intensity by five percentage points through the usual ride controls. **Keep**, dismissal, a 20-second timeout, pause or an interval change leaves the target alone. No automatic changes follow from the model or sensor readings alone.
+
+Free rides, FTP tests and heart-rate-controlled intervals receive no intensity offers. An increase needs a report of **Too easy**, steady pedaling on target and a working interval. The coach caps increases at 105%. Use the regular workout controls for manual changes.
+
+For a local inference check, set `OPENBALLERN_TEST_COACH_GGUF` to the verified GGUF file and run `scripts/heavy -- swift test --filter CoachModelTests`. Normal tests skip the weights and require no model download.
+
+### Codex and MCP
 
 ![AI Trainer controls](Preview/Coach.png)
 
-With automatic cues enabled, the app invokes the signed-in [Codex CLI](https://developers.openai.com/codex/noninteractive/) in ephemeral, read-only mode. This sends current ride metrics, FTP, interval targets, and up to five minutes of 30-second averages including heart rate to OpenAI and uses your Codex allowance. It omits rider names, custom workout text and account credentials. If Codex is unavailable, the HUD labels the fallback as a local cue. Disable automatic cues to use just the local MCP tools.
+With **Codex** selected and automatic cues enabled, the app invokes the signed-in [Codex CLI](https://developers.openai.com/codex/noninteractive/) in ephemeral, read-only mode. This sends current ride metrics, FTP, interval targets, and up to five minutes of 30-second averages including heart rate to OpenAI and uses your Codex allowance. It omits rider names, custom workout text and account credentials. If Codex is unavailable, the HUD labels the fallback as a local cue. Disable automatic cues to use just the local MCP tools and workout announcements.
 
 In a source checkout, run `./scripts/install-coach.sh` to register the local tools with Codex. The [MCP server](https://developers.openai.com/codex/mcp/) is named `openballern`. If it is missing from an existing chat, start a fresh chat after reloading Codex. Ask Codex to read your ride stats and show one short pacing cue in the game.
 
@@ -523,7 +564,7 @@ We provide the iPad source only. We don’t build or test the iPad app, so the l
 
 ### Build for Mac
 
-Requires macOS 14 or newer and Xcode with Swift 6.2 or newer. SwiftPM downloads the [LiveKit Swift SDK](https://github.com/livekit/client-sdk-swift) and its WebRTC and FFI frameworks on the first build. The build script embeds the frameworks and creates an ad-hoc signed app for local use. The public alpha ZIP contains a Developer ID–signed, Apple-notarized app. The original bundle identifier, Keychain service and application support directories are retained for upgrades from OpenZwift. Launch the bundle for Bluetooth, microphone and camera permission prompts.
+Requires macOS 14 or newer and Xcode with Swift 6.2 or newer. SwiftPM downloads the [LiveKit Swift SDK](https://github.com/livekit/client-sdk-swift) and its WebRTC and FFI frameworks on the first build. On Apple silicon it also fetches the pinned [llama.cpp framework](https://github.com/ggml-org/llama.cpp/releases/tag/b13368). Model weights are a separate in-app download. The build script embeds the frameworks and creates an ad-hoc signed app for local use. The public alpha ZIP contains a Developer ID–signed, Apple-notarized app. The original bundle identifier, Keychain service and application support directories are retained for upgrades from OpenZwift. Launch the bundle for Bluetooth, microphone and camera permission prompts.
 
 ```sh
 scripts/heavy -- swift test -c release

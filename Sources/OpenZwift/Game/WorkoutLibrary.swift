@@ -41,6 +41,7 @@ enum WorkoutFocus: String, CaseIterable {
     case anaerobic = "Anaerobic"
     case sprint = "Sprints"
     case race = "Race prep"
+    case custom = "Custom"
 
     var guidance: String {
         switch self {
@@ -59,6 +60,7 @@ enum WorkoutFocus: String, CaseIterable {
         case .anaerobic: "Make each surge repeatable. Take the entire easy interval before the next one."
         case .sprint: "Accelerate smoothly from a rolling start. These are capped ERG efforts with full recovery."
         case .race: "Build through the gears of each effort. Save your strongest acceleration for the finish."
+        case .custom: "Check the intervals and power targets below before starting."
         }
     }
 }
@@ -70,9 +72,17 @@ enum WorkoutIntensity: String, CaseIterable {
 struct TrainingSession: Identifiable {
     let workout: Workout
     let focus: WorkoutFocus
-    let source: TrainingSource
+    let source: TrainingSource?
     let heartPercent: Int?
     var id: UUID { workout.id }
+
+    // Custom workouts retain the account or Builder IDs, even when names match.
+    init(custom workout: Workout) {
+        self.workout = workout
+        focus = .custom
+        source = nil
+        heartPercent = nil
+    }
 
     // Compare the hardest prescribed interval before ERG rounding or live HR adjustments.
     func intensity(ftp: Int) -> WorkoutIntensity {

@@ -43,6 +43,9 @@ final class Game: ObservableObject {
     let online: Multiplayer
     @Published var workoutSyncStatus = WorkoutSyncStatus.idle
     var workoutSyncTask: Task<Void, Never>?
+    @Published var companionWorkouts: [Workout] = []
+    @Published var customWorkoutError: String?
+    @Published var customWorkoutTask: Task<Void, Never>?
     let roamControls = RoamControls()
     @Published var world: RideWorld = .azure
     private var trafficVisible: Bool { panel == nil && !desktopActive && !preview }
@@ -256,7 +259,7 @@ final class Game: ObservableObject {
     #endif
     private(set) var library: Library
     private(set) var ride: Ride
-    var trainingPlans: [Workout] { library.workouts + Workout.presets }
+    var trainingPlans: [Workout] { customWorkouts + Workout.presets }
     @Published private(set) var choosingRider = false
     @Published var panel: Panel? {
         didSet {
@@ -361,7 +364,10 @@ final class Game: ObservableObject {
         #endif
         online.selectProfile(library.active, defaults: previewOnly ? nil : .standard)
         online.loginNotice = { [weak self] in self?.problem = $0 }
-        online.didSignOut = { [weak self] in self?.cancelWorkoutSync() }
+        online.didSignOut = { [weak self] in
+            self?.cancelWorkoutSync()
+            self?.replaceCompanionWorkouts([])
+        }
         online.didSignIn = { [weak self] in
             self?.syncWorkouts()
             guard let self, !self.previewOnly, !self.preview, self.result == nil else { return }
@@ -387,6 +393,15 @@ final class Game: ObservableObject {
                 self.roamControls.click(direction)
                 return
             }
+            #if os(macOS) && arch(arm64)
+            let now = ProcessInfo.processInfo.systemUptime
+            if self.coach.takesClick(at: now) {
+                if self.canAnswerCoach, let question = self.coach.question {
+                    self.replyToCoach(question.id, right: direction > 0, now: now)
+                }
+                return
+            }
+            #endif
             guard self.ride.source == .bluetooth else { return }
             self.shift(direction)
         }
@@ -397,6 +412,34 @@ final class Game: ObservableObject {
     var active: Bool { result == nil && !paused && (!preview || (panel == nil && allowsDemoRides)) }
     var keepsDisplayAwake: Bool { !preview && active }
     private var controlsActive: Bool { active && panel == nil && computerEditor == nil }
+    var canAnswerCoach: Bool {
+        controlsActive && !preview && !minimal && !expandedMap && !desktopActive &&
+            exportRide == nil && roamControls.focused && !ride.finished
+    }
+
+    private func coachCanAdjust(at now: Double) -> Bool {
+        guard canAnswerCoach, ride.mode == .workout else { return false }
+        if ride.source == .demo { return true }
+        let reading = devices.rideSample
+        #if os(macOS) && arch(arm64)
+        if case .confirm(let offer) = coach.question?.stage, offer.direction > 0 {
+            guard let watts = reading.watts, (reading.rpm ?? 0) >= 65,
+                  abs(watts - offer.fromWatts) <= max(5, offer.fromWatts / 10) else { return false }
+        }
+        #endif
+        return usesControl && devices.controlling && !ergLimited && devices.ergStatus == .normal &&
+            (reading.watts ?? 0) > 0 && reading.permitsLoad(erg: true, at: now)
+    }
+
+    #if os(macOS) && arch(arm64)
+    func replyToCoach(_ id: UUID, right: Bool, now: Double = ProcessInfo.processInfo.systemUptime) {
+        guard canAnswerCoach,
+              let offer = coach.answer(id, right: right, ride: ride, now: now, canAdjust: coachCanAdjust(at: now))
+        else { return }
+        shift(offer.direction, source: .coach)
+        coach.applied(ride)
+    }
+    #endif
     var canTalk: Bool {
         controlsActive && !preview && !desktopActive && exportRide == nil && roamControls.focused &&
         online.riding && online.blockCandidate == nil && online.voice.phase == .ready
@@ -588,6 +631,9 @@ final class Game: ObservableObject {
         milestones = RideMilestones()
         refreshProgress()
         ride = next
+        #if os(macOS) && arch(arm64)
+        coach.prepare(ride: next, library: library, before: recovered?.header.startedAt ?? Date(), excluding: recovered?.id)
+        #endif
         if next.world.track != nil { ride.weather = weatherSettings.manual }
         world = next.world
         source = next.source
@@ -660,6 +706,9 @@ final class Game: ObservableObject {
 
     func toggleFreeERG() {
         guard canToggleFreeERG else { return }
+        #if os(macOS) && arch(arm64)
+        coach.invalidateLocalCue()
+        #endif
         ride.toggleFreeERG()
         // Let the next trainer tick recheck cadence and control before
         // issuing any new load. FTMS still limits the rate of increases.
@@ -669,10 +718,17 @@ final class Game: ObservableObject {
     }
 
     func shift(_ direction: Int) {
+        shift(direction, source: .manual)
+    }
+
+    private func shift(_ direction: Int, source: WorkoutIntensityChange.Source) {
         guard controlsActive else { return }
+        #if os(macOS) && arch(arm64)
+        coach.invalidateLocalCue()
+        #endif
         let previous = ride.gear
         let before = RideCue.Before(ride)
-        ride.shift(direction)
+        ride.shift(direction, source: source)
         notifyRideChange(before)
         if usesControl, devices.controlling, ride.gear != previous {
             updateTrainer(now: ProcessInfo.processInfo.systemUptime, shift: true)
@@ -706,6 +762,9 @@ final class Game: ObservableObject {
     }
 
     func skip() {
+        #if os(macOS) && arch(arm64)
+        coach.invalidateLocalCue()
+        #endif
         let before = RideCue.Before(ride)
         ride.skip()
         notifyRideChange(before)
@@ -732,6 +791,7 @@ final class Game: ObservableObject {
         online.finish()
         let backup = backupForRide()
         let summary = backup?.journal.summary(for: ride) ?? ride.summary
+        let replacingArchive = library.history.contains { $0.id == summary.id }
         var savedBackup = false
         var archived = false
         if let backup {
@@ -759,11 +819,15 @@ final class Game: ObservableObject {
                     : "Couldn’t save the ride. Use Save FIT to choose another location."
                 problem = message + " " + error.localizedDescription
             }
-            if library.history.first?.id == summary.id {
-                if archived && summary.riderID == library.active {
-                    stravaUploads.finish(summary, online: online, login: strava)
+            // An archived workout might already have been shared. A local
+            // continuation must not submit the same activity a second time.
+            if archived || previewOnly {
+                if !replacingArchive {
+                    if archived && summary.riderID == library.active {
+                        stravaUploads.finish(summary, online: online, login: strava)
+                    }
+                    if rodeOnline { online.uploadFinishedRide(summary) }
                 }
-                if rodeOnline { online.uploadFinishedRide(summary) }
                 refreshProgress(now: summary.date)
                 if progress.rides > before.rides {
                     rewards = RideRewards(before: before, after: progress, ride: summary, history: library.history)
@@ -772,7 +836,7 @@ final class Game: ObservableObject {
         }
         if !canWrite, savedBackup { problem = "Ride backup saved. Open History to recover the FIT file." }
         rideBackup = nil
-        if backup != nil && !archived { findRecoveredRides() }
+        if backup != nil && !archived && !previewOnly { findRecoveredRides() }
         result = summary
         panel = nil
         paused = true
@@ -783,10 +847,14 @@ final class Game: ObservableObject {
         open(.setup)
     }
 
-    // Exercise the real scoring and finish paths with a synthetic ride, in memory only.
-    func showPreviewRide(_ simulated: Ride) {
+    // Synthetic rides stay in memory unless a test supplies an isolated backup.
+    func showPreviewRide(_ simulated: Ride, backup: RideBackup? = nil) {
         guard previewOnly else { return }
         ride = simulated
+        #if os(macOS) && arch(arm64)
+        coach.prepare(ride: simulated, library: library)
+        #endif
+        rideBackup = backup
         pedalClock = PedalClock()
         milestones = RideMilestones()
         preview = false
@@ -961,7 +1029,8 @@ final class Game: ObservableObject {
     }
 
     private func backupForRide() -> RideBackup? {
-        guard !previewOnly, !preview, result == nil, ride.source == .bluetooth, !ride.points.isEmpty else { return nil }
+        guard !preview, result == nil, ride.source == .bluetooth, !ride.points.isEmpty else { return nil }
+        if previewOnly { return rideBackup }
         if rideBackup == nil { rideBackup = RideBackup(store: recoveryStore, elapsed: ride.elapsed) }
         return rideBackup
     }
@@ -999,12 +1068,33 @@ final class Game: ObservableObject {
     private func prepareForSleep() {
         // Control can already be live before the first backup sample.
         if active && usesControl { pause() }
-        guard let backup = backupForRide() else { return }
-        do {
-            try backup.flush(ride)
-            clearAutosaveProblem()
-        } catch { showAutosaveProblem(error) }
+        _ = saveRideCheckpoint(includeState: false)
     }
+
+    func saveRideCheckpoint(includeState: Bool = true) -> Bool {
+        guard let backup = backupForRide() else { return true }
+        do {
+            try backup.flush(ride, includeState: includeState)
+            clearAutosaveProblem()
+            return true
+        } catch {
+            showAutosaveProblem(error)
+            return false
+        }
+    }
+
+    #if os(macOS)
+    // Quit is an interruption. Only Finish should seal the journal, award
+    // credit and start uploads. Stop the clock before waiting for the trainer.
+    func prepareForQuit() -> Bool {
+        guard !preview, result == nil, ride.source == .bluetooth else { return true }
+        if !paused { pause() }
+        guard saveRideCheckpoint() else { return false }
+        devices.stopScan()
+        if usesControl { devices.stop() }
+        return true
+    }
+    #endif
 
     private func showAutosaveProblem(_ error: Error) {
         let note = "Ride autosave couldn’t write to this device. " + error.localizedDescription
@@ -1017,7 +1107,27 @@ final class Game: ObservableObject {
         autosaveProblem = nil
     }
 
+    var resumableWorkout: ArchivedWorkout? {
+        guard preview, result == nil, canWrite,
+              !recoveredRides.contains(where: { $0.header.rider.id == library.active }),
+              let workout = ArchivedWorkout(library: library, customWorkouts: customWorkouts),
+              !stravaUploads.running.contains(workout.id) else { return nil }
+        return workout
+    }
+
+    func resumeArchivedWorkout(_ workout: ArchivedWorkout) {
+        guard let current = resumableWorkout, current.id == workout.id, current.plan == workout.plan else {
+            problem = "The saved workout changed. Check History and try again."
+            return
+        }
+        resumeRide { try current.reopen(in: library, store: recoveryStore) }
+    }
+
     func resumeRecoveredRide(_ item: RideRecovery.Entry) {
+        resumeRide { try recoveryStore.load(item.id) }
+    }
+
+    private func resumeRide(load: () throws -> RideRecovery) {
         guard preview, result == nil else { return }
         if updateInProgress?() == true {
             flash("Finish or close the update first")
@@ -1025,18 +1135,18 @@ final class Game: ObservableObject {
         }
         guard trainerReady else {
             open(.devices)
-            problem = "Reconnect your trainer, then choose Continue ride in History."
+            problem = "Reconnect your trainer, then return to History to continue."
             return
         }
         do {
-            let recovery = try recoveryStore.load(item.id)
+            let recovery = try load()
             guard recovery.state.finished == nil else {
                 findRecoveredRides()
                 return
             }
             let restored = try Ride(recovery: recovery)
             if restored.finished {
-                shareRecoveredRide(item)
+                saveRecoveredRide(recovery.id)
                 return
             }
             if library.active != restored.rider.id {
@@ -1047,20 +1157,20 @@ final class Game: ObservableObject {
             liveEarth = false
             weatherSettings = RideWeatherSettings()
             online.suggestMapImprovements = false
-            recoveredRides.removeAll { $0.id == item.id }
+            recoveredRides.removeAll { $0.id == recovery.id }
             beginRide(restored, recovered: recovery)
             flash("Ride recovered · Press Space to resume")
         } catch { problem = "Couldn’t continue the recovered ride. " + error.localizedDescription }
     }
 
-    func shareRecoveredRide(_ item: RideRecovery.Entry) {
-        guard item.id != rideBackup?.journal.id else { return }
+    func saveRecoveredRide(_ id: UUID, share: Bool = false) {
+        guard id != rideBackup?.journal.id else { return }
         guard canWrite else {
             problem = "The ride library is unavailable. Use Save FIT to export the recovery file."
             return
         }
         do {
-            let recovery = try recoveryStore.load(item.id)
+            let recovery = try recoveryStore.load(id)
             let (restored, summary) = try recovery.restore()
             if recovery.state.finished == nil {
                 let journal = RideAutosave(store: recoveryStore, startedAt: recovery.header.startedAt, recovered: recovery)
@@ -1071,8 +1181,8 @@ final class Game: ObservableObject {
             try next.record(summary, points: restored.points, track: restored.world.track, roam: restored.roamTrace)
             library = next
             refreshProgress()
-            recoveredRides.removeAll { $0.id == item.id }
-            exportRide = summary
+            recoveredRides.removeAll { $0.id == id }
+            if share { exportRide = summary }
         } catch {
             findRecoveredRides()
             problem = "Couldn’t save the recovered ride to History. The local backup is still available. " + error.localizedDescription
@@ -1122,6 +1232,7 @@ final class Game: ObservableObject {
 
     func shutdown() {
         cancelWorkoutSync()
+        customWorkoutTask?.cancel()
         #if os(macOS)
         if let sleepObserver { NSWorkspace.shared.notificationCenter.removeObserver(sleepObserver) }
         #endif
@@ -1216,7 +1327,9 @@ final class Game: ObservableObject {
                 return
             }
             if usesControl { updateTrainer(now: now) }
-            if panel == nil && !preview && coach.enabled { coach.tick(ride: ride, now: now) }
+            if panel == nil && !preview && coach.enabled {
+                coach.tick(ride: ride, now: now, interactive: canAnswerCoach, canAdjust: coachCanAdjust(at: now))
+            }
             // Draft against the gap at the start of the physics step, but draw
             // against the new camera position, even on an unusually long frame.
             let travel = Float(ride.routeDistance - startDistance)

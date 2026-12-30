@@ -6,9 +6,17 @@ Set a minimum and maximum duration to find rides in a time range. For example, *
 
 **Intensity** uses the highest planned power target relative to your FTP. **Easy** goes up to 75%, **Medium** is above 75% through 95%, and **Hard** is above 95%. A short sprint can make a ride Hard even with long recoveries. Fixed-watt rides can change category when you change your FTP. Heart-rate rides use the planned power before any automatic adjustments.
 
-Select a ride to preview it, then choose **Add to My Workouts**. On Mac and iPad, open the **My Workouts** tab. In the browser or desktop launcher, turn on **My Workouts** in the library. You can combine the same filters to narrow your saved list. **Remove from My Workouts** removes the bookmark and keeps the original workout and ride history.
+To bookmark a built-in ride, preview it and choose **Add to My Workouts**. On Mac and iPad, open the **My Workouts** tab. In the browser or desktop launcher, turn on **My Workouts** in the library. You can combine the same filters to narrow your saved list. **Remove from My Workouts** removes the bookmark and keeps the original workout and ride history.
 
-**Featured** shows up to three rides that match all your filters. The rides you’ve completed most often on the active local rider profile come first. The count includes saved, measured workouts completed without skipping. Ties favor classic sessions, then rides close to 45 minutes. A **Classic pick** fills an open spot when you have fewer than three matching rides in your history. On portable clients, per-workout counts start with this update and require local history to be enabled. Select a card to preview the ride.
+**Featured** shows up to three built-in rides that match all your filters. The rides you’ve completed most often on the active local rider profile come first. The count includes saved, measured workouts completed without skipping. Ties favor classic sessions, then rides close to 45 minutes. A **Classic pick** fills an open spot when you have fewer than three matching rides in your history. On portable clients, per-workout counts start with this update and require local history to be enabled. Select a card to preview the ride.
+
+## Custom workouts
+
+Sign in to the same Companion account on each device. Workouts saved to that account appear automatically in **My Workouts** and in the library under **Custom**. On Mac and iPad they also appear in **Quick picks** and **Builder → Load → Copy from Companion**. In the browser or desktop launcher you can select them directly under **Ride mode**.
+
+Choose **Save to Companion** in the ride builder to create a workout on your account. Edit or delete it on the Companion website under **Workouts**. Reopening the workout picker refreshes the list. An open picker checks for changes every minute. Your active ride keeps its original intervals.
+
+**Save on device** keeps a separate local workout available offline. Signing in never uploads your device workouts. If you previously imported a workout, its account version takes priority in the picker while signed in. Your local copy stays on the device.
 
 ## Sync My Workouts with Companion
 
@@ -20,7 +28,7 @@ Bookmarks stay with the local rider by default. To share them across devices, si
 
 The first sync combines your local and online bookmarks. After that, saves and removals sync in both directions. You can keep editing offline. Sign back in and reopen My Workouts to catch up. If two devices change the same bookmark, the last change received by Companion wins.
 
-Turning off sync keeps the bookmarks on this device and in Companion. Switching to another local rider keeps their list separate. Signing in to a different account pauses sync until you return to the linked account or disconnect it. Only library workout IDs are shared through this feature. Custom workouts, ride history and profile settings have separate controls.
+Turning off sync keeps the bookmarks on this device and in Companion. Switching to another local rider keeps their list separate. Signing in to a different account pauses sync until you return to the linked account or disconnect it. This switch only controls bookmarks. Your Companion workouts remain available while signed in.
 
 ## Choose a ride
 

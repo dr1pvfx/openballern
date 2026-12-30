@@ -1,3 +1,4 @@
+import AppKit
 import Darwin
 import Foundation
 import XCTest
@@ -10,6 +11,62 @@ final class RideRecoveryTests: XCTestCase {
 
     override func tearDownWithError() throws {
         if FileManager.default.fileExists(atPath: directory.path) { try FileManager.default.removeItem(at: directory) }
+    }
+
+    @MainActor
+    func testQuitDuringOverlayLeavesOneResumableWorkoutAndNoFinishedRide() async throws {
+        let game = Game(previewOnly: true)
+        let workout = Workout(name: "Long intervals", blocks: [
+            .init("Start", 300, 50), .init("Settle", 300, 60), .init("Build", 420, 68)
+        ])
+        var ride = Ride(rider: game.library.rider, source: .bluetooth, mode: .workout,
+                        workout: workout, world: .desertStraight)
+        ride.advance(seconds: 780.25, sample: .init(watts: 150, rpm: 82, bpm: 105))
+        let backup = RideBackup(store: store, elapsed: ride.elapsed)
+        game.showPreviewRide(ride, backup: backup)
+        XCTAssertTrue(game.saveRideCheckpoint())
+        XCTAssertTrue(game.active)
+        game.desktopActive = true
+        game.shift(1) // A control change between one-second samples must survive Quit.
+        let delegate = RideApp(game: game)
+        XCTAssertEqual(delegate.applicationShouldTerminate(.shared), .terminateNow)
+        XCTAssertTrue(game.paused)
+        XCTAssertNil(game.result)
+        XCTAssertTrue(game.library.history.isEmpty)
+        let pending = try store.pending(in: game.library, cleanArchived: true)
+        XCTAssertEqual(pending.entries.map(\.id), [backup.journal.id])
+        XCTAssertTrue(try XCTUnwrap(pending.entries.first).canContinue)
+        let recovery = try store.load(backup.journal.id)
+        var resumed = try Ride(recovery: recovery)
+        XCTAssertEqual(resumed.points, ride.points)
+        XCTAssertEqual(resumed.index, 2)
+        XCTAssertEqual(resumed.blockElapsed, 180.25, accuracy: 1e-6)
+        XCTAssertEqual(resumed.target, game.ride.target)
+        XCTAssertEqual(resumed.bias, 5)
+        XCTAssertEqual(resumed.speed, 0)
+        resumed.advance(seconds: 3, sample: .init(watts: 155))
+        XCTAssertEqual(resumed.points.map(\.second), Array(1...783))
+    }
+
+    @MainActor
+    func testCannotHideOrQuitWithUnwrittenSamples() async throws {
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        try Data().write(to: store.directory)
+        let game = Game(previewOnly: true)
+        var ride = Ride(rider: game.library.rider, source: .bluetooth, mode: .free)
+        append(4, to: &ride)
+        let backup = RideBackup(store: store, elapsed: ride.elapsed)
+        game.showPreviewRide(ride, backup: backup)
+        XCTAssertFalse(game.saveRideCheckpoint())
+        let delegate = RideApp(game: game)
+        XCTAssertEqual(delegate.applicationShouldTerminate(.shared), .terminateCancel)
+        XCTAssertTrue(game.paused)
+        XCTAssertNotNil(game.problem)
+        XCTAssertNil(game.result)
+        try FileManager.default.removeItem(at: store.directory)
+        XCTAssertEqual(delegate.applicationShouldTerminate(.shared), .terminateNow)
+        XCTAssertNil(game.problem)
+        XCTAssertEqual(try store.load(backup.journal.id).points, ride.points)
     }
 
     func testFourHourRideResumesWithEveryCommittedSample() throws {
