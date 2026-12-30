@@ -18,6 +18,13 @@ final class Trainer: ObservableObject {
         }
     }
     let model: CoachModel
+    var voicePack: CoachVoicePack? { (speaker as? CoachSpeech)?.pack }
+    func voicePackReady(previous: String) {
+        loadVoices()
+        guard !live, !isSpeaking, voiceID == previous,
+              let voice = voices.first(where: { CoachVoicePack.name(for: $0.id) != nil }) else { return }
+        voiceID = voice.id
+    }
     @Published private(set) var question: CoachQuestion?
     @Published private(set) var rideComparison: String?
     private var localTask: Task<Void, Never>?
@@ -38,13 +45,13 @@ final class Trainer: ObservableObject {
     @Published var speechEnabled: Bool {
         didSet {
             preferences?.set(speechEnabled, forKey: "coach.speech")
-            if !speechEnabled { silence() }
+            if !speechEnabled { silence(); unloadVoice() }
         }
     }
     @Published var voiceID: String {
         didSet {
             preferences?.set(voiceID, forKey: "coach.voice")
-            if voiceID != oldValue { silence() }
+            if voiceID != oldValue { silence(); unloadVoice() }
         }
     }
     @Published var volume: Double {
@@ -127,6 +134,12 @@ final class Trainer: ObservableObject {
         if previewing { silence() }
     }
 
+    private func unloadVoice() {
+        #if os(macOS) && arch(arm64)
+        (speaker as? CoachSpeech)?.unloadVoice()
+        #endif
+    }
+
     private func silence() {
         waitingHint = nil
         guard spoken != nil else { return }
@@ -205,6 +218,7 @@ final class Trainer: ObservableObject {
 
     func stop() {
         suspend()
+        unloadVoice()
         #if os(macOS) && arch(arm64)
         model.unload()
         lastCheck = -.infinity

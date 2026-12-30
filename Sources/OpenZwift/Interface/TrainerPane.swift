@@ -78,12 +78,16 @@ struct TrainerPane: View {
                 Spacer()
                 Toggle("Spoken cues", isOn: $coach.speechEnabled).labelsHidden().toggleStyle(.switch)
             }
-            copy("Hear coaching tips, workout targets and upcoming interval changes. Speech stays on this device.")
-            Text("INSTALLED VOICE").captionStyle()
+            copy("Coaching and workout cues use offline speech.")
             Picker("Installed voice", selection: $coach.voiceID) {
                 Text("Automatic · English").tag("")
                 ForEach(coach.voices) { Text($0.label).tag($0.id) }
             }.labelsHidden().frame(maxWidth: .infinity)
+            #if os(macOS) && arch(arm64)
+            if let pack = coach.voicePack {
+                VoicePackControls(pack: pack, coach: coach)
+            }
+            #endif
             HStack(spacing: 9) {
                 Image(systemName: coach.volume == 0 ? "speaker.slash.fill" : "speaker.wave.2.fill")
                     .frame(width: 18).foregroundStyle(Paint.dim)
@@ -121,6 +125,54 @@ struct TrainerPane: View {
 }
 
 #if os(macOS) && arch(arm64)
+private struct VoicePackControls: View {
+    @ObservedObject var pack: CoachVoicePack
+    @ObservedObject var coach: Trainer
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            HStack(spacing: 8) {
+                if let progress = pack.progress {
+                    if progress < 1 {
+                        ProgressView(value: progress).tint(Paint.mint)
+                        Text("\(Int(progress * 100))%").digits(13)
+                    } else {
+                        Text("Preparing voices…").foregroundStyle(Paint.dim)
+                        Spacer()
+                    }
+                    Button("Cancel") { pack.cancel() }
+                } else if pack.installed {
+                    if pack.usedFallback, CoachVoicePack.name(for: coach.voiceID) != nil {
+                        Label("Used Mac voice", systemImage: "speaker.wave.2").foregroundStyle(Paint.gold)
+                    } else {
+                        Label("Phonon · 4 voices", systemImage: "checkmark.circle.fill")
+                            .foregroundStyle(Paint.mint)
+                    }
+                    Spacer()
+                    Button("Remove") {
+                        if CoachVoicePack.name(for: coach.voiceID) != nil { coach.voiceID = "" }
+                        pack.remove()
+                        coach.loadVoices()
+                    }.help("Remove the Phonon voices from this Mac")
+                } else {
+                    Button { [coach] in
+                        let previous = coach.voiceID
+                        pack.download { [weak coach] in coach?.voicePackReady(previous: previous) }
+                    } label: {
+                        Label("Add Phonon · 96 MB", systemImage: "arrow.down.circle")
+                    }.help("Download four English voices for offline use on this Mac")
+                    Spacer()
+                    Link("US + UK ↗", destination: URL(string: "https://huggingface.co/gradium/phonon-voices")!)
+                        .foregroundStyle(Paint.mint)
+                }
+            }.buttonStyle(Press(small: true))
+            if let error = pack.error {
+                Text(error).font(.system(size: 12)).foregroundStyle(Paint.gold)
+            }
+        }.font(.system(size: 13))
+    }
+}
+
 private struct CoachModelControls: View {
     @ObservedObject var model: CoachModel
     let select: (CoachWeights) -> Void

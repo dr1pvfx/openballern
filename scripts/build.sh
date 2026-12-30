@@ -29,6 +29,22 @@ frameworks=(LiveKitWebRTC RustLiveKitFFI)
 if [[ $(uname -m) == arm64 ]]; then
     frameworks+=(llama)
     cp -X Resources/llama-LICENSE.txt "$app/Contents/Resources/"
+    # Keep the newer Core ML deployment target out of the main executable.
+    # Package only the speech engine. The rider opts in to the voice download.
+    voice=Platforms/CoachVoice
+    swift build --package-path "$voice" -c release -j "$OPENBALLERN_JOBS" --product CoachVoice \
+        -Xswiftc -file-prefix-map -Xswiftc "$PWD=." -Xswiftc -debug-prefix-map -Xswiftc "$PWD=."
+    voice_bin="$(swift build --package-path "$voice" -c release --show-bin-path)/CoachVoice"
+    mkdir -p "$app/Contents/Helpers"
+    helper="$app/Contents/Helpers/CoachVoice"
+    cp -X "$voice_bin" "$helper"
+    xcrun strip -S -x "$helper"
+    if LC_ALL=C grep -aFq "$PWD" "$helper"; then
+        echo "Build machine paths detected in the voice helper." >&2
+        exit 1
+    fi
+    codesign --force --sign - "$helper"
+    cp -X Resources/Phonon-LICENSE.txt "$app/Contents/Resources/"
 fi
 for framework in "${frameworks[@]}"; do
     target="$app/Contents/Frameworks/$framework.framework"
