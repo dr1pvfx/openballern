@@ -32,6 +32,11 @@ if [[ $target != desktop ]]; then
                 -Xcc "-fmodule-map-file=$bin/LKObjCHelpers.build/module.modulemap"
                 -Xcc "-fmodule-map-file=$bin/CLiveKitProto.build/module.modulemap")
     fi
+    # Apple silicon app objects reference the local coach. Only the Mac
+    # exporter needs its runtime, never the generated WebGL assets.
+    if [[ -d "$bin/llama.framework" ]]; then
+        flags+=(-framework llama)
+    fi
     swiftc -parse-as-library -O -target "$(uname -m)-apple-macosx14.0" -I "$bin/Modules" \
         ${flags[@]+"${flags[@]}"} Platforms/Export.swift -Xlinker -filelist \
         -Xlinker "$bin/openballern.product/Objects.LinkFileList" -o "$stage/export"
