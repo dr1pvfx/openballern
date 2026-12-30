@@ -321,6 +321,11 @@ final class RideSceneView: MTKView, MTKViewDelegate {
 
     func mtkView(_ view: MTKView, drawableSizeWillChange size: CGSize) {}
 
+    /// Also used by the offscreen ride benchmark, without presenting or reading back pixels.
+    func encodeFrame(_ pass: MTLRenderPassDescriptor, size: CGSize) -> MTLCommandBuffer? {
+        renderer?.draw(frameState, pass, size)
+    }
+
     func draw(in view: MTKView) {
         if cameraMode == 3 && studioPlaying {
             let time = CACurrentMediaTime()
@@ -329,8 +334,8 @@ final class RideSceneView: MTKView, MTKViewDelegate {
             frameState.time += Float(dt)
             frameState.studioPhase = PedalPreview.advance(phase: frameState.studioPhase, seconds: dt, rpm: studioRPM)
         }
-        guard let renderer, let pass = currentRenderPassDescriptor, let display = currentDrawable,
-              let cmd = renderer.draw(frameState, pass, drawableSize) else { return }
+        guard let pass = currentRenderPassDescriptor, let display = currentDrawable,
+              let cmd = encodeFrame(pass, size: drawableSize) else { return }
         #if os(macOS)
         if graphics == .auto && usingUHD {
             cmd.addCompletedHandler { [weak self] buffer in

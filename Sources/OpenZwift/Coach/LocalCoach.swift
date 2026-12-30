@@ -138,24 +138,41 @@ struct CoachRequest {
         return "Full ride, successive quarters (means): " + phases.joined(separator: "; ")
     }
 
-    func prompt(retry: Bool) -> String {
+    func messages(retry: Bool) -> (system: String, user: String) {
         let avoid = concern ? nil : previous.flatMap { CoachMessage($0, resting: false)?.topic }
-        return """
-        <|im_start|>system
+        let system = """
         You are an indoor cycling coach. Speak to the rider in one original English sentence.
         Base your tip on the ride history, workout goal, rider feedback and upcoming efforts. Planned recovery is normal.
         The trainer handles ERG automatically. Never ask for more effort, speed, gear shifts or target changes.
         No health claims, diagnoses, numbers, units, controls, questions or formatting.
-        \(avoid.map { "Pick a different topic from the last tip about \($0)." } ?? "")<|im_end|>
-        <|im_start|>user
+        \(avoid.map { "Pick a different topic from the last tip about \($0)." } ?? "")
+        """
+        let user = """
         \(context)
         \(concern ? "Invite the rider to rest now. Use the word break. Do not give pacing advice." : "Give one gentle, practical tip about posture or rhythm for this part of the ride.")
         \(guidance)
         \(retry ? "Use very simple words. Keep it under ten words." : "Use eight to sixteen words.")
-        Only output the tip, ending in a period.<|im_end|>
+        Only output the tip, ending in a period.
+        """
+        return (system, user)
+    }
+
+    func prompt(retry: Bool) -> String {
+        let (system, user) = messages(retry: retry)
+        return """
+        <|im_start|>system
+        \(system)<|im_end|>
+        <|im_start|>user
+        \(user)<|im_end|>
         <|im_start|>assistant
 
         """
+    }
+
+    func validate(_ draft: String, retry: Bool) -> CoachMessage? {
+        guard let cue = CoachMessage(draft, resting: concern, previous: previous),
+              !prompt(retry: retry).localizedCaseInsensitiveContains(cue.text) else { return nil }
+        return cue
     }
 }
 
