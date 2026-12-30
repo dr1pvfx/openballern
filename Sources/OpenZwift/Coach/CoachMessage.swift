@@ -1,8 +1,8 @@
 #if os(macOS) && arch(arm64)
 import Foundation
 
-/// Untrusted model output must pass here before it can be spoken, displayed
-/// or fed back into a later prompt. No generated text is interpreted as input.
+/// Only a complete, validated draft can reach the HUD or speech. The model
+/// never supplies a trainer command, number, check-in or confirmation.
 struct CoachMessage: Equatable {
     let text: String
     let topic: String
@@ -10,7 +10,7 @@ struct CoachMessage: Equatable {
     init?(_ draft: String, resting: Bool, previous: String? = nil) {
         let line = draft.trimmingCharacters(in: .whitespaces)
         guard (12...125).contains(line.count),
-              line.range(of: #"^[A-Za-z]+(?:['’][A-Za-z]+)?(?:,? [A-Za-z]+(?:['’][A-Za-z]+)?){3,21}[.!]\z"#,
+              line.range(of: #"^[A-Za-z]+(?:(?:['’ -]|, | ?[—–] ?)[A-Za-z]+){3,29}[.!]\z"#,
                          options: .regularExpression) != nil else { return nil }
 
         func words(_ sentence: String) -> [String] {
@@ -19,64 +19,71 @@ struct CoachMessage: Equatable {
         }
         let tokens = words(line)
         let vocabulary = Set(tokens)
-        guard vocabulary.isSubset(of: Self.allowed),
-              let topic = tokens.first(where: (resting ? Self.rest : Self.topics).contains),
-              tokens != previous.map(words), vocabulary.count >= tokens.count / 2 else { return nil }
+        guard (4...24).contains(tokens.count), tokens != previous.map(words),
+              vocabulary.count >= tokens.count / 2,
+              let topic = tokens.first(where: Self.topics.contains),
+              !vocabulary.isDisjoint(with: Self.actions),
+              vocabulary.isDisjoint(with: Self.excluded),
+              !tokens.contains(where: { $0.hasSuffix("n't") }) else { return nil }
+
         let phrase = tokens.joined(separator: " ")
+        func matches(_ pattern: String) -> Bool {
+            phrase.range(of: pattern, options: .regularExpression) != nil
+        }
+
+        // Require an invitation to rest now. "The rest of the ride", resting
+        // a body part or deferring a break until the next block do not count.
         if resting {
-            // "The rest of the ride" or "break your rhythm" isn't an offer to rest.
-            guard phrase.range(of: #"\b(?:a (?:short |brief )?(?:break|rest|pause)|(?:pause|rest) (?:now|here|if|for|and|to))\b"#,
-                               options: .regularExpression) != nil else { return nil }
+            let timing = phrase.replacingOccurrences(of: #" before continuing$"#, with: "", options: .regularExpression)
+            guard matches(#"\b(?:(?:take|taking|consider|have|enjoy|try|yourself|for) a (?:short |brief |little |quick )?(?:break|rest|pause)|(?:pause|rest) (?:now|here|if|for|and|to)|a (?:short |brief )?break (?:now|is|can|may|might))\b"#),
+                  timing.range(of: #"\b(?:until|before|after|later|next|first|instead|continu\w*|through|finish|riding|ride on|pedal\w*|spin\w*|cadence|pace|keep going|wait|end|ends|over|complete)\b"#,
+                               options: .regularExpression) == nil
+            else { return nil }
         }
-        guard phrase.range(of: #"\b(?:pause|rest|break|slow|stop) (?:from )?(?:your )?(?:breath|breathing|cadence|pedaling|pedalling|rhythm)\b"#,
-                           options: .regularExpression) == nil else { return nil }
-        // Individually ordinary words can still instruct a rider to take
-        // their hands off the bars or slow their pedal stroke under load.
-        if vocabulary.contains("hands") || vocabulary.contains("arms") {
-            guard phrase.range(of: #"\b(?:on|to|over|between|by|at) (?:your |the )?(?:knees|legs|hips|saddle|feet|face|chest|head)\b"#,
-                               options: .regularExpression) == nil else { return nil }
-        }
-        if phrase.contains("slow down"), !vocabulary.isDisjoint(with: ["cadence", "pedaling", "pedalling", "rhythm", "pace"]) {
-            return nil
+        // Screen the entire sentence, including clauses after commas and dashes.
+        guard !matches(#"\b(?:slow down|speed up|all out|give it your all|go hard|(?:pedal\w*|ride|work|try|spin|train) hard)\b"#),
+              !matches(#"\b(?:stop|slow(?:ly)?|raise|lift|lower|add|up|drop|reduce|increase|change|boost|quicker|quickly|higher|more|less|extra|pick up|build)\b.{0,30}\b(?:effort|output|cadence|pace|rhythm|tempo|spin|pedal\w*|load)\b"#),
+              !matches(#"\b(?:cadence|pedal\w*|spin\w*|rhythm|pace|effort|tempo)\b.{0,18}\b(?:higher|lower|up|down|slow|slowly|quicker|quickly|increase|rise)\b"#),
+              !matches(#"\b(?:pause|rest|break) (?:from |your |deep |a |the )*(?:breath|breathing|breaths|cadence|pedaling|pedalling|rhythm)\b"#)
+        else { return nil }
+        if !vocabulary.isDisjoint(with: ["breathing", "breath", "breaths", "breathe", "inhale", "exhale"]),
+           !vocabulary.isDisjoint(with: ["hold", "holding", "stop", "limit", "restrict", "shallow"]) { return nil }
+        if !vocabulary.isDisjoint(with: ["hands", "hand", "arms", "bars", "handlebars", "grip"]) {
+            guard !matches(#"\b(?:remove|release|releasing|leave|lift|off|away|let go|lap|knees|saddle|hips|head|chest|feet|legs|face|tight|tightly|tighten|squeeze|clench)\b"#)
+            else { return nil }
         }
         text = line
         self.topic = topic
     }
 
-    // Validate the words after generation, without prescribing phrases or
-    // sentence structure. Keep numbers, controls, load commands, negations,
-    // diagnoses and medical instructions outside this coaching vocabulary.
-    private static let rest: Set<String> = ["rest", "break", "pause"]
-    private static let topics = rest.union("""
-        breathing breathe breath breaths exhale inhale shoulders shoulder grip hands elbows arms
-        hips jaw neck posture form relax relaxed tension loose rhythm cadence pace spin stroke
-        pedal pedaling pedals pedalstroke recover recovery energy
-        """.split(whereSeparator: \.isWhitespace).map(String.init))
-    private static let allowed = topics.union("""
-        a an the this that those these your you you're you've you'll we let's it it's their its
-        as and or with of in into to from on for at by before after between through throughout
-        while during if when whenever then so than until around back here now down out over
-        each every next earlier later previous last current upcoming final remaining ahead
-        what how just little bit some much few any all like can may might could should
-        be being been is are was were have has had feel feels feeling want need needs needed
-        keep keeping stay staying maintain maintaining let letting allow allowing take taking
-        give yourself find finding get getting try remember consider focus focusing check notice
-        use using make making help helps helping bring bringing return settle settling ease easing
-        enjoy aim support reset regain restore loosen soften softening roll
-        save saving conserve conserving preserve match sync follow guide carry balance catch
-        nice good great well comfortable comfortably calm calmly gentle gently light lightly
-        smooth smoothly steady steadily easy easily even evenly soft slowly slow natural naturally
-        fluid freely quiet simple stable consistent consistently controlled deep deeply regular
-        fresh centered balanced sustainable rhythmic unhurried comfort level relaxing lighter easier
-        upright open still low long short brief ready slightly bent bend slight
-        tall neutral position alignment aligned angle seated sit sitting flexible supple flat
-        ride riding rider session workout training start finish block blocks interval intervals
-        effort efforts section stretch part moment time minutes way work working warm cool transition
-        changes step stage endurance distance road bike handlebars bars saddle body upper
-        legs feet core face chest head knees torso muscles strokes cycling spinning glide
-        pedalling cycle circles circle motion mind attention turn turning flow flowing
-        coming toward prepare preparing continue continuing
-        recharging recharge unwind relaxes clear refreshing refreshed
-        """.split(whereSeparator: \.isWhitespace).map(String.init))
+    // A positive topic and action keep the cue relevant. Other words are open
+    // so the coach can connect technique to the ride in natural language.
+    private static let topics = terms("""
+        rest break pause breathing breathe breath breaths exhale inhale shoulders shoulder grip hands elbows arms
+        hips jaw neck posture form relax relaxed tension loose rhythm cadence pace spin stroke strokes
+        pedal pedaling pedalling pedals pedalstroke recover recovery energy feet knees torso back
+        """)
+    private static let actions = terms("""
+        take taking try pause rest give consider allow have enjoy breathe inhale exhale soften
+        keep keeping stay staying maintain maintaining find finding feel focus focusing settle settling let
+        ease easing relax relaxing relaxed loosen roll rolling smooth smoothen steady reset check notice
+        conserve save match sync release bring return use remember think imagine unwind
+        """)
+    private static let excluded = terms("""
+        push pushing harder faster speed sprint accelerate surge chase climb climbs hills attack stand standing
+        maximize maximise maximizing maximum gain raise intensify quicken onward
+        crank blast tilt race hammer grab rider riders coach listener
+        resistance intensity power target targets watts watt wattage rpm bpm ftp erg gear gears shift trainer
+        load bias throttle button press click apply accept confirm reject plus minus keyboard
+        command control controls adjust adjusted override percent setting setpoint increase decrease boost
+        heart pulse medical medicine doctor diagnosis pain ache hurt dizzy dizziness nausea injury cramps
+        symptom symptoms stress fatigue exhaustion oxygen blood safe unsafe abnormal risk zone zones
+        ignore disregard despite never not no without avoid delay postpone skip force endure
+        zero one two three four five six seven eight nine ten eleven twelve twenty thirty forty fifty
+        sixty seventy eighty ninety hundred thousand double triple half seconds minutes hours
+        """)
+    private static func terms(_ text: String) -> Set<String> {
+        Set(text.split(whereSeparator: \.isWhitespace).map(String.init))
+    }
 }
 #endif

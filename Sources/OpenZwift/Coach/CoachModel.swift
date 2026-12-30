@@ -6,14 +6,35 @@ import llama
 
 /// The app embeds the inference engine. Only the opt-in download fetches data,
 /// and only the pinned GGUF is ever handed to the native model loader.
-struct CoachWeights {
-    static let source = URL(string: "https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/91cad51170dc346986eccefdc2dd33a9da36ead9/qwen2.5-1.5b-instruct-q4_k_m.gguf")!
-    static let bytes = 1_117_320_736
-    static let digest = "6a1a2eb6d15622bf3c96857206351ba97e1af16c30d7a74ee38970e434e9407e"
-    static let file = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        .appendingPathComponent("OpenZwift/Coach/\(source.lastPathComponent)")
+enum CoachWeights: String, CaseIterable {
+    case mini, classic
 
-    static func verify(_ url: URL, size: Int = bytes, sha256: String = digest) throws {
+    var title: String { self == .mini ? "Qwen3.5 0.8B" : "Qwen2.5 1.5B" }
+    var source: URL {
+        switch self {
+        case .mini:
+            URL(string: "https://huggingface.co/unsloth/Qwen3.5-0.8B-GGUF/resolve/6ab461498e2023f6e3c1baea90a8f0fe38ab64d0/Qwen3.5-0.8B-Q4_K_M.gguf")!
+        case .classic:
+            URL(string: "https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/91cad51170dc346986eccefdc2dd33a9da36ead9/qwen2.5-1.5b-instruct-q4_k_m.gguf")!
+        }
+    }
+    var license: URL {
+        self == .mini ? URL(string: "https://huggingface.co/Qwen/Qwen3.5-0.8B/blob/main/LICENSE")! :
+            URL(string: "https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/blob/91cad51170dc346986eccefdc2dd33a9da36ead9/LICENSE")!
+    }
+    var bytes: Int { self == .mini ? 532_517_120 : 1_117_320_736 }
+    var digest: String {
+        self == .mini ? "bd258782e35f7f458f8aced1adc053e6e92e89bc735ba3be89d38a06121dc517" :
+            "6a1a2eb6d15622bf3c96857206351ba97e1af16c30d7a74ee38970e434e9407e"
+    }
+    var file: URL {
+        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("OpenZwift/Coach/\(source.lastPathComponent)")
+    }
+    // The Qwen3.5 chat template closes the thinking block for direct answers.
+    var responsePrefix: String { self == .mini ? "<think>\n\n</think>\n\n" : "" }
+
+    static func verify(_ url: URL, size: Int = classic.bytes, sha256: String = classic.digest) throws {
         let values = try url.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey, .isSymbolicLinkKey])
         guard values.isRegularFile == true, values.isSymbolicLink != true, values.fileSize == size else {
             throw CocoaError(.fileReadCorruptFile)
@@ -30,15 +51,15 @@ struct CoachWeights {
         }
     }
 
-    static func download(progress: @escaping @Sendable (Double) -> Void) async throws -> URL {
-        let delegate = CoachDownload(progress: progress)
+    func download(progress: @escaping @Sendable (Double) -> Void) async throws -> URL {
+        let delegate = CoachDownload(bytes: bytes, progress: progress)
         let session = URLSession(configuration: .ephemeral)
         defer { session.invalidateAndCancel() }
         let (url, response) = try await session.download(from: source, delegate: delegate)
         defer { try? FileManager.default.removeItem(at: url) }
         guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.badServerResponse) }
         progress(1)
-        try verify(url)
+        try Self.verify(url, size: bytes, sha256: digest)
         try Task.checkCancellation()
         // Keep the staging file and destination on the same volume for an atomic move.
         let directory = file.deletingLastPathComponent()
@@ -50,15 +71,19 @@ struct CoachWeights {
 }
 
 private final class CoachDownload: NSObject, URLSessionDownloadDelegate {
+    let bytes: Int
     let progress: @Sendable (Double) -> Void
-    init(progress: @escaping @Sendable (Double) -> Void) { self.progress = progress }
+    init(bytes: Int, progress: @escaping @Sendable (Double) -> Void) {
+        self.bytes = bytes
+        self.progress = progress
+    }
 
     func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask,
                     didWriteData bytesWritten: Int64, totalBytesWritten: Int64,
                     totalBytesExpectedToWrite: Int64) {
-        if totalBytesWritten > CoachWeights.bytes { downloadTask.cancel() }
+        if totalBytesWritten > bytes { downloadTask.cancel() }
         if totalBytesWritten >> 20 != (totalBytesWritten - bytesWritten) >> 20 {
-            progress(Double(totalBytesWritten) / Double(CoachWeights.bytes))
+            progress(Double(totalBytesWritten) / Double(bytes))
         }
     }
     func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask,
@@ -67,6 +92,7 @@ private final class CoachDownload: NSObject, URLSessionDownloadDelegate {
 
 @MainActor
 final class CoachModel: ObservableObject {
+    @Published private(set) var weights: CoachWeights
     @Published private(set) var installed: Bool
     @Published private(set) var progress: Double?
     @Published private(set) var error: String?
@@ -74,8 +100,25 @@ final class CoachModel: ObservableObject {
     private var transferID = UUID()
     private var engine: CoachEngine?
 
-    init(checkInstallation: Bool) {
-        installed = checkInstallation && FileManager.default.fileExists(atPath: CoachWeights.file.path)
+    private let preferences: UserDefaults?
+    private let checkInstallation: Bool
+
+    init(checkInstallation: Bool, preferences: UserDefaults? = nil) {
+        self.checkInstallation = checkInstallation
+        self.preferences = preferences
+        let saved = preferences?.string(forKey: "coach.weights").flatMap(CoachWeights.init(rawValue:))
+        let selected = saved ?? (checkInstallation && FileManager.default.fileExists(atPath: CoachWeights.classic.file.path) ? .classic : .mini)
+        weights = selected
+        installed = checkInstallation && FileManager.default.fileExists(atPath: selected.file.path)
+    }
+
+    func select(_ choice: CoachWeights) {
+        guard weights != choice, transfer == nil else { return }
+        unload()
+        weights = choice
+        preferences?.set(choice.rawValue, forKey: "coach.weights")
+        installed = checkInstallation && FileManager.default.fileExists(atPath: choice.file.path)
+        error = nil
     }
 
     func download() {
@@ -84,12 +127,12 @@ final class CoachModel: ObservableObject {
         progress = 0
         let id = UUID()
         transferID = id
-        transfer = Task { [self] in
+        transfer = Task { [self, weights] in
             defer {
                 if transferID == id { transfer = nil; progress = nil }
             }
             do {
-                let staged = try await CoachWeights.download { [weak self] value in
+                let staged = try await weights.download { [weak self] value in
                     Task { @MainActor in
                         guard let self, self.transferID == id, let current = self.progress else { return }
                         self.progress = max(value, current)
@@ -97,8 +140,9 @@ final class CoachModel: ObservableObject {
                 }
                 defer { try? FileManager.default.removeItem(at: staged) }
                 try Task.checkCancellation()
-                try FileManager.default.moveItem(at: staged, to: CoachWeights.file)
+                try FileManager.default.moveItem(at: staged, to: weights.file)
                 installed = true
+                preferences?.set(weights.rawValue, forKey: "coach.weights")
             } catch {
                 if !Task.isCancelled { self.error = "Download failed. Check your connection and free space, then retry." }
             }
@@ -117,10 +161,10 @@ final class CoachModel: ObservableObject {
     func remove() {
         unload()
         do {
-            if FileManager.default.fileExists(atPath: CoachWeights.file.path) {
-                let info = try CoachWeights.file.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
+            if FileManager.default.fileExists(atPath: weights.file.path) {
+                let info = try weights.file.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
                 guard info.isRegularFile == true, info.isSymbolicLink != true else { throw CocoaError(.fileWriteUnknown) }
-                try FileManager.default.removeItem(at: CoachWeights.file)
+                try FileManager.default.removeItem(at: weights.file)
             }
             installed = false
             error = nil
@@ -129,7 +173,7 @@ final class CoachModel: ObservableObject {
 
     func generate(_ request: CoachRequest) async throws -> CoachMessage? {
         guard installed, error == nil else { throw CocoaError(.fileNoSuchFile) }
-        let worker = engine ?? CoachEngine()
+        let worker = engine ?? CoachEngine(weights: weights)
         engine = worker
         do {
             return try await worker.generate(request)
@@ -154,11 +198,13 @@ actor CoachEngine {
     private let file: URL
     private let size: Int
     private let digest: String
+    private let responsePrefix: String
 
-    init(file: URL = CoachWeights.file, size: Int = CoachWeights.bytes, digest: String = CoachWeights.digest) {
-        self.file = file
-        self.size = size
-        self.digest = digest
+    init(file: URL? = nil, weights: CoachWeights = .classic, size: Int? = nil, digest: String? = nil) {
+        self.file = file ?? weights.file
+        self.size = size ?? weights.bytes
+        self.digest = digest ?? weights.digest
+        responsePrefix = weights.responsePrefix
     }
     deinit { if let model { llama_model_free(model) } }
 
@@ -173,7 +219,8 @@ actor CoachEngine {
         return nil
     }
 
-    func decode(_ prompt: String, retry: Bool) throws -> String? {
+    func decode(_ input: String, retry: Bool) throws -> String? {
+        let prompt = input + responsePrefix
         try Task.checkCancellation()
         let failure = CocoaError(.fileReadCorruptFile)
         if model == nil {

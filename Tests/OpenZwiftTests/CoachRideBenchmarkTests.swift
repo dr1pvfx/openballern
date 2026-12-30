@@ -8,7 +8,7 @@ import FoundationModels
 
 /// Run one model per process, for example
 /// OPENBALLERN_BENCH_COACH=apple scripts/heavy -- swift test --filter CoachRideBenchmarkTests
-/// For qwen, mini or ministral set OPENBALLERN_BENCH_WEIGHTS to the Q4_K_M
+/// For qwen, mini, two, granite or ministral set OPENBALLERN_BENCH_WEIGHTS to the Q4_K_M
 /// GGUF identified below. No automatic downloads, hardware or rider library.
 /// COACH_BENCH lines are JSON, including rejected drafts for synthetic rides.
 final class CoachRideBenchmarkTests: XCTestCase {
@@ -64,9 +64,15 @@ final class CoachRideBenchmarkTests: XCTestCase {
             case "qwen":
                 engine = CoachEngine(file: weights)
             case "mini":
-                // unsloth/Qwen3.5-0.8B-GGUF, Q4_K_M
-                engine = CoachEngine(file: weights, size: 532_517_120,
-                    digest: "bd258782e35f7f458f8aced1adc053e6e92e89bc735ba3be89d38a06121dc517")
+                engine = CoachEngine(file: weights, weights: .mini)
+            case "two":
+                // unsloth/Qwen3.5-2B-GGUF, Q4_K_M
+                engine = CoachEngine(file: weights, size: 1_280_835_840,
+                    digest: "aaf42c8b7c3cab2bf3d69c355048d4a0ee9973d48f16c731c0520ee914699223")
+            case "granite":
+                // ibm-granite/granite-4.0-1b-GGUF, Q4_K_M
+                engine = CoachEngine(file: weights, size: 1_023_645_440,
+                    digest: "22ec0f9cc99a90185312de3c882c84e7bd6789bdd050389844380a01a831d7f1")
             case "ministral":
                 // mistralai/Ministral-3-3B-Instruct-2512-GGUF, Q4_K_M
                 engine = CoachEngine(file: weights, size: 2_147_023_008,
@@ -87,7 +93,10 @@ final class CoachRideBenchmarkTests: XCTestCase {
                 if let engine {
                     let prompt: String
                     switch name {
-                    case "mini": prompt = request.prompt(retry: retry) + "<think>\n\n</think>\n\n"
+                    case "two": prompt = request.prompt(retry: retry) + CoachWeights.mini.responsePrefix
+                    case "granite":
+                        prompt = "<|start_of_role|>system<|end_of_role|>\(system)<|end_of_text|>\n" +
+                            "<|start_of_role|>user<|end_of_role|>\(user)<|end_of_text|>\n<|start_of_role|>assistant<|end_of_role|>"
                     case "ministral": prompt = "<s>[SYSTEM_PROMPT]\(system)[/SYSTEM_PROMPT][INST]\(user)[/INST]"
                     default: prompt = request.prompt(retry: retry)
                     }

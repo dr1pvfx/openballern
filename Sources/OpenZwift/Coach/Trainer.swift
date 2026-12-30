@@ -19,10 +19,12 @@ final class Trainer: ObservableObject {
     }
     let model: CoachModel
     @Published private(set) var question: CoachQuestion?
+    @Published private(set) var rideComparison: String?
     private var localTask: Task<Void, Never>?
     private var localResult: (CoachRequest, CoachMessage?)?
     private var localStarted = 0.0
     private var lastFeeling: CoachRequest.Feeling?
+    private var followUpAt: Double?
     private var lastCue: String?
     private var requestMode = Mode.free
     private var requestBias = 0
@@ -102,7 +104,7 @@ final class Trainer: ObservableObject {
         let defaults = preferences ?? (native ? UserDefaults.standard : nil)
         self.preferences = defaults
         #if os(macOS) && arch(arm64)
-        model = CoachModel(checkInstallation: !testing)
+        model = CoachModel(checkInstallation: !testing, preferences: defaults)
         onDevice = defaults?.bool(forKey: "coach.onDevice") ?? false
         #endif
         speechEnabled = defaults?.object(forKey:"coach.speech") as? Bool ?? true
@@ -188,6 +190,9 @@ final class Trainer: ObservableObject {
         silence()
         guard live else { return }
         live = false
+        #if os(macOS) && arch(arm64)
+        clearDifficulty()
+        #endif
         id = UUID()
         cancelRequest()
         hint = ""
@@ -212,12 +217,18 @@ final class Trainer: ObservableObject {
     }
 
     func dismiss() {
+        #if os(macOS) && arch(arm64)
+        clearDifficulty()
+        #endif
         cancelRequest()
         silence()
         hint = ""
     }
 
     private func show(_ text: String, from source: String) {
+        #if os(macOS) && arch(arm64)
+        rideComparison = nil
+        #endif
         hint = String(text.prefix(160))
         author = source
         until = ProcessInfo.processInfo.systemUptime + 20
@@ -346,10 +357,31 @@ final class Trainer: ObservableObject {
 
 #if os(macOS) && arch(arm64)
 extension Trainer {
+    func selectModel(_ choice: CoachWeights) {
+        guard choice != model.weights, model.progress == nil else { return }
+        invalidateLocalCue()
+        model.select(choice)
+    }
+
+    private func clearDifficulty() {
+        followUpAt = nil
+        if lastFeeling == .tooHard { lastFeeling = nil }
+    }
+
+    private func followUp(_ ride: Ride) {
+        lastFeeling = .tooHard
+        // Leave time for the confirmation or receipt, using the active ride clock.
+        followUpAt = ride.elapsed + 12
+    }
+
     private func requestLocal(ride: Ride, now: Double, interactive: Bool) {
         let elapsed = Int(ride.elapsed)
         guard localTask == nil, question == nil else { return }
-        let due = elapsed >= next
+        if let followUpAt {
+            if !matches(ride) { clearDifficulty() }
+            else if ride.elapsed < followUpAt { return }
+        }
+        let due = elapsed >= next || followUpAt != nil
         // A settled work block or sustained difficulty can warrant a check
         // before the next routine cue. Leave quiet space after an answer.
         let checkDue = interactive && ride.mode == .workout && ride.elapsed - lastCheck >= 90 &&
@@ -386,7 +418,7 @@ extension Trainer {
     }
 
     func invalidateLocalCue() {
-        guard onDevice, localTask != nil || !hint.isEmpty else { return }
+        guard onDevice, localTask != nil || !hint.isEmpty || followUpAt != nil else { return }
         dismiss()
     }
 
@@ -394,7 +426,12 @@ extension Trainer {
         guard localTask != nil || !hint.isEmpty else { return }
         guard matches(ride) else { invalidateLocalCue(); return }
         if let question {
-            guard interactive, now < until else { dismiss(); return }
+            guard interactive, now < until else {
+                let unanswered = interactive && lastFeeling == .tooHard
+                dismiss()
+                if unanswered { followUp(ride) }
+                return
+            }
             if case .confirm = question.stage, !canAdjust { dismiss(); return }
         }
         guard localTask != nil else { return }
@@ -408,10 +445,11 @@ extension Trainer {
     }
 
     private func present(_ request: CoachRequest, message: CoachMessage?, ride: Ride, now: Double, interactive: Bool) {
+        if followUpAt != nil { clearDifficulty() }
         let cue = message?.text ?? request.fallback
         lastCue = cue
         status = message != nil ? "On this Mac" : (model.installed ? "Basic cue · on device" : "Basic cues · no model")
-        let source = message != nil ? "Qwen · on device" : "Basic · on device"
+        let source = message != nil ? "\(model.weights.title) · on device" : "Basic · on device"
         if interactive, request.checkIn, ride.watts > 0, ride.rpm != 0,
            ride.current.map({ Double($0.seconds) - ride.blockElapsed > 35 }) ?? true {
             lastCheck = ride.elapsed
@@ -419,6 +457,7 @@ extension Trainer {
         } else {
             show(cue, from: source)
         }
+        rideComparison = request.comparisonLine
     }
 
     private func ask(_ stage: CoachQuestion.Stage, text: String, now: Double, source: String = "Coach · check-in") {
@@ -450,16 +489,19 @@ extension Trainer {
         case .difficulty:
             let feeling: CoachRequest.Feeling = right ? .tooEasy : .tooHard
             lastFeeling = feeling
+            let acknowledgment = right ? "" : "That felt too hard. Pause if needed. "
             if canAdjust, let change = CoachAdjustment(ride: ride, feeling: feeling) {
-                ask(.confirm(change), text: change.question, now: now)
+                ask(.confirm(change), text: acknowledgment + change.question, now: now)
             } else {
                 let reason = ride.target == nil ? "Choose a pace that feels sustainable." :
                     "Let ERG follow the plan. There’s no need to chase watts."
-                show(right ? reason : "Take a break if needed. You can pause with Space.", from: "Local coach")
+                if !right { followUp(ride) }
+                show(right ? reason : "That felt too hard. Space pauses the ride if you need a break.", from: "Local coach")
             }
         case .confirm(let offer):
             guard right, canAdjust, let lastFeeling,
                   CoachAdjustment(ride: ride, feeling: lastFeeling) == offer else {
+                if self.lastFeeling == .tooHard { followUp(ride) }
                 show("Workout intensity unchanged.", from: "Local coach")
                 return nil
             }
@@ -469,6 +511,7 @@ extension Trainer {
     }
 
     func applied(_ ride: Ride) {
+        if ride.bias < requestBias { followUp(ride) }
         requestBias = ride.bias
         requestTarget = ride.target
         if let target = ride.target {

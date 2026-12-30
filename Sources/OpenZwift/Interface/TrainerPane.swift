@@ -44,7 +44,7 @@ struct TrainerPane: View {
             }.pickerStyle(.segmented).disabled(!coach.automatic)
             #if os(macOS) && arch(arm64)
             if coach.onDevice {
-                CoachModelControls(model: coach.model)
+                CoachModelControls(model: coach.model, select: coach.selectModel)
                 copy("Coaching stays on this Mac. Answer with Click − / +, keys 1 / 2 or the HUD. Changing workout intensity needs your approval.")
             } else {
                 codexDetails
@@ -123,12 +123,15 @@ struct TrainerPane: View {
 #if os(macOS) && arch(arm64)
 private struct CoachModelControls: View {
     @ObservedObject var model: CoachModel
+    let select: (CoachWeights) -> Void
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
-                Text("Qwen2.5 1.5B Instruct").fontWeight(.bold)
+                Picker("Text model", selection: Binding(get: { model.weights }, set: select)) {
+                    ForEach(CoachWeights.allCases, id: \.self) { Text($0.title).tag($0) }
+                }.labelsHidden().disabled(model.progress != nil)
                 Spacer()
-                Link("Apache 2.0 ↗", destination: URL(string: "https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/blob/91cad51170dc346986eccefdc2dd33a9da36ead9/LICENSE")!)
+                Link("Apache 2.0 ↗", destination: model.weights.license)
                     .foregroundStyle(Paint.mint)
             }
             HStack {
@@ -144,7 +147,7 @@ private struct CoachModelControls: View {
                     Button("Remove model") { model.remove() }
                 } else {
                     Button { model.download() } label: {
-                        Label("Download · 1.12 GB", systemImage: "arrow.down.circle")
+                        Label(model.weights == .mini ? "Download · 533 MB" : "Download · 1.12 GB", systemImage: "arrow.down.circle")
                     }.buttonStyle(Press(accent: true, small: true))
                     Text("Hugging Face").foregroundStyle(Paint.dim)
                 }
@@ -180,6 +183,10 @@ struct TrainerHUD: View {
                 Text(verbatim: coach.hint).font(.system(size: 16, weight: .semibold)).lineSpacing(2)
                     .fixedSize(horizontal: false, vertical: true)
                 #if os(macOS) && arch(arm64)
+                if let comparison = coach.rideComparison {
+                    Text(verbatim: comparison).font(.system(size: 13, weight: .medium))
+                        .monospacedDigit().foregroundStyle(Paint.dim)
+                }
                 if let question = coach.question {
                     HStack(spacing: 8) {
                         reply(question, right: false)

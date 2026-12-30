@@ -3,6 +3,39 @@ import XCTest
 @testable import OpenZwift
 
 final class CoachModelTests: XCTestCase {
+    @MainActor
+    func testSelectableModelsRememberChoiceAndKeepDownloadsSeparate() {
+        let suite = "CoachWeightsTests.\(UUID().uuidString)"
+        let prefs = UserDefaults(suiteName: suite)!
+        defer { prefs.removePersistentDomain(forName: suite) }
+        let model = CoachModel(checkInstallation: false, preferences: prefs)
+        XCTAssertEqual(model.weights, .mini)
+        XCTAssertFalse(model.installed)
+        XCTAssertNotEqual(CoachWeights.classic.file, CoachWeights.mini.file)
+        XCTAssertNotEqual(CoachWeights.classic.digest, CoachWeights.mini.digest)
+        XCTAssertEqual(CoachWeights.mini.responsePrefix, "<think>\n\n</think>\n\n")
+        XCTAssertTrue(CoachWeights.classic.responsePrefix.isEmpty)
+        model.select(.classic)
+        XCTAssertEqual(CoachModel(checkInstallation: false, preferences: prefs).weights, .classic)
+        model.select(.mini)
+        XCTAssertEqual(CoachModel(checkInstallation: false, preferences: prefs).weights, .mini)
+    }
+
+    func testCompactModelRespondsToDifficultyWithExplicitWeights() async throws {
+        guard let path = ProcessInfo.processInfo.environment["OPENBALLERN_TEST_MINI_GGUF"] else {
+            throw XCTSkip("Set OPENBALLERN_TEST_MINI_GGUF to the optional pinned Qwen3.5 file")
+        }
+        let engine = CoachEngine(file: URL(fileURLWithPath: path), weights: .mini)
+        var ride = Ride(rider: Rider(ftp: 220), source: .bluetooth, mode: .workout)
+        ride.advance(seconds: 600, sample: .init(watts: 198, rpm: 87, bpm: 142))
+        let request = CoachRequest(ride: ride, feeling: .tooHard, previous: nil, ask: true)
+        let result = try await engine.generate(request)
+        let cue = try XCTUnwrap(result)
+        XCTAssertFalse(request.checkIn)
+        XCTAssertNotNil(CoachMessage(cue.text, resting: true))
+        XCTAssertNotEqual(cue.text, request.fallback)
+    }
+
     func testPinChecksContentsAndLengthBeforeNativeLoad() throws {
         let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: file) }
@@ -53,7 +86,17 @@ final class CoachModelTests: XCTestCase {
         guard let path = ProcessInfo.processInfo.environment["OPENBALLERN_TEST_COACH_GGUF"] else {
             throw XCTSkip("Set OPENBALLERN_TEST_COACH_GGUF to the optional pinned Qwen file")
         }
-        let engine = CoachEngine(file: URL(fileURLWithPath: path))
+        try await checkVariety(CoachEngine(file: URL(fileURLWithPath: path)))
+    }
+
+    func testCompactModelAcrossWorkoutWithExplicitWeights() async throws {
+        guard let path = ProcessInfo.processInfo.environment["OPENBALLERN_TEST_MINI_GGUF"] else {
+            throw XCTSkip("Set OPENBALLERN_TEST_MINI_GGUF to the optional pinned Qwen3.5 file")
+        }
+        try await checkVariety(CoachEngine(file: URL(fileURLWithPath: path), weights: .mini))
+    }
+
+    private func checkVariety(_ engine: CoachEngine) async throws {
         var ride = Ride(rider: Rider(), source: .bluetooth, mode: .workout)
         var previous: String?
         var generated = Set<String>()
