@@ -92,7 +92,10 @@ enum BikeMesh {
 
     private static func frame(_ m: inout WorldMesh, _ kit: RiderKit, contact: V3) {
         let model = kit.model, f = model.fit
-        let paint = kit.paintRGB
+        // Preserve the paint material independently of the visible RGB.
+        // Bit 26 is reserved for lacquer in the close-range renderer.
+        let lacquer: UInt32 = m.closeUp ? 0x04000000 : 0
+        let paint = kit.paintRGB | lacquer
         let metal = model.steel
         let isRide = model == .zwiftRide, tiny = model == .kubikes
         let profile = kit.catalogueBike?.spec.profile
@@ -106,7 +109,8 @@ enum BikeMesh {
         let bb = f.crank
         let seat = f.seat
         let lower = f.crown + up * (isRide ? 0.008 : 0.029)
-        let top = f.head - up * (metal ? 0.005 : 0.020)
+        let raceFit = m.closeUp && model == .terraRace
+        let top = f.head - up * (raceFit ? 0.003 : (metal ? 0.005 : 0.020))
         let downA = tiny ? bb + up*0.07 : bb
         let downB = tiny ? f.head - up*0.072 : lower
         let width: Float = tubes?.downWidth ?? (metal ? 0.017 : (tiny ? 0.036 : isRide ? 0.039 : 0.027))
@@ -170,7 +174,7 @@ enum BikeMesh {
             m.tube(bb+up*0.06, seat-up*0.10,0.029,paint)
         } else {
             let w: Float = metal ? 0.014 : (isRide ? 0.031 : 0.021)
-            let h = tubes?.topDepth ?? (metal ? 0.014 : (isRide ? 0.027 : 0.016))
+            let h: Float = raceFit ? 0.011 : (tubes?.topDepth ?? (metal ? 0.014 : (isRide ? 0.027 : 0.016)))
             m.solid(seat,top,topPaint,[V3(0,w,h),V3(0.34,w*0.9,h*0.89),
                                     V3(0.86,w,h*1.12),V3(1,w*1.22,h*(aero ? 1.8 : 1.25))],n:12)
             m.solid(f.crown,f.head,topPaint,[V3(-0.01,metal ? 0.021 : 0.029,metal ? 0.022 : 0.037),
@@ -312,9 +316,9 @@ enum BikeMesh {
                 let band: UInt32 = model == .ajcpt3 ? 0x2d65a2 : model == .zwiftRide ? 0x171f2d : silver
                 m.solid(start,finish,band,[V3(0.13,fw*1.08,fd*1.05),V3(0.22,fw*1.04,fd*1.02)],n:10)
             }
-            let drop: Float = tubes?.stayDrop ?? (tiny ? 0.185 : (metal ? 0.012 : isRide ? 0.107 : 0.079))
+            let drop: Float = raceFit ? 0.125 : tubes?.stayDrop ?? (tiny ? 0.185 : (metal ? 0.012 : isRide ? 0.107 : 0.079))
             let stayTop = seat - normalize(seat-bb)*drop + east*side*(seatWidth*0.68)
-            let stayWidth: Float = metal ? 0.008 : (tiny ? 0.017 : 0.011)
+            let stayWidth: Float = raceFit ? 0.008 : (metal ? 0.008 : (tiny ? 0.017 : 0.011))
             // The stays flare near the seat cluster, well before they cross
             // the tyre. Keep the chain-side heel clear at the rear axle.
             var shoulder = stayTop + (rearEnd-stayTop)*0.16

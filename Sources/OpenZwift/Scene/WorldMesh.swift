@@ -41,6 +41,8 @@ struct LandscapeRandom {
 struct WorldMesh {
     var vertices = [WorldVertex]()
     var joint: Int8 = 0
+    // Opt in only when exporting a single rider for the close-range camera.
+    var closeUp = false
     // Keep tree placement metadata for scenery checks in debug builds.
     struct Planting {
         var root: V3
@@ -96,6 +98,8 @@ struct WorldMesh {
     /// Ring sweep around a span. Stations are (distance fraction, width, depth).
     mutating func solid(_ a: V3, _ b: V3, _ color: UInt32, _ stations: [V3],
                         n: Int = 8, right: V3 = east) {
+        if closeUp && distance_squared(a,b) < 1e-14 { return }
+        let n = closeUp ? min(64, n * 3) : n
         let t = normalize(b - a)
         let z = normalize(cross(abs(dot(t, right)) > 0.99 ? south : right, t))
         let x = cross(t, z)
@@ -103,6 +107,26 @@ struct WorldMesh {
         var s1 = stations[0]
         for s2 in stations.dropFirst() {
             let c1 = a + s1.x * (b-a), c2 = a + s2.x * (b-a)
+            if closeUp && s1.y > 0 && s1.z > 0 && s2.y > 0 && s2.z > 0 && abs(s2.x-s1.x) > 1e-5 {
+                // Use analytic normals around each tapered ellipse. Retain
+                // hard edges at tube ends and changes in profile.
+                func pair(_ v: SIMD2<Float>) -> (WorldVertex, WorldVertex) {
+                    let p = c1 + x*(v.x*s1.y) + z*(v.y*s1.z)
+                    let q = c2 + x*(v.x*s2.y) + z*(v.y*s2.z)
+                    let along = (q-p) * (s2.x > s1.x ? 1 : -1)
+                    let n1 = normalize(cross(along, z*(v.x*s1.z) - x*(v.y*s1.y)))
+                    let n2 = normalize(cross(along, z*(v.x*s2.z) - x*(v.y*s2.y)))
+                    return (WorldVertex(p, color, n1, joint), WorldVertex(q, color, n2, joint))
+                }
+                var last = pair(circle[0])
+                for i in 1...n {
+                    let next = pair(circle[i % n])
+                    vertices += [last.0, last.1, next.1, last.0, next.1, next.0]
+                    last = next
+                }
+                s1 = s2
+                continue
+            }
             var d1 = c1 + x*s1.y, d2 = c2 + x*s2.y
             for i in 1...n {
                 let v = circle[i % n]
@@ -128,6 +152,7 @@ struct WorldMesh {
     }
 
     mutating func ball(_ center: V3, _ radii: V3, _ color: UInt32, n: Int = 7, rings: Int = 4) {
+        let rings = closeUp ? rings * 2 : rings
         var profile = [V3.zero]
         for i in 1..<rings {
             let t = Float(i) / Float(rings) * .pi

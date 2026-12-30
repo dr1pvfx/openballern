@@ -6,6 +6,15 @@ enum OpenballernApp {
     static func main() throws {
         let command = CommandLine.arguments.dropFirst().first ?? ""
         switch command {
+        #if DEBUG && os(macOS)
+        case "--ridge-ride", "--ridge-check", "--ridge-capture", "--ridge-film":
+            do { try RidgeHost.run(command) }
+            catch {
+                FileHandle.standardError.write(Data((error.localizedDescription + "\n").utf8))
+                exit(EXIT_FAILURE)
+            }
+            return
+        #endif
         case "--mcp":
             TrainerBridge().serve()
             return

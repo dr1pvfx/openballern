@@ -177,14 +177,25 @@ extension RiderMesh {
         let style = kit.designValue("beard")
         let beardColor = kit.designRGB("beardColor") ?? hair
         let roots = style == "Stubble" || style == "Full" || style == "Long"
+        // The optional portrait mesh replaces only bare facial geometry.
+        // Leave the straps, hair, helmet and mirrored shield on joint 15.
+        func markFace(from first: Int, in mesh: inout WorldMesh) {
+            guard mesh.closeUp else { return }
+            for index in first..<mesh.vertices.count { mesh.vertices[index].rgb |= 0x02000000 }
+        }
+        let first = m.vertices.count
         face.draw(&m,rider:self,roots:roots ? beardColor : nil)
         mouth(&m,face,lip)
+        markFace(from: first, in: &m)
         if let style = kit.cigaretteStyle { RiderCigarette.cigarette(&m, style: style) }
         hairstyle(&m,hair)
         if let style, style != "Stubble" { beard(&m,face,style,beardColor) }
         for side: Float in [-1,1] {
+            let earStart = m.vertices.count
             ear(&m,side)
+            markFace(from: earStart, in: &m)
             strap(&m,side,face)
+            let details = m.vertices.count
             // A recessed, tapered opening under each wing. Follow the
             // bridge for every nose width, including the petite shape.
             let shadow = mix(skin,0x240e18,0.80) | 0x40000000
@@ -215,6 +226,7 @@ extension RiderMesh {
             if ["None","Round"].contains(kit.designValue("glasses") ?? "") {
                 eye(&m,face,side,hair)
             }
+            markFace(from: details, in: &m)
         }
         glasses(&m)
         helmet(&m)

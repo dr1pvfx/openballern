@@ -251,6 +251,14 @@ extension BikeMesh {
         if filled {
             m.solid(p,h,paint,[V3(0,0,0),V3(0,0.032,0.032),V3(0.03,0.035,0.035),V3(0.60,0.035,0.035),
                                V3(0.69,0.027,0.027),V3(0.73,0.033,0.033),V3(0.86,0.033,0.033)],n:12)
+            if m.closeUp {
+                // Colour-matched screw cap and a translucent-looking grey band.
+                m.tube(p+t*0.18, p+t*0.195, 0.034, paint, n:12, caps:true)
+                m.tube(p+t*0.195,h,0.012,mix(paint,graphite,0.32),n:9,caps:true)
+                m.tube(p+t*0.165,p+t*0.170,0.0335,mix(paint,graphite,0.24),n:12)
+                m.tube(h-t*0.005,h+t*0.0007,0.013,graphite,n:8,caps:true)
+                return
+            }
             m.tube(p+t*0.18,p+t*0.195,0.034,rubber,n:12,caps:true)
             m.tube(p+t*0.195,h,0.012,graphite,n:9,caps:true)
             let ink = mix(paint,contrast(paint),0.66)
@@ -333,7 +341,7 @@ extension BikeMesh {
             if bottles == "Double" || bottles == "Empty" || (bottles == nil && model != .huso && model != .vanyon) {
                 let seatTube = normalize(f.seat-f.crank)
                 let offset = normalize(cross(east,seatTube)) * (model == .zwiftRide ? 0.05 : 0.023)
-                let color = model == .terraRace ? UInt32(0x75dfc5) : rubber
+                let color = model == .terraRace ? UInt32(m.closeUp ? 0x72c9ca : 0x75dfc5) : rubber
                 bottle(&m,from:f.crank+seatTube*0.112-offset,direction:seatTube,paint:bottlePaint ?? color,filled:loaded)
             }
         }

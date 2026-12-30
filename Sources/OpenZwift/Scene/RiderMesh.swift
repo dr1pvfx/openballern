@@ -104,7 +104,22 @@ struct RiderMesh {
                shoulderBind: simd_float4x4? = nil) -> [[Vertex]] {
         // The central ring is shared. Each half adds a rim on the same
         // bisector to round off the kneecap or the tip of the elbow.
-        var sections = pelvis + rows
+        // Only subdivide the jersey below the armholes. The shoulders, knees
+        // and pelvis use fixed ring counts to share edges across joints.
+        let detailed = mesh.closeUp && armholes != nil
+        var sections = pelvis
+        for (i, row) in rows.enumerated() {
+            if detailed, i > 0, row.y > 93, row.y < 380 {
+                let previous = rows[i-1]
+                let count = max(1, Int(ceil((row.y - previous.y) / 4)))
+                for j in 1..<count {
+                    let y = previous.y + Float(j) * (row.y - previous.y) / Float(count)
+                    sections.append(previous.towards(row, at: y))
+                }
+            }
+            sections.append(row)
+        }
+        let extraRows = sections.count - pelvis.count - rows.count
         if start != nil { sections.insert(rows[0],at:0) }
         if end != nil { sections.append(rows[rows.count-1]) }
         let directions = (0..<n).map { j -> SIMD2<Float> in
@@ -158,6 +173,20 @@ struct RiderMesh {
                     p.y = rim*(0.0006 + (knee ? 0.016 : 0.009)*curve)
                     p.z += outside*(knee ? 0.0032 : 0.0018)*curve*curve*(1-abs(rim))
                     normal = normalize(V3(x,0.36*rim*curve,z))
+                } else if detailed && r.y > 93 && r.y < 350 {
+                    // Tension ripples at the waist fade before the shoulders.
+                    // Keep the relief within the 2 mm clearance of the print.
+                    func cloth(_ row: Ring, _ x: Float, _ z: Float) -> V3 {
+                        let y = row.y / size.jerseyScale
+                        let weight = max(0, 1 - abs(y - 204) / 104) * (0.32 + 0.68*x*x)
+                        let t = y * 0.19 + 4.5*x + 7*z*z + 1.2*sin(0.048*y + z)
+                        let fold = 0.00094 * sin(t) + 0.00053 * sin(1.76*t + x)
+                        return row.surface(x,z) + V3(x,0,z) * (weight * fold)
+                    }
+                    p = cloth(r, x, z)
+                    let axis = cloth(above, x, z) - cloth(below, x, z)
+                    let around = cloth(r, x-0.01*z, z+0.01*x) - cloth(r, x+0.01*z, z-0.01*x)
+                    normal = normalize(cross(axis, around))
                 } else if let grid {
                     let ring = grid[index]
                     let tangent = ring[(j+1)%n].point-ring[(j+n-1)%n].point
@@ -183,7 +212,7 @@ struct RiderMesh {
             }
             // Save the actual jersey vertices at the armholes. Each
             // opening cuts five columns by four strips from the chest.
-            let inShoulder = armholes?.contains(index-pelvis.count) == true
+            let inShoulder = armholes?.contains(index-pelvis.count-extraRows) == true
             if inShoulder { shoulders.append(current) }
             if !previous.isEmpty {
                 for j in 0..<n {
