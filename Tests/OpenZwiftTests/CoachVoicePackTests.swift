@@ -17,7 +17,7 @@ final class CoachVoicePackTests: XCTestCase {
     @MainActor
     func testSpokenTargetsAndPlainTextFraming() async {
         XCTAssertEqual(CoachVoiceWorker.spoken(CoachSpeech.sample),
-                       "Next up, two minutes at one hundred and eighty watts. Keep your shoulders relaxed.")
+                       "Next up, two minutes at one hundred and eighty watts.")
         XCTAssertEqual(CoachVoiceWorker.spoken("Build.\n215 watts\r\nfor 1 minute and 30 seconds."),
                        "Build. two hundred and fifteen watts for one minute and thirty seconds.")
         XCTAssertEqual(CoachVoiceWorker.spoken(WorkoutVoice.spokenHint("82 rpm, 2.05 W/kg.")),
@@ -83,14 +83,14 @@ final class CoachVoicePackTests: XCTestCase {
             throw XCTSkip("Set OPENBALLERN_TEST_PHONON_ARCHIVE and OPENBALLERN_TEST_PHONON_HELPER")
         }
         let archive = URL(fileURLWithPath: zip), helper = URL(fileURLWithPath: path)
-        try CoachWeights.verify(archive, size: CoachVoicePack.bytes, sha256: CoachVoicePack.digest)
+        try VoiceDownload.verify(archive, size: CoachVoicePack.bytes, sha256: CoachVoicePack.digest)
         let installed = directory.appendingPathComponent("installed")
         try await CoachVoicePack.prepare(archive: archive, scratch: directory.appendingPathComponent("stage"),
                                          destination: installed, helper: helper)
         for (voice, _) in CoachVoicePack.choices {
             let worker = try CoachVoiceWorker(helper: helper, directory: installed, name: voice)
             defer { worker.terminate() }
-            for text in [CoachSpeech.sample, "In 10 seconds, aim for 189 watts."] {
+            for text in [CoachSpeech.sample, "In 10 seconds, the target changes to 189 watts."] {
                 let start = ContinuousClock.now
                 let wav = try await worker.render(text)
                 print("Phonon \(voice) · \(start.duration(to: .now)) · \(Double(wav.count - 44) / 48000) seconds")

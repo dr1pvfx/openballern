@@ -264,7 +264,7 @@ private struct HUD: View {
         // The optional voice coach can expand above them without covering the map.
         .overlay(alignment:.bottom) {
             VStack(spacing: 9) {
-                if game.active { TrainerHUD(game: game, coach: game.coach) }
+                if game.active { TrainerHUD(coach: game.coach) }
                 controls
                     .opacity(hideControls ? 0 : 1)
                     .allowsHitTesting(!hideControls)

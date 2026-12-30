@@ -150,11 +150,10 @@ struct WorkoutStats: Codable, Equatable {
 /// Active ride time and percentage points relative to the original workout.
 /// A changing interval target or automatic heart-rate control is not a shift.
 struct WorkoutIntensityChange: Codable, Equatable {
+    // Keep coach for summaries and recovery files written by earlier versions.
     enum Source: String, Codable { case manual, coach }
     let second, step, fromBias, toBias: Int
     let source: Source
-
-    var lowered: Bool { toBias < fromBias }
 }
 
 struct RideSummary: Identifiable, Codable {
@@ -323,22 +322,6 @@ struct Ride {
     private var assessment = FTPAssessment()
     private(set) var customWorkout = false
     private(set) var workoutID: UUID?
-    // Only catalogue labels, never rider-authored names, enter a coach prompt.
-    var trainingFocus: WorkoutFocus? {
-        guard mode == .workout else { return nil }
-        if let workoutID { return WorkoutLibrary.byID[workoutID]?.focus }
-        if customWorkout { return .custom }
-        // Preset interval UUIDs change across launches and ride recovery.
-        let presets: [(Workout, WorkoutFocus)] = [
-            (.endurance, .aerobic), (.recovery, .recovery), (.sweetSpot, .sweet),
-            (.threshold, .threshold), (.openers, .short), (.overUnders, .over)
-        ]
-        return presets.first { workout, _ in
-            blocks.elementsEqual(workout.blocks) {
-                $0.seconds == $1.seconds && $0.percent == $1.percent && $0.absolute == $1.absolute
-            }
-        }?.1
-    }
     private var heartPercent: Int?
     private var pulse = HeartRateControl()
     var heartGoal: Int? {
@@ -486,7 +469,7 @@ struct Ride {
         if !freeERGEnabled && source == .bluetooth { gear = 1 }
     }
 
-    mutating func shift(_ direction: Int, source: WorkoutIntensityChange.Source = .manual) {
+    mutating func shift(_ direction: Int) {
         if mode == .free && freeERGEnabled {
             freeERGWatts = min(Self.freeERGRange.upperBound, max(Self.freeERGRange.lowerBound,
                                                                freeERGWatts + 5 * direction.signum()))
@@ -497,7 +480,7 @@ struct Ride {
                 if old != bias {
                     if intensityChanges.count == 32 { intensityChanges.removeFirst() }
                     intensityChanges.append(.init(second: Int(elapsed), step: index, fromBias: old,
-                                                  toBias: bias, source: source))
+                                                  toBias: bias, source: .manual))
                 }
             }
         } else {

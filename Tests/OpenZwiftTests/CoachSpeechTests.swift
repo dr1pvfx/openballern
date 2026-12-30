@@ -33,7 +33,7 @@ final class CoachSpeechTests: XCTestCase {
 
     @MainActor
     func testNativePlaybackUnavailableInTests() async {
-        let coach = Trainer(executable:nil, speechAllowed:true)
+        let coach = Trainer(speechAllowed:true)
         coach.enabled = true
         XCTAssertFalse(coach.canPreview)
         XCTAssertFalse(coach.isSpeaking)
@@ -44,14 +44,13 @@ final class CoachSpeechTests: XCTestCase {
     func testFinishingVoiceSetupDoesNotInterruptAnActiveWorkoutOrChangeAnExplicitChoice() async {
         let output = RecordedSpeech()
         output.voices += CoachVoicePack.voices
-        let coach = Trainer(bridge: .init(directory: directory), executable: nil, speech: output)
+        let coach = Trainer(bridge: .init(directory: directory), speech: output)
         coach.voicePackReady(previous: "")
         XCTAssertEqual(coach.voiceID, "phonon.Juniper")
         coach.voiceID = "test"
         coach.voicePackReady(previous: "")
         XCTAssertEqual(coach.voiceID, "test")
         coach.enabled = true
-        coach.automatic = false
         let ride = Ride(rider: Rider(), source: .bluetooth, mode: .workout)
         coach.tick(ride: ride, now: 1)
         XCTAssertTrue(coach.isSpeaking)
@@ -77,7 +76,7 @@ final class CoachSpeechTests: XCTestCase {
         let key = "test." + UUID().uuidString
         let store = try XCTUnwrap(UserDefaults(suiteName:key))
         defer { store.removePersistentDomain(forName:key) }
-        let coach = Trainer(executable:nil, speech:output, preferences:store)
+        let coach = Trainer(speech:output, preferences:store)
         coach.loadVoices()
         coach.previewSpeech()
         XCTAssertTrue(output.messages.isEmpty)
@@ -100,7 +99,7 @@ final class CoachSpeechTests: XCTestCase {
         XCTAssertFalse(coach.isSpeaking)
         coach.previewSpeech()
         XCTAssertEqual(output.messages.count,2)
-        let reopened = Trainer(executable:nil, speech:output, preferences:store)
+        let reopened = Trainer(speech:output, preferences:store)
         XCTAssertFalse(reopened.enabled)
         XCTAssertFalse(reopened.speechEnabled)
         XCTAssertEqual(reopened.volume,0.45)
@@ -118,22 +117,23 @@ final class CoachSpeechTests: XCTestCase {
     }
 
     @MainActor
-    func testLocalFallbackMCPDismissalAndLateCompletions() async throws {
+    func testMCPDismissalAndLateCompletions() async throws {
         let output = RecordedSpeech()
-        let coach = Trainer(bridge: .init(directory:directory), executable:nil, speech:output)
+        let coach = Trainer(bridge: .init(directory:directory), speech:output)
         var ride = Ride(rider:Rider(),source:.bluetooth,mode:.free)
         ride.advance(seconds:32,sample:SensorSample(watts:183,rpm:85))
         coach.tick(ride:ride,now:0)
         XCTAssertTrue(output.messages.isEmpty)
         coach.enabled = true
         coach.tick(ride:ride,now:1)
-        XCTAssertEqual(coach.author,"Local coach")
-        XCTAssertTrue(output.messages.first?.contains("183 watts") == true)
+        XCTAssertTrue(output.messages.isEmpty)
+        try cue("Average 183 W.")
         coach.tick(ride:ride,now:2)
+        XCTAssertEqual(output.messages.first, "Average 183 watts.")
         XCTAssertEqual(output.messages.count,1)
         try cue("Ride at 90 rpm for 20s.")
         coach.tick(ride:ride,now:3)
-        XCTAssertEqual(coach.author,"Codex chat")
+        XCTAssertEqual(coach.author,"MCP coach")
         XCTAssertEqual(coach.hint,"Ride at 90 rpm for 20s.")
         XCTAssertEqual(output.messages.last,"Ride at 90 R P M for 20 seconds.")
         output.completions.first?()
@@ -164,37 +164,37 @@ final class CoachSpeechTests: XCTestCase {
 
     @MainActor
     func testWorkoutTransitionsStayTimelyAndRespectBias() async throws {
+        let start = ProcessInfo.processInfo.systemUptime
         let output = RecordedSpeech()
-        let coach = Trainer(bridge:.init(directory:directory), executable:nil, speech:output)
+        let coach = Trainer(bridge:.init(directory:directory), speech:output)
         coach.enabled = true
-        coach.automatic = false
         let blocks: [Interval] = [.init("Warm up",60,60), .init("Build",90,90), .init("Sprint",5,130)]
         var ride = Ride(rider:Rider(ftp:200),source:.bluetooth,mode:.workout,
                         workout:Workout(name:"Steps",blocks:blocks))
         let sample = SensorSample(watts:120,rpm:85)
-        coach.tick(ride:ride,now:1)
-        XCTAssertEqual(output.messages.last,"Warm up. Settle at 120 watts for 1 minute.")
+        coach.tick(ride:ride,now: start + 1)
+        XCTAssertEqual(output.messages.last,"Warm up. Target 120 watts for 1 minute.")
         try cue("Hold 120 W.")
-        coach.tick(ride:ride,now:2)
+        coach.tick(ride:ride,now: start + 2)
         XCTAssertEqual(output.messages.count,1)
         output.completions.last?()
         XCTAssertEqual(output.messages.last,"Hold 120 watts.")
         ride.shift(1)
         ride.advance(seconds:50,sample:sample)
-        coach.tick(ride:ride,now:51)
-        XCTAssertEqual(output.messages.last,"In 10 seconds, aim for 189 watts.")
+        coach.tick(ride:ride,now: start + 51)
+        XCTAssertEqual(output.messages.last,"In 10 seconds, the target changes to 189 watts.")
         coach.suspend()
         XCTAssertFalse(coach.isSpeaking)
-        coach.tick(ride:ride,now:52)
+        coach.tick(ride:ride,now: start + 52)
         XCTAssertEqual(output.messages.count,3)
         ride.advance(seconds:10,sample:sample)
-        coach.tick(ride:ride,now:62)
-        XCTAssertEqual(output.messages.last,"Build. Settle at 189 watts for 1 minute and 30 seconds.")
+        coach.tick(ride:ride,now: start + 62)
+        XCTAssertEqual(output.messages.last,"Build. Target 189 watts for 1 minute and 30 seconds.")
         try cue("Keep shoulders loose.")
-        coach.tick(ride:ride,now:63)
+        coach.tick(ride:ride,now: start + 63)
         let delayed = output.completions.last
         ride.skip()
-        coach.tick(ride:ride,now:63.1)
+        coach.tick(ride:ride,now: start + 63.1)
         XCTAssertEqual(output.messages.last,"273 watts for 5 seconds.")
         delayed?()
         XCTAssertTrue(coach.isSpeaking)
@@ -205,22 +205,17 @@ final class CoachSpeechTests: XCTestCase {
     }
 
     @MainActor
-    func testAutomaticResultViaLocalStub() async throws {
-        // This fixture never launches the installed CLI or contacts a service.
-        try FileManager.default.createDirectory(at:directory,withIntermediateDirectories:true)
-        let fake = directory.appendingPathComponent("fake-codex")
-        try Data("#!/bin/sh\n/bin/cat >/dev/null\nprintf 'Steady at 190 W.' >hint.txt\n".utf8).write(to:fake)
-        try FileManager.default.setAttributes([.posixPermissions:0o700], ofItemAtPath:fake.path)
+    func testNoClientMeansNoCoachingDuringFreeRide() async throws {
         let output = RecordedSpeech()
-        let coach = Trainer(bridge:.init(directory:directory), executable:fake, speech:output)
-        var ride = Ride(rider:Rider(),source:.bluetooth,mode:.free)
-        ride.advance(seconds:32,sample:SensorSample(watts:190,rpm:85))
+        let coach = Trainer(bridge: .init(directory: directory), speech: output)
+        var ride = Ride(rider: Rider(), source: .bluetooth, mode: .free)
         coach.enabled = true
-        coach.tick(ride:ride,now:1)
-        for _ in 0..<200 where output.messages.isEmpty { try await Task.sleep(nanoseconds:10_000_000) }
-        XCTAssertEqual(coach.author,"Codex")
-        XCTAssertEqual(output.messages,["Steady at 190 watts."])
-        output.completions.last?()
+        for _ in 0..<20 {
+            ride.advance(seconds: 31, sample: SensorSample(watts: 190, rpm: 56))
+            coach.tick(ride: ride, now: ride.elapsed)
+            XCTAssertTrue(coach.hint.isEmpty)
+        }
+        XCTAssertTrue(output.messages.isEmpty)
         XCTAssertFalse(coach.isSpeaking)
         coach.stop()
     }
@@ -235,6 +230,6 @@ final class CoachSpeechTests: XCTestCase {
         XCTAssertNil(voice.instruction(for:ride))
         ride.index = 4
         ride.blockElapsed = 0
-        XCTAssertTrue(voice.instruction(for:ride)?.contains("sustain for 20 minutes") == true)
+        XCTAssertTrue(voice.instruction(for:ride)?.contains("Self-paced effort for 20 minutes") == true)
     }
 }

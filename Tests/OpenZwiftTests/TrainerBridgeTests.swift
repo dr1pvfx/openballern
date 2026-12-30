@@ -1,5 +1,8 @@
 import Foundation
 import XCTest
+#if os(macOS)
+import SwiftUI
+#endif
 @testable import OpenZwift
 
 final class TrainerBridgeTests: XCTestCase {
@@ -44,26 +47,107 @@ final class TrainerBridgeTests: XCTestCase {
         XCTAssertTrue(try call("ride_stats").1)
     }
 
+    #if os(macOS)
     @MainActor
-    func testOptInPauseAndFallback() async throws {
+    func testOnlyMCPHintsEvenWithLegacyOnDevicePreference() async throws {
+        let suite = "test." + UUID().uuidString
+        let preferences = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { preferences.removePersistentDomain(forName: suite) }
+        preferences.set(true, forKey: "coach.onDevice")
         let bridge = TrainerBridge(directory: path)
-        let trainer = Trainer(bridge: bridge, executable: nil)
-        var ride = Ride(rider: Rider(), source: .demo, mode: .free)
-        ride.advance(seconds: 33, sample: SensorSample())
+        let trainer = Trainer(bridge: bridge, preferences: preferences)
+        var ride = Ride(rider: Rider(), source: .demo, mode: .workout)
+        ride.advance(seconds: 540, sample: SensorSample())
         trainer.tick(ride: ride, now: 1)
         XCTAssertNil(bridge.current())
         trainer.enabled = true
         trainer.tick(ride: ride, now: 3)
-        XCTAssertEqual(trainer.author, "Local coach")
-        XCTAssertNotNil(bridge.current())
+        XCTAssertTrue(trainer.hint.isEmpty)
+        let frame = try XCTUnwrap(bridge.current())
+        let message = "You’re halfway through this block."
+        let cue = ["ride_id": frame.id.uuidString, "message": message]
+        XCTAssertFalse(try call("show_hint", cue).1)
+        trainer.tick(ride: ride, now: 4)
+        XCTAssertEqual(trainer.hint, message)
+        trainer.tick(ride: ride, now: 24)
+        XCTAssertTrue(trainer.hint.isEmpty)
+        XCTAssertFalse(try call("show_hint", cue).1)
+        trainer.tick(ride: ride, now: 25)
+        XCTAssertEqual(trainer.hint, message)
+        XCTAssertFalse(try call("clear_hint", ["ride_id": frame.id.uuidString]).1)
+        trainer.tick(ride: ride, now: 26)
+        XCTAssertTrue(trainer.hint.isEmpty)
+        XCTAssertFalse(try call("show_hint", cue).1)
         trainer.suspend()
         XCTAssertNil(bridge.current())
+        trainer.tick(ride: ride, now: 27)
         XCTAssertTrue(trainer.hint.isEmpty)
-        trainer.tick(ride: ride, now: 4)
+        XCTAssertNotEqual(try XCTUnwrap(bridge.current()).id, frame.id)
+        XCTAssertTrue(try call("show_hint", cue).1)
+        trainer.stop()
+        XCTAssertNil(bridge.current())
+        trainer.tick(ride: ride, now: 28)
         XCTAssertNotNil(bridge.current())
         trainer.enabled = false
         XCTAssertNil(bridge.current())
+        XCTAssertTrue(try call("ride_stats").1)
     }
+
+    @MainActor
+    func testMailboxFailureClearsHintsAndInvalidatesSession() async throws {
+        let bridge = TrainerBridge(directory: path)
+        let trainer = Trainer(bridge: bridge)
+        let ride = Ride(rider: Rider(), source: .demo, mode: .free)
+        trainer.enabled = true
+        trainer.tick(ride: ride, now: 1)
+        let frame = try XCTUnwrap(bridge.current())
+        XCTAssertFalse(try call("show_hint", ["ride_id": frame.id.uuidString, "message": "Smooth cadence"]).1)
+        trainer.tick(ride: ride, now: 2)
+        XCTAssertEqual(trainer.hint, "Smooth cadence")
+        try FileManager.default.removeItem(at: path)
+        try Data().write(to: path)
+        trainer.tick(ride: ride, now: 3)
+        XCTAssertTrue(trainer.hint.isEmpty)
+        XCTAssertNil(bridge.current())
+        try FileManager.default.removeItem(at: path)
+        trainer.tick(ride: ride, now: 4)
+        XCTAssertNotEqual(try XCTUnwrap(bridge.current()).id, frame.id)
+        XCTAssertTrue(trainer.hint.isEmpty)
+    }
+
+    @MainActor
+    func testCoachPanels() async throws {
+        _ = NSApplication.shared
+        let bridge = TrainerBridge(directory: path)
+        let trainer = Trainer(bridge: bridge)
+        trainer.enabled = true
+        try await checkPanel(TrainerPane(coach: trainer), name: "CoachSettings")
+        let ride = Ride(rider: Rider(), source: .demo, mode: .workout)
+        trainer.tick(ride: ride, now: 1)
+        let frame = try XCTUnwrap(bridge.current())
+        XCTAssertFalse(try call("show_hint", ["ride_id": frame.id.uuidString, "message": "Your cadence is steady."]).1)
+        trainer.tick(ride: ride, now: 2)
+        try await checkPanel(TrainerHUD(coach: trainer), name: "CoachHint")
+    }
+
+    @MainActor private func checkPanel(_ panel: some View, name: String) async throws {
+        let rect = NSRect(x: 0, y: 0, width: 820, height: 410)
+        let window = NSWindow(contentRect: rect, styleMask: [.borderless], backing: .buffered, defer: false)
+        let host = NSHostingView(rootView: panel.foregroundStyle(.white).preferredColorScheme(.dark)
+            .tint(Paint.orange).frame(width: rect.width, height: rect.height).background(Paint.ink))
+        window.appearance = NSAppearance(named: .darkAqua)
+        window.contentView = host
+        defer { window.contentView = nil }
+        host.layoutSubtreeIfNeeded()
+        XCTAssertEqual(host.fittingSize, rect.size)
+        guard let directory = ProcessInfo.processInfo.environment["OPENBALLERN_SETUP_PREVIEWS"] else { return }
+        try await Task.sleep(for: .milliseconds(150))
+        let pixels = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: rect))
+        host.cacheDisplay(in: rect, to: pixels)
+        let png = try XCTUnwrap(pixels.representation(using: .png, properties: [:]))
+        try png.write(to: URL(fileURLWithPath: directory).appendingPathComponent(name + ".png"))
+    }
+    #endif
 
     func testLibraryCSVBackfill() throws {
         let input = "header\n1,203,85,130,5.75,20.7,-0.5,4,\n2,212,,,11.5,20.7,-0.45,,212"

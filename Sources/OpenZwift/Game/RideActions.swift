@@ -185,12 +185,6 @@ extension Game {
         }
         guard !preview, let key = RideControl.key(character) else { return false }
         guard let action = hudSettings.hud.bindings[RideControl.keyID(key, shift: shift)] else {
-            #if os(macOS) && arch(arm64)
-            if !shift, canAnswerCoach, let question = coach.question, key == "1" || key == "2" {
-                if !repeating { replyToCoach(question.id, right: key == "2") }
-                return true
-            }
-            #endif
             return false
         }
         if let code { mappedKeysDown.insert(code) }
