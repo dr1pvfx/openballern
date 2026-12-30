@@ -4,7 +4,9 @@ import Foundation
 /// Snapshot only the facts needed for this decision. No names, coordinates,
 /// interval labels, account data or full recording cross the actor boundary.
 struct CoachRequest {
-    let options: [String]
+    let fallback: String
+    let previous: String?
+    let guidance: String
     let context: String
     let checkIn: Bool
     let concern: Bool
@@ -21,6 +23,7 @@ struct CoachRequest {
     }
 
     init(ride: Ride, feeling: Feeling?, previous: String?, ask: Bool) {
+        self.previous = previous
         let target = ride.target
         let recent = ride.points.suffix(30)
         let rpm = recent.compactMap(\.cadence)
@@ -37,6 +40,7 @@ struct CoachRequest {
         let focus = ride.trainingFocus
         let five = ride.lastFiveMinutes
         let span = min(300, ride.points.count)
+        let recentMean = ride.recentPower(seconds: span)
         func value(_ n: Int?) -> String { n.map(String.init) ?? "unknown" }
         func watts(_ step: Interval) -> Int {
             step.percent == 0 ? 0 : step.watts(ftp: ride.rider.ftp, bias: ride.bias)
@@ -50,85 +54,105 @@ struct CoachRequest {
             let metrics = points.reduce(into: RideMetrics()) { $0.record($1) }
             return "\(points.reduce(0) { $0 + $1.watts } / points.count)/\(value(metrics.averageCadence))/\(value(metrics.averageHeart))"
         }
+        let history = Self.history(ride.points)
+        let completed = ride.workoutStats.map { "Finished workout in \($0.duration)s averaging \($0.average) W. Now free riding." } ?? ""
         context = """
         \(ride.source.rawValue), \(ride.mode.rawValue), goal \(focus?.rawValue ?? ride.mode.rawValue), FTP \(ride.rider.ftp) W.
         Ride so far: \(Int(ride.elapsed))s, \(Int(ride.distance))m, ascent \(Int(ride.ascent))m, \(Int(ride.joules / 1000))kJ. \
         Mean \(ride.meanPower) W, \(value(ride.metrics.averageCadence)) rpm, \(value(ride.metrics.averageHeart)) bpm. Peaks \(ride.peak) W, \(value(ride.metrics.peakHeart)) bpm.
-        Last \(span)s mean \(value(ride.recentPower(seconds: span))) W, \(value(five.averageCadence)) rpm, \(value(five.averageHeart)) bpm. \
+        \(history)
+        Last \(span)s mean \(value(recentMean)) W, \(value(five.averageCadence)) rpm, \(value(five.averageHeart)) bpm. \
         W/rpm/bpm in 30s bins, oldest first (first may be short): \(recentMetrics.joined(separator: " ")).
         Now \(ride.watts) W, \(value(ride.rpm)) rpm, \(value(ride.heart)) bpm, 1 min HR change \(value(ride.heartChangePerMinute)) bpm, grade \(Int(ride.grade.rounded()))%.
         \(target.map { "Automatic ERG \($0) W" } ?? "Self-paced, gear \(ride.gear)"), HR goal \(value(ride.heartGoal)). \
         Plan \(planned)s, \(left)s left, \(100 + ride.bias)% intensity. Step \(ride.current == nil ? 0 : ride.index + 1)/\(ride.blocks.count), \(value(remaining))s left. \
         Next steps (0W=self-paced): \(timeline). Highest later target \(upcoming.map(watts).max() ?? 0) W.
-        Last rider report: \(feeling?.rawValue ?? "none"). Last cue: \(previous ?? "none").
+        \(completed)
+        Last rider report: \(feeling?.rawValue ?? "none").
         """
 
-        var cues: [String] = []
+        // A safe offline fallback is separate from the prompt and decoder.
         if stopped {
-            cues.append("Pause if you need a break. Give yourself time to settle before resuming.")
-            cues.append("Take a moment to reset. Check your sensors if the numbers look wrong.")
-        } else if concern {
-            if below, let recentW, let target {
-                cues.append("You averaged \(recentW) W over 30 s against \(target) W. Let ERG manage the load. Pause if needed.")
+            fallback = "Pause if you need a break. Give yourself time to settle before resuming."
+            guidance = "The rider has stopped."
+        } else if below, let recentW, let target {
+            fallback = "You averaged \(recentW) W over 30 s against \(target) W. Let ERG manage the load. Pause if needed."
+            guidance = "The last thirty seconds were below the same ERG target."
+        } else if slow, let fullCadence {
+            fallback = "You averaged \(fullCadence) rpm over 30 s. Take a break if the pedals feel heavy."
+            guidance = "Cadence has stayed low."
+        } else if let target {
+            let goal = focus.map { "\($0.rawValue) · " } ?? ""
+            let line = "\(goal)ERG target \(target) W. Let the trainer handle resistance and find a comfortable rhythm."
+            fallback = previous == line ? "Your ride average is \(ride.meanPower) W. Relax your shoulders and check your breathing." : line
+            if ride.mode.isTest {
+                guidance = "FTP assessment. Focus only on relaxed form, without pacing advice."
+            } else if feeling == .tooHard {
+                guidance = "Use the earlier report of difficulty to shape a gentle suggestion to rest."
+            } else if let next = upcoming.first, next.percent > 0, watts(next) < target, ride.pulseStatus == nil {
+                guidance = "Relate your tip to the lighter interval coming next."
+            } else if target * 4 <= ride.rider.ftp * 3 {
+                guidance = "This is a planned lighter effort. Help the rider relax their grip or settle their breathing."
+            } else {
+                guidance = "Relate your tip to conserving energy through this working interval."
             }
-            if slow, let fullCadence {
-                cues.append("Your last 30 s averaged \(fullCadence) rpm. " +
-                    (target == nil && !ride.mode.isTest ? "An easier gear may feel smoother." : "Take a break if the pedals feel heavy."))
-            }
-            cues.append("Your ride average is \(ride.meanPower) W. If this feels too demanding, take a break.")
         } else {
-            if let target {
-                if let focus, focus != .custom, ride.current != nil {
-                    let later = upcoming.filter { watts($0) * 4 > ride.rider.ftp * 3 }.count
-                    let tip = later > 0 ? "\(later) more \(later == 1 ? "block" : "blocks") above 75% FTP ahead. Save some energy." :
-                        "Settle into a comfortable rhythm."
-                    cues.append("\(focus.rawValue) · block \(ride.index + 1) of \(ride.blocks.count) at \(target) W. \(tip)")
-                }
-                cues.append("ERG is set to \(target) W. Let the trainer handle resistance and find a comfortable rhythm.")
-                if stable, let recentW {
-                    cues.append("Last 30 s at \(recentW) W with ERG set to \(target) W. Relax your grip and let the pedals turn smoothly.")
-                }
-                if let goal = ride.heartGoal, let heart = ride.heart, (40...240).contains(heart) {
-                    cues.append("The plan’s heart rate goal is \(goal) bpm. Keep a steady rhythm as the trainer adjusts.")
-                }
-                if target * 4 <= ride.rider.ftp * 3 && ride.mode == .workout {
-                    cues.append("This lighter block is set to \(target) W. Let your shoulders relax and your breathing settle.")
-                }
-            } else if let recentW {
-                cues.append("Last 30 s at \(recentW) W, compared with \(ride.meanPower) W for the ride. Choose a pace you can sustain.")
+            fallback = "Your ride average is \(ride.meanPower) W. Relax your shoulders and check your breathing."
+            if ride.mode.isTest {
+                guidance = "FTP assessment. Give a gentle posture cue only."
+            } else if ride.workoutStats != nil {
+                guidance = "Relate the tip to unwinding after the completed workout."
+            } else if span == 300, let recentMean, recentMean * 10 < ride.meanPower * 9 {
+                guidance = "The last five minutes have been lighter than the ride average. Relate your tip to the earlier effort."
+            } else if span == 300, let recentMean, recentMean * 10 > ride.meanPower * 11 {
+                guidance = "The last five minutes have been stronger than the ride average. Relate your tip to this change in effort."
+            } else {
+                guidance = "Consider the full ride so far and help the rider find a sustainable rhythm."
             }
-            if let block = upcoming.first, block.percent > 0, ride.pulseStatus == nil {
-                let action = watts(block) < (target ?? 0) ? "Let your breathing settle." : "Stay smooth through the change."
-                cues.append("Next block is \(watts(block)) W for \(WorkoutCallout.span(block.seconds)). \(action)")
-            }
-            if let fullCadence {
-                cues.append("You averaged \(fullCadence) rpm over 30 s. Keep your hips steady and your hands light.")
-            }
-            if let stats = ride.workoutStats {
-                cues.append("Workout complete at \(stats.average) W average. You’re free riding now. Spin easily.")
-            }
-            if feeling == .tooHard {
-                cues.append("You said the effort felt hard. Give yourself room to recover and pause if needed.")
-            }
-            cues.append("Your ride average is \(ride.meanPower) W. Relax your shoulders and check your breathing.")
         }
-        options = cues.count > 1 ? cues.filter { $0 != previous } : cues
     }
 
-    func label(_ index: Int) -> String { String(UnicodeScalar(65 + index)!) }
+    /// The plan alone cannot reconstruct skipped steps, earlier bias changes
+    /// or a transition to free riding. Use the actual one-second recordings.
+    private static func history(_ points: [RidePoint]) -> String {
+        guard points.count > 300 else { return "The recent samples below cover the entire ride." }
+        let phases = (0..<4).map { phase -> String in
+            let start = points.count * phase / 4
+            let end = points.count * (phase + 1) / 4
+            var metrics = RideMetrics()
+            var watts = 0, target = 0, controlled = 0
+            for point in points[start..<end] {
+                metrics.record(point)
+                watts += point.watts
+                if let erg = point.erg {
+                    target += erg
+                    controlled += 1
+                }
+            }
+            let count = end - start
+            let control = controlled == 0 ? "self-paced" : "ERG mean \(target / controlled) W for \(controlled)s"
+            let cadence = metrics.averageCadence.map(String.init) ?? "unknown"
+            let heart = metrics.averageHeart.map(String.init) ?? "unknown"
+            return "\(start)-\(end)s: \(watts / count) W, \(cadence) rpm, \(heart) bpm, \(control)"
+        }
+        return "Full ride, successive quarters (means): " + phases.joined(separator: "; ")
+    }
 
-    var prompt: String {
-        let menu = options.indices.map { "\(label($0)). \(options[$0])" }.joined(separator: "\n")
+    func prompt(retry: Bool) -> String {
+        let avoid = concern ? nil : previous.flatMap { CoachMessage($0, resting: false)?.topic }
         return """
         <|im_start|>system
-        You are an indoor cycling coach. Choose ONE cue for this moment. Output its letter only.
-        Respect the full training goal, rider feedback, recent trends, later efforts and recovery.
-        ERG automatically sets resistance. Never tell a rider to chase watts, push harder or change gears in ERG.
-        Favor rest for difficulty or low cadence. Do not infer fitness, medical status or ease from heart rate or power.
-        Do not repeat the last cue. Prefer the most specific useful observation.<|im_end|>
+        You are an indoor cycling coach. Speak to the rider in one original English sentence.
+        Base your tip on the ride history, workout goal, rider feedback and upcoming efforts. Planned recovery is normal.
+        The trainer handles ERG automatically. Never ask for more effort, speed, gear shifts or target changes.
+        No health claims, diagnoses, numbers, units, controls, questions or formatting.
+        \(avoid.map { "Pick a different topic from the last tip about \($0)." } ?? "")<|im_end|>
         <|im_start|>user
         \(context)
-        \(menu)<|im_end|>
+        \(concern ? "Invite the rider to rest now. Use the word break. Do not give pacing advice." : "Give one gentle, practical tip about posture or rhythm for this part of the ride.")
+        \(guidance)
+        \(retry ? "Use very simple words. Keep it under ten words." : "Use eight to sixteen words.")
+        Only output the tip, ending in a period.<|im_end|>
         <|im_start|>assistant
 
         """
