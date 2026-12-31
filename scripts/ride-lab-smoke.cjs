@@ -112,8 +112,8 @@ async function smoke(browser, url) {
   await page.selectOption("#plan", "free");
   await routes.filter({hasText:"Flat"}).click();
   assert.equal(await page.locator("#worlds button:visible").count(), 8);
-  assert.equal(await page.locator("#worlds button:visible span").filter({hasText:"Straight · 0%"}).count(),4);
-  assert.equal(await page.locator("#worlds button:visible span").filter({hasText:"Bends · 0%"}).count(),4);
+  assert.equal(await page.locator("#worlds button:visible span").filter({hasText:"Straight · 0%"}).count(),0);
+  assert.equal(await page.locator("#worlds button:visible span").filter({hasText:"Bends · 0%"}).count(),8);
   assert.ok(await page.locator("#setup").evaluate(el=>el.scrollWidth<=el.clientWidth));
   await page.click('[data-id="desertstraight"]');
   await page.setViewportSize({width:1280,height:720});
@@ -128,7 +128,7 @@ async function smoke(browser, url) {
   await page.selectOption("#plan", "replay");
   await page.click("#start");
   // Both courses use the same replay label. Wait for the new scene.
-  await page.locator("#course").filter({hasText:"Desert Straight"}).waitFor();
+  await page.locator("#course").filter({hasText:"Desert Drift"}).waitFor();
   await page.locator("#mode").filter({hasText:"One-lap replay"}).waitFor();
   assert.equal(await page.isVisible("#power"), false);
   assert.equal(await page.textContent("#length"),"40000");

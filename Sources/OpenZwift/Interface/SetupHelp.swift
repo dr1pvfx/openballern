@@ -121,7 +121,7 @@ extension Panel {
         case .worlds:
             return [
                 ("Pick a route", "Distance and ascent are per lap. Select a route to return to setup."),
-                ("Base miles", "Choose Flat · 0% for zero climbing. The top row has straight roads of 5, 10, 20 and 40 km. The second row has bends."),
+                ("Base miles", "Choose Flat · 0% for eight winding roads from 3 to 40 km. Every bend stays level and you carry your speed through it."),
                 ("Real world", "Go back and choose Real world for GPX routes and free roam.")
             ]
         case .realLife:

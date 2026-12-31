@@ -194,7 +194,7 @@ Open **Grand Prix → All** for the [full 20.832 km Nordschleife](GrandPrix.md#t
 
 For track cycling, choose **Track → Glenmore Velodrome**. The design takes its 400 m lap, concrete surface and 29° banking from the [Calgary Bicycle Track League's description](https://cbtl.ca/about-us/). The straights, transitions and surroundings are a stylized interpretation. Ride counterclockwise on the level black line with no motor traffic. The banking lifts the outside lanes while the trainer stays at 0% grade in simulation. Each lap includes a flying 200 from the far straight to the finish. Ten laps cover 4 km.
 
-For base miles, open **Flat · 0%**. The first row has four straight roads that continue through the lap line without a turn. The second row has four winding roads at the same constant grade. All eight stay at 0% for the entire ride. Your power and speed settings still determine your pace.
+For base miles, open **Flat · 0%**. All eight roads wind through the scenery at a constant 0% grade. The bike leans through bends, and speed and distance follow the same calculations as on a straight, level road. There’s no automatic braking in turns.
 
 Find the eight familiar laps under **Original routes**. Choose **Rollers & climbs** for anything from a short sprint circuit to a long mountain pass. Distances and ascent below are per lap.
 
@@ -202,10 +202,10 @@ Find the eight familiar laps under **Original routes**. Choose **Rollers & climb
 
 | World | Original route | Flat route · 0 m ascent | Rollers & climbs |
 | --- | --- | --- | --- |
-| Midnight Circuit | 10 km · 45 m | Neon Straight · 5 km | Neon Sprint · 2 km · 6 m |
-| Glacier Fjord | 12 km · 184 m | Polar Straight · 10 km | Glacier Rise · 11 km · 88 m |
-| Azure Coast | 8 km · 116 m | Coast Straight · 20 km | Beacon Road · 13 km · 82 m |
-| Suncrest Dunes | 4 km · 21 m | Desert Straight · 40 km | Oasis Rollers · 7 km · 45 m |
+| Midnight Circuit | 10 km · 45 m | Neon Weave · 5 km | Neon Sprint · 2 km · 6 m |
+| Glacier Fjord | 12 km · 184 m | Polar Sweep · 10 km | Glacier Rise · 11 km · 88 m |
+| Azure Coast | 8 km · 116 m | Coast Curves · 20 km | Beacon Road · 13 km · 82 m |
+| Suncrest Dunes | 4 km · 21 m | Desert Drift · 40 km | Oasis Rollers · 7 km · 45 m |
 | Blossom Valley | 6 km · 52 m | Petal Path · 3 km | Orchard Hills · 9 km · 109 m |
 | Alpine Divide | 24 km · 402 m | Snowline · 8 km | Summit Pass · 17 km · 501 m |
 | Ember Ridge | 20 km · 435 m | Lava Flow · 15 km | Cinder Kick · 5 km · 91 m |

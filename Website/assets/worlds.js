@@ -16,10 +16,10 @@ export const worlds = [
 // the preview image of its world. The landing gallery keeps one view per world.
 export const virtualCourses = [
   ...worlds.map(([id, name, km, up]) => [id, name, km, up, id]),
-  ["neonstraight", "Neon Straight", 5, 0, "midnight"],
-  ["polarstraight", "Polar Straight", 10, 0, "fjord"],
-  ["coaststraight", "Coast Straight", 20, 0, "azure"],
-  ["desertstraight", "Desert Straight", 40, 0, "dunes"],
+  ["neonstraight", "Neon Weave", 5, 0, "midnight"],
+  ["polarstraight", "Polar Sweep", 10, 0, "fjord"],
+  ["coaststraight", "Coast Curves", 20, 0, "azure"],
+  ["desertstraight", "Desert Drift", 40, 0, "dunes"],
   ["petalpath", "Petal Path", 3, 0, "blossom"],
   ["snowline", "Snowline", 8, 0, "alpine"],
   ["lavaflow", "Lava Flow", 15, 0, "ember"],

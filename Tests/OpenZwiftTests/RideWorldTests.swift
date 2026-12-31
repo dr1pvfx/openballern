@@ -50,26 +50,16 @@ final class RideWorldTests: XCTestCase {
         let flats = RideWorld.allCases.prefix(25).filter(\.isFlat)
         XCTAssertEqual(flats.count, 9)
         XCTAssertEqual(Set(flats.map(\.scenery)).count, 9)
-        XCTAssertEqual(flats.filter(\.isStraight).map(\.length), [5000,10_000,20_000,40_000])
+        XCTAssertFalse(flats.contains(where: \.isStraight))
         for world in flats {
             XCTAssertEqual(world.ascent, 0)
             XCTAssertEqual(world.minElevation, world.maxElevation)
-            var seenTurn = false
             for d in stride(from: -4.5, through: world.length + 5, by: 3.25) {
                 let profile = world.roadProfile(at: d)
                 XCTAssertEqual(profile.grade, 0)
                 XCTAssertEqual(profile.elevation, world.minElevation)
                 let road = world.sample(Float(d))
                 XCTAssertEqual(road.forward.y, 0)
-                seenTurn = seenTurn || abs(road.forward.x) > 0.01
-                if world.isStraight {
-                    XCTAssertEqual(road.p, V3(0, Float(world.minElevation), -Float(d)))
-                    XCTAssertEqual(road.forward, V3(0, 0, -1))
-                }
-            }
-            XCTAssertEqual(seenTurn, !world.isStraight)
-            if world.isStraight {
-                XCTAssertEqual(world.riderTurn(at: Float(world.length * 3)).bend, 0)
             }
 
             var ride = Ride(rider: Rider(), source: .bluetooth, mode: .free, world: world,
@@ -82,8 +72,33 @@ final class RideWorldTests: XCTestCase {
         }
     }
 
+    func testFlatRoadsTurnBothWaysAndCarryStraightLineSpeed() {
+        for world in RideWorld.RouteGroup.flat.routes {
+            var ride = Ride(rider: Rider(), source: .bluetooth, mode: .free, world: world,
+                            routeOffset: world.length - 100)
+            let air = RoadAir(elevation: world.minElevation, weather: nil, heading: 0)
+            let straight = ride.physics.load(grade: 0, air: air)
+            let sample = SensorSample(watts: 300, rpm: 90)
+            ride.speed = 20
+            var left = false, right = false
+            for _ in 0..<400 {
+                let bend = world.riderTurn(at: Float(ride.routeDistance)).bend
+                left = left || bend < -0.005
+                right = right || bend > 0.005
+                let expected = straight.step(speed: ride.speed, wheelWatts: 300 * ride.physics.efficiency, seconds: 0.1)
+                let before = ride.distance
+                ride.advance(seconds: 0.1, sample: sample, trafficVisible: false)
+                XCTAssertEqual(ride.speed, expected.speed, accuracy: 1e-9, world.name)
+                XCTAssertEqual(ride.distance - before, expected.meters, accuracy: 1e-9, world.name)
+                XCTAssertEqual(ride.brakeWatts, 0, world.name)
+                XCTAssertEqual(ride.simulationGrade, 0, world.name)
+            }
+            XCTAssertTrue(left && right, world.name)
+        }
+    }
+
     @MainActor
-    func testPickerReachesEveryCourseAndGroupsTheStraights() {
+    func testPickerReachesEveryCourseAndPreservesFlatRouteOrder() {
         XCTAssertEqual(Set(WorldGrid.courses), Set(RideWorld.allCases))
         for group in RideWorld.RouteGroup.allCases {
             XCTAssertEqual(group.routes.count, group == .track ? 1 : group == .grandPrix ? 161 : 8)
