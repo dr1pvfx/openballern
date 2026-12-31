@@ -28,8 +28,11 @@ final class DesktopHUDTests: XCTestCase {
         settings.preferences.corner = .bottomRight
         settings.preferences.scale = 1.25
         settings.preferences.opacity = 0.6
+        XCTAssertTrue(settings.preferences.showsRideControls)
+        settings.preferences.showsRideControls = false
         let restored = DesktopSettings(defaults: defaults)
         XCTAssertEqual(restored.preferences, settings.preferences)
+        XCTAssertFalse(restored.preferences.showsRideControls)
         XCTAssertFalse(restored.preferences.items.contains(.cadenceGraph))
         restored.preferences.preset = .medium
         XCTAssertTrue(restored.preferences.items.contains(.calories))
@@ -172,6 +175,71 @@ final class DesktopHUDTests: XCTestCase {
     }
 
     @MainActor
+    func testNativeRideBarAdjustmentsAndReturn() async throws {
+        guard ProcessInfo.processInfo.environment["OPENZWIFT_WINDOW_TEST"] == "1" else { return }
+        let app = NSApplication.shared
+        let key = app.keyWindow
+        let screen = try XCTUnwrap(NSScreen.screens.first)
+        let game = Game(previewOnly: true)
+        game.start()
+        game.desktopActive = true
+        var returned = false
+        let bar = DesktopRidePanel(game: game) { returned = true }
+        defer { bar.orderOut(nil) }
+        game.desktopSettings.preferences.scale = 1.15
+        bar.setFrame(DesktopRideBar.frame(in: screen.visibleFrame, preferences: game.desktopSettings.preferences),
+                     display: true)
+        bar.orderFrontRegardless()
+        let root = try XCTUnwrap(bar.contentView)
+        try await waitForWindow { bar.isVisible && bar.occlusionState.contains(.visible) }
+        // Only send local AppKit events to this test window. No system clicks
+        // or activation, even if a different app has keyboard focus.
+        func click(_ x: CGFloat) async throws {
+            root.layoutSubtreeIfNeeded()
+            for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+                let event = try XCTUnwrap(NSEvent.mouseEvent(with: type,
+                    location: NSPoint(x: x * root.bounds.width / 390, y: root.bounds.midY), modifierFlags: [],
+                    timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: bar.windowNumber,
+                    context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
+                bar.sendEvent(event)
+            }
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        let toggle: CGFloat = 40, minus: CGFloat = 135, plus: CGFloat = 235
+        let pause: CGFloat = 282, back: CGFloat = 350
+        let gear = game.ride.gear
+        try await click(plus)
+        XCTAssertEqual(game.ride.gear, gear + 1)
+        try await click(toggle)
+        let watts = try XCTUnwrap(game.ride.target)
+        try await click(plus)
+        XCTAssertEqual(game.ride.target, watts + 5)
+        try await click(minus)
+        XCTAssertEqual(game.ride.target, watts)
+        try await click(pause)
+        XCTAssertTrue(game.paused)
+        try await click(plus)
+        XCTAssertEqual(game.ride.target, watts)
+        try await click(pause)
+        XCTAssertFalse(game.paused)
+        try await click(toggle)
+        XCTAssertNil(game.ride.target)
+        game.showPreviewRide(Ride(rider: Rider(), source: .demo, mode: .workout))
+        try await Task.sleep(for: .milliseconds(100))
+        try await click(minus)
+        XCTAssertEqual(game.ride.bias, -5)
+        game.showPreviewRide(Ride(rider: Rider(), source: .demo, mode: .ramp))
+        try await Task.sleep(for: .milliseconds(100))
+        let fixed = try XCTUnwrap(game.ride.target)
+        try await click(plus)
+        XCTAssertEqual(game.ride.target, fixed)
+        XCTAssertFalse(returned)
+        try await click(back)
+        XCTAssertTrue(returned)
+        XCTAssertTrue(app.keyWindow === key)
+    }
+
+    @MainActor
     func testNativeLauncherClosingAsHUDHidesMainWindowKeepsRideAlive() async throws {
         guard ProcessInfo.processInfo.environment["OPENZWIFT_WINDOW_TEST"] == "1" else { return }
         let app = NSApplication.shared
@@ -247,6 +315,18 @@ final class DesktopHUDTests: XCTestCase {
         XCTAssertTrue(game.active)
         XCTAssertFalse(background.isVisible)
         XCTAssertNotNil(controller.status)
+        let bar = try XCTUnwrap(controller.ridePanel)
+        let center = NSPoint(x: bar.frame.midX, y: bar.frame.midY)
+        try await waitForWindow {
+            NSWindow.windowNumber(at: center, belowWindowWithWindowNumber: 0) == bar.windowNumber
+        }
+        XCTAssertEqual(NSWindow.windowNumber(at: center, belowWindowWithWindowNumber: 0), bar.windowNumber)
+        game.desktopSettings.preferences.showsRideControls = false
+        try await waitForWindow { !bar.isVisible }
+        XCTAssertFalse(bar.isVisible)
+        game.desktopSettings.preferences.showsRideControls = true
+        try await waitForWindow { bar.isVisible }
+        XCTAssertTrue(bar.isVisible)
         let button = try XCTUnwrap(controller.status?.button)
         // isVisible becomes true before macOS places the menu item on screen.
         try await waitForWindow {
@@ -268,6 +348,8 @@ final class DesktopHUDTests: XCTestCase {
         XCTAssertFalse(background.isVisible)
         controller.shutDown()
         XCTAssertNil(controller.status)
+        XCTAssertFalse(bar.isVisible)
+        XCTAssertNil(controller.ridePanel)
         XCTAssertFalse(game.desktopActive)
         XCTAssertTrue(game.library.history.isEmpty)
     }

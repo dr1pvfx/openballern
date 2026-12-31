@@ -335,6 +335,10 @@ Traffic is local, even on group rides. Reports go to the fictional OZ Polizei in
 
 Press **O** on a ride, click the overlapping rectangles on the controls bar, or enable **Advanced options → Start over my desktop** in Ride setup before pressing Start. Switching mid-ride preserves the active ride, workout, recording and trainer connection. The 3D window goes away and rendering stops. The stats occupy a transparent, click-through panel over the selected display. It uses no screen recording or keyboard monitoring. The center stays open and the default top placement leaves room for subtitles.
 
+The **ride controls** sit next to your stats. In a free ride, switch **ERG** on to hold a target and use **− / +** to change it by 5 W. Switch ERG off to change gears. During a workout, the buttons adjust target intensity in 5% steps. FTP test targets stay fixed. Click **Pause** or **Resume** to control the ride, or **Back** to return to the game without ending it.
+
+Only the control bar takes clicks. To make the whole HUD click-through, open the bicycle menu, choose **Layout** and turn off **Show clickable ride controls**.
+
 The **bicycle in the macOS menu bar** opens the [HUD controls](Preview/Desktop-Controls.png). Move the pointer to the top edge if the menu bar is hidden. You can change layouts and individual elements while riding, pause or resume, finish a ride, or return to the game. Selecting openballern in the Dock also brings back the main window. An automatic finish leaves a short result on the overlay until you return.
 
 | Preset | Starting layout |
@@ -456,7 +460,7 @@ During a workout the white line shows measured power over the colored target blo
 
 ### Free-ride ERG
 
-Choose **Free ride → Advanced options → Hold watts · ERG** and set a starting wattage, or switch during the ride with **E** or the HUD toggle. The initial suggestion is 60% of FTP rounded to 5 W, within 30–800 W. Click and the arrow keys adjust the target by 5 W. The desktop HUD has the same controls in the menu bar. ERG preserves the route and clock. Switching back on a Bluetooth trainer starts in gear 1. Your selected watts are remembered for that ride only.
+Choose **Free ride → Advanced options → Hold watts · ERG** and set a starting wattage, or switch during the ride with **E** or the HUD toggle. The initial suggestion is 60% of FTP rounded to 5 W, within 30–800 W. Click and the arrow keys adjust the target by 5 W. The desktop HUD offers the same controls on the overlay and in the bicycle menu. ERG preserves the route and clock. Switching back on a Bluetooth trainer starts in gear 1. Your selected watts are remembered for that ride only.
 
 ![Free ride with an ERG target](Preview/Free-ERG.png)
 

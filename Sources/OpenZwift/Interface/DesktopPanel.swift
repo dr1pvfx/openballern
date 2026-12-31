@@ -1,23 +1,13 @@
 import SwiftUI
 
-/// A display-only overlay. The controller owns ordering and display selection.
-/// No event taps, screen capture, or separate full-screen Space are involved.
+/// Neither panel may activate the game or receive another app's keystrokes.
 @MainActor
-final class DesktopPanel: NSPanel {
-    private let hud: NSView
-
+class DesktopFloatingPanel: NSPanel {
     override var canBecomeKey: Bool { false }
     override var canBecomeMain: Bool { false }
 
-    init(game: Game, settings: DesktopSettings, screen: NSScreen) {
-        let host = NSHostingView(rootView: DesktopHUD(game: game, settings: settings)
-            .environment(\.colorScheme, .dark)
-            .ignoresSafeArea()
-            .allowsHitTesting(false))
-        host.sizingOptions = []
-        hud = host
-
-        super.init(contentRect: screen.frame, styleMask: [.borderless, .nonactivatingPanel],
+    init(frame: NSRect, interactive: Bool) {
+        super.init(contentRect: frame, styleMask: [.borderless, .nonactivatingPanel],
                    backing: .buffered, defer: true)
         isReleasedWhenClosed = false
         isFloatingPanel = true
@@ -28,13 +18,42 @@ final class DesktopPanel: NSPanel {
                               .fullScreenDisallowsTiling, .transient, .ignoresCycle]
         animationBehavior = .none
         isMovable = false
-        ignoresMouseEvents = true
-        acceptsMouseMovedEvents = false
+        ignoresMouseEvents = !interactive
+        acceptsMouseMovedEvents = interactive
         hasShadow = false
         isOpaque = false
         backgroundColor = .clear
         appearance = NSAppearance(named: .darkAqua)
+    }
+}
 
+private final class RideBarHost: NSHostingView<DesktopRideBar> {
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+}
+
+final class DesktopRidePanel: DesktopFloatingPanel {
+    init(game: Game, back: @escaping () -> Void) {
+        super.init(frame: .zero, interactive: true)
+        let host = RideBarHost(rootView: DesktopRideBar(game: game, back: back))
+        host.sizingOptions = []
+        contentView = host
+    }
+}
+
+/// The display-sized panel always passes clicks through to the desktop.
+final class DesktopPanel: DesktopFloatingPanel {
+    private let hud: NSView
+    var usableFrame: NSRect { convertToScreen(hud.frame) }
+
+    init(game: Game, settings: DesktopSettings, screen: NSScreen) {
+        let host = NSHostingView(rootView: DesktopHUD(game: game, settings: settings)
+            .environment(\.colorScheme, .dark)
+            .ignoresSafeArea()
+            .allowsHitTesting(false))
+        host.sizingOptions = []
+        hud = host
+
+        super.init(frame: screen.frame, interactive: false)
         let root = NSView(frame: NSRect(origin: .zero, size: screen.frame.size))
         root.addSubview(host)
         contentView = root

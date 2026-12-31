@@ -49,6 +49,37 @@ final class DesktopPanelTests: XCTestCase {
     }
 
     @MainActor
+    func testRideControlsStayInSelectedCornerAndAcceptFirstClickWithoutFocus() async throws {
+        _ = NSApplication.shared
+        let panel = DesktopRidePanel(game: Game(previewOnly: true), back: {})
+        defer { panel.close() }
+        XCTAssertFalse(panel.ignoresMouseEvents)
+        XCTAssertFalse(panel.canBecomeKey)
+        XCTAssertFalse(panel.canBecomeMain)
+        XCTAssertTrue(panel.styleMask.contains(.nonactivatingPanel))
+        let host = try XCTUnwrap(panel.contentView)
+        XCTAssertTrue(host.acceptsFirstMouse(for: nil))
+
+        let usable = CGRect(x: -904, y: 120, width: 800, height: 550)
+        var prefs = DesktopPreferences()
+        prefs.preset = .full
+        prefs.scale = 1.6
+        let portrait = CGRect(x: 0, y: 0, width: 900, height: 1440)
+        XCTAssertLessThan(DesktopRideBar.frame(in: portrait, preferences: prefs).maxX, portrait.midX)
+        for corner in DesktopCorner.allCases {
+            prefs.corner = corner
+            for scale in [0.7, 1, 1.6] {
+                prefs.scale = scale
+                let frame = DesktopRideBar.frame(in: usable, preferences: prefs)
+                XCTAssertTrue(usable.contains(frame))
+                XCTAssertEqual(corner.left ? frame.minX - usable.minX : usable.maxX - frame.maxX, 18)
+                XCTAssertEqual(corner.top ? usable.maxY - frame.maxY : frame.minY - usable.minY, 18)
+                XCTAssertFalse(frame.contains(CGPoint(x: usable.midX, y: usable.midY)))
+            }
+        }
+    }
+
+    @MainActor
     func testHiddenPanelIsTransparentClickThroughAndNeverTakesFocus() async throws {
         let app = NSApplication.shared
         guard let screen = NSScreen.screens.first else { throw XCTSkip("No AppKit display available") }

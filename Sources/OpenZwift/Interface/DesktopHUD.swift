@@ -5,6 +5,8 @@ import SwiftUI
 struct DesktopHUD: View {
     @ObservedObject var game: Game
     @ObservedObject var settings: DesktopSettings
+    // Live controls are hosted by their own nonactivating window.
+    var previewControls = false
     private var ride: Ride { game.ride }
     private var prefs: DesktopPreferences { settings.preferences }
     private var items: Set<DesktopItem> { prefs.items }
@@ -26,19 +28,24 @@ struct DesktopHUD: View {
 
     var body: some View {
         GeometryReader { proxy in
-            let width = max(1, proxy.size.width - 36)
-            let height = max(1, proxy.size.height - 36)
-            let scale = min(prefs.scale, width / (split ? 820 : 398), height / 535)
+            let inset = DesktopRideBar.inset
+            let width = max(1, proxy.size.width - 2 * inset)
+            let height = max(1, proxy.size.height - 2 * inset)
+            let bar = DesktopRideBar.frame(in: CGRect(origin: .zero, size: proxy.size), preferences: prefs)
+            let show = game.desktopActive && prefs.showsRideControls
+            let reserved = show ? bar.height + 8 : 0
+            let scale = min(prefs.scale, width / (split ? 820 : 398), max(1, height - reserved) / 535)
             let anchor = UnitPoint(x: prefs.corner.left ? 0 : 1, y: prefs.corner.top ? 0 : 1)
             Group {
                 if let result = game.result {
                     DesktopFinish(game: game, devices: game.devices, result: result)
                         .padding(15).frame(width: 350).desktopCard(prefs.opacity)
+                        .padding(prefs.corner.top ? .top : .bottom, reserved / scale)
                 } else {
                     HStack(alignment: prefs.corner.top ? .top : .bottom, spacing: 0) {
                         if !prefs.corner.left { additional }
                         if !prefs.corner.left { Spacer(minLength: 0) }
-                        main
+                        main.padding(prefs.corner.top ? .top : .bottom, reserved / scale)
                         if prefs.corner.left { Spacer(minLength: 0) }
                         if prefs.corner.left { additional }
                     }
@@ -46,7 +53,12 @@ struct DesktopHUD: View {
             }.frame(width: width / scale, height: height / scale, alignment: alignment)
                 .scaleEffect(scale, anchor: anchor)
                 .frame(width: width, height: height, alignment: alignment)
-                .padding(18)
+                .overlay(alignment: alignment) {
+                    if previewControls && show {
+                        DesktopRideBar(game: game, back: {}).frame(width: bar.width, height: bar.height)
+                    }
+                }
+                .padding(inset)
         }.foregroundStyle(.white).allowsHitTesting(false)
     }
 
