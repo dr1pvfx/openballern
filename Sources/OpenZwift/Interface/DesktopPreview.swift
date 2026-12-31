@@ -22,7 +22,7 @@ enum DesktopPreview {
                   let data = rep.representation(using: .png, properties: [:]) else { throw CocoaError(.fileWriteUnknown) }
             try data.write(to: directory.appendingPathComponent("desktop-" + name + ".png"))
         }
-        let hud = DesktopHUD(game: game, settings: settings).frame(width: size.width, height: size.height)
+        let hud = DesktopHUD(game: game, settings: settings, previewControls: true).frame(width: size.width, height: size.height)
         for preset in DesktopPreset.allCases {
             settings.preferences.preset = preset
             let picture = ZStack {
@@ -45,6 +45,11 @@ enum DesktopPreview {
         settings.toggle(.heartGraph)
         if let transparent = ImageRenderer(content: hud).nsImage { try output(transparent, "transparent") }
         settings.preferences = DesktopPreferences()
+        game.showPreviewRide(Ride(rider: Rider(), source: .demo, mode: .free, world: .neonStraight, freeERG: 180))
+        game.advancePreview(seconds: 120)
+        let erg = ImageRenderer(content: hud.frame(width: 426, height: 396, alignment: .topLeading).clipped())
+        erg.scale = 2
+        if let image = erg.nsImage { try output(image, "erg") }
         let controls = DesktopControls(game: game, settings: settings, running: false, close: {}, switchMode: {})
         let host = NSHostingView(rootView: controls)
         let rect = NSRect(origin: .zero, size: host.fittingSize)

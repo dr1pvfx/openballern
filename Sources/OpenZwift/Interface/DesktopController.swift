@@ -11,6 +11,7 @@ final class DesktopController: NSObject, NSWindowDelegate {
     private let window: NSWindow
     private let shortcuts = DesktopShortcuts()
     private var panel: DesktopPanel?
+    private(set) var ridePanel: DesktopRidePanel?
     private(set) var status: NSStatusItem?
     private(set) var popover: NSPopover?
     private var activity: NSObjectProtocol?
@@ -29,7 +30,10 @@ final class DesktopController: NSObject, NSWindowDelegate {
         center.addObserver(self, selector: #selector(reposition), name: NSApplication.didChangeScreenParametersNotification, object: nil)
         center.addObserver(self, selector: #selector(reposition), name: NSApplication.didUnhideNotification, object: nil)
         center.addObserver(self, selector: #selector(exitedFullScreen), name: NSWindow.didExitFullScreenNotification, object: window)
-        settings.$preferences.map(\.displayID).removeDuplicates().dropFirst()
+        settings.$preferences.removeDuplicates { a, b in
+            a.displayID == b.displayID && a.corner == b.corner && a.scale == b.scale &&
+                a.showsRideControls == b.showsRideControls && a.items == b.items
+        }.dropFirst()
             .sink { [weak self] _ in
                 DispatchQueue.main.async { self?.reposition() }
             }.store(in: &subscriptions)
@@ -89,7 +93,7 @@ final class DesktopController: NSObject, NSWindowDelegate {
         // Keep sensor processing at normal priority with the game window hidden.
         activity = ProcessInfo.processInfo.beginActivity(options: [.userInitiatedAllowingIdleSystemSleep],
                                                          reason: "Display live indoor ride data")
-        overlay.orderFrontRegardless()
+        reposition()
         window.orderOut(nil)
         if NSApp.isActive { NSApp.deactivate() }
     }
@@ -110,7 +114,16 @@ final class DesktopController: NSObject, NSWindowDelegate {
     @objc private func reposition() {
         guard let panel, let screen else { return }
         panel.position(on: screen)
-        if !NSApp.isHidden { panel.orderFrontRegardless() }
+        guard !NSApp.isHidden else { return }
+        panel.orderFrontRegardless()
+        guard settings.preferences.showsRideControls else {
+            ridePanel?.orderOut(nil)
+            return
+        }
+        let bar = ridePanel ?? DesktopRidePanel(game: game) { [weak self] in self?.returnToGame() }
+        ridePanel = bar
+        bar.setFrame(DesktopRideBar.frame(in: panel.usableFrame, preferences: settings.preferences), display: true)
+        bar.orderFrontRegardless()
     }
 
     private func registerShortcuts(includeEnd: Bool) {
@@ -154,6 +167,8 @@ final class DesktopController: NSObject, NSWindowDelegate {
         popover = nil
         if let status { NSStatusBar.system.removeStatusItem(status) }
         status = nil
+        ridePanel?.orderOut(nil)
+        ridePanel = nil
         panel?.orderOut(nil)
         panel = nil
         game.desktopActive = false

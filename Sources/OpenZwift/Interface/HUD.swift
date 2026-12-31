@@ -632,8 +632,7 @@ extension Ride {
     }
 }
 
-/// Shared by the game and the desktop menu-bar controls. The desktop panel
-/// itself remains click-through and never captures ordinary keyboard input.
+/// Shared by the game, desktop ride bar and menu-bar controls.
 struct FreeERGSwitch: View {
     @ObservedObject var game: Game
     var showsKey = true

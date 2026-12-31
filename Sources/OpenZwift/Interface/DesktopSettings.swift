@@ -46,6 +46,12 @@ struct DesktopPreferences: Codable, Equatable {
     var scale = 1.0
     var opacity = 0.83
     var displayID: UInt32?
+    // Older saved layouts predate the bar. Missing means visible.
+    private var controlsHidden: Bool?
+    var showsRideControls: Bool {
+        get { controlsHidden != true }
+        set { controlsHidden = newValue ? nil : true }
+    }
     private var selections: [String: Set<DesktopItem>] = [:]
 
     var items: Set<DesktopItem> {

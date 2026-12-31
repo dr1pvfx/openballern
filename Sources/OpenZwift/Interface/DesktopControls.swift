@@ -77,6 +77,7 @@ struct DesktopControls: View {
                         settings.preferences.opacity = 0.83
                         settings.preferences.corner = .topLeft
                         settings.preferences.displayID = nil
+                        settings.preferences.showsRideControls = true
                     }.buttonStyle(Press(small: true))
                 } else {
                     Text("\(settings.preferences.items.count) elements selected")
@@ -120,7 +121,7 @@ struct DesktopControls: View {
         } else {
             HStack(alignment: .top, spacing: 9) {
                 Image(systemName: "bicycle").font(.title2).foregroundStyle(Paint.mint)
-                Text("Clicks pass through to your desktop. Use the bike in the menu bar to adjust the HUD or return.")
+                Text("Only the ride controls take clicks. Use the bicycle in the menu bar for settings or to return to the game.")
                     .foregroundStyle(Paint.dim).lineSpacing(2).fixedSize(horizontal: false, vertical: true)
             }.font(.system(size: 13, weight: .medium))
             Button(action: switchMode) {
@@ -166,7 +167,7 @@ struct DesktopControls: View {
     }
 
     private var layout: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 9) {
             Text("MAIN STATS POSITION").captionStyle()
             HStack(spacing: 6) {
                 ForEach(DesktopCorner.allCases, id: \.self) { corner in
@@ -194,7 +195,8 @@ struct DesktopControls: View {
                     Text(screen.localizedName).tag(screen.desktopID)
                 }
             }
-            Text("Extra stats, the workout graph and the route appear on the opposite edge. Size adapts to fit the display.")
+            Toggle("Show clickable ride controls", isOn: $settings.preferences.showsRideControls)
+            Text("Hide the controls to let all clicks pass through to your desktop.")
                 .font(.system(size: 12)).foregroundStyle(Paint.dim).fixedSize(horizontal: false, vertical: true)
         }.font(.system(size: 13, weight: .semibold))
     }

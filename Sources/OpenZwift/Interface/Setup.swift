@@ -288,7 +288,7 @@ private struct AdvancedOptions: View {
                     #if os(macOS)
                     GraphicsPicker(game: game)
                     Toggle("Start over my desktop", isOn: $game.startOnDesktop).toggleStyle(.switch)
-                        .help("Show ride data over your desktop. Use the bike in the menu bar for controls.")
+                        .help("Show ride stats and controls on your desktop. Use the bicycle in the menu bar for settings.")
                     #endif
                     RideAlertButton(alerts: game.alerts, compact: true)
                 }.frame(maxWidth: .infinity, alignment: .leading)
