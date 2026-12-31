@@ -80,7 +80,7 @@ struct WorldGrid: View {
                             .onHover { inside in hovered = inside ? world : nil }
                             .accessibilityAddTraits(world == current ? .isSelected : [])
                             .accessibilityLabel("\(world.name), \(world.distanceLabel)")
-                            .accessibilityValue(track ? "Outdoor oval, 29 degree banks, timed flying 200 metres" : world.isFlat ? (world.isStraight ? "Straight, zero percent grade" : "Bends, zero percent grade") : "\(world.ascent) meters ascent")
+                            .accessibilityValue(track ? "Outdoor oval, 29 degree banks, timed flying 200 metres" : world.isFlat ? "Bends, zero percent grade" : "\(world.ascent) meters ascent")
                         }
                     }
                     .frame(maxWidth: track ? 540 : .infinity)
@@ -117,7 +117,7 @@ struct WorldGrid: View {
                     if world == .glenmore {
                         Text("Outdoor oval · 29° banks · 0%").foregroundStyle(Paint.mint)
                     } else if world.isFlat {
-                        Text(world.isStraight ? "Straight · 0%" : "Bends · 0%").foregroundStyle(Paint.mint)
+                        Text("Bends · 0%").foregroundStyle(Paint.mint)
                     } else {
                         Label("\(world.ascent) m", systemImage: "mountain.2.fill")
                     }

@@ -34,7 +34,7 @@ for (const {id,name,length,ascent,theme} of worlds) {
   } else assert.deepEqual(course,[id,name,length/1000,ascent,theme]);
 }
 assert.equal(worlds.filter(w=>!w.circuit && w.flat).length,9);
-assert.deepEqual(worlds.filter(w=>w.straight).map(w=>w.length),[5000,10000,20000,40000]);
+assert.equal(worlds.some(w=>w.straight),false);
 assert.equal(plans.length, 9);
 assert.equal(bikes.length,14);
 import { solvePose, proportions, fitRider } from "../Platforms/web/fitting.js";
@@ -123,15 +123,16 @@ const scenes = worlds.map((world, i) => {
     steady.advance(120,{watts:185,rpm:85});
     assert.ok(steady.position < steady.distance && steady.speed > 0);
     assert.equal(steady.ascent,0);
+    let left=false, right=false;
     for (let d=0; d<=world.length; d++) {
       const row = 7*d;
       assert.equal(scene.route[row+1],scene.route[1],world.name);
       assert.equal(scene.route[row+6],0,world.name);
-      if (world.straight) {
-        assert.equal(scene.route[row],scene.route[0],world.name);
-        assert.equal(scene.route[row+2],scene.route[2]-d,world.name);
-      }
+      const headingX = scene.route[row+3];
+      left ||= headingX < -0.1;
+      right ||= headingX > 0.1;
     }
+    if (world.group === "Flat · 0%") assert.ok(left && right,world.name);
   }
   const replay = new Ride(scene,null,{replay:true});
   replay.time = (scene.samples - 2) / 10;

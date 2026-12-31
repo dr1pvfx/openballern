@@ -148,37 +148,40 @@ enum RideWorld: RawRepresentable, Hashable, Codable, CaseIterable, Identifiable 
             hills:[(4.5,3,-0.6),(2.1,6,2.64),(1.2,12,-2.16)],
             bends:[(0.22,13,1.08),(0.34,7,-0.64),(0.16,29,1.9)])
 
-        // No elevation or heading waves. Each lap continues on the same line.
-        static let neonStraight = Course(id:"neonstraight", name:"Neon Straight", scenery:.midnight,
+        // Keep the original IDs for saves and multiplayer. Whole heading cycles
+        // join smoothly at the lap line without adding any elevation.
+        static let neonStraight = Course(id:"neonstraight", name:"Neon Weave", scenery:.midnight,
             length:5_000, accent:0xd591ff, base:16,
-            hills:[], bends:[])
-        static let polarStraight = Course(id:"polarstraight", name:"Polar Straight", scenery:.fjord,
+            hills:[],
+            bends:[(0.46,15,0.1),(0.21,26,-0.65),(0.28,7,1.35)])
+        static let polarStraight = Course(id:"polarstraight", name:"Polar Sweep", scenery:.fjord,
             length:10_000, accent:0x76e3ff, base:24,
-            hills:[], bends:[])
-        static let coastStraight = Course(id:"coaststraight", name:"Coast Straight", scenery:.azure,
+            hills:[],
+            bends:[(-0.59,22,-0.65),(-0.16,39,0.32),(-0.27,9,0.3)])
+        static let coastStraight = Course(id:"coaststraight", name:"Coast Curves", scenery:.azure,
             length:20_000, accent:0x40e3fa, base:27,
-            hills:[], bends:[])
-        static let desertStraight = Course(id:"desertstraight", name:"Desert Straight", scenery:.dunes,
+            hills:[],
+            bends:[(0.54,49,0.25),(0.18,81,-0.9),(0.26,19,1.7)])
+        static let desertStraight = Course(id:"desertstraight", name:"Desert Drift", scenery:.dunes,
             length:40_000, accent:0xffd674, base:17,
-            hills:[], bends:[])
-
-        // Level roads with bends.
+            hills:[],
+            bends:[(-0.52,111,-0.1),(-0.17,173,-1.1),(-0.32,53,-0.82)])
         static let petalPath = Course(id:"petalpath", name:"Petal Path", scenery:.blossom,
             length:3_000, accent:0xffb1d6, base:28,
             hills:[],
-            bends:[(0.25,5,1.35),(0.13,9,-0.6),(0.14,2,0.75)])
+            bends:[(-0.46,8,0.48),(-0.17,14,0.52),(-0.21,3,0.75)])
         static let snowline = Course(id:"snowline", name:"Snowline", scenery:.alpine,
             length:8_000, accent:0xcae6ff, base:236,
             hills:[],
-            bends:[(0.35,8,-0.52),(0.15,15,2.1),(0.21,4,0.9)])
+            bends:[(0.58,18,-0.52),(0.17,29,0.7),(0.23,7,0.9)])
         static let lavaFlow = Course(id:"lavaflow", name:"Lava Flow", scenery:.ember,
             length:15_000, accent:0xff7765, base:119,
             hills:[],
-            bends:[(0.4,22,1.16),(0.27,35,-0.73),(0.22,7,2.3)])
+            bends:[(0.49,43,0.3),(0.24,71,-0.73),(0.24,19,2.3)])
         static let copperFlats = Course(id:"copperflats", name:"Copper Flats", scenery:.canyon,
             length:25_000, accent:0xffac70, base:88,
             hills:[],
-            bends:[(0.36,18,-1.45),(0.18,29,0.97),(0.12,5,1.6)])
+            bends:[(-0.59,61,-1.15),(-0.16,101,0.97),(-0.25,22,1.6)])
 
         // Short sprints, rollers and longer climbing routes.
         static let neonSprint = Course(id:"neonsprint", name:"Neon Sprint", scenery:.midnight,
@@ -349,7 +352,9 @@ enum RideWorld: RawRepresentable, Hashable, Codable, CaseIterable, Identifiable 
     func grade(at distance: Double) -> Double {
         if let circuit { return circuit.line.profile(distance).grade }
         if let track { return track.grade(at:distance) }
+        // Flat routes only turn in the scene. The trainer and road load see a level line.
         let course = path
+        if course.shape.hills.isEmpty { return 0 }
         let rise = Path.tangent(course.shape,course.frequency,course.frequency*distance).y
         return rise * 100 / sqrt(1-rise*rise)
     }
