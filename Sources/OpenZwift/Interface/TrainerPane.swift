@@ -55,7 +55,10 @@ struct TrainerPane: View {
             copy("Workout announcements use offline speech.")
             #endif
             Picker("Installed voice", selection: $coach.voiceID) {
-                Text("Automatic · English").tag("")
+                Text(automaticVoice).tag("")
+                if !coach.voiceID.isEmpty && !coach.voices.contains(where: { $0.id == coach.voiceID }) {
+                    Text("Selected voice unavailable").tag(coach.voiceID)
+                }
                 ForEach(coach.voices) { Text($0.label).tag($0.id) }
             }.labelsHidden().frame(maxWidth: .infinity)
             #if os(macOS) && arch(arm64)
@@ -85,12 +88,19 @@ struct TrainerPane: View {
         }.padding(16).frame(width: 362).frame(maxHeight: .infinity, alignment: .topLeading).tile()
     }
 
+    private var automaticVoice: String {
+        #if os(macOS) && arch(arm64)
+        if let name = coach.voicePack?.selectedName(for: "") { return "Automatic · Phonon · " + name }
+        #endif
+        return "Automatic · English"
+    }
+
     private var voiceStatus: String {
-        if coach.voiceUnavailable { return "Check installed voices in System Settings." }
+        if coach.voiceUnavailable { return "Voice unavailable. Choose another voice." }
         if !coach.enabled { return "Enable Coach to preview." }
         if !coach.speechEnabled { return "On-screen cues only." }
         if coach.volume == 0 { return "Voice muted." }
-        return coach.previewing ? "Playing on this device" : "Voice settings are saved."
+        return coach.previewing ? "Previewing voice" : "Voice settings are saved."
     }
 
     private func copy(_ text: String) -> some View {
@@ -117,18 +127,21 @@ private struct VoicePackControls: View {
                     }
                     Button("Cancel") { pack.cancel() }
                 } else if pack.installed {
-                    if pack.usedFallback, CoachVoicePack.name(for: coach.voiceID) != nil {
+                    switch pack.playback {
+                    case .preparing:
+                        ProgressView().controlSize(.small)
+                        Text("Preparing voice…")
+                    case .sampleFailed:
+                        Text("Sample failed. Try again.").foregroundStyle(Paint.gold)
+                    case .usedFallback:
                         Label("Used Mac voice", systemImage: "speaker.wave.2").foregroundStyle(Paint.gold)
-                    } else {
+                    case .idle:
                         Label("Phonon · 4 voices", systemImage: "checkmark.circle.fill")
                             .foregroundStyle(Paint.mint)
                     }
                     Spacer()
-                    Button("Remove") {
-                        if CoachVoicePack.name(for: coach.voiceID) != nil { coach.voiceID = "" }
-                        pack.remove()
-                        coach.loadVoices()
-                    }.help("Remove the Phonon voices from this Mac")
+                    Button("Remove") { coach.removeVoicePack() }
+                        .help("Remove the Phonon voices from this Mac")
                 } else {
                     Button { [coach] in
                         let previous = coach.voiceID

@@ -89,16 +89,24 @@ final class NeuralCoachSpeech: NSObject, AVAudioPlayerDelegate {
     private var token = UUID()
 
     func play(_ text: String, name: String, pack: CoachVoicePack, volume: Double,
-              finished: @escaping @MainActor @Sendable () -> Void,
+              preview: Bool = false, finished: @escaping @MainActor @Sendable () -> Void,
               fallback: @escaping @MainActor () -> Void) {
         stop()
         let id = token
         self.finished = finished
+        // Core ML can take several seconds on first use. Deliver a timely
+        // live fallback but let the worker finish warming up for the next cue.
         timeout = Task { [weak self] in
-            try? await Task.sleep(for: .milliseconds(1500))
+            if !preview {
+                try? await Task.sleep(for: .milliseconds(1500))
+                guard !Task.isCancelled, let self, self.token == id else { return }
+                self.finished = nil
+                fallback()
+            }
+            try? await Task.sleep(for: .seconds(20))
             guard !Task.isCancelled, let self, self.token == id else { return }
             self.reset()
-            fallback()
+            if preview { fallback() }
         }
         rendering = Task { [weak self] in
             guard let self, self.token == id else { return }
@@ -112,15 +120,18 @@ final class NeuralCoachSpeech: NSObject, AVAudioPlayerDelegate {
                 timeout?.cancel()
                 timeout = nil
                 rendering = nil
+                guard self.finished != nil else { return } // Already delivered by the Mac voice.
                 let audio = try AVAudioPlayer(data: data)
                 audio.volume = Float(min(1, max(0, volume)))
                 audio.delegate = self
                 player = audio
                 guard audio.play() else { throw CocoaError(.fileReadCorruptFile) }
+                pack.playback = .idle
             } catch {
                 guard token == id else { return }
+                let pending = self.finished != nil
                 reset()
-                fallback()
+                if pending { fallback() }
             }
         }
     }
