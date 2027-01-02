@@ -194,7 +194,7 @@ Open **Grand Prix → All** for the [full 20.832 km Nordschleife](GrandPrix.md#t
 
 For track cycling, choose **Track → Glenmore Velodrome**. The design takes its 400 m lap, concrete surface and 29° banking from the [Calgary Bicycle Track League's description](https://cbtl.ca/about-us/). The straights, transitions and surroundings are a stylized interpretation. Ride counterclockwise on the level black line with no motor traffic. The banking lifts the outside lanes while the trainer stays at 0% grade in simulation. Each lap includes a flying 200 from the far straight to the finish. Ten laps cover 4 km.
 
-For base miles, open **Flat · 0%**. All eight roads wind through the scenery at a constant 0% grade. The bike leans through bends, and speed and distance follow the same calculations as on a straight, level road. There’s no automatic braking in turns.
+For base miles, open **Flat · 0%**. Choose from eight closed loops of 3, 5, 8, 10, 15, 20, 25 and 40 km. Each lap returns to the same checkered line at a constant 0% grade. Ride through temple gardens on Petal Path, past waterfalls and island harbours on Polar Sweep, or between oases and balloon fields on Desert Drift. The bike leans through bends, and speed and distance follow the same calculations as on a straight, level road. There’s no automatic braking in turns.
 
 Find the eight familiar laps under **Original routes**. Choose **Rollers & climbs** for anything from a short sprint circuit to a long mountain pass. Distances and ascent below are per lap.
 

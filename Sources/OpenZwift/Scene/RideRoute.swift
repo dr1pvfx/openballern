@@ -1,7 +1,7 @@
 import Foundation
 import simd
 
-/// Roads repeat by translation. The velodrome and circuits are closed laps. Imported GPX tracks have a
+/// Flat roads, the velodrome and circuits close in place. Hilly roads repeat by translation. GPX tracks have a
 /// geographic start and finish and retain their original direction.
 enum RideWorld: RawRepresentable, Hashable, Codable, CaseIterable, Identifiable {
     case azure, dunes, fjord, alpine
@@ -148,40 +148,40 @@ enum RideWorld: RawRepresentable, Hashable, Codable, CaseIterable, Identifiable 
             hills:[(4.5,3,-0.6),(2.1,6,2.64),(1.2,12,-2.16)],
             bends:[(0.22,13,1.08),(0.34,7,-0.64),(0.16,29,1.9)])
 
-        // Keep the original IDs for saves and multiplayer. Whole heading cycles
-        // join smoothly at the lap line without adding any elevation.
+        // A full turn per lap closes each flat road. Broad turns shape the
+        // outline and shorter waves add local bends along its perimeter.
         static let neonStraight = Course(id:"neonstraight", name:"Neon Weave", scenery:.midnight,
             length:5_000, accent:0xd591ff, base:16,
             hills:[],
-            bends:[(0.46,15,0.1),(0.21,26,-0.65),(0.28,7,1.35)])
+            bends:[(0.52,4,0.3),(0.32,2,-1.0),(0.37,15,0.1),(0.19,26,-0.65),(0.25,7,1.35)])
         static let polarStraight = Course(id:"polarstraight", name:"Polar Sweep", scenery:.fjord,
             length:10_000, accent:0x76e3ff, base:24,
             hills:[],
-            bends:[(-0.59,22,-0.65),(-0.16,39,0.32),(-0.27,9,0.3)])
+            bends:[(-0.74,2,-0.65),(0.44,5,0.9),(-0.48,22,-0.65),(-0.16,39,0.32),(-0.27,9,0.3)])
         static let coastStraight = Course(id:"coaststraight", name:"Coast Curves", scenery:.azure,
             length:20_000, accent:0x40e3fa, base:27,
             hills:[],
-            bends:[(0.54,49,0.25),(0.18,81,-0.9),(0.26,19,1.7)])
+            bends:[(0.61,3,0.85),(0.48,5,-0.5),(0.34,11,0.1),(0.49,49,0.25),(0.17,81,-0.9),(0.26,19,1.7)])
         static let desertStraight = Course(id:"desertstraight", name:"Desert Drift", scenery:.dunes,
             length:40_000, accent:0xffd674, base:17,
             hills:[],
-            bends:[(-0.52,111,-0.1),(-0.17,173,-1.1),(-0.32,53,-0.82)])
+            bends:[(-0.57,2,-0.5),(0.52,7,1.2),(0.37,13,0.7),(-0.45,111,-0.1),(-0.16,173,-1.1),(-0.32,53,-0.82)])
         static let petalPath = Course(id:"petalpath", name:"Petal Path", scenery:.blossom,
             length:3_000, accent:0xffb1d6, base:28,
             hills:[],
-            bends:[(-0.46,8,0.48),(-0.17,14,0.52),(-0.21,3,0.75)])
+            bends:[(-0.52,3,0.75),(0.21,2,-0.82),(-0.39,8,0.48),(-0.15,14,0.52)])
         static let snowline = Course(id:"snowline", name:"Snowline", scenery:.alpine,
             length:8_000, accent:0xcae6ff, base:236,
             hills:[],
-            bends:[(0.58,18,-0.52),(0.17,29,0.7),(0.23,7,0.9)])
+            bends:[(0.45,2,-0.25),(-0.38,3,0.8),(0.53,18,-0.52),(0.16,29,0.7),(0.31,7,0.9)])
         static let lavaFlow = Course(id:"lavaflow", name:"Lava Flow", scenery:.ember,
             length:15_000, accent:0xff7765, base:119,
             hills:[],
-            bends:[(0.49,43,0.3),(0.24,71,-0.73),(0.24,19,2.3)])
+            bends:[(-0.59,5,-1.1),(0.34,8,2.1),(0.45,43,0.3),(0.21,71,-0.73),(0.24,19,2.3)])
         static let copperFlats = Course(id:"copperflats", name:"Copper Flats", scenery:.canyon,
             length:25_000, accent:0xffac70, base:88,
             hills:[],
-            bends:[(-0.59,61,-1.15),(-0.16,101,0.97),(-0.25,22,1.6)])
+            bends:[(0.83,2,1.7),(-0.4,4,0.3),(0.51,9,-0.6),(-0.54,61,-1.15),(-0.16,101,0.97),(-0.25,22,1.6)])
 
         // Short sprints, rollers and longer climbing routes.
         static let neonSprint = Course(id:"neonsprint", name:"Neon Sprint", scenery:.midnight,
@@ -261,12 +261,48 @@ enum RideWorld: RawRepresentable, Hashable, Codable, CaseIterable, Identifiable 
                 let yaw = Velodrome.heading(t / omega)
                 return SIMD3(sin(yaw), 0, -cos(yaw))
             }
-            let heading = shape.bends.reduce(0.0) { $0 + $1.height*sin($1.cycles*t+$1.offset) }
+            let heading = shape.bends.reduce(shape.hills.isEmpty ? -t : 0) { $0 + $1.height*sin($1.cycles*t+$1.offset) }
             let rise = shape.hills.reduce(0.0) {
                 $0 + $1.height * $1.cycles * cos($1.cycles*t+$1.offset)
             } * omega
             let flat = sqrt(1-rise*rise)
             return SIMD3(flat*sin(heading),rise,-flat*cos(heading))
+        }
+
+        // Remove the net displacement of the asymmetric bends, then
+        // resample by arc length. Every station is still one road metre
+        // and no stretch or jump is left for the last metre of the lap.
+        private static func closeLoop(_ points: inout [SIMD3<Double>]) {
+            let count = points.count - 1
+            let drift = (points[count] - points[0]) / Double(count)
+            var stations = [0.0]
+            stations.reserveCapacity(points.count)
+            for i in 1...count {
+                points[i] -= drift * Double(i)
+                stations.append(stations[i-1] + distance(points[i-1], points[i]))
+            }
+            let scale = Double(count) / stations[count]
+            let source = points
+            var end = 1
+            for i in 1..<count {
+                let d = Double(i) / scale
+                while stations[end] < d { end += 1 }
+                let f = (d - stations[end-1]) / (stations[end] - stations[end-1])
+                let p = source[end-1] + (source[end] - source[end-1]) * f
+                points[i] = source[0] + (p - source[0]) * scale
+            }
+            points[count] = points[0]
+        }
+
+        func forward(_ i: Int, _ fraction: Double, _ t: Double) -> V3 {
+            if !shape.hills.isEmpty || shape.scenery == .glenmore {
+                return V3(Self.tangent(shape, frequency, t))
+            }
+            // Centred differences follow the resampled loop through station zero.
+            let count = points.count - 1
+            let a = points[i+1] - points[i == 0 ? count-1 : i-1]
+            let b = points[i+2 > count ? 1 : i+2] - points[i]
+            return V3(normalize(a + (b-a) * fraction))
         }
 
         init(_ world: RideWorld) {
@@ -287,6 +323,7 @@ enum RideWorld: RawRepresentable, Hashable, Codable, CaseIterable, Identifiable 
             // The second half of the oval mirrors the first. Remove any
             // floating-point residue so even distant laps share one origin.
             if world == .glenmore { samples[samples.count - 1] = samples[0] }
+            else if spec.hills.isEmpty { Self.closeLoop(&samples) }
             shape = spec
             frequency = omega
             minimum = low
@@ -429,7 +466,7 @@ enum RideWorld: RawRepresentable, Hashable, Codable, CaseIterable, Identifiable 
         let offset = lap*(points[Int(length)]-points[0])
         let p = points[i] + (points[i+1]-points[i])*(local-Double(i)) + offset
         let t = local*course.frequency
-        let f = SIMD3<Float>(Path.tangent(course.shape,course.frequency,t))
+        let f = course.forward(i, local-Double(i), t)
         return RoadPoint(p:SIMD3<Float>(p),forward:f,right:normalize(cross(f,up)),phase:Float(t))
     }
 }

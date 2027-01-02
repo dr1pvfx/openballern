@@ -37,6 +37,14 @@ extension RideWorld {
         }
     }
 
+    /// Beyond the verge, follow the broad direction of the loop. A fixed
+    /// eastward extension puts the cliffs across the road on the return leg.
+    func terrainRight(_ r: RoadPoint) -> V3 {
+        guard isFlat else { return east }
+        let d = r.phase * (Float(length) / (2 * .pi))
+        return normalize(cross(sample(d+150).p - sample(d-150).p, up))
+    }
+
     /// The same height function positions the ground and the roots, footings
     /// and cliffs. All noise is periodic in route phase, including across zero.
     func site(_ r: RoadPoint,_ x: Float) -> V3 {
@@ -65,9 +73,7 @@ extension RideWorld {
         case .midnight:
             p.y -= max(0,d-8)*0.19
         }
-        // Extrapolate far terrain in a fixed direction, beyond the tightest
-        // inside bend, so a hillside cannot double back across the road.
-        if abs(x) > 40 { p += (east-r.right)*(x-copysign(40,x)) }
+        if abs(x) > 40 { p += (terrainRight(r)-r.right)*(x-copysign(40,x)) }
         return p
     }
 
@@ -75,7 +81,7 @@ extension RideWorld {
         let start = Float(index*Coast.block)
         if scenery != .midnight {
             verges(&m,start,index,&rng)
-            if index%10 == 0 { m.gate(sample(start+76)) }
+            if index%10 == 0 && (!isFlat || index != 0) { m.gate(sample(start+76)) }
         }
         switch scenery {
         case .azure, .real, .glenmore, .grandPrix: break

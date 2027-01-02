@@ -11,7 +11,16 @@ extension RideWorld {
             let p = site(r,x)-up*5
             m.ball(p,V3(w,rng.between(7,21),w*1.6),rng.pick([0xffc15c,0xf6ac57,0xffcf79]),n:11,rings:5)
         }
-        let oasis = index%4 != 2
+        enum Stage { case dunes, oasis, fort, balloons }
+        // Each stage covers a kilometre of Desert Drift.
+        let stages: [Stage] = [
+            .oasis, .dunes, .dunes, .fort, .oasis, .oasis, .balloons, .dunes, .fort, .dunes,
+            .balloons, .oasis, .fort, .fort, .dunes, .oasis, .balloons, .dunes, .dunes, .oasis,
+            .fort, .balloons, .oasis, .dunes, .dunes, .fort, .oasis, .dunes, .balloons, .balloons,
+            .dunes, .oasis, .fort, .dunes, .balloons, .dunes, .oasis, .fort, .fort, .oasis
+        ]
+        let stage = self == .desertStraight ? stages[index/10] : nil
+        let oasis = stage.map { $0 == .oasis || $0 == .fort } ?? (index%4 != 2)
         for i in 0..<(oasis ? 16 : 4) {
             let r = sample(start+rng.next()*100)
             let sign: Float = i%3 == 2 ? 1 : -1
@@ -33,7 +42,7 @@ extension RideWorld {
                 }
             }
         }
-        if index%5 == 0 || index%5 == 3 {
+        if stage.map({ $0 == .fort && index%3 == 0 }) ?? (index%5 == 0 || index%5 == 3) {
             let r = sample(start+50)
             let p = site(r,23)-up*3
             let x = r.right, z = cross(x,up)
@@ -54,11 +63,14 @@ extension RideWorld {
                 m.ball(door+up*1.5,V3(0.12,1.32,0.95),0x4e3a4b,n:8)
             }
         }
-        if index%4 == 2 { m.balloon(sample(start+85).point(55,29),&rng) }
+        if stage.map({ $0 == .balloons && index%2 == 0 }) ?? (index%4 == 2) {
+            m.balloon(sample(start+85).point(55,29),&rng)
+        }
     }
 
     func canyonScene(_ m: inout WorldMesh,_ start: Float,_ index: Int,_ rng: inout LandscapeRandom) {
-        let open = index%6 >= 4
+        let open = self == .copperFlats
+            ? [1,2,5,8,9,10,14,16,17,21,23].contains(index/10) : index%6 >= 4
         for i in 0..<(open ? 11 : 23) {
             let r = sample(start+rng.next()*100)
             let close = i < (open ? 7 : 13)
@@ -92,7 +104,7 @@ extension RideWorld {
                 if i%4 == 0 { m.ball(tip+up*h*0.33,V3(repeating:0.14),0xff5461,n:5,rings:3) }
             }
         }
-        if index%4 == 0 {
+        if self == .copperFlats ? !open && index%7 == 0 : index%4 == 0 {
             let r = sample(start+38)
             let p = r.point(0,-6)
             for j in 0..<14 {
@@ -106,7 +118,8 @@ extension RideWorld {
     }
 
     func emberScene(_ m: inout WorldMesh,_ start: Float,_ index: Int,_ rng: inout LandscapeRandom) {
-        let flow = index%5 == 3 || index%5 == 4
+        let flow = self == .lavaFlow
+            ? [0,3,4,6,9,10,13].contains(index/10) : index%5 == 3 || index%5 == 4
         for i in 0..<(flow ? 46 : 86) {
             let r = sample(start+rng.next()*100)
             if flow && i%3 == 0 { continue }
@@ -122,7 +135,7 @@ extension RideWorld {
                 m.tube(a,top,w*0.79,0xff5514,n:6,caps:true)
             }
         }
-        for i in 0..<64 {
+        for i in 0..<(self == .lavaFlow && !flow ? 8 : 64) {
             let r = sample(start+rng.next()*100)
             let x = rng.between(17,26)
             // Interpolate across the planar lava band to keep the brighter

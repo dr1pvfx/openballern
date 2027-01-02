@@ -7,7 +7,7 @@ enum Coast {
     static let block = 100
     static let lap = Int(RideRoute.length) / block
 
-    private static func ground(_ r: RoadPoint, _ x: Float) -> V3 {
+    private static func ground(_ r: RoadPoint, _ x: Float, world: RideWorld) -> V3 {
         var p = r.point(x)
         if x < -5 {
             let d = -x-5
@@ -19,7 +19,7 @@ enum Coast {
         }
         // Keep the outside of tight bends from turning back on itself.
         if abs(x) > 40 {
-            p += (east - r.right) * (x - copysign(40, x))
+            p += (world.terrainRight(r) - r.right) * (x - copysign(40, x))
         }
         return p
     }
@@ -62,6 +62,7 @@ enum Coast {
             (5, edge[5]), (8, edge[6]), (16, edge[7]), (29, edge[8]),
             (66, edge[9]), (190, edge[9]),
         ]
+        func ground(_ r: RoadPoint, _ x: Float) -> V3 { Coast.ground(r, x, world: world) }
         let isCoast = world.scenery == .azure
         let count = isCoast ? strips.count - 1 : strips.count
         func sampleRow(_ row: inout [V3], at r: RoadPoint) {
@@ -106,11 +107,18 @@ enum Coast {
         for location in [world.sprintStart,world.sprintEnd] where Int(location)/block == local {
             m.sprintGate(world.sample(Float(location)),finish:location == world.sprintEnd)
         }
+        if world.isFlat && local == 0 {
+            m.lapGate(world.sample(0), accent: world.accent)
+        }
         if !isCoast {
             world.populate(&m,local,&rng)
             return (m,shadowStart)
         }
-        let sector = (local/10) % 8
+        // Coast Curves passes through two fishing villages, forest,
+        // exposed headlands and a final harbour on its way back to town.
+        let sector = world == .coastStraight
+            ? [0,0,1,1,3,6,2,2,5,4,4,1,6,6,3,4,7,5,5,0][local/10]
+            : (local/10) % 8
         let coastal = local % 5 != 3
         let village = [0,2,5,7].contains(sector) && (local % 4 < 2 || sector == 5)
         let pineDensity: Float = [0.63,0.95,0.32,0.72,0.9,0.16,0.84,0.6][sector]
@@ -181,7 +189,7 @@ enum Coast {
                 m.tree(r.point(5.8,-1.7), rng.between(6,11), &rng)
             }
         }
-        if local % 10 == 0 {
+        if local % 10 == 0 && (!world.isFlat || local != 0) {
             m.gate(world.sample(start + 76))
         }
         if local % 10 == 0 || local % 10 == 5 {
@@ -196,13 +204,13 @@ enum Coast {
             balloon.y += rng.between(18,56)
             m.balloon(balloon, &rng)
         }
-        if local % 7 == 0 {
+        if world == .coastStraight ? [1,38,64,92,124,159,187].contains(local) : local % 7 == 0 {
             let r = world.sample(start + 116)
             var p = r.point(98)
             p.y = 0
             m.lighthouse(p, &rng)
         }
-        if local % 2 == 0 {
+        if world == .coastStraight ? (sector == 5 || local % 6 == 0) : local % 2 == 0 {
             let r = world.sample(start + rng.between(40,100))
             var p = r.point(rng.between(95, 235))
             p.y = 0
@@ -330,6 +338,24 @@ extension WorldMesh {
             let bright = finish && i.isMultiple(of:2)
             quad(a,a+side,p+side,p,bright ? white : green)
             quad(p,p+side,b+side,b,finish && !bright ? white : green)
+        }
+    }
+
+    mutating func lapGate(_ r: RoadPoint, accent: UInt32) {
+        let dark: UInt32 = 0x142434, white: UInt32 = 0xfffdf5
+        for sign: Float in [-1,1] {
+            box(r.point(sign*4.05,2.7), V3(0.52,5.4,0.65), dark, right:r.right)
+            box(r.point(sign*4.05,2.7), V3(0.56,3.8,0.69), accent, right:r.right)
+        }
+        box(r.point(0,5.4), V3(9,1.12,0.75), accent, right:r.right)
+        for i in -12..<12 {
+            for j in 0..<2 {
+                let tint = (i+j).isMultiple(of:2) ? white : dark
+                let x = (Float(i)+0.5)*0.28
+                let y = (Float(j)-0.5)*0.32
+                box(r.point(x,5.4+y), V3(0.28,0.32,0.78), tint, right:r.right)
+                box(r.point(x,0.016)+r.forward*y, V3(0.28,0.012,0.32), tint, right:r.right)
+            }
         }
     }
 

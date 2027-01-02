@@ -3,7 +3,9 @@ import simd
 
 extension RideWorld {
     func fjordScene(_ m: inout WorldMesh,_ start: Float,_ index: Int,_ rng: inout LandscapeRandom) {
-        for _ in 0..<38 {
+        let falls = (14...22).contains(index) || (63...74).contains(index)
+        let harbour = (32...42).contains(index) || (88...97).contains(index)
+        for _ in 0..<(self == .polarStraight && harbour ? 9 : 38) {
             let r = sample(start+rng.next()*100)
             let x = -rng.between(7.5,35)
             let p = site(r,x)-up*2
@@ -15,7 +17,7 @@ extension RideWorld {
             let w = rng.between(2.4,6.8)
             m.ball(site(r,x),V3(w,w*2.7,w*1.5),rng.pick([0x586673,0x617381,0x84919d]),n:7,rings:5)
         }
-        if index%5 == 0 || index%5 == 3 {
+        if self == .polarStraight ? falls && index.isMultiple(of:2) : index%5 == 0 || index%5 == 3 {
             let r = sample(start+44), x = r.right, z = cross(x,up)
             let p = r.point(-20)
             m.box(p+up*17,V3(12,45,19),0x526372,right:x)
@@ -31,7 +33,7 @@ extension RideWorld {
             }
         }
         // Low offshore islands frame the boathouses and sailboats.
-        guard index%3 != 2 else { return }
+        guard self == .polarStraight ? harbour || index%7 == 1 : index%3 != 2 else { return }
         let r = sample(start+64)
         var island = r.point(98)
         island.y = 0
@@ -48,14 +50,15 @@ extension RideWorld {
                 m.pine(p,rng.between(8,16),&rng)
             }
         }
-        var boat = r.point(72)+south*55
+        var boat = r.point(72) + (self == .polarStraight ? -r.forward : south)*55
         boat.y = 0
         m.boat(boat,&rng)
     }
 
     func alpineScene(_ m: inout WorldMesh,_ start: Float,_ index: Int,_ rng: inout LandscapeRandom) {
-        let crossing = index%7 == 0 || index%7 == 3
-        let highPass = sample(start).p.y > 320
+        let resort = (10...18).contains(index) || (54...62).contains(index)
+        let crossing = self == .snowline ? resort && index%3 == 0 : index%7 == 0 || index%7 == 3
+        let highPass = self == .snowline ? (26...48).contains(index) : sample(start).p.y > 320
         for i in 0..<(highPass ? 16 : 44) {
             let meter = rng.next()*100
             let r = sample(start+meter)
@@ -75,7 +78,7 @@ extension RideWorld {
                         [V3.zero,V3(0,radius*0.96,radius*0.96),V3(1,0,0)],n:7)
             }
         }
-        if index%3 == 1 && !crossing { m.cabin(site(sample(start+48),-14),sample(start+48).right,tint:0x995039) }
+        if index%3 == 1 && !crossing && (self != .snowline || resort) { m.cabin(site(sample(start+48),-14),sample(start+48).right,tint:0x995039) }
         if crossing {
             let r = sample(start+58)
             let a = r.point(-19,21), b = r.point(24,10)

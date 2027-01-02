@@ -370,7 +370,7 @@ export function setup(catalog, start, local, updatePower) {
     button.dataset.theme = world.theme;
     button.textContent = world.name;
     const info = document.createElement("span");
-    const terrain = world.flat ? (world.straight ? "Straight · 0%" : "Bends · 0%") : world.ascent + " m up";
+    const terrain = world.flat ? "Loop · 0%" : world.ascent + " m up";
     info.textContent = world.id === "glenmore"
       ? "400 m · 29° banks · 0% · Flying 200 m" : world.length / 1000 + " km · " + terrain;
     if (world.circuit) {

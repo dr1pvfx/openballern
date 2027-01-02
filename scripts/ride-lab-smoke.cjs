@@ -113,7 +113,7 @@ async function smoke(browser, url) {
   await routes.filter({hasText:"Flat"}).click();
   assert.equal(await page.locator("#worlds button:visible").count(), 8);
   assert.equal(await page.locator("#worlds button:visible span").filter({hasText:"Straight · 0%"}).count(),0);
-  assert.equal(await page.locator("#worlds button:visible span").filter({hasText:"Bends · 0%"}).count(),8);
+  assert.equal(await page.locator("#worlds button:visible span").filter({hasText:"Loop · 0%"}).count(),8);
   assert.ok(await page.locator("#setup").evaluate(el=>el.scrollWidth<=el.clientWidth));
   await page.click('[data-id="desertstraight"]');
   await page.setViewportSize({width:1280,height:720});
