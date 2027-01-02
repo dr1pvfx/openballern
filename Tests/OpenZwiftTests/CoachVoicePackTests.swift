@@ -51,6 +51,54 @@ final class CoachVoicePackTests: XCTestCase {
     }
 
     @MainActor
+    func testCoachSilentlyPreloadsUSVoiceAndReusesItForFirstRideCue() async throws {
+        let helper = directory.appendingPathComponent("preload")
+        let log = directory.appendingPathComponent("events")
+        try Data().write(to: log)
+        try Data("""
+        #!/bin/sh
+        echo "start $2 $$" >> "$1/events"
+        if read -r line; then
+            echo "cue $2 $$" >> "$1/events"
+            exec /bin/sleep 5
+        fi
+        """.utf8).write(to: helper)
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: helper.path)
+        let pack = CoachVoicePack(helper: helper, directory: directory)
+        let coach = Trainer(bridge: .init(directory: directory), speech: CoachSpeech(pack: pack))
+        defer { coach.stop() }
+        func events(_ count: Int) async throws -> [String] {
+            let deadline = ContinuousClock.now + .seconds(3)
+            while true {
+                let lines = try String(contentsOf: log, encoding: .utf8).split(separator: "\n").map(String.init)
+                if lines.count >= count || ContinuousClock.now >= deadline { return lines }
+                try await Task.sleep(for: .milliseconds(20))
+            }
+        }
+        coach.volume = 0
+        coach.enabled = true
+        coach.speechEnabled = false
+        coach.volume = 1
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertEqual(try Data(contentsOf: log).count, 0)
+        coach.speechEnabled = true
+        let first = try await events(1)
+        XCTAssertTrue(first.first?.hasPrefix("start Juniper ") == true)
+        XCTAssertFalse(coach.isSpeaking)
+        XCTAssertEqual(pack.playback, .idle)
+        coach.voiceID = "phonon.Miles"
+        let starts = try await events(2)
+        let miles = try XCTUnwrap(starts.last)
+        XCTAssertTrue(miles.hasPrefix("start Miles "))
+        coach.beginRide()
+        coach.tick(ride: Ride(rider: Rider(), source: .bluetooth, mode: .workout), now: 1)
+        let withCue = try await events(3)
+        XCTAssertEqual(withCue, starts + [miles.replacingOccurrences(of: "start ", with: "cue ")])
+        coach.enabled = false
+        XCTAssertFalse(coach.isSpeaking)
+    }
+
+    @MainActor
     func testSlowPreviewWaitsForChosenVoiceAndNeverSubstitutesSystemSpeech() async throws {
         let helper = directory.appendingPathComponent("cold-start")
         try Data("#!/bin/sh\necho \"$2\" > \"$1/choice\"\nexec /bin/sleep 2\n".utf8).write(to: helper)

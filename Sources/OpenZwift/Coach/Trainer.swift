@@ -4,15 +4,20 @@ import Combine
 @MainActor
 final class Trainer: ObservableObject {
     @Published var enabled = false {
-        didSet { if !enabled { stop() } }
+        didSet {
+            if enabled { preloadVoice() } else { stop() }
+        }
     }
     #if os(macOS) && arch(arm64)
     var voicePack: CoachVoicePack? { (speaker as? CoachSpeech)?.pack }
     func voicePackReady(previous: String) {
         loadVoices()
-        guard !live, !isSpeaking, previous.isEmpty, voiceID == previous,
-              let voice = voices.first(where: { CoachVoicePack.name(for: $0.id) != nil }) else { return }
-        voiceID = voice.id
+        if !live, !isSpeaking, previous.isEmpty, voiceID == previous,
+           let voice = voices.first(where: { CoachVoicePack.name(for: $0.id) != nil }) {
+            voiceID = voice.id
+        } else {
+            preloadVoice()
+        }
     }
 
     func removeVoicePack() {
@@ -32,7 +37,7 @@ final class Trainer: ObservableObject {
     @Published var speechEnabled: Bool {
         didSet {
             preferences?.set(speechEnabled, forKey: "coach.speech")
-            if !speechEnabled { silence(); unloadVoice() }
+            if speechEnabled { preloadVoice() } else { silence(); unloadVoice() }
         }
     }
     @Published var voiceID: String {
@@ -42,13 +47,15 @@ final class Trainer: ObservableObject {
                 silence()
                 unloadVoice()
                 voiceUnavailable = false
+                preloadVoice()
             }
         }
     }
     @Published var volume: Double {
         didSet {
             preferences?.set(volume, forKey: "coach.volume")
-            if volume <= 0 { silence() }
+            if volume <= 0 { silence(); unloadVoice() }
+            else if oldValue <= 0 { preloadVoice() }
         }
     }
     @Published private(set) var isSpeaking = false
@@ -102,6 +109,13 @@ final class Trainer: ObservableObject {
 
     func stopPreview() {
         if previewing { silence() }
+    }
+
+    private func preloadVoice() {
+        #if os(macOS) && arch(arm64)
+        guard canPreview, !isSpeaking else { return }
+        (speaker as? CoachSpeech)?.preloadVoice(voiceID)
+        #endif
     }
 
     private func unloadVoice() {
@@ -172,11 +186,21 @@ final class Trainer: ObservableObject {
     }
     #endif
 
-    func stop() {
+    private func resetSession() {
         suspend()
-        unloadVoice()
         workoutVoice = WorkoutVoice()
         status = "Waiting for a ride"
+    }
+
+    func beginRide() {
+        resetSession()
+        // Keep the worker prepared during setup, even across a ride reset.
+        preloadVoice()
+    }
+
+    func stop() {
+        resetSession()
+        unloadVoice()
     }
 
     func dismiss() {

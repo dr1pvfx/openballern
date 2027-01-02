@@ -594,7 +594,7 @@ final class Game: ObservableObject {
         milestones = RideMilestones()
         refreshProgress()
         ride = next
-        coach.stop()
+        coach.beginRide()
         if next.world.track != nil { ride.weather = weatherSettings.manual }
         world = next.world
         source = next.source

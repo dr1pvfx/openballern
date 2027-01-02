@@ -6,6 +6,7 @@ import Foundation
 /// passing ride text on a command line or writing speech to disk.
 final class CoachVoiceWorker {
     let name: String
+    var isRunning: Bool { process.isRunning }
     private let process = Process()
     private let input = Pipe()
     private let output = Pipe()
@@ -88,6 +89,14 @@ final class NeuralCoachSpeech: NSObject, AVAudioPlayerDelegate {
     private var finished: (@MainActor @Sendable () -> Void)?
     private var token = UUID()
 
+    // The helper loads Core ML and selects its voice before waiting on stdin.
+    // Starting it early needs no dummy utterance or audio device.
+    func prepare(name: String, pack: CoachVoicePack) throws {
+        if let worker, worker.name == name, worker.isRunning { return }
+        worker?.terminate()
+        worker = try CoachVoiceWorker(helper: pack.helper, directory: pack.directory, name: name)
+    }
+
     func play(_ text: String, name: String, pack: CoachVoicePack, volume: Double,
               preview: Bool = false, finished: @escaping @MainActor @Sendable () -> Void,
               fallback: @escaping @MainActor () -> Void) {
@@ -111,9 +120,7 @@ final class NeuralCoachSpeech: NSObject, AVAudioPlayerDelegate {
         rendering = Task { [weak self] in
             guard let self, self.token == id else { return }
             do {
-                if worker?.name != name {
-                    worker = try CoachVoiceWorker(helper: pack.helper, directory: pack.directory, name: name)
-                }
+                try prepare(name: name, pack: pack)
                 guard let worker else { throw CocoaError(.fileReadUnknown) }
                 let data = try await worker.render(text)
                 guard token == id else { return }
