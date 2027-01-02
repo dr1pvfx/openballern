@@ -10,9 +10,20 @@ final class Trainer: ObservableObject {
     var voicePack: CoachVoicePack? { (speaker as? CoachSpeech)?.pack }
     func voicePackReady(previous: String) {
         loadVoices()
-        guard !live, !isSpeaking, voiceID == previous,
+        guard !live, !isSpeaking, previous.isEmpty, voiceID == previous,
               let voice = voices.first(where: { CoachVoicePack.name(for: $0.id) != nil }) else { return }
         voiceID = voice.id
+    }
+
+    func removeVoicePack() {
+        guard let pack = voicePack else { return }
+        if pack.selectedName(for: voiceID) != nil {
+            silence()
+            unloadVoice()
+        }
+        pack.remove()
+        if !pack.installed, CoachVoicePack.name(for: voiceID) != nil { voiceID = "" }
+        loadVoices()
     }
     #endif
     @Published private(set) var hint = ""
@@ -27,7 +38,11 @@ final class Trainer: ObservableObject {
     @Published var voiceID: String {
         didSet {
             preferences?.set(voiceID, forKey: "coach.voice")
-            if voiceID != oldValue { silence(); unloadVoice() }
+            if voiceID != oldValue {
+                silence()
+                unloadVoice()
+                voiceUnavailable = false
+            }
         }
     }
     @Published var volume: Double {
@@ -76,7 +91,8 @@ final class Trainer: ObservableObject {
     func loadVoices() {
         voices = speaker?.voices ?? []
         voiceUnavailable = speaker != nil && voices.isEmpty
-        if !voiceID.isEmpty, !voices.contains(where: { $0.id == voiceID }) { voiceID = "" }
+        // Preserve the saved choice if a model or system voice is temporarily missing.
+        if !voiceID.isEmpty, !voices.contains(where: { $0.id == voiceID }) { voiceUnavailable = true }
     }
 
     func previewSpeech() {
@@ -115,7 +131,7 @@ final class Trainer: ObservableObject {
         speechID = token
         spoken = type
         isSpeaking = true
-        let started = speaker.play(text, voiceID:voiceID, volume:volume) { [weak self] in
+        let started = speaker.play(text, voiceID: voiceID, volume: volume, preview: type == .preview) { [weak self] in
             guard let self, self.speechID == token else { return }
             self.speechID = UUID()
             self.spoken = nil
@@ -130,7 +146,7 @@ final class Trainer: ObservableObject {
         guard started else { silence(); return }
         // Clear speaking state even if the system voice is removed or
         // the audio route disappears without a delegate callback.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 24) { [weak self] in
+        DispatchQueue.main.asyncAfter(deadline: .now() + (type == .preview ? 44 : 24)) { [weak self] in
             if self?.speechID == token { self?.silence() }
         }
     }

@@ -517,7 +517,7 @@ The **Spoken cues** switch starts on. Choose a voice, set the volume and click *
 
 On Apple silicon with macOS 15 or newer, choose **Add Phonon · 96 MB** to download the optional [Phonon 31M English model](https://huggingface.co/gradium/phonon-31m-en) and [voices](https://huggingface.co/gradium/phonon-voices) from Gradium under Apache 2.0. The app verifies the archive and prepares it for this Mac. Allow about 220 MB of disk space after installation. Choose **Juniper** or **Miles** for US English, **Freya** or **Hugh** for UK English. The app remembers your choice. **Remove** deletes the voice pack.
 
-A built-in Mac voice takes over if a spoken cue fails to generate or takes more than 1.5 seconds to prepare. The first generation after loading the pack can take longer than subsequent cues. On macOS 14 and Macs without the pack, choose an installed Apple voice.
+With the pack installed, **Automatic** uses Juniper. **Play sample** waits up to 20 seconds for the selected Phonon voice to warm up. If the sample fails, try again or choose another voice. During a ride, a Mac voice covers a cue if generation fails or takes over 1.5 seconds. The selected voice can finish warming up for the next cue. On macOS 14 and Macs without the pack, Automatic uses an installed Apple voice.
 
 ### Connect an MCP client
 

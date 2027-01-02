@@ -8,13 +8,16 @@ private final class RecordedSpeech: CoachSpeechOutput {
     var messages: [String] = []
     var completions: [@MainActor @Sendable () -> Void] = []
     var volume = 0.0, voice = ""
+    var previewing = false
     var stops = 0
     var available = true
 
-    func play(_ text: String, voiceID: String, volume: Double, finished: @escaping @MainActor @Sendable () -> Void) -> Bool {
+    func play(_ text: String, voiceID: String, volume: Double, preview: Bool,
+              finished: @escaping @MainActor @Sendable () -> Void) -> Bool {
         guard available else { return false }
         messages.append(text)
         voice = voiceID
+        previewing = preview
         self.volume = volume
         completions.append(finished)
         return true
@@ -49,6 +52,7 @@ final class CoachSpeechTests: XCTestCase {
         XCTAssertEqual(coach.voiceID, "phonon.Juniper")
         coach.voiceID = "test"
         coach.voicePackReady(previous: "")
+        coach.voicePackReady(previous: "test")
         XCTAssertEqual(coach.voiceID, "test")
         coach.enabled = true
         let ride = Ride(rider: Rider(), source: .bluetooth, mode: .workout)
@@ -89,6 +93,7 @@ final class CoachSpeechTests: XCTestCase {
         XCTAssertEqual(output.messages, [CoachSpeech.sample])
         XCTAssertTrue(coach.previewing && coach.isSpeaking)
         XCTAssertEqual(output.voice,"test")
+        XCTAssertTrue(output.previewing)
         XCTAssertEqual(output.volume,0.45)
         coach.stopPreview()
         XCTAssertFalse(coach.isSpeaking)
@@ -114,6 +119,22 @@ final class CoachSpeechTests: XCTestCase {
         reopened.previewSpeech()
         XCTAssertTrue(reopened.voiceUnavailable)
         XCTAssertFalse(reopened.isSpeaking)
+    }
+
+    @MainActor
+    func testTemporarilyUnavailableVoiceDoesNotResetSelection() async {
+        let output = RecordedSpeech()
+        let coach = Trainer(speech: output)
+        coach.voiceID = "test"
+        let choices = output.voices
+        output.voices = []
+        coach.loadVoices()
+        XCTAssertEqual(coach.voiceID, "test")
+        XCTAssertTrue(coach.voiceUnavailable)
+        output.voices = choices
+        coach.loadVoices()
+        XCTAssertFalse(coach.voiceUnavailable)
+        XCTAssertEqual(coach.voiceID, "test")
     }
 
     @MainActor
@@ -173,6 +194,7 @@ final class CoachSpeechTests: XCTestCase {
                         workout:Workout(name:"Steps",blocks:blocks))
         let sample = SensorSample(watts:120,rpm:85)
         coach.tick(ride:ride,now: start + 1)
+        XCTAssertFalse(output.previewing)
         XCTAssertEqual(output.messages.last,"Warm up. Target 120 watts for 1 minute.")
         try cue("Hold 120 W.")
         coach.tick(ride:ride,now: start + 2)

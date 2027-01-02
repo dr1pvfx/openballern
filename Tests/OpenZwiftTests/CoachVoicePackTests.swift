@@ -35,6 +35,9 @@ final class CoachVoicePackTests: XCTestCase {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
         let pack = CoachVoicePack(helper: directory, directory: folder)
         XCTAssertTrue(pack.installed)
+        XCTAssertEqual(pack.selectedName(for: ""), "Juniper")
+        XCTAssertEqual(pack.selectedName(for: "phonon.Freya"), "Freya")
+        XCTAssertNil(pack.selectedName(for: "com.apple.voice"))
         XCTAssertNil(CoachVoicePack.name(for: ""))
         XCTAssertNil(CoachVoicePack.name(for: "phonon.unknown"))
         XCTAssertNil(CoachVoicePack.name(for: "com.apple.voice"))
@@ -42,8 +45,35 @@ final class CoachVoicePackTests: XCTestCase {
                        ["Juniper", "Miles", "Freya", "Hugh"])
         pack.remove()
         XCTAssertFalse(pack.installed)
+        XCTAssertNil(pack.selectedName(for: ""))
         XCTAssertFalse(FileManager.default.fileExists(atPath: folder.path))
         XCTAssertEqual(try Data(contentsOf: gguf), Data("keep".utf8))
+    }
+
+    @MainActor
+    func testSlowPreviewWaitsForChosenVoiceAndNeverSubstitutesSystemSpeech() async throws {
+        let helper = directory.appendingPathComponent("cold-start")
+        try Data("#!/bin/sh\necho \"$2\" > \"$1/choice\"\nexec /bin/sleep 2\n".utf8).write(to: helper)
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: helper.path)
+        let pack = CoachVoicePack(helper: helper, directory: directory)
+        let coach = Trainer(speech: CoachSpeech(pack: pack))
+        coach.enabled = true
+        coach.voiceID = "phonon.Miles"
+        coach.previewSpeech()
+        try await Task.sleep(for: .milliseconds(1700))
+        XCTAssertTrue(coach.previewing)
+        XCTAssertEqual(pack.playback, .preparing)
+        let choice = try String(contentsOf: directory.appendingPathComponent("choice"), encoding: .utf8)
+        XCTAssertEqual(choice, "Miles\n")
+        let deadline = ContinuousClock.now + .seconds(3)
+        while coach.previewing && ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        XCTAssertFalse(coach.previewing)
+        XCTAssertEqual(pack.playback, .sampleFailed)
+        XCTAssertEqual(coach.voiceID, "phonon.Miles")
+        coach.voiceID = "phonon.Freya"
+        XCTAssertEqual(pack.playback, .idle)
     }
 
     @MainActor
@@ -63,16 +93,18 @@ final class CoachVoicePackTests: XCTestCase {
     }
 
     @MainActor
-    func testSlowWorkerTimesOutAndStopsWithoutOpeningAudio() async throws {
+    func testLateLiveCueIsCoveredOnceWhileTheWorkerKeepsWarmingUp() async throws {
         let speech = NeuralCoachSpeech()
         let helper = directory.appendingPathComponent("slow")
-        try Data("#!/bin/sh\nexec /bin/sleep 15\n".utf8).write(to: helper)
+        try Data("#!/bin/sh\n/bin/sleep 2\ntouch \"$1/warm\"\n".utf8).write(to: helper)
         try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: helper.path)
         let pack = CoachVoicePack(helper: helper, directory: directory)
         let fallback = expectation(description: "Switch to the installed system voice")
         speech.play("In ten seconds", name: "Miles", pack: pack, volume: 1, finished: { XCTFail() },
                     fallback: { fallback.fulfill() })
         await fulfillment(of: [fallback], timeout: 4)
+        try await Task.sleep(for: .seconds(1))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: directory.appendingPathComponent("warm").path))
         speech.reset()
     }
 
@@ -87,6 +119,21 @@ final class CoachVoicePackTests: XCTestCase {
         let installed = directory.appendingPathComponent("installed")
         try await CoachVoicePack.prepare(archive: archive, scratch: directory.appendingPathComponent("stage"),
                                          destination: installed, helper: helper)
+        try await checkVoices(helper: helper, installed: installed)
+    }
+
+    @MainActor
+    func testInstalledPhononVoicesWithExplicitFiles() async throws {
+        let env = ProcessInfo.processInfo.environment
+        guard let folder = env["OPENBALLERN_TEST_PHONON_DIRECTORY"], let path = env["OPENBALLERN_TEST_PHONON_HELPER"] else {
+            throw XCTSkip("Set OPENBALLERN_TEST_PHONON_DIRECTORY and OPENBALLERN_TEST_PHONON_HELPER")
+        }
+        try await checkVoices(helper: URL(fileURLWithPath: path), installed: URL(fileURLWithPath: folder))
+    }
+
+    @MainActor
+    private func checkVoices(helper: URL, installed: URL) async throws {
+        var samples = Set<Data>()
         for (voice, _) in CoachVoicePack.choices {
             let worker = try CoachVoiceWorker(helper: helper, directory: installed, name: voice)
             defer { worker.terminate() }
@@ -94,6 +141,9 @@ final class CoachVoicePackTests: XCTestCase {
                 let start = ContinuousClock.now
                 let wav = try await worker.render(text)
                 print("Phonon \(voice) · \(start.duration(to: .now)) · \(Double(wav.count - 44) / 48000) seconds")
+                if text == CoachSpeech.sample {
+                    XCTAssertTrue(samples.insert(wav).inserted, "Repeated sample for " + voice)
+                }
                 XCTAssertTrue(wav.starts(with: "RIFF".utf8))
                 XCTAssertTrue((48_000...480_000).contains(wav.count))
                 XCTAssertTrue(wav.dropFirst(44).contains(where: { $0 != 0 }))

@@ -11,7 +11,8 @@ struct CoachVoice: Identifiable {
 @MainActor
 protocol CoachSpeechOutput: AnyObject {
     var voices: [CoachVoice] { get }
-    func play(_ text: String, voiceID: String, volume: Double, finished: @escaping @MainActor @Sendable () -> Void) -> Bool
+    func play(_ text: String, voiceID: String, volume: Double, preview: Bool,
+              finished: @escaping @MainActor @Sendable () -> Void) -> Bool
     func stop()
 }
 
@@ -20,9 +21,17 @@ final class CoachSpeech: CoachSpeechOutput {
     static let sample = "Next up, two minutes at 180 watts."
 
     #if os(macOS) && arch(arm64)
-    let pack = CoachVoicePack.bundled()
+    let pack: CoachVoicePack?
     private let neural = NeuralCoachSpeech()
-    func unloadVoice() { neural.reset() }
+
+    init(pack: CoachVoicePack? = nil) {
+        self.pack = pack ?? CoachVoicePack.bundled()
+    }
+
+    func unloadVoice() {
+        neural.reset()
+        pack?.playback = .idle
+    }
     #endif
 
     // The fallback uses installed Apple voices and never requests personal voice access.
@@ -63,24 +72,32 @@ final class CoachSpeech: CoachSpeechOutput {
     private lazy var synthesizer = AVSpeechSynthesizer()
     private var delegate: Playback?
 
-    func play(_ text: String, voiceID: String, volume: Double, finished: @escaping @MainActor @Sendable () -> Void) -> Bool {
+    func play(_ text: String, voiceID: String, volume: Double, preview: Bool,
+              finished: @escaping @MainActor @Sendable () -> Void) -> Bool {
         guard !text.isEmpty, volume > 0 else { return false }
         #if os(macOS) && arch(arm64)
-        if let pack, pack.installed, let name = CoachVoicePack.name(for: voiceID) {
-            pack.usedFallback = false
-            neural.play(text, name: name, pack: pack, volume: volume, finished: finished) { [weak self] in
-                pack.usedFallback = true
+        if let pack, let name = pack.selectedName(for: voiceID) {
+            pack.playback = .preparing
+            neural.play(text, name: name, pack: pack, volume: volume, preview: preview, finished: finished) { [weak self] in
+                // A sample must demonstrate the requested voice, even on a cold start.
+                guard !preview else {
+                    pack.playback = .sampleFailed
+                    finished()
+                    return
+                }
+                pack.playback = .usedFallback
                 if self?.playSystem(text, voiceID: "", volume: volume, finished: finished) != true { finished() }
             }
             return true
         }
         #endif
-        return playSystem(text, voiceID: voiceID, volume: volume, finished: finished)
+        return playSystem(text, voiceID: voiceID, volume: volume, preview: preview, finished: finished)
     }
 
-    private func playSystem(_ text: String, voiceID: String, volume: Double,
+    private func playSystem(_ text: String, voiceID: String, volume: Double, preview: Bool = false,
                             finished: @escaping @MainActor @Sendable () -> Void) -> Bool {
         guard let line = Self.makeUtterance(text: text, voiceID: voiceID, volume: volume) else { return false }
+        if preview && !voiceID.isEmpty && line.voice?.identifier != voiceID { return false }
         let playback = Playback(line, finished: finished)
         delegate = playback
         synthesizer.delegate = playback
@@ -91,6 +108,7 @@ final class CoachSpeech: CoachSpeechOutput {
     func stop() {
         #if os(macOS) && arch(arm64)
         neural.stop()
+        pack?.playback = .idle
         #endif
         guard delegate != nil else { return }
         delegate = nil

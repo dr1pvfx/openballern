@@ -19,7 +19,13 @@ final class CoachVoicePack: ObservableObject {
     @Published private(set) var progress: Double?
     @Published private(set) var installed: Bool
     @Published private(set) var error: String?
-    @Published var usedFallback = false
+    enum Playback { case idle, preparing, usedFallback, sampleFailed }
+    @Published var playback = Playback.idle
+
+    func selectedName(for id: String) -> String? {
+        guard installed else { return nil }
+        return id.isEmpty ? Self.choices.first?.0 : Self.name(for: id)
+    }
     private var transfer: Task<Void, Never>?
     private var transferID = UUID()
 
@@ -87,7 +93,7 @@ final class CoachVoicePack: ObservableObject {
                 try FileManager.default.removeItem(at: directory)
             }
             installed = false
-            usedFallback = false
+            playback = .idle
             error = nil
         } catch { self.error = "Couldn’t remove the voice pack." }
     }
