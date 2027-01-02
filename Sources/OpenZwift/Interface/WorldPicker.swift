@@ -152,8 +152,9 @@ struct WorldGrid: View {
     }
 }
 
-private struct LoopOutline: View {
+struct LoopOutline: View {
     let world: RideWorld
+    var station: Double? = nil
 
     // Sample the same metre-spaced path as the rider, including the lap line.
     private static let outlines = Dictionary(uniqueKeysWithValues: RideWorld.RouteGroup.flat.routes.map { route in
@@ -171,14 +172,24 @@ private struct LoopOutline: View {
         Canvas { context, size in
             guard let outline = Self.outlines[world] else { return }
             let bounds = outline.boundingRect
-            let scale = min((size.width-6)/bounds.width, (size.height-6)/bounds.height)
+            let inset: CGFloat = station == nil ? 8 : 12
+            let scale = min((size.width-inset)/bounds.width, (size.height-inset)/bounds.height)
             let transform = CGAffineTransform(translationX: size.width/2, y: size.height/2)
                 .scaledBy(x: scale, y: scale).translatedBy(x: -bounds.midX, y: -bounds.midY)
             let path = outline.applying(transform)
             context.stroke(path, with: .color(.black.opacity(0.8)), style: StrokeStyle(lineWidth: 5, lineJoin: .round))
             context.stroke(path, with: .color(.white), style: StrokeStyle(lineWidth: 2.2, lineJoin: .round))
             let start = CGPoint.zero.applying(transform)
-            let pin = Path(ellipseIn: CGRect(x: start.x-3.5, y: start.y-3.5, width: 7, height: 7))
+            var marker = start
+            if let station {
+                let p = world.sample(Float(station)).p
+                marker = CGPoint(x: CGFloat(p.x), y: CGFloat(p.z)).applying(transform)
+                let flag = Path(CGRect(x: start.x-3, y: start.y-3, width: 6, height: 6))
+                context.fill(flag, with: .color(Paint.mint))
+                context.stroke(flag, with: .color(Paint.ink), lineWidth: 1)
+            }
+            let radius: CGFloat = station == nil ? 3.5 : 5
+            let pin = Path(ellipseIn: CGRect(x: marker.x-radius, y: marker.y-radius, width: radius*2, height: radius*2))
             context.fill(pin, with: .color(Paint.orange))
             context.stroke(pin, with: .color(.white), lineWidth: 1)
         }.accessibilityHidden(true)
