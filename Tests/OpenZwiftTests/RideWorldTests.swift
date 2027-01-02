@@ -72,6 +72,57 @@ final class RideWorldTests: XCTestCase {
         }
     }
 
+    func testFlatLoopsCloseAtFullLengthWithoutCrossingsOrSeamJumps() {
+        let loops = RideWorld.RouteGroup.flat.routes
+        XCTAssertEqual(loops.map(\.length).sorted(), [3000,5000,8000,10000,15000,20000,25000,40000])
+        for world in loops {
+            let lap = Int(world.length)
+            let start = world.sample(0)
+            XCTAssertEqual(world.sample(Float(lap)).p, start.p, world.name)
+            XCTAssertEqual(world.sample(-0.5).p, world.sample(Float(lap)-0.5).p, world.name)
+            XCTAssertEqual(world.sample(Float(lap * 5)+1).p, world.sample(1).p, world.name)
+            var previous = start
+            var winding: Float = 0
+            var cells = [SIMD2<Int>: [Int]]()
+            for i in 1...lap {
+                let r = world.sample(Float(i))
+                let step = r.p - previous.p
+                XCTAssertEqual(length(step), 1, accuracy: 0.0015, world.name)
+                XCTAssertGreaterThan(dot(normalize(step), previous.forward), 0.9998, world.name)
+                winding += atan2(dot(r.forward, previous.right), dot(r.forward, previous.forward))
+                previous = r
+                // Keep non-adjacent stretches clear of each other and their verges.
+                if i.isMultiple(of: 10) {
+                    XCTAssertGreaterThan(dot(world.terrainRight(r), r.right), 0.3, world.name)
+                    let cell = SIMD2(Int(floor(r.p.x / 40)), Int(floor(r.p.z / 40)))
+                    for dx in -1...1 {
+                        for dz in -1...1 {
+                            for j in cells[cell &+ SIMD2(dx,dz)] ?? [] where min(i-j, lap-i+j) > 80 {
+                                XCTAssertGreaterThan(distance(r.p, world.sample(Float(j)).p), 40, world.name)
+                            }
+                        }
+                    }
+                    cells[cell,default: []].append(i)
+                }
+            }
+            XCTAssertEqual(abs(winding), 2 * .pi, accuracy: 0.001, world.name)
+        }
+    }
+
+    func testFlatFinishGateStaysAtTheLapLine() {
+        for world in RideWorld.RouteGroup.flat.routes {
+            let start = world.sample(0)
+            for block in [0, Int(world.length) / Coast.block] {
+                let (mesh, shadow) = Coast.segment(block, world: world)
+                let gate = mesh.vertices.dropFirst(shadow).filter { $0.rgb == world.accent }
+                XCTAssertFalse(gate.isEmpty, world.name)
+                XCTAssertTrue(gate.allSatisfy {
+                    abs(dot(V3($0.x,$0.y,$0.z)-start.p, start.forward)) < 0.5
+                }, world.name)
+            }
+        }
+    }
+
     func testFlatRoadsTurnBothWaysAndCarryStraightLineSpeed() {
         for world in RideWorld.RouteGroup.flat.routes {
             var ride = Ride(rider: Rider(), source: .bluetooth, mode: .free, world: world,

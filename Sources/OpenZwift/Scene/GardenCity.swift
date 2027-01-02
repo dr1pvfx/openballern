@@ -4,7 +4,9 @@ import simd
 extension RideWorld {
     func blossomScene(_ m: inout WorldMesh,_ start: Float,_ index: Int,_ rng: inout LandscapeRandom) {
         let pink: [UInt32] = [0xffc7d9,0xffd5e0,0xffa4c3,0xffaac6,0xff85b0,0xffeded]
-        let grove = index%7 != 3 && index%7 != 6
+        // Petal Path opens out into a temple garden between two blossom groves.
+        let garden = (9...16).contains(index) || (24...26).contains(index)
+        let grove = self == .petalPath ? !garden : index%7 != 3 && index%7 != 6
         for i in 0..<18 {
             let r = sample(start + Float(i)*5.45+rng.between(1,3))
             let sign: Float = i.isMultiple(of:2) ? -1 : 1
@@ -38,7 +40,7 @@ extension RideWorld {
             m.box(p+up*1.45,V3(0.44,0.54,0.44),0xffbf55,right:r.right)
             m.solid(p+up*1.71,p+up*2.08,0x394554,[V3(0,0.6,0.6),V3(1,0,0)],n:4)
         }
-        if index%3 == 0 || index%5 == 4 {
+        if self == .petalPath ? [3,8,9,10,16,24,27].contains(index) : index%3 == 0 || index%5 == 4 {
             let r = sample(start+36)
             for sign: Float in [-1,1] {
                 let p = r.point(sign*4.12)
@@ -52,7 +54,7 @@ extension RideWorld {
             m.box(r.point(0,7.76),V3(12.5,0.27,1.18),0x241e31,right:r.right)
             m.box(r.point(0,6.42),V3(0.86,1.55,0.84),0x292235,right:r.right)
         }
-        if index%5 == 0 || !grove {
+        if self == .petalPath ? [1,10,13,16,25].contains(index) : index%5 == 0 || !grove {
             let r = sample(start+51)
             let base = site(r,25)-up*2
             let x = r.right, z = cross(x,up)
@@ -92,7 +94,9 @@ extension RideWorld {
             }
             // Alternating gaps between blocks expose the distant skyline
             // and break up the fully enclosed light tunnels.
-            let waterfront = sign > 0 ? index%6 < 2 : index%6 == 4
+            let waterfront = self == .neonStraight
+                ? (sign > 0 ? (6...16).contains(index) || (32...38).contains(index) : (19...24).contains(index))
+                : (sign > 0 ? index%6 < 2 : index%6 == 4)
             for j in 0..<9 {
                 let near = j<5
                 if waterfront && near { continue }
@@ -135,7 +139,8 @@ extension RideWorld {
                 }
             }
         }
-        if index%4 == 0 || index%5 == 3 {
+        let tunnel = (2...5).contains(index) || (26...30).contains(index) || (46...49).contains(index)
+        if self == .neonStraight ? tunnel : index%4 == 0 || index%5 == 3 {
             for j in 0...3 {
                 let r = sample(start+13+Float(j*8))
                 for side: Float in [-1,1] {

@@ -18,7 +18,7 @@ enum OpenballernApp {
         case "--mcp":
             TrainerBridge().serve()
             return
-        case "--desktop-previews", "--world-previews", "--design-previews", "--snapshots",
+        case "--desktop-previews", "--flat-previews", "--world-previews", "--design-previews", "--snapshots",
              "--grand-prix-previews", "--nordschleife-previews", "--track-previews", "--traffic-previews", "--real-previews", "--roam-previews", "--training-previews":
             #if DEBUG
             guard CommandLine.arguments.count == 3 else {
@@ -179,6 +179,24 @@ enum OpenballernApp {
                 }
                 game.showPreviewRide(ride)
                 try capture(name)
+            }
+            return
+        }
+        if CommandLine.arguments[1] == "--flat-previews" {
+            game.chooseWorld(.petalPath)
+            game.panel = .worlds
+            try capture("FlatLoops")
+            let views: [(RideWorld, Double)] = [
+                (.petalPath, 975), (.neonStraight, 2580), (.snowline, 1430), (.polarStraight, 1560),
+                (.lavaFlow, 4010), (.coastStraight, 3730), (.copperFlats, 2760), (.desertStraight, 6160),
+                (.petalPath, 2960)
+            ]
+            for (world, station) in views {
+                var ride = Ride(rider: game.library.rider, source: .demo, mode: .free, world: world,
+                                routeOffset: station)
+                ride.advance(seconds: 2, sample: SensorSample(watts: 185, rpm: 85))
+                game.showPreviewRide(ride)
+                try capture(world.rawValue + "-\(Int(station))")
             }
             return
         }

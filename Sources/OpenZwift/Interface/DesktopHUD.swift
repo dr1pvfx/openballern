@@ -120,6 +120,8 @@ struct DesktopHUD: View {
                     if let roam = ride.roam, let track = ride.world.track {
                         TrackMapView(track: track, distance: 0, streets: game.scenery.snapshot?.mapRoads ?? [], roam: roam)
                             .frame(height: 52)
+                    } else if ride.world.routeGroup == .flat {
+                        FlatLapProgress(ride: ride).frame(height: 52)
                     } else {
                         ProfileGraph(distance: ride.routeDistance, world: ride.world).frame(height: 52)
                     }

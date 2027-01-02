@@ -132,7 +132,10 @@ const scenes = worlds.map((world, i) => {
       left ||= headingX < -0.1;
       right ||= headingX > 0.1;
     }
-    if (world.group === "Flat · 0%") assert.ok(left && right,world.name);
+    if (world.group === "Flat · 0%") {
+      assert.ok(left && right,world.name);
+      assert.deepEqual(scene.route.slice(0,7),scene.route.slice(-7),world.name);
+    }
   }
   const replay = new Ride(scene,null,{replay:true});
   replay.time = (scene.samples - 2) / 10;

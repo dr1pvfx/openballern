@@ -80,7 +80,7 @@ struct WorldGrid: View {
                             .onHover { inside in hovered = inside ? world : nil }
                             .accessibilityAddTraits(world == current ? .isSelected : [])
                             .accessibilityLabel("\(world.name), \(world.distanceLabel)")
-                            .accessibilityValue(track ? "Outdoor oval, 29 degree banks, timed flying 200 metres" : world.isFlat ? "Bends, zero percent grade" : "\(world.ascent) meters ascent")
+                            .accessibilityValue(track ? "Outdoor oval, 29 degree banks, timed flying 200 metres" : world.isFlat ? "Closed loop, zero percent grade" : "\(world.ascent) meters ascent")
                         }
                     }
                     .frame(maxWidth: track ? 540 : .infinity)
@@ -89,6 +89,13 @@ struct WorldGrid: View {
             }
         }
     }
+
+    private static let sights: [RideWorld: String] = [
+        .neonStraight: "Waterfront · Neon tunnels", .polarStraight: "Falls · Island harbours",
+        .coastStraight: "Villages · Lighthouses", .desertStraight: "Oases · Balloon fields",
+        .petalPath: "Groves · Temple gardens", .snowline: "Snowfields · Gondolas",
+        .lavaFlow: "Basalt spires · Lava rivers", .copperFlats: "Mesas · Rock arches"
+    ]
 
     private func card(_ world: RideWorld, imageHeight: CGFloat) -> some View {
         let color = RiderKit.color(world.accent)
@@ -102,6 +109,13 @@ struct WorldGrid: View {
                     } else {
                         LinearGradient(colors: [color.opacity(0.65),Paint.panel], startPoint: .top, endPoint: .bottom)
                     }
+                }
+                if world.routeGroup == .flat {
+                    LoopOutline(world: world)
+                        .padding(7).frame(width: imageHeight, height: imageHeight)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(LinearGradient(colors: [.black.opacity(0.7), .clear],
+                                                   startPoint: .leading, endPoint: .trailing))
                 }
                 if chosen {
                     Image(systemName: "checkmark.circle.fill").font(.system(size: 20))
@@ -117,7 +131,7 @@ struct WorldGrid: View {
                     if world == .glenmore {
                         Text("Outdoor oval · 29° banks · 0%").foregroundStyle(Paint.mint)
                     } else if world.isFlat {
-                        Text("Bends · 0%").foregroundStyle(Paint.mint)
+                        Text("Loop · 0%").foregroundStyle(Paint.mint)
                     } else {
                         Label("\(world.ascent) m", systemImage: "mountain.2.fill")
                     }
@@ -125,6 +139,9 @@ struct WorldGrid: View {
                 if world == .glenmore {
                     Text("Calgary, Canada · Flying 200 m every lap")
                         .font(.system(size: 13, weight: .medium)).foregroundStyle(Paint.dim)
+                } else if let sights = Self.sights[world] {
+                    Text(sights).font(.system(size: 12, weight: .medium)).foregroundStyle(Paint.dim)
+                        .lineLimit(1).minimumScaleFactor(0.8).frame(height: 22)
                 } else {
                     ProfileGraph(distance: 0, world: world, marker: false).frame(height: 22)
                 }
@@ -132,6 +149,50 @@ struct WorldGrid: View {
         }.background(Paint.ink.opacity(0.55)).clipShape(RoundedRectangle(cornerRadius: 13))
             .overlay(RoundedRectangle(cornerRadius: 13).strokeBorder(chosen ? Paint.orange : hovered == world ? color : Paint.line, lineWidth: chosen ? 2 : 1))
             .brightness(hovered == world ? 0.06 : 0)
+    }
+}
+
+struct LoopOutline: View {
+    let world: RideWorld
+    var station: Double? = nil
+
+    // Sample the same metre-spaced path as the rider, including the lap line.
+    private static let outlines = Dictionary(uniqueKeysWithValues: RideWorld.RouteGroup.flat.routes.map { route in
+        let points = (0..<360).map { i in
+            let p = route.sample(Float(route.length) * Float(i) / 360).p
+            return CGPoint(x: CGFloat(p.x), y: CGFloat(p.z))
+        }
+        var path = Path()
+        path.addLines(points)
+        path.closeSubpath()
+        return (route, path)
+    })
+
+    var body: some View {
+        Canvas { context, size in
+            guard let outline = Self.outlines[world] else { return }
+            let bounds = outline.boundingRect
+            let inset: CGFloat = station == nil ? 8 : 12
+            let scale = min((size.width-inset)/bounds.width, (size.height-inset)/bounds.height)
+            let transform = CGAffineTransform(translationX: size.width/2, y: size.height/2)
+                .scaledBy(x: scale, y: scale).translatedBy(x: -bounds.midX, y: -bounds.midY)
+            let path = outline.applying(transform)
+            context.stroke(path, with: .color(.black.opacity(0.8)), style: StrokeStyle(lineWidth: 5, lineJoin: .round))
+            context.stroke(path, with: .color(.white), style: StrokeStyle(lineWidth: 2.2, lineJoin: .round))
+            let start = CGPoint.zero.applying(transform)
+            var marker = start
+            if let station {
+                let p = world.sample(Float(station)).p
+                marker = CGPoint(x: CGFloat(p.x), y: CGFloat(p.z)).applying(transform)
+                let flag = Path(CGRect(x: start.x-3, y: start.y-3, width: 6, height: 6))
+                context.fill(flag, with: .color(Paint.mint))
+                context.stroke(flag, with: .color(Paint.ink), lineWidth: 1)
+            }
+            let radius: CGFloat = station == nil ? 3.5 : 5
+            let pin = Path(ellipseIn: CGRect(x: marker.x-radius, y: marker.y-radius, width: radius*2, height: radius*2))
+            context.fill(pin, with: .color(Paint.orange))
+            context.stroke(pin, with: .color(.white), lineWidth: 1)
+        }.accessibilityHidden(true)
     }
 }
 

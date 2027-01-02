@@ -542,6 +542,24 @@ extension Ride {
     }
 }
 
+struct FlatLapProgress: View {
+    let ride: Ride
+    var body: some View {
+        let remaining = ride.world.length - ride.lapDistance
+        let left = remaining < 1000 ? "\(Int(ceil(remaining))) m" : String(format: "%.2f km", remaining/1000)
+        HStack(spacing: 10) {
+            LoopOutline(world: ride.world, station: ride.lapDistance)
+                .frame(maxWidth: 110)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("TO LAP LINE").captionStyle(Paint.mint)
+                Text(left).digits(18)
+                ProfileGraph(distance: ride.routeDistance, world: ride.world).frame(height: 17)
+            }.frame(maxWidth: .infinity, alignment: .leading)
+        }.accessibilityElement(children: .ignore)
+            .accessibilityLabel("\(left) to lap line")
+    }
+}
+
 private struct ElevationCard: View {
     let ride: Ride
     let ghost: LapGhost?
@@ -594,6 +612,8 @@ private struct ElevationCard: View {
                     Text(String(format: "%.2f s", ride.lapElapsed)).digits(17)
                 }
                 ProfileGraph(distance: ride.routeDistance, world: ride.world).frame(height: 24)
+            } else if ride.world.routeGroup == .flat {
+                FlatLapProgress(ride: ride).frame(height: 84)
             } else {
                 ProfileGraph(distance: ride.routeDistance, world: ride.world).frame(height: 49)
             }
