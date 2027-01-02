@@ -28,6 +28,12 @@ final class CoachSpeech: CoachSpeechOutput {
         self.pack = pack ?? CoachVoicePack.bundled()
     }
 
+    func preloadVoice(_ voiceID: String) {
+        guard let pack, let name = pack.selectedName(for: voiceID) else { return }
+        // Playback retries if the helper cannot start during setup.
+        try? neural.prepare(name: name, pack: pack)
+    }
+
     func unloadVoice() {
         neural.reset()
         pack?.playback = .idle
